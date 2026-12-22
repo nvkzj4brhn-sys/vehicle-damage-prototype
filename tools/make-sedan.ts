@@ -34,7 +34,7 @@ const materials: Record<string, { k: number; damping: number; yield: number; bre
   panel: { k: 1.5e5, damping: 40, yield: 500, break: 0.6 }, // sheet metal hardly springs back
   bumper: { k: 1.5e5, damping: 40, yield: 900, break: 0.6 },
   subframe: { k: 8e5, damping: 60, yield: 16000, break: 0.35 }, // carries the suspension
-  arm: { k: 1.5e6, damping: 2000, yield: FINE ? 60000 : 30000, break: 0.035, wear: 0.035 },
+  arm: { k: 1.5e6, damping: 2000, yield: FINE ? 60000 : 30000, break: FINE ? 0.039 : 0.035, wear: FINE ? 0.039 : 0.035 },
   upright: { k: 1.5e6, damping: 150, yield: 120000, break: 0.5 },
   steering: { k: 1.5e6, damping: 2000, yield: 30000, break: 0.2 },
   lidHinge: { k: 2e5, damping: 30, yield: 4000, break: FINE ? 0.1 : 0.25, wear: FINE ? 0.1 : 0.3 }, // hood and trunk: they fold up before the hinges tear, finer sheet more easily so that less pull gets there

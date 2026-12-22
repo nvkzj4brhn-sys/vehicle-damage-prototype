@@ -23,7 +23,7 @@ constexpr double kPairMargin = 0.3;       // with a new list every 10 steps, eno
 constexpr unsigned kPairSteps = 10;
 // Two cars touch where a node of one meets the surface of the other. The surface only ever pushes outward, so cars that have
 // crushed into each other can slide apart again. Wheels reach further, for their tires.
-constexpr double kWheelReach = 0.28, kCarStiffness = 3e5, kCarPerKg = 8e4, kCarDeepest = 0.45, kSheetDeepest = 0.2;
+constexpr double kWheelReach = 0.28, kCarStiffness = 6e5, kCarPerKg = 2e5, kMostCover = 0.25, kCarDeepest = 0.45, kSheetDeepest = 0.2;
 constexpr int kSettleSteps = 5;
 constexpr double kPanelSettle = 120, kHingeSettle = 5;  // share of the wobble lost per second: within a panel, and swinging on what still holds it
 constexpr double kFacing = 0.2;         // cosine of the angle between a surface and the direction of the other car
@@ -36,6 +36,8 @@ constexpr double kFilterHz = 60;          // low-pass for the deceleration readi
 double groundStiffness(double mass) { return std::min(kGroundStiffness, 4.5e5 * mass); }
 double groundDamping(double mass) { return std::min(kGroundDamping, 1340 * mass); }
 double partDamping(double mass) { return std::min(kPartDamping, 130 * mass); }
+// The most the skin of a part stands outside its nodes, see tools/fit-shell.ts.
+double coverOf(const Part& p) { return p.isBody ? kMostCover : 0.13; }
 double partStiffness(double mass) { return std::min(kPartStiffness, 2.4e5 * mass); }
 // Many beams of one crumpled corner can be squashed at once, so each gets a small share.
 double densifyStiffness(double a, double b) { return std::min(kDensifyStiffness, 2.2e6 * a * b / (a + b)); }
@@ -138,7 +140,7 @@ void World::addRamp(double x, double y, double len, double hw, double height, do
 }
 void World::addPole(double x, double y, double radius) { poles.push_back({x, y, radius}); posts_.push_back({x, y, radius}); }
 
-void World::addTriangle(int a, int b, int c) { triangles.push_back({a, b, c, (nodes[a].shell + nodes[b].shell + nodes[c].shell) / 3}); }
+void World::addTriangle(int a, int b, int c) { triangles.push_back({a, b, c}); }
 
 void World::setVelocity(int car, Vec3 v) {
   Car& c = cars[car];
@@ -266,7 +268,7 @@ void World::findPairs() {
   auto place = [](Vec3 v) { return f4{float(v.x), float(v.y), float(v.z), 0}; };
   for (const Part& p : parts) for (const Part& q : parts) {  // nodes of p against the surface of q
     if (p.car == q.car || q.surface.empty() || cars[p.car].asleep || cars[q.car].asleep) continue;
-    double margin = reachBefore(p, q), far = margin + 0.26 + (p.isWheel ? kWheelReach : 0);
+    double margin = reachBefore(p, q), far = margin + coverOf(q) + (p.isWheel ? kWheelReach : coverOf(p));
     if (!isNear(p.bounds, q.bounds, far)) continue;
     // Only surface that faces the other car counts. Metal folded back on itself would otherwise pull the cars into each other.
     auto middle = [&](const Part& o) { const Box& b = o.state == PartState::off ? o.bounds : parts[cars[o.car].body].bounds; return (b.lo + b.hi) * 0.5; };
@@ -282,7 +284,7 @@ void World::findPairs() {
           v.z < q.bounds.lo.z - far || v.z > q.bounds.hi.z + far) continue;
       close.push_back(i); grow(around, v);
     }
-    const f4 widest = f4{1, 1, 1, 1} * float(std::max(q.isBody ? kCarDeepest : kSheetDeepest, 0.13 + (p.isWheel ? 0.28 : 0.13)) + margin);
+    const f4 widest = f4{1, 1, 1, 1} * float(std::max(q.isBody ? kCarDeepest : kSheetDeepest, coverOf(q) + (p.isWheel ? kWheelReach : coverOf(p))) + margin);
     const f4 low = place(around.lo) - widest, high = place(around.hi) + widest;
     bool first = true;
     for (int i : close) {
@@ -300,7 +302,7 @@ void World::findPairs() {
       }
       first = false;
       // Inside the car the nearest surface can be up to the deepest contact away.
-      double reach = std::max(q.isBody ? kCarDeepest : kSheetDeepest, nodes[i].shell + 0.13) + margin;
+      double reach = std::max(q.isBody ? kCarDeepest : kSheetDeepest, nodes[i].cover + coverOf(q)) + margin;
       int from = int(nearTriangles_.size());
       const f4 at = place(v), wide = f4{1, 1, 1, 1} * float(reach);
       for (int t : facing) {
@@ -432,7 +434,7 @@ void World::surfaceForces(double dt) {
     if (double deepest = sheet ? kSheetDeepest : kCarDeepest; behind && r > deepest) { letGo(); c.wait = int((r - deepest) / c.step); continue; }
     n = n * ((behind ? -1 : 1) / r);
     if (dot(n, c.toward) < 0) { letGo(); continue; }  // past an edge: pushing the cars together would hook them into each other
-    double depth = nodes[c.node].shell + on->shell - (behind ? -r : r);
+    double depth = nodes[c.node].cover + at.u * nodes[on->a].cover + at.v * nodes[on->b].cover + at.w * nodes[on->c].cover - (behind ? -r : r);  // blended, so it never jumps from one triangle to the next
     if (depth <= 0 && was.depth <= 0) { c.wait = int(-depth / c.step); continue; }
     double w[3] = {at.u, at.v, at.w}; int id[3] = {on->a, on->b, on->c};
     double heavy = 0; Vec3 v = vel[c.node];

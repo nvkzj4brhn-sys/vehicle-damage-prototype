@@ -12,7 +12,7 @@ export const DT = 1 / 2000;
 export interface CarFile {
   name: string;
   materials: Record<string, { k: number; damping: number; yield: number; break: number; wear?: number }>;
-  nodes: { id: string; pos: number[]; mass: number; part: string; zone: string; radius: number; shell?: number }[];
+  nodes: { id: string; pos: number[]; mass: number; part: string; zone: string; radius: number; shell?: number; cover?: number }[];
   /** Outer surface, for contact with other cars: three nodes each, counterclockwise seen from outside. */
   surface: string[][];
   /** Beams that share a `joint` name let go together: a hinge, latch or mount. */
@@ -131,7 +131,7 @@ function load(p: any, car: CarFile, placed: number[][], dx: number, dy: number) 
     const at = p._sim_node(placed[i][0] + dx, placed[i][1] + dy, placed[i][2], n.mass, n.radius);
     index.set(n.id, at);
     p._sim_part(at, part);
-    if (n.shell) p._sim_shell(at, n.shell);
+    if (n.shell) p._sim_shell(at, n.shell, n.cover ?? n.shell);
   });
   const id = (n: string) => {
     const i = index.get(n);

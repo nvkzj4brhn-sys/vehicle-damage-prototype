@@ -64,7 +64,7 @@ npm run build:car && python tools/textures.py
 - Folded panels in one car can pass through each other.
 - Both sides of the car share one texture, and dirt does not build up as you drive. Paint scratched down to metal appears where the structure is strained, not exactly where something touched.
 - Fine crumples in the paint are a visual effect added where the structure is strained; the larger dents come from the physics.
-- Two cars, and loose parts, press against each other's outer surfaces. During a hard impact those surfaces can still overlap by up to about 10 cm before they are pushed apart. Attached wheels pass through loose parts.
+- Two cars, and loose parts, press against each other's outer surfaces. In a side crash at 50 km/h the paint overlaps by up to about 10 cm for a moment. In a head-on, crumpled sheets reach deeper into each other. Attached wheels pass through loose parts.
 - The pole and walls never bend or break.
 - Doors and lids only open through damage; there is no control to open them.
 - Tires are rigid discs with a slip-based grip model; they cannot burst or deform.

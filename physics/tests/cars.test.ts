@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PRESETS } from '../../web/src/presets.ts';
 import { DT, NO_INPUT, Sim, type CarFile } from '../../web/src/sim.ts';
+import { Skin, type BodyMesh } from '../../web/src/skin.ts';
 
 const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
 const index = new Map(car.nodes.map((n, i) => [n.id, i]));
@@ -67,12 +68,12 @@ test('a mirrored head-on gives both cars the same damage', async t => {
   for (const speed of [46, 50, 54, 58, 62]) {
     const sim = await Sim.create(car, p, speed);
     sim.step(2000);
-    if (speed === p.speed) assert.deepEqual(sim.parts(0), sim.parts(1));
+    assert.deepEqual(sim.parts(0), sim.parts(1));
     const s = sim.stats();
     gaps.push(s.dent - s.otherDent);
   }
   t.diagnostic(`red minus blue: ${gaps.map(g => (g * 100).toFixed(1)).join(', ')} cm`);
-  assert.ok(gaps.every(g => Math.abs(g) < 0.06) && Math.abs(gaps.reduce((a, g) => a + g, 0) / gaps.length) < 0.015);
+  assert.ok(gaps.every(g => Math.abs(g) < 0.03));
 });
 
 test('free drive: the parked car sleeps, wakes when hit, and is dented', async t => {
@@ -102,4 +103,41 @@ test(`two crashing cars use at most ${most * 100}% of a processor core`, async t
     t.diagnostic(`${p.id}: ${(Math.min(...runs) * 100).toFixed(0)}%`);
     assert.ok(Math.min(...runs) < most);
   }
+});
+
+test('one car stops at the visible side of the other, not inside it', async t => {
+  type V = number[];
+  const sub = (a: V, b: V) => a.map((c, k) => c - b[k]), dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  /** How far p is behind the triangle, or null if it is not straight above or below it. */
+  const behind = (p: V, [a, b, c]: V[]) => {
+    const ab = sub(b, a), ac = sub(c, a), ap = sub(p, a), n = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+    const aa = dot(ab, ab), bb = dot(ac, ac), m = dot(ab, ac), e = dot(ap, ab), f = dot(ap, ac), area = aa * bb - m * m;
+    const v = (bb * e - m * f) / area, w = (aa * f - m * e) / area;
+    return area > 1e-14 && v >= 0 && w >= 0 && v + w <= 1 ? -dot(ap, n) / Math.hypot(...n) : null;
+  };
+  const p = PRESETS.find(p => p.id === 'tbone')!, sim = await Sim.create(car, p, p.speed), body: BodyMesh[] = JSON.parse(readFileSync(new URL('../../cars/sedan.body.json', import.meta.url), 'utf8'));
+  const skins = [new Skin(car, body), new Skin(car, body)], shown = (s: Skin) => s.meshes.filter(m => m.kind === 'paint' || m.kind === 'trim'), CELL = 0.3;
+  for (let i = 0; i < 1000 && sim.stats().impactTime < 0; i++) sim.step(10);
+  let deepest = 0;
+  for (let frame = 0; frame < 6; frame++) {
+    sim.step(33);
+    const pos = sim.positions(), strain = sim.strain(), n = pos.length / 2, m = strain.length / 2;
+    skins.forEach((s, c) => s.update(pos.subarray(c * n, (c + 1) * n), strain.subarray(c * m, (c + 1) * m)));
+    for (const c of [0, 1]) {
+      const cells = new Map<string, V[][]>();
+      for (const q of shown(skins[1 - c])) for (let i = 0; i < q.idx.length; i += 3) {
+        const tri = [0, 1, 2].map(k => [...q.pos.subarray(q.idx[i + k] * 3, q.idx[i + k] * 3 + 3)]);
+        const lo = [0, 1, 2].map(a => Math.floor(Math.min(...tri.map(v => v[a])) / CELL) - 1), hi = [0, 1, 2].map(a => Math.floor(Math.max(...tri.map(v => v[a])) / CELL) + 1);
+        for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) { const key = `${x},${y},${z}`; if (!cells.has(key)) cells.set(key, []); cells.get(key)!.push(tri); }
+      }
+      for (const q of shown(skins[c])) for (let i = 0; i < q.pos.length; i += 9) {
+        const v = [...q.pos.subarray(i, i + 3)];
+        let nearest = CELL, depth = 0;
+        for (const tri of cells.get(v.map(a => Math.floor(a / CELL)).join()) ?? []) { const d = behind(v, tri); if (d !== null && Math.abs(d) < nearest) { nearest = Math.abs(d); depth = d; } }
+        deepest = Math.max(deepest, depth);
+      }
+    }
+  }
+  t.diagnostic(`paint overlaps by at most ${(deepest * 100).toFixed(1)} cm`);
+  assert.ok(deepest < 0.12);  // it was 0.3 when contact started at the structure instead of the paint
 });

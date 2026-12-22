@@ -12,7 +12,7 @@ static double stats[64];
 API void sim_create() { w = std::make_unique<World>(); engineNodes.clear(); }
 API int sim_car() { engineNodes.clear(); return w->addCar(); }
 API int sim_node(double x, double y, double z, double mass, double radius) { return w->addNode({x, y, z}, mass, radius); }
-API void sim_shell(int node, double shell) { w->nodes[node].shell = shell; }
+API void sim_shell(int node, double shell, double cover) { w->nodes[node].shell = shell; w->nodes[node].cover = cover; }
 API void sim_triangle(int a, int b, int c) { w->addTriangle(a, b, c); }
 API int sim_beam(int a, int b, double k, double c, double fy, double stretch) { return w->addBeam(a, b, k, c, fy, stretch); }
 API void sim_box(double x, double y, double hx, double hy, double h, double yaw) { w->addBox(x, y, hx, hy, h, yaw); }

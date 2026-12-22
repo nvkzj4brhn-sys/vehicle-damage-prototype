@@ -16,7 +16,8 @@ inline Vec3 unit(Vec3 a) { double l = length(a); return l > 1e-12 ? a * (1 / l) 
 struct Node {
   double mass;
   double radius;     // clearance kept between the node and the ground
-  double shell = 0;  // how far the visible skin lies outside the node: obstacles and other cars are met there
+  double shell = 0;  // how far the visible skin lies outside the node: obstacles are met there
+  double cover = 0;  // the same for other cars: more at the nose and tail, where the skin stands far out
 };
 
 struct Beam {
@@ -45,7 +46,7 @@ struct Quad {
 struct Face { Vec3 n; double d; };
 struct Solid { std::vector<Face> faces; bool isRamp; };
 struct Pole { double x, y, radius, height = 1e9; };
-struct Triangle { int a, b, c; double shell; f4 lo{}, hi{}; Vec3 facing{}; double size = 0; };  // piece of a car's outer surface, front side out
+struct Triangle { int a, b, c; f4 lo{}, hi{}; Vec3 facing{}; double size = 0; };  // piece of a car's outer surface, front side out
 
 struct Energy {  // joules
   double start = 0, work = 0,  // work = energy added by the engine and steering
