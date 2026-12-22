@@ -81,6 +81,7 @@ async function driveTest() {
   await page.screenshot({ path: `${out}/drive-damage.png` });
   await page.keyboard.press('r'); await page.waitForTimeout(700); await page.keyboard.press('c');
   await page.keyboard.press('c'); await page.waitForTimeout(300); await page.screenshot({ path: `${out}/hood.png` });
+  await page.waitForFunction(() => /pictures a second/.test(document.querySelector('#pace').textContent)); // the speed check
   await page.keyboard.press('c'); await page.waitForTimeout(700); await page.screenshot({ path: `${out}/car.png` });
   await page.close();
 }

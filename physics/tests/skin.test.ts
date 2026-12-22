@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PRESETS } from '../../web/src/presets.ts';
 import { Sim, type CarFile } from '../../web/src/sim.ts';
+import { FAST, PLAIN } from '../../web/src/generated/skin.ts';
 import { FOLLOW, Skin, type BodyMesh } from '../../web/src/skin.ts';
 
 const read = (f: string) => JSON.parse(readFileSync(new URL(`../../cars/${f}`, import.meta.url), 'utf8'));
@@ -12,6 +13,10 @@ test('the undamaged skin matches the modelled body', () => {
   const skin = new Skin(car, body);
   skin.update(Float32Array.from(car.nodes.flatMap(n => n.pos)), new Float32Array(car.beams.length + car.struts.length));
   for (const m of skin.meshes) m.pos.forEach((v, i) => assert.ok(Math.abs(v - m.rest[i]) < 1e-3));
+});
+
+test('the skin code runs with and without vector instructions', () => {
+  for (const code of [FAST, PLAIN]) assert.ok(WebAssembly.validate(Buffer.from(code, 'base64')));
 });
 
 test('outer surfaces face outward', () => {

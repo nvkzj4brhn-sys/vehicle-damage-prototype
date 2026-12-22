@@ -4,6 +4,11 @@
 // nearest nodes of the same part, blended smoothly, so nearby points always move alike: no cracks and no spikes.
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
+import { FAST, PLAIN } from './generated/skin.ts';
+
+// The loops over all points are compiled C++, web/src/skin.cpp. FAST uses the processor's vector instructions, PLAIN is for older browsers.
+const bytes = [FAST, PLAIN].map(s => Uint8Array.from(atob(s), c => c.charCodeAt(0))).find(b => WebAssembly.validate(b))!;
+const code = await WebAssembly.compile(bytes);
 
 export interface BodyMesh { kind: string; part: string; pane: string; pos: number[]; idx: number[]; uv?: number[] }
 export interface SkinMesh {
@@ -18,7 +23,7 @@ export interface SkinMesh {
   twin: Uint32Array;       // first point at the same place: points are doubled where the texture has a border, but share their shading
   /** Glass only: 0 = whole, 1 = cracked, 2 = gone */
   damage: number;
-  bindNode: Uint16Array; bindWeight: Float32Array; bindOffset: Float32Array;
+  bindNode: Uint16Array; bindWeight: Float32Array;
   allIdx: Uint32Array; restEdge: Float32Array;
   split: Uint8Array;       // 1 where the structure under a point has come apart
   tearAt: Float32Array;    // squared edge length at which each triangle edge tears
@@ -27,26 +32,28 @@ export interface SkinMesh {
 }
 
 export const FOLLOW = 6;                        // nodes per skin point
-const SPLIT = 0.22;                      // beside broken structure, a point is cut off once its nodes disagree this much about its place, metres
 const TEAR = 2.2, TEAR_MIN = 0.15;       // a triangle edge this many times longer, and this much longer, is torn
 const STIFF = 0.0015;                    // a part whose nodes all kept their places within this, metres, is moved as one solid piece
 const CRACK = 0.012, SHATTER = 0.05;     // average edge stretch of a window
-const FOLD_FROM = 0.1, WRINKLE = 0.085, WRINKLE_FULL = 0.4;
+const WRINKLE = 0.085, WRINKLE_FULL = 0.4;
 
 const NEAR = 0.2; // the skin lies at most this far outside its nodes
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
 export class Skin {
+  private native: any;                   // the compiled code, with its own memory: the lists it works on live there
+  private free: number;                  // first unused byte of that memory
+  private moves: Float32Array;           // per node: its rotation by columns, where that puts the origin, and its strain
+  private sums: Float32Array;            // work space for shading
   readonly meshes: SkinMesh[];
   private rest: Float32Array;            // node rest positions
   private quat: Float32Array;            // node rotations, kept between frames as the starting guess
-  private shift: Float32Array;           // where each node's rotation puts the origin
   private rot: Float32Array;             // the same as 3x3 matrices
   private nearStart: Uint32Array;        // neighbours of node i are entries nearStart[i] .. nearStart[i + 1]
   private nearNode: Uint16Array;
   private nearOff: Float32Array;
   private nearBeam: Uint16Array;
-  readonly hold: Float32Array;           // 1 = firmly part of its panel, 0 = a scrap torn off it, which the skin ignores
+  hold: Float32Array;           // 1 = firmly part of its panel, 0 = a scrap torn off it, which the skin ignores
   private fresh = true;
   private skipped = false;               // the last update rebuilt nothing
   private shaped = new Map<number[], { nodes: Float32Array; broken: number; turn: number[] }>(); // per part, the structure its meshes were last built from
@@ -54,13 +61,19 @@ export class Skin {
   private smooth2: Float32Array;
   private nodeBeams: number[][];
   private partBeams: Map<number[], number[]>;
-  private strain: Float32Array;
   private solids: { x: number; y: number; reach: number; close: (x: number, y: number) => boolean; push: (p: Float32Array, i: number, nodeX: number, nodeY: number) => void }[] = [];
 
   constructor(car: CarFile, body: BodyMesh[]) {
     const n = car.nodes.length, index = new Map(car.nodes.map((v, i) => [v.id, i]));
     this.rest = Float32Array.from(car.nodes.flatMap(v => v.pos));
-    this.quat = new Float32Array(n * 4); this.rot = new Float32Array(n * 9); this.shift = new Float32Array(n * 3); this.strain = new Float32Array(n);
+    this.quat = new Float32Array(n * 4); this.rot = new Float32Array(n * 9);
+    this.native = new WebAssembly.Instance(code).exports;
+    this.free = this.native.__heap_base.value;
+    // Room for everything at once: memory that grows later would cut off the lists already in it.
+    const points = body.reduce((s, m) => s + m.pos.length / 3, 0), corners = body.reduce((s, m) => s + m.idx.length, 0);
+    this.native.memory.grow(Math.ceil((points * (5 * 12 + 4 + 4 + 4 + 1 + FOLLOW * 6 + 16) + corners * 16 + n * 80 + body.length * 200) / 65536) + 1);
+    this.moves = this.list(Float32Array, n * 16); this.hold = this.list(Float32Array, n).fill(1);
+    this.sums = this.list(Float32Array, Math.max(...body.map(m => m.pos.length / 3)) * 4);
     this.reset();
     const near: { node: number; beam: number; off: number[] }[][] = car.nodes.map(() => []);
     this.nodeBeams = car.nodes.map(() => []);
@@ -74,7 +87,7 @@ export class Skin {
     this.nearStart = new Uint32Array(n + 1);
     near.forEach((l, i) => { this.nearStart[i + 1] = this.nearStart[i] + l.length; });
     this.nearNode = Uint16Array.from(near.flat().map(e => e.node)); this.nearOff = Float32Array.from(near.flat().flatMap(e => e.off));
-    this.nearBeam = Uint16Array.from(near.flat().map(e => e.beam)); this.hold = new Float32Array(n).fill(1);
+    this.nearBeam = Uint16Array.from(near.flat().map(e => e.beam));
     this.smooth = new Float32Array(n * 4); this.smooth2 = new Float32Array(n * 4);
     const byPart = new Map<string, number[]>();
     car.nodes.forEach((v, i) => byPart.set(v.part, [...(byPart.get(v.part) ?? []), i]));
@@ -82,10 +95,18 @@ export class Skin {
     this.partBeams = new Map([...byPart.values()].map(l => [l, [...new Set(l.flatMap(i => this.nodeBeams[i]))]]));
   }
 
+  /** A list in the compiled code's memory. */
+  private list<T extends Float32Array | Uint32Array | Uint16Array | Uint8Array>(type: { new (b: ArrayBuffer, at: number, n: number): T; BYTES_PER_ELEMENT: number }, from: number | ArrayLike<number>): T {
+    const n = typeof from === 'number' ? from : from.length, l = new type(this.native.memory.buffer, this.free, n);
+    this.free = (this.free + n * type.BYTES_PER_ELEMENT + 15) & ~15;
+    if (typeof from !== 'number') l.set(from);
+    return l;
+  }
+
   private bind(m: BodyMesh, nodes: number[]): SkinMesh {
     if (nodes.length <= FOLLOW) throw new Error(`Body file: part "${m.part}" has too few structure nodes`);
-    const count = m.pos.length / 3, rest = Float32Array.from(m.pos), allIdx = Uint32Array.from(m.idx);
-    const bindNode = new Uint16Array(count * FOLLOW), bindWeight = new Float32Array(count * FOLLOW), bindOffset = new Float32Array(count * FOLLOW * 3);
+    const F = Float32Array, count = m.pos.length / 3, rest = this.list(F, m.pos), allIdx = this.list(Uint32Array, m.idx);
+    const bindNode = this.list(Uint16Array, count * FOLLOW), bindWeight = this.list(F, count * FOLLOW);
     for (let v = 0; v < count; v++) {
       const near = nodes.map(i => ({ i, d: Math.hypot(rest[v * 3] - this.rest[i * 3], rest[v * 3 + 1] - this.rest[i * 3 + 1], rest[v * 3 + 2] - this.rest[i * 3 + 2]) }))
         .sort((a, b) => a.d - b.d);
@@ -95,14 +116,13 @@ export class Skin {
       for (let k = 0; k < FOLLOW; k++) {
         const s = v * FOLLOW + k, i = near[k].i;
         bindNode[s] = i; bindWeight[s] = w[k] / sum;
-        for (let a = 0; a < 3; a++) bindOffset[s * 3 + a] = rest[v * 3 + a] - this.rest[i * 3 + a];
       }
     }
-    const first = new Map<string, number>(), twin = Uint32Array.from({ length: count }, (_, v) => { const k = m.pos.slice(v * 3, v * 3 + 3).join(); if (!first.has(k)) first.set(k, v); return first.get(k)!; });
-    const restEdge = new Float32Array(allIdx.length);
+    const first = new Map<string, number>(), twin = this.list(Uint32Array, Array.from({ length: count }, (_, v) => { const k = m.pos.slice(v * 3, v * 3 + 3).join(); if (!first.has(k)) first.set(k, v); return first.get(k)!; }));
+    const restEdge = this.list(F, allIdx.length);
     for (let t = 0; t < allIdx.length; t++) restEdge[t] = dist(rest, allIdx[t], allIdx[t % 3 === 2 ? t - 2 : t + 1]);
     // Depends only on the rest position, so points that share a place crumple together and seams stay closed.
-    const wrinkle = new Float32Array(count * 3), sin = (v: number) => Math.asin(Math.sin(v)) / (Math.PI / 2), cos = (v: number) => sin(v + Math.PI / 2); // zigzags: sheet metal folds along creases
+    const wrinkle = this.list(F, count * 3), sin = (v: number) => Math.asin(Math.sin(v)) / (Math.PI / 2), cos = (v: number) => sin(v + Math.PI / 2); // zigzags: sheet metal folds along creases
     for (let v = 0; v < count * 3; v += 3) {
       const a = rest[v], b = rest[v + 1], c = rest[v + 2];
       wrinkle[v] = WRINKLE * sin(41 * b + 17 * c + 3 * sin(23 * a)) * cos(29 * c);
@@ -110,8 +130,8 @@ export class Skin {
       wrinkle[v + 2] = WRINKLE * sin(43 * a + 2.5 * sin(21 * b)) * cos(31 * b);
     }
     return {
-      nodes, matrix: Float32Array.from(IDENTITY), fresh: true, twin, wrinkle, tearAt: restEdge.map(l => Math.max(l * TEAR, l + TEAR_MIN) ** 2), kind: m.kind, pane: m.pane, rest, pos: rest.slice(), normal: new Float32Array(count * 3), idx: allIdx.slice(),
-      crush: new Float32Array(count), split: new Uint8Array(count), hidden: 0, pushed: 0, damage: 0, bindNode, bindWeight, bindOffset, allIdx, restEdge,
+      nodes, matrix: Float32Array.from(IDENTITY), fresh: true, twin, wrinkle, tearAt: this.list(F, restEdge.map(l => Math.max(l * TEAR, l + TEAR_MIN) ** 2)), kind: m.kind, pane: m.pane, rest, pos: this.list(F, rest), normal: this.list(F, count * 3), idx: this.list(Uint32Array, allIdx),
+      crush: this.list(F, count), split: this.list(Uint8Array, count), hidden: 0, pushed: 0, damage: 0, bindNode, bindWeight, allIdx, restEdge,
     };
   }
 
@@ -167,7 +187,7 @@ export class Skin {
       let s = 0, held = 0;
       for (const b of list) { s += beamStrain[b] < 0 ? WRINKLE_FULL : Math.min(beamStrain[b], WRINKLE_FULL); if (beamStrain[b] >= 0) held++; }
       this.hold[i] = Math.min(1, Math.max(0.001, (held / list.length - 0.45) / 0.3));
-      this.strain[i] = s / list.length / WRINKLE_FULL;
+      this.moves[i * 16 + 15] = s / list.length / WRINKLE_FULL;
     });
     // Each round only turns part of the way. After a start or a pause, finish the turn before the shape is kept.
     for (let i = catchUp ? 5 : 1; i > 0; i--) this.rotations(nodes, beamStrain);
@@ -252,95 +272,33 @@ export class Skin {
       R[o] = 1 - 2 * (y * y + z * z); R[o + 1] = 2 * (x * y - w * z); R[o + 2] = 2 * (x * z + w * y);
       R[o + 3] = 2 * (x * y + w * z); R[o + 4] = 1 - 2 * (x * x + z * z); R[o + 5] = 2 * (y * z - w * x);
       R[o + 6] = 2 * (x * z - w * y); R[o + 7] = 2 * (y * z + w * x); R[o + 8] = 1 - 2 * (x * x + y * y);
-      const a = this.rest[i * 3], b = this.rest[i * 3 + 1], c = this.rest[i * 3 + 2];
-      for (let k = 0; k < 3; k++) this.shift[i * 3 + k] = p[i * 3 + k] - R[o + k * 3] * a - R[o + k * 3 + 1] * b - R[o + k * 3 + 2] * c;
+      const a = this.rest[i * 3], b = this.rest[i * 3 + 1], c = this.rest[i * 3 + 2], M = this.moves;
+      for (let k = 0; k < 3; k++) {
+        const r = R[o + k * 3], s = R[o + k * 3 + 1], t = R[o + k * 3 + 2], to = i * 16 + k;
+        M[to] = r; M[to + 4] = s; M[to + 8] = t; M[to + 12] = p[i * 3 + k] - r * a - s * b - t * c;
+      }
     }
   }
 
   private deform(m: SkinMesh, p: Float32Array) {
-    const whole = m.nodes.every(i => this.hold[i] === 1), T = this.shift, rest = m.rest; // nothing torn: the short way, with the same result
     const at = m.bindNode[0] * 3; // any node of this part: loose parts can lie far from the car
     const near = this.solids.filter(o => Math.hypot(o.x - p[at], o.y - p[at + 1]) < o.reach + 6); // the car is under 5 m long
-    const { pos, wrinkle, bindNode, bindWeight, bindOffset } = m, R = this.rot, strain = this.strain, hold = this.hold, glass = m.kind === 'glass', count = pos.length / 3;
-    for (let v = 0; v < count; v++) {
-      let x = 0, y = 0, z = 0, crushed = 0, sum = 0, spread = 0;
-      if (whole) {
-        const a = rest[v * 3], b = rest[v * 3 + 1], c = rest[v * 3 + 2];
-        for (let s = v * FOLLOW, e = s + FOLLOW; s < e; s++) {
-          const i = bindNode[s], w = bindWeight[s], o = i * 9, t = i * 3;
-          x += w * (R[o] * a + R[o + 1] * b + R[o + 2] * c + T[t]);
-          y += w * (R[o + 3] * a + R[o + 4] * b + R[o + 5] * c + T[t + 1]);
-          z += w * (R[o + 6] * a + R[o + 7] * b + R[o + 8] * c + T[t + 2]);
-          crushed += w * strain[i];
-        }
-        sum = 1;
-      } else for (let s = v * FOLLOW, e = s + FOLLOW; s < e; s++) {
-        const i = bindNode[s], w = bindWeight[s] * hold[i], a = bindOffset[s * 3], b = bindOffset[s * 3 + 1], c = bindOffset[s * 3 + 2], o = i * 9;
-        const px = p[i * 3] + R[o] * a + R[o + 1] * b + R[o + 2] * c, py = p[i * 3 + 1] + R[o + 3] * a + R[o + 4] * b + R[o + 5] * c;
-        const pz = p[i * 3 + 2] + R[o + 6] * a + R[o + 7] * b + R[o + 8] * c;
-        x += w * px; y += w * py; z += w * pz; spread += w * (px * px + py * py + pz * pz);
-        crushed += w * strain[i]; sum += w;
-      }
-      x /= sum; y /= sum; z /= sum; crushed /= sum;
-      m.split[v] = sum < 0.999 && spread / sum - x * x - y * y - z * z > SPLIT * SPLIT ? 1 : 0;
-      const fold = glass ? 0 : Math.min(Math.max(crushed - FOLD_FROM, 0), 0.6); // light dents stay smooth
-      m.crush[v] = fold / 0.6;
-      if (fold > 0) { // crumple detail finer than the structure can carry
-        const k = fold;
-        x += k * wrinkle[v * 3]; y += k * wrinkle[v * 3 + 1]; z += k * wrinkle[v * 3 + 2];
-      }
-      const o = v * 3;
-      pos[o] = x; pos[o + 1] = y; pos[o + 2] = Math.max(z, 0.01);
-    }
+    const { pos, bindNode } = m, glass = m.kind === 'glass', count = pos.length / 3, corners = m.idx.length, ptr = (l: { byteOffset: number }) => l.byteOffset;
+    this.native.place(count, ptr(m.rest), ptr(bindNode), ptr(m.bindWeight), ptr(this.moves), ptr(this.hold), ptr(m.wrinkle), glass ? 0 : 1, ptr(pos), ptr(m.crush), ptr(m.split));
     // Tears are judged on the car's own shape. Moving points out of an obstacle can stretch a triangle around its corner,
     // but such a triangle lies inside the solid obstacle, out of sight.
-    this.tears(m);
+    m.hidden = this.native.tears(corners, ptr(pos), ptr(m.allIdx), ptr(m.tearAt), ptr(m.split), ptr(m.idx));
     m.pushed = 0;
     if (near.length) for (let o = 0; o < pos.length; o += 3) {
       const x = pos[o], y = pos[o + 1], z = pos[o + 2];
       for (let k = 0; k < near.length; k++) near[k].push(pos, o, p[bindNode[o / 3 * FOLLOW] * 3], p[bindNode[o / 3 * FOLLOW] * 3 + 1]);
       m.pushed = Math.max(m.pushed, Math.abs(pos[o] - x), Math.abs(pos[o + 1] - y), Math.abs(pos[o + 2] - z));
     }
-    this.normals(m);
-  }
-
-  private tears(m: SkinMesh) {
-    const { pos, allIdx, idx, tearAt, split } = m;
-    m.hidden = 0;
-    for (let t = 0; t < allIdx.length; t += 3) {
-      const i = allIdx[t], j = allIdx[t + 1], k = allIdx[t + 2], a = i * 3, b = j * 3, c = k * 3;
-      const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
-      const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2], wx = vx - ux, wy = vy - uy, wz = vz - uz;
-      const torn = split[i] || split[j] || split[k] || ux * ux + uy * uy + uz * uz > tearAt[t] || wx * wx + wy * wy + wz * wz > tearAt[t + 1] || vx * vx + vy * vy + vz * vz > tearAt[t + 2];
-      if (torn) m.hidden++;
-      idx[t] = i; idx[t + 1] = torn ? i : j; idx[t + 2] = torn ? i : k;
-    }
-  }
-
-  private normals(m: SkinMesh) {
-    const { pos, normal, allIdx, idx, restEdge, twin } = m;
-    normal.fill(0);
-    for (let t = 0; t < idx.length; t += 3) {
-      if (idx[t] === idx[t + 1]) continue;
-      const a = twin[idx[t]] * 3, b = twin[idx[t + 1]] * 3, c = twin[idx[t + 2]] * 3;
-      const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
-      const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      normal[a] += nx; normal[a + 1] += ny; normal[a + 2] += nz;
-      normal[b] += nx; normal[b + 1] += ny; normal[b + 2] += nz;
-      normal[c] += nx; normal[c + 1] += ny; normal[c + 2] += nz;
-    }
-    for (let o = 0; o < normal.length; o += 3) {
-      const l = Math.sqrt(normal[o] ** 2 + normal[o + 1] ** 2 + normal[o + 2] ** 2) || 1;
-      normal[o] /= l; normal[o + 1] /= l; normal[o + 2] /= l;
-    }
-    for (let v = 0; v < twin.length; v++) if (twin[v] !== v) for (let a = 0; a < 3; a++) normal[v * 3 + a] = normal[twin[v] * 3 + a];
-    if (m.kind === 'glass') {
-      let stretch = 0;
-      for (let t = 0; t < allIdx.length; t++)
-        stretch += Math.abs(dist(pos, allIdx[t], allIdx[t % 3 === 2 ? t - 2 : t + 1]) - restEdge[t]) / (restEdge[t] + 0.01) / allIdx.length;
+    this.native.normals(count, corners, ptr(pos), ptr(m.idx), ptr(m.twin), ptr(this.sums), ptr(m.normal));
+    if (glass) {
+      const stretch = this.native.stretch(corners, ptr(pos), ptr(m.allIdx), ptr(m.restEdge));
       m.damage = Math.max(m.damage, stretch > SHATTER || m.hidden ? 2 : stretch > CRACK ? 1 : 0); // glass never heals
-      if (m.damage === 2) idx.fill(0);
+      if (m.damage === 2) m.idx.fill(0);
     }
   }
 }

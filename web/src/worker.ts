@@ -14,11 +14,11 @@ export interface Snapshot {
 }
 export type FromWorker = Snapshot | { type: 'error'; message: string };
 
-const TICK = 8, MAX_BUSY = 24;       // ms
+const TICK = 8, CHUNK = 8, MAX_BUSY = 24; // ms: pause between rounds, longest round (so that positions keep arriving evenly), most work put off before time is let go
 const SLOW = 0.1, SLOW_FOR = 0.18;   // speed and length (simulated s) of automatic slow motion
 const wall = () => performance.timeOrigin + performance.now();
 
-let sim: Sim | undefined, run = 0, rate = 1, autoSlow = true, last = 0, owed = 0, stepMs = 0.06, sinceImpact = -1, controls = NO_INPUT;
+let sim: Sim | undefined, run = 0, rate = 1, autoSlow = true, last = 0, owed = 0, stepMs = 0.06, sinceImpact = -1, controls = NO_INPUT, before = 1, stamp = 0;
 
 function post(at: number, currentRate: number, load: number, behind: boolean) {
   const pos = sim!.positions(), strain = sim!.strain(), stats = sim!.stats(pos);
@@ -38,7 +38,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       const next = await Sim.create(carJson as CarFile, PRESETS.find(p => p.id === data.preset)!, data.speed);
       if (mine !== run) return;
       sim = next; sim.controls(controls); owed = 0; sinceImpact = -1; last = wall();
-      post(last, rate, 0, false);
+      post(stamp = last, rate, 0, false);
     } catch (e) {
       self.postMessage({ type: 'error', message: String((e as Error).message ?? e) });
     }
@@ -52,11 +52,13 @@ setInterval(() => {
   if (rate === 0) return;
   const slowed = autoSlow && sinceImpact >= 0 && sinceImpact < SLOW_FOR;
   const current = slowed ? Math.min(rate, SLOW) : rate;
+  if (current !== before) owed = Math.min(owed, 1); // what is still owed belongs to the old speed
+  before = current;
   owed += (elapsed / 1000) * current / DT;
-  let n = Math.floor(owed);
   // Never skip steps: if this machine is too slow, the crash plays slower instead.
-  const most = Math.max(1, Math.floor(MAX_BUSY / stepMs)), behind = n > most;
-  if (behind) { n = most; owed = n; }
+  const most = Math.max(1, Math.floor(MAX_BUSY / stepMs)), behind = owed > most + 1;
+  if (behind) owed = most;
+  const n = Math.min(Math.floor(owed), Math.max(1, Math.floor(CHUNK / stepMs)));
   if (n > 0) {
     const t = performance.now();
     sim.step(n);
@@ -64,5 +66,6 @@ setInterval(() => {
     if (n >= 4) stepMs += (took / n - stepMs) * 0.1;
     owed -= n;
   }
-  post(now, current, stepMs / (DT * 1000), behind);
+  stamp = Math.max(stamp, now - owed * DT * 1000 / current); // the moment these positions belong to, not the moment they were ready
+  post(stamp, current, stepMs / (DT * 1000), behind);
 }, TICK);

@@ -12,7 +12,7 @@ import PhysicsWorker from './worker.ts?worker&inline';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const RATES = [1, 0.25, 0.1, 0.025];
 const SPINS = ['spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7'] as const; // four per car
-const DELAY = 25; // ms: draw slightly in the past so there is always a snapshot on both sides
+const DELAY = 20; // ms: draw slightly in the past so there is always a snapshot on both sides
 
 function start() {
   let scene: Scene;
@@ -23,6 +23,7 @@ function start() {
   const send = (m: ToWorker) => worker.postMessage(m);
   let preset = PRESETS[0], run = 0, rate = 1, paused = false, view: View = 'body', maxDent = 0, otherDent = 0;
   let snaps: Snapshot[] = [];
+  const ages: number[] = []; // how old the latest snapshots were on arrival. The physics has its own clock, which can drift from the page's.
   const sound = new Sound(), menu = $<HTMLDialogElement>('menu');
   const maps = [...document.querySelectorAll<SVGSVGElement>('#cars svg')].map(s => new DamageMap(s, carJson as CarFile));
   const nodes = (carJson as CarFile).nodes, roof = nodes.reduce((m, n, i) => (n.pos[2] > nodes[m].pos[2] ? i : m), 0) * 3 + 2;
@@ -32,6 +33,7 @@ function start() {
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
     if (data.type === 'error') return fail(data.message);
     if (data.run !== run) return;
+    ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
     snaps.push(data);
     if (snaps.length > 12) snaps.shift();
     maxDent = Math.max(maxDent, data.stats.dent); otherDent = Math.max(otherDent, data.stats.otherDent);
@@ -128,10 +130,20 @@ function start() {
     $('pause').textContent = paused ? 'Resume' : 'Pause';
   }
 
-  let shown = 0;
+  // Speed check: how many pictures a second, and the longest wait between two, over the last two seconds.
+  let shown = 0, count = 0, slowest = 0, since = 0, previous = 0;
+  function pace(now: number) {
+    count++; slowest = Math.max(slowest, now - previous); previous = now;
+    if (now - since < 2000) return;
+    if (now - since < 4000) $('pace').textContent = `${(count * 1000 / (now - since)).toFixed(0)} pictures a second, longest wait ${slowest.toFixed(0)} ms, physics ${((snaps.at(-1)?.load ?? 0) * 100).toFixed(0)}%, sharpness ${scene.sharpness}, ${scene.graphics}`;
+    count = slowest = 0; since = now;
+  }
+  $('noCard').hidden = !/swiftshader|llvmpipe|software|basic render/i.test(scene.graphics);
+
   function frame(now: number) {
     requestAnimationFrame(frame);
-    const at = performance.timeOrigin + performance.now() - DELAY;
+    pace(now);
+    const at = now - Math.min(...ages) - DELAY; // `now` is when the screen refreshes: even, unlike the moment this code gets to run
     const b = snaps.find(s => s.at >= at) ?? snaps.at(-1);
     if (b) {
       const a = snaps[snaps.indexOf(b) - 1];

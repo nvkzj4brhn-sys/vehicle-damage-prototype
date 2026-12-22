@@ -186,7 +186,7 @@ export class Scene {
   private lastFrame = performance.now();
 
   constructor(canvas: HTMLCanvasElement, car: CarFile, body: BodyMesh[], look: Look) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); // laptops: the faster of two graphics chips
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = true;
     this.renderer.debug.checkShaderErrors = !!import.meta.env.DEV; // asking makes the page wait for the graphics card
@@ -442,6 +442,13 @@ export class Scene {
     });
   }
 
+  get sharpness() { return `${(this.renderer.getPixelRatio() / devicePixelRatio * 100).toFixed(0)}%${this.sun.castShadow ? '' : ' without shadows'}`; }
+  /** Name of the graphics card, as far as the browser tells. */
+  get graphics(): string {
+    const gl = this.renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  }
+
   /** Trade sharpness for smoothness on slow devices: checked once a second, never raised again. */
   private adapt() {
     const now = performance.now();
@@ -451,7 +458,8 @@ export class Scene {
     this.frames = 0; this.counted = now;
     if (stalled || fps > 45 || document.hidden) return;
     const ratio = this.renderer.getPixelRatio();
-    if (ratio > 0.6) this.renderer.setPixelRatio(Math.max(0.6, ratio * 0.75));
+    // Every change is itself a short wait, so go to the fitting sharpness at once instead of in many small steps.
+    if (ratio > 0.6) this.renderer.setPixelRatio(Math.max(0.6, ratio * Math.min(0.8, Math.sqrt(fps / 60))));
     else if (this.sun.castShadow) this.sun.castShadow = false;
   }
 
