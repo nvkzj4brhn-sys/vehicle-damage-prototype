@@ -26,7 +26,9 @@ export const PRESETS: Preset[] = [
   },
   { id: 'wall', name: 'Full wall', speed: 56, heading: 0, gap: 3, camera: [-0.9, -6.8, 3.4], boxes: [{ x: 1.5, y: 0, halfX: 1.5, halfY: 3, height: 1.8, yaw: 0 }], poles: [] },
   { id: 'offset', name: 'Offset block', speed: 56, heading: 0, gap: 3, camera: [-1.4, -6.2, 3.6], boxes: [{ x: 1.5, y: -1.13, halfX: 1.5, halfY: 0.98, height: 1.5, yaw: 0 }], poles: [] },
+  { id: 'overlap', name: 'Small overlap', speed: 64, heading: 0, gap: 3, camera: [-0.6, -5.6, 3], boxes: [{ x: 1.5, y: -1.5, halfX: 1.5, halfY: 0.98, height: 1.5, yaw: 0 }], poles: [] },
   { id: 'pole', name: 'Pole', speed: 40, heading: 0, gap: 3, camera: [3.6, -4.2, 3.6], boxes: [], poles: [{ x: 0.15, y: 0, radius: 0.15 }] },
   { id: 'angled', name: 'Angled wall', speed: 56, heading: 0, gap: 3, camera: [-0.6, -6.6, 4.2], boxes: [{ x: 1.5, y: 0, halfX: 1.5, halfY: 3.5, height: 1.8, yaw: 30 * deg }], poles: [] },
-  { id: 'side', name: 'Side into pole', speed: 32, heading: 90 * deg, gap: 3, camera: [4.4, -4.4, 3], boxes: [], poles: [{ x: 0.15, y: 0.1, radius: 0.15 }] },
+  { id: 'side', name: 'Side into pole', speed: 42, heading: 90 * deg, gap: 3, camera: [4.4, -4.4, 3], boxes: [], poles: [{ x: 0.15, y: 0.1, radius: 0.15 }] },
+  { id: 'rear', name: 'Rear into wall', speed: 76, heading: 180 * deg, gap: 3, camera: [-0.9, -6.8, 3.4], boxes: [{ x: 1.5, y: 0, halfX: 1.5, halfY: 3, height: 1.8, yaw: 0 }], poles: [] },
 ];

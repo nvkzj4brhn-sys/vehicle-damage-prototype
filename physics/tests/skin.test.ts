@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PRESETS } from '../../web/src/presets.ts';
 import { Sim, type CarFile } from '../../web/src/sim.ts';
-import { Skin, type BodyMesh } from '../../web/src/skin.ts';
+import { FOLLOW, Skin, type BodyMesh } from '../../web/src/skin.ts';
 
 const read = (f: string) => JSON.parse(readFileSync(new URL(`../../cars/${f}`, import.meta.url), 'utf8'));
 const car: CarFile = read('sedan.json'), body: BodyMesh[] = read('sedan.body.json');
@@ -36,19 +36,29 @@ for (const p of PRESETS.filter(p => !p.drive)) for (const speed of [p.speed, p.s
     // so no skin point should ever need moving further than this.
     let standOff = 0;
     body.forEach(m => { for (let v = 0; v < m.pos.length; v += 3) standOff = Math.max(standOff, Math.min(...partNodes.get(m.part)!.map(i => Math.hypot(...car.nodes[i].pos.map((c, a) => c - m.pos[v + a]))))); });
-    let hidden = 0, pushed = 0, far = 0, ms = 0, frames = 0;
+    let hidden = 0, ripped = 0, pushed = 0, far = 0, ms = 0, frames = 0;
     const total = body.reduce((s, m) => s + m.idx.length / 3, 0);
     for (let time = 0; time < 3 / (speed / 3.6) + 0.35; time += 1 / 60) {
       sim.step(33);
       const nodes = sim.positions(), began = performance.now();
       skin.update(nodes, sim.strain());
       ms += performance.now() - began; frames++;
-      hidden = Math.max(hidden, skin.meshes.reduce((s, m) => s + m.hidden, 0));
+      // A hole is only right where the structure under it has broken apart.
+      let torn = 0, wrong = 0;
+      for (const m of skin.meshes) if (m.kind !== 'glass') for (let t = 0; t < m.idx.length; t += 3) if (m.idx[t] === m.idx[t + 1]) {
+        torn++;
+        let intact = true;
+        for (let c = 0; c < 3; c++) for (let f = 0; f < FOLLOW; f++) if (skin.hold[m.bindNode[m.allIdx[t + c] * FOLLOW + f]] < 1) intact = false;
+        if (intact) wrong++;
+      }
+      hidden = Math.max(hidden, wrong); ripped = Math.max(ripped, torn);
       pushed = Math.max(pushed, ...skin.meshes.map(m => m.pushed));
       if (frames % 6) continue;
       skin.meshes.forEach((m, k) => {
         const own = partNodes.get(body[k].part)!;
-        for (let v = 0; v < m.pos.length; v += 21) { // every 7th point: distance to the nearest structure node
+        for (let t = 0; t < m.idx.length; t += 21) { // every 7th triangle still drawn: distance to the nearest structure node
+          if (m.idx[t] === m.idx[t + 1]) continue;
+          const v = m.idx[t] * 3;
           let d = 9;
           for (const i of own) d = Math.min(d, Math.hypot(m.pos[v] - nodes[i * 3], m.pos[v + 1] - nodes[i * 3 + 1], m.pos[v + 2] - nodes[i * 3 + 2]));
           assert.ok(Number.isFinite(d)); far = Math.max(far, d);
@@ -63,8 +73,9 @@ for (const p of PRESETS.filter(p => !p.drive)) for (const speed of [p.speed, p.s
       if (o && m.kind !== 'glass') gap = Math.max(gap, Math.hypot(q[0] - o[0], q[1] - o[1], q[2] - o[2])); else if (m.kind !== 'glass') seams.set(key, q);
     } });
     const glass = skin.meshes.filter(m => m.damage).map(m => `${m.pane} ${m.damage === 2 ? 'gone' : 'cracked'}`);
-    t.diagnostic(`torn ${(hidden / total * 100).toFixed(2)}%, farthest ${(far * 100).toFixed(0)} cm from structure, moved ${(pushed * 100).toFixed(0)} cm by obstacles, seam ${(gap * 1000).toFixed(1)} mm, ${(ms / frames).toFixed(1)} ms per frame; ${glass.join(', ') || 'glass whole'}`);
-    assert.ok(hidden / total < 0.005, 'no holes');
+    t.diagnostic(`holes ${(hidden / total * 100).toFixed(2)}%, ripped with the structure ${(ripped / total * 100).toFixed(2)}%, farthest ${(far * 100).toFixed(0)} cm from structure, moved ${(pushed * 100).toFixed(0)} cm by obstacles, seam ${(gap * 1000).toFixed(1)} mm, ${(ms / frames).toFixed(1)} ms per frame; ${glass.join(', ') || 'glass whole'}`);
+    assert.ok(hidden / total < 0.002, 'no holes in unbroken structure');
+    assert.ok(ripped / total < (speed > p.speed ? 0.08 : 0.04), 'the body stays mostly whole');
     assert.ok(far < 0.45, 'no spikes');
     assert.ok(pushed < standOff, `moved ${pushed} m, stand-off ${standOff} m`);
     assert.ok(gap < 0.001, 'seams closed');

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Crash test lab</title>
-<meta name="claude:search" content="An interactive 3D car driving and crash simulator. Drive a red car with the keyboard or on-screen pedals around walls, poles and a ramp, or pick a crash test, set the speed and watch the body crumple and the windows crack in slow motion. Soft-body, node-and-beam physics, similar in idea to BeamNG.drive. Set in a pale concrete test hall with yellow and black barriers.">
+<meta name="claude:search" content="An interactive 3D car driving and crash simulator. Drive a red car with the keyboard or on-screen pedals around walls, poles and a ramp, or pick a crash test, set the speed and watch the body crumple and the windows crack in slow motion. The hood, trunk lid, doors, bumpers and wheels can hang loose or come off. Soft-body, node-and-beam physics, similar in idea to BeamNG.drive. Set in a pale concrete test hall with yellow and black barriers.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;700&display=swap">
 <style>
@@ -37,6 +37,7 @@ dd small{font-size:14px;font-weight:500;margin-left:2px}
 .bar{display:grid;grid-template-columns:112px 1fr 40px;gap:8px;align-items:center;font-size:15px}
 .bar i{display:block;height:12px;background:#dedad0}.bar b{display:block;height:100%;width:0;background:var(--ink)}
 .bar #bent{background:var(--red)}.bar output{text-align:right;font-variant-numeric:tabular-nums}
+#parts{margin:0;font-size:15px;min-height:2.6em;line-height:1.3}
 .keys{margin:0;font-size:14px;color:var(--soft)}
 body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.drive) #pedals,#pedals{display:none}
 #hint{position:absolute;left:16px;top:14px;margin:0;font-size:17px}
@@ -72,6 +73,7 @@ body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.d
     <div><dt>Engine speed</dt><dd><span id="rpm">0</span><small>rpm</small></dd></div>
     <div><dt>Engine power</dt><dd id="engine">100%</dd></div>
   </dl>
+  <p id="parts">All parts attached.</p>
   <section><h2>Drive or crash test</h2><div class="set" id="presets"></div></section>
   <section class="testing"><label for="speed">Impact speed <output id="speedOut"></output></label>
     <input id="speed" type="range" min="10" max="120" step="1" value="56"></section>
@@ -84,7 +86,7 @@ body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.d
     <div class="bar">Bent metal<i><b id="bent"></b></i><output id="bentOut">0%</output></div>
     <div class="bar">Heat, friction<i><b id="other"></b></i><output id="otherOut">0%</output></div></section>
   <button id="camera" type="button">Switch camera</button>
-  <p class="keys">Keys: 0 free drive, 1–5 crash tests, R repair, P pause, T playback speed, B show, C camera. Loose parts and a second car come in later versions.</p>
+  <p class="keys">Keys: 0 free drive, 1–7 crash tests, R repair, P pause, T playback speed, B show, C camera. A second car comes in a later version.</p>
 </aside>
 <script type="module" src="./src/main.ts"></script>
 </body>

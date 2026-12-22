@@ -76,9 +76,10 @@ void World::vehicleForces(double dt) {
   }
 
   // Engine, automatic gearbox and open differential.
-  double spin = 0; int driven = 0;
-  for (const Wheel& w : wheels) if (w.driven) { spin += w.spin; driven++; }
-  if (driven) spin /= driven;
+  double spin = 0; int driven = 0, turning = 0;
+  auto isOn = [&](const Wheel& w) { for (int l : w.links) if (beams[l].alive) return true; return false; };
+  for (const Wheel& w : wheels) if (w.driven) { driven++; if (isOn(w)) { spin += w.spin; turning++; } }
+  if (turning) spin /= turning;
   auto ratio = [&] { return (drive.gear > 0 ? kGears[drive.gear - 1] : -kReverse) * kFinalDrive; };
   double wheelRpm = std::fabs(spin * ratio()) * 9.5493;
   drive.shiftTimer = std::max(0.0, drive.shiftTimer - dt);
@@ -102,8 +103,7 @@ void World::vehicleForces(double dt) {
   double direction = throttle > 0 ? (drive.gear > 0 ? 1 : -1) : (spin >= 0 ? 1 : -1);
 
   for (Wheel& w : wheels) {
-    bool attached = false;
-    for (int l : w.links) attached |= beams[l].alive;
+    bool attached = isOn(w);
     double torque = w.driven && attached ? axle * direction : 0;
     if (throttle > 0) torque *= std::clamp(1 - (std::fabs(w.slip) - 0.14) / 0.12, 0.0, 1.0);  // traction control
     double brake = braking * w.brakeTorque;
@@ -127,23 +127,33 @@ void World::tireForces(Wheel& w, double driveTorque, double brakeTorque, double 
 
   // Every surface the wheel touches pushes back; the most loaded one also provides grip.
   Vec3 normal{}; double reach = w.radius, best = 0, load = 0;
+  Vec3 across = pos[w.left] - pos[w.right], turning = vel[w.left] - vel[w.right];
+  double width = length(across);
+  auto reachToward = [&](Vec3 n) { double c = dot(n, axis); return w.radius * std::sqrt(std::max(0.0, 1 - c * c)); };  // tilted wheels reach less far
   auto touch = [&](Vec3 n, double dist, bool obstacle) {
-    double flat = std::sqrt(std::max(0.0, 1 - dot(n, axis) * dot(n, axis)));  // tilted wheels reach less far
-    double depth = w.radius * flat - dist;
-    if (depth <= 0 || dist < -0.5) return;
-    double vn = dot(v, n), damp = -kTireDamping * vn, f = kTireStiffness * depth + damp;
+    double depth = reachToward(n) - dist;
+    if (depth <= 0) return;
+    double vn = dot(v, n), damp = -kTireDamping * vn, push0 = kTireStiffness * depth, f = push0 + damp;
     if (f < 0) { damp -= f; f = 0; }
-    e_.contact += 0.5 * kTireStiffness * depth * depth - kTireStiffness * depth * vn * dt;
+    // Pressing on the rim also tips the wheel flat against the surface.
+    double c = dot(n, axis), flat = std::max(reachToward(n) / w.radius, 1e-3);
+    Vec3 tip = (n - axis * c) * (push0 * w.radius * c / (flat * width));
+    push(w.left, tip); push(w.right, tip * -1);
+    e_.contact += 0.5 * kTireStiffness * depth * depth - (push0 * vn + dot(tip, turning)) * dt;
     e_.tires -= damp * vn * dt;
     push(w.right, n * (f / 2)); push(w.left, n * (f / 2));
     if (obstacle) obstacleForce_ = obstacleForce_ + n * f;
     if (f > best) { best = load = f; normal = n; reach = std::max(dist, 0.1); }
   };
   touch({0, 0, 1}, hub.z, false);
-  for (const Solid& o : solids) {
-    double far = -1e9; Vec3 n{};
-    for (const Face& f : o.faces) { double d = dot(f.n, hub) - f.d; if (d > far) { far = d; n = f.n; } }
-    if (far < w.radius) touch(n, far, !o.isRamp);
+  for (const Solid& o : solids) {  // out through the face the wheel is least deep in, so rounding a corner is smooth
+    double least = 1e9, dist = 0; Vec3 n{};
+    for (const Face& f : o.faces) {
+      double d = dot(f.n, hub) - f.d, depth = reachToward(f.n) - d;
+      if (depth < least) { least = depth; dist = d; n = f.n; }
+      if (least <= 0) break;
+    }
+    if (least > 0) touch(n, dist, !o.isRamp);
   }
   for (const Pole& o : poles) {
     Vec3 d{hub.x - o.x, hub.y - o.y, 0};

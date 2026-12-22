@@ -16,11 +16,13 @@ export interface SkinMesh {
   damage: number;
   bindNode: Uint16Array; bindWeight: Float32Array; bindOffset: Float32Array;
   allIdx: Uint32Array; restEdge: Float32Array;
+  split: Uint8Array;       // 1 where the structure under a point has come apart
   tearAt: Float32Array;    // squared edge length at which each triangle edge tears
   wrinkle: Float32Array;   // fixed crumple direction per point
 }
 
-const FOLLOW = 6;                        // nodes per skin point
+export const FOLLOW = 6;                        // nodes per skin point
+const SPLIT = 0.22;                      // beside broken structure, a point is cut off once its nodes disagree this much about its place, metres
 const TEAR = 2.2, TEAR_MIN = 0.15;       // a triangle edge this many times longer, and this much longer, is torn
 const CRACK = 0.012, SHATTER = 0.05;     // average edge stretch of a window
 const WRINKLE = 0.085, WRINKLE_FULL = 0.4;
@@ -33,6 +35,9 @@ export class Skin {
   private nearStart: Uint32Array;        // neighbours of node i are entries nearStart[i] .. nearStart[i + 1]
   private nearNode: Uint16Array;
   private nearOff: Float32Array;
+  private nearBeam: Uint16Array;
+  readonly hold: Float32Array;           // 1 = firmly part of its panel, 0 = a scrap torn off it, which the skin ignores
+  private fresh = true;
   private smooth: Float32Array;
   private smooth2: Float32Array;
   private nodeBeams: number[][];
@@ -44,18 +49,19 @@ export class Skin {
     this.rest = Float32Array.from(car.nodes.flatMap(v => v.pos));
     this.quat = new Float32Array(n * 4); this.rot = new Float32Array(n * 9); this.strain = new Float32Array(n);
     this.reset();
-    const near: { node: number; off: number[] }[][] = car.nodes.map(() => []);
+    const near: { node: number; beam: number; off: number[] }[][] = car.nodes.map(() => []);
     this.nodeBeams = car.nodes.map(() => []);
     car.beams.forEach((b, k) => {
       const i = index.get(b.a)!, j = index.get(b.b)!;
+      if (car.nodes[i].part !== car.nodes[j].part) return; // a broken hinge does not crumple the panel
       this.nodeBeams[i].push(k); this.nodeBeams[j].push(k);
-      if (car.nodes[i].part !== car.nodes[j].part) return;
       const d = [0, 1, 2].map(a => this.rest[j * 3 + a] - this.rest[i * 3 + a]);
-      near[i].push({ node: j, off: d }); near[j].push({ node: i, off: d.map(v => -v) });
+      near[i].push({ node: j, beam: k, off: d }); near[j].push({ node: i, beam: k, off: d.map(v => -v) });
     });
     this.nearStart = new Uint32Array(n + 1);
     near.forEach((l, i) => { this.nearStart[i + 1] = this.nearStart[i] + l.length; });
     this.nearNode = Uint16Array.from(near.flat().map(e => e.node)); this.nearOff = Float32Array.from(near.flat().flatMap(e => e.off));
+    this.nearBeam = Uint16Array.from(near.flat().map(e => e.beam)); this.hold = new Float32Array(n).fill(1);
     this.smooth = new Float32Array(n * 4); this.smooth2 = new Float32Array(n * 4);
     const byPart = new Map<string, number[]>();
     car.nodes.forEach((v, i) => byPart.set(v.part, [...(byPart.get(v.part) ?? []), i]));
@@ -90,12 +96,13 @@ export class Skin {
     }
     return {
       wrinkle, tearAt: restEdge.map(l => Math.max(l * TEAR, l + TEAR_MIN) ** 2), kind: m.kind, pane: m.pane, rest, pos: rest.slice(), normal: new Float32Array(count * 3), idx: allIdx.slice(),
-      hidden: 0, pushed: 0, damage: 0, bindNode, bindWeight, bindOffset, allIdx, restEdge,
+      split: new Uint8Array(count), hidden: 0, pushed: 0, damage: 0, bindNode, bindWeight, bindOffset, allIdx, restEdge,
     };
   }
 
   /** Forget earlier damage and rotations, for a new run. */
   reset() {
+    this.fresh = true;
     for (let i = 0; i < this.quat.length; i += 4) { this.quat[i] = this.quat[i + 1] = this.quat[i + 2] = 0; this.quat[i + 3] = 1; }
     for (const m of this.meshes ?? []) m.damage = 0;
   }
@@ -128,22 +135,37 @@ export class Skin {
   }
 
   update(nodes: Float32Array, beamStrain: Float32Array) {
-    this.rotations(nodes);
+    if (this.fresh) this.face(nodes);
     this.nodeBeams.forEach((list, i) => {
-      let s = 0;
-      for (const b of list) s += beamStrain[b] < 0 ? WRINKLE_FULL : Math.min(beamStrain[b], WRINKLE_FULL);
+      let s = 0, held = 0;
+      for (const b of list) { s += beamStrain[b] < 0 ? WRINKLE_FULL : Math.min(beamStrain[b], WRINKLE_FULL); if (beamStrain[b] >= 0) held++; }
+      this.hold[i] = Math.min(1, Math.max(0.001, (held / list.length - 0.45) / 0.3));
       this.strain[i] = s / list.length / WRINKLE_FULL;
     });
+    this.rotations(nodes, beamStrain);
     for (const m of this.meshes) this.deform(m, nodes);
   }
 
+  /** Start from the way the car faces: the search below cannot find a half turn by itself. */
+  private face(p: Float32Array) {
+    let s = 0, c = 0;
+    for (let i = 3; i < p.length; i += 3) {
+      const x = this.rest[i] - this.rest[0], y = this.rest[i + 1] - this.rest[1], u = p[i] - p[0], v = p[i + 1] - p[1];
+      s += x * v - y * u; c += x * u + y * v;
+    }
+    const half = Math.atan2(s, c) / 2;
+    for (let i = 0; i < this.quat.length; i += 4) { this.quat[i + 2] = Math.sin(half); this.quat[i + 3] = Math.cos(half); }
+    this.fresh = false;
+  }
+
   /** Best rotation of each node's surroundings (Mueller et al. 2016), warm-started from the last frame. */
-  private rotations(p: Float32Array) {
+  private rotations(p: Float32Array, beamStrain: Float32Array) {
     const Q = this.quat, n = Q.length / 4, start = this.nearStart, node = this.nearNode, off = this.nearOff;
     for (let i = 0; i < n; i++) {
       let a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0, a8 = 0;
       const px = p[i * 3], py = p[i * 3 + 1], pz = p[i * 3 + 2];
       for (let e = start[i]; e < start[i + 1]; e++) {
+        if (beamStrain[this.nearBeam[e]] < 0) continue;
         const j = node[e] * 3, dx = p[j] - px, dy = p[j + 1] - py, dz = p[j + 2] - pz, x = off[e * 3], y = off[e * 3 + 1], z = off[e * 3 + 2];
         a0 += dx * x; a1 += dx * y; a2 += dx * z; a3 += dy * x; a4 += dy * y; a5 += dy * z; a6 += dz * x; a7 += dz * y; a8 += dz * z;
       }
@@ -192,17 +214,20 @@ export class Skin {
   }
 
   private deform(m: SkinMesh, p: Float32Array) {
-    const near = this.solids.filter(o => Math.hypot(o.x - p[0], o.y - p[1]) < o.reach + 6); // the car is under 5 m long
-    const { pos, wrinkle, bindNode, bindWeight, bindOffset } = m, R = this.rot, strain = this.strain, glass = m.kind === 'glass', count = pos.length / 3;
+    const at = m.bindNode[0] * 3; // any node of this part: loose parts can lie far from the car
+    const near = this.solids.filter(o => Math.hypot(o.x - p[at], o.y - p[at + 1]) < o.reach + 6); // the car is under 5 m long
+    const { pos, wrinkle, bindNode, bindWeight, bindOffset } = m, R = this.rot, strain = this.strain, hold = this.hold, glass = m.kind === 'glass', count = pos.length / 3;
     for (let v = 0; v < count; v++) {
-      let x = 0, y = 0, z = 0, crushed = 0;
+      let x = 0, y = 0, z = 0, crushed = 0, sum = 0, spread = 0;
       for (let s = v * FOLLOW, e = s + FOLLOW; s < e; s++) {
-        const i = bindNode[s], w = bindWeight[s], a = bindOffset[s * 3], b = bindOffset[s * 3 + 1], c = bindOffset[s * 3 + 2], o = i * 9;
-        x += w * (p[i * 3] + R[o] * a + R[o + 1] * b + R[o + 2] * c);
-        y += w * (p[i * 3 + 1] + R[o + 3] * a + R[o + 4] * b + R[o + 5] * c);
-        z += w * (p[i * 3 + 2] + R[o + 6] * a + R[o + 7] * b + R[o + 8] * c);
-        crushed += w * strain[i];
+        const i = bindNode[s], w = bindWeight[s] * hold[i], a = bindOffset[s * 3], b = bindOffset[s * 3 + 1], c = bindOffset[s * 3 + 2], o = i * 9;
+        const px = p[i * 3] + R[o] * a + R[o + 1] * b + R[o + 2] * c, py = p[i * 3 + 1] + R[o + 3] * a + R[o + 4] * b + R[o + 5] * c;
+        const pz = p[i * 3 + 2] + R[o + 6] * a + R[o + 7] * b + R[o + 8] * c;
+        x += w * px; y += w * py; z += w * pz; spread += w * (px * px + py * py + pz * pz);
+        crushed += w * strain[i]; sum += w;
       }
+      x /= sum; y /= sum; z /= sum; crushed /= sum;
+      m.split[v] = sum < 0.999 && spread / sum - x * x - y * y - z * z > SPLIT * SPLIT ? 1 : 0;
       if (crushed > 0.02 && !glass) { // crumple detail finer than the structure can carry
         const k = Math.min(crushed, 0.6);
         x += k * wrinkle[v * 3]; y += k * wrinkle[v * 3 + 1]; z += k * wrinkle[v * 3 + 2];
@@ -223,13 +248,13 @@ export class Skin {
   }
 
   private tears(m: SkinMesh) {
-    const { pos, allIdx, idx, tearAt } = m;
+    const { pos, allIdx, idx, tearAt, split } = m;
     m.hidden = 0;
     for (let t = 0; t < allIdx.length; t += 3) {
       const i = allIdx[t], j = allIdx[t + 1], k = allIdx[t + 2], a = i * 3, b = j * 3, c = k * 3;
       const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
       const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2], wx = vx - ux, wy = vy - uy, wz = vz - uz;
-      const torn = ux * ux + uy * uy + uz * uz > tearAt[t] || wx * wx + wy * wy + wz * wz > tearAt[t + 1] || vx * vx + vy * vy + vz * vz > tearAt[t + 2];
+      const torn = split[i] || split[j] || split[k] || ux * ux + uy * uy + uz * uz > tearAt[t] || wx * wx + wy * wy + wz * wz > tearAt[t + 1] || vx * vx + vy * vy + vz * vz > tearAt[t + 2];
       if (torn) m.hidden++;
       idx[t] = i; idx[t + 1] = torn ? i : j; idx[t + 2] = torn ? i : k;
     }
@@ -256,7 +281,7 @@ export class Skin {
       let stretch = 0;
       for (let t = 0; t < allIdx.length; t++)
         stretch += Math.abs(dist(pos, allIdx[t], allIdx[t % 3 === 2 ? t - 2 : t + 1]) - restEdge[t]) / (restEdge[t] + 0.01) / allIdx.length;
-      m.damage = Math.max(m.damage, stretch > SHATTER ? 2 : stretch > CRACK ? 1 : 0); // glass never heals
+      m.damage = Math.max(m.damage, stretch > SHATTER || m.hidden ? 2 : stretch > CRACK ? 1 : 0); // glass never heals
       if (m.damage === 2) idx.fill(0);
     }
   }

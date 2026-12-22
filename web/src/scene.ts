@@ -41,6 +41,7 @@ function makeMaterials() {
   const std = (color: string, roughness: number, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, side: THREE.DoubleSide, ...more });
   return {
     paint: new THREE.MeshPhysicalMaterial({ color: '#c8160f', roughness: 0.42, metalness: 0.25, clearcoat: 0.7, clearcoatRoughness: 0.12, side: THREE.DoubleSide }),
+    metal: std('#8d9196', 0.45, { metalness: 0.7 }),
     trim: std('#17181a', 0.7), liner: std('#0c0d0e', 1), interior: std('#33302d', 0.95), plate: std('#ecece6', 0.5),
     lamp: std('#eef3f5', 0.12, { metalness: 0.3, emissive: '#ffffff', emissiveIntensity: 0.25 }),
     tail: std('#8f0d0a', 0.2, { emissive: '#ff1a10', emissiveIntensity: 0.35 }),

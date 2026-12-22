@@ -6,9 +6,12 @@ export const DT = 1 / 2000;
 
 export interface CarFile {
   name: string;
-  materials: Record<string, { k: number; damping: number; yield: number; break: number }>;
+  materials: Record<string, { k: number; damping: number; yield: number; break: number; wear?: number }>;
   nodes: { id: string; pos: number[]; mass: number; part: string; zone: string; radius: number }[];
-  beams: { a: string; b: string; material: string }[];
+  /** Beams that share a `joint` name let go together: a hinge, latch or mount. */
+  beams: { a: string; b: string; material: string; joint?: string }[];
+  /** Detachable parts, by the `part` name on their nodes. Everything else is body. */
+  parts: { id: string; label: string }[];
   struts: { a: string; b: string; k: number; damping: number; preload: number; travel: number; break: number }[];
   wheels: {
     name: string; right: string; left: string; top: string; bottom: string; torqueMounts: string[]; radius: number; width: number;
@@ -16,7 +19,6 @@ export interface CarFile {
   }[];
   frame: { front: string; back: string };
   engine: string[];
-  panels: { nodes: string[]; kind: string }[];
 }
 
 const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 'startEnergy', 'kinetic', 'stored',
@@ -30,14 +32,18 @@ export const NO_INPUT: Controls = { gas: 0, brake: 0, steer: 0, handbrake: 0 };
 export class Sim {
   readonly nodeCount: number;
   readonly beamCount: number;
+  readonly partCount: number;
   private p: any;
-  private measureDent: (pos: Float32Array) => number;
+  private measureDent: (pos: Float32Array, strain: Float32Array) => number;
 
   private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number) {
     this.p = p;
     this.nodeCount = car.nodes.length;
     this.beamCount = car.beams.length + car.struts.length; // struts follow the beams
+    this.partCount = car.parts.length;
     p._sim_create();
+    const partIndex = new Map([['body', 0], ...car.parts.map((q, i) => [q.id, i + 1] as [string, number])]);
+    const joints = new Map<string, number>();
 
     const c = Math.cos(preset.heading), s = Math.sin(preset.heading);
     const placed = car.nodes.map(n => [c * n.pos[0] - s * n.pos[1], s * n.pos[0] + c * n.pos[1], n.pos[2]]);
@@ -48,12 +54,17 @@ export class Sim {
       if (!(n.mass > 0)) throw new Error(`Car file: node "${n.id}" needs a positive mass`);
       index.set(n.id, i);
       p._sim_node(placed[i][0] + obstacleX - preset.gap, placed[i][1], placed[i][2], n.mass, n.radius);
+      const part = partIndex.get(n.part);
+      if (part === undefined) throw new Error(`Car file: node "${n.id}" belongs to unknown part "${n.part}"`);
+      p._sim_part(i, part);
     });
     for (const b of car.beams) {
       const i = index.get(b.a), j = index.get(b.b), m = car.materials[b.material];
       if (i === undefined || j === undefined) throw new Error(`Car file: beam ${b.a}-${b.b} uses an unknown node`);
       if (!m) throw new Error(`Car file: unknown material "${b.material}"`);
-      p._sim_beam(i, j, m.k, m.damping, m.yield, m.break);
+      const beam = p._sim_beam(i, j, m.k, m.damping, m.yield, m.break);
+      if (m.wear) p._sim_wear(beam, m.wear);
+      if (b.joint) { if (!joints.has(b.joint)) joints.set(b.joint, joints.size); p._sim_joint(beam, joints.get(b.joint)); }
     }
     const id = (n: string) => {
       const i = index.get(n);
@@ -89,9 +100,11 @@ export class Sim {
   positions(): Float32Array { return this.copy(this.p._sim_positions(), this.nodeCount * 3); }
   /** Permanent strain per beam; -1 means broken. */
   strain(): Float32Array { return this.copy(this.p._sim_strain(), this.beamCount); }
+  /** One state per entry of the car's `parts`: 0 fixed, 1 hanging loose, 2 off. */
+  parts(): number[] { const at = this.p._sim_parts() >> 2; return [...this.p.HEAP32.slice(at + 1, at + 1 + this.partCount)]; }
   stats(pos = this.positions()): Stats {
     const at = this.p._sim_stats() >> 3;
-    const out: any = { dent: this.measureDent(pos) };
+    const out: any = { dent: this.measureDent(pos, this.strain()) };
     STATS.forEach((k, i) => { out[k] = this.p.HEAPF64[at + i]; });
     return out;
   }
@@ -116,7 +129,7 @@ function nearestX(preset: Preset, placed: number[][]): number {
   return Number.isFinite(best) ? best : 0;
 }
 
-/** Deepest movement of any body node relative to the passenger cabin, in metres. */
+/** Deepest movement of any body node relative to the passenger cabin, in metres. Scraps torn mostly off the body don't count. */
 function dentMeter(car: CarFile) {
   const cabin = car.nodes.flatMap((n, i) => (n.zone === 'cabin' && n.pos[2] < 0.6 ? [i] : []));
   const body = car.nodes.flatMap((n, i) => (n.part === 'body' ? [i] : []));
@@ -137,9 +150,14 @@ function dentMeter(car: CarFile) {
     return body.map(i => { const d = sub([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], o); return [dot(d, x), dot(d, y), dot(d, z)]; });
   };
   const rest = locals(car.nodes.flatMap(n => n.pos));
-  return (pos: Float32Array) => {
+  const id = new Map(car.nodes.map((n, i) => [n.id, i])), own: number[][] = car.nodes.map(() => []);
+  car.beams.forEach((b, k) => { for (const n of [b.a, b.b]) own[id.get(n)!].push(k); });
+  return (pos: Float32Array, strain: Float32Array) => {
     let worst = 0;
-    locals(pos).forEach((l, i) => { worst = Math.max(worst, Math.hypot(l[0] - rest[i][0], l[1] - rest[i][1], l[2] - rest[i][2])); });
+    locals(pos).forEach((l, i) => {
+      const beams = own[body[i]];
+      if (beams.filter(k => strain[k] >= 0).length >= beams.length * 0.6) worst = Math.max(worst, Math.hypot(l[0] - rest[i][0], l[1] - rest[i][1], l[2] - rest[i][2]));
+    });
     return worst;
   };
 }

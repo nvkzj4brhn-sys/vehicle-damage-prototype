@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { PRESETS } from '../../web/src/presets.ts';
+import { NO_INPUT, Sim, type CarFile } from '../../web/src/sim.ts';
+
+const car: CarFile = JSON.parse(readFileSync(new URL('../../cars/sedan.json', import.meta.url), 'utf8'));
+const ofPart = (id: string) => car.nodes.flatMap((n, i) => (n.part === id ? [i] : []));
+const middle = (p: Float32Array, ids: number[]) => [0, 1, 2].map(k => ids.reduce((s, i) => s + p[i * 3 + k], 0) / ids.length);
+const kind = (id: string) => (id.startsWith('door') ? 'door' : id.startsWith('wheel') ? 'wheel' : id);
+
+test('each kind of part comes off in at least one preset crash and then lies clear of its place', async t => {
+  const off = new Set<string>();
+  for (const p of PRESETS.filter(p => !p.drive)) {
+    const sim = await Sim.create(car, p, p.speed);
+    for (let i = 0; i < 6; i++) sim.step(1000); // 3 s, so parts have landed
+    const state = sim.parts(), pos = sim.positions();
+    const names = (s: number) => car.parts.filter((_, i) => state[i] === s).map(q => q.id);
+    names(2).forEach(id => off.add(kind(id)));
+    t.diagnostic(`${p.id}: off ${names(2).join(' ') || '-'}; loose ${names(1).join(' ') || '-'}`);
+    assert.ok(pos.every(Number.isFinite));
+    for (let i = 0; i < pos.length; i += 3) assert.ok(pos[i + 2] > -0.05 && Math.hypot(pos[i], pos[i + 1]) < 60, 'nothing sinks into the ground or flies away');
+    const q = sim.stats();
+    assert.ok(Math.abs(q.error) < 0.01 * q.startEnergy, `energy error ${(100 * q.error / q.startEnergy).toFixed(2)}%`);
+  }
+  assert.deepEqual([...off].sort(), ['door', 'frontBumper', 'hood', 'rearBumper', 'trunk', 'wheel']);
+});
+
+test('driving hard keeps every part attached', async () => {
+  const sim = await Sim.create(car, { ...PRESETS[0], boxes: [], poles: [], ramps: [] }, 0);
+  for (const c of [{ gas: 1 }, { gas: 1, steer: 1 }, { gas: 0.5, steer: -1 }, { brake: 1 }, { handbrake: 1, steer: 1 }, { gas: 1, steer: -1 }, { brake: 1 }]) {
+    sim.controls({ ...NO_INPUT, ...c }); sim.step(4000);
+    assert.ok(sim.parts().every(s => s === 0), JSON.stringify(c));
+  }
+});
+
+test('a loose part lands on the car instead of falling through it', async t => {
+  // Cut the hood free and drop it on the roof.
+  const cut = structuredClone(car);
+  cut.beams = cut.beams.filter(b => !b.joint?.startsWith('hood'));
+  // Beam numbers used by the wheels shift by the number of beams removed before them.
+  const removed = car.beams.map((b, i) => (b.joint?.startsWith('hood') ? i : -1)).filter(i => i >= 0), shift = (i: number) => i - removed.filter(r => r < i).length;
+  for (const w of cut.wheels) { w.links = w.links.map(shift); if (w.steerRod >= 0) w.steerRod = shift(w.steerRod); }
+  for (const n of cut.nodes) if (n.part === 'hood') { n.pos[0] -= 1.86; n.pos[2] += 1; }
+  const sim = await Sim.create(cut, { ...PRESETS[0], boxes: [], poles: [], ramps: [] }, 0);
+  sim.controls({ ...NO_INPUT, handbrake: 1 });
+  sim.step(6000);
+  const pos = sim.positions(), hood = middle(pos, ofPart('hood'))[2], roof = middle(pos, car.nodes.flatMap((n, i) => (n.part === 'body' && n.pos[2] > 1.2 ? [i] : [])))[2];
+  t.diagnostic(`hood rests ${((hood - roof) * 100).toFixed(0)} cm above the roof structure`);
+  assert.ok(hood > roof + 0.05 && hood < roof + 0.5);
+});

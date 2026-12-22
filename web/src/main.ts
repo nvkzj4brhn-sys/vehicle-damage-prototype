@@ -133,8 +133,11 @@ function start() {
     $('gear').textContent = t.gear < 0 ? 'R' : String(t.gear);
     $('rpm').textContent = String(Math.round(t.rpm / 50) * 50);
     $('engine').textContent = `${Math.round(t.engine * 100)}%`;
-    const parts = { moving: t.kinetic, bent: t.plastic + t.fracture, other: t.damping + t.friction + Math.max(t.stored, 0) };
-    for (const [id, v] of Object.entries(parts)) {
+    const named = (state: number) => (carJson as CarFile).parts.filter((_, i) => s.parts[i] === state).map(p => p.label).join(', ');
+    const loose = named(1), off = named(2);
+    $('parts').textContent = [off && `Came off: ${off}.`, loose && `Hanging loose: ${loose}.`].filter(Boolean).join(' ') || 'All parts attached.';
+    const energy = { moving: t.kinetic, bent: t.plastic + t.fracture, other: t.damping + t.friction + Math.max(t.stored, 0) };
+    for (const [id, v] of Object.entries(energy)) {
       const pct = Math.min(100, Math.max(0, v / e * 100));
       $(id).style.width = `${pct}%`; $(id + 'Out').textContent = `${pct.toFixed(0)}%`;
     }

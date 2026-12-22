@@ -64,6 +64,7 @@ test('full steering at 90 km/h slides or turns, but does not roll the car', asyn
   const { s } = await toSpeed(90);
   let least = 1;
   for (const steer of [1, 1, 1, -1, -1, -1]) { drive(s, { gas: 0.3, steer }, 0.5); least = Math.min(least, upright(s.positions())); }
+  assert.ok(s.parts().every(p => p === 0), 'every part still firmly attached');
   t.diagnostic(`least upright ${least.toFixed(2)}`);
   assert.ok(least > 0.85);
 });
@@ -76,6 +77,7 @@ test('survives the ramp jump and drives on', async t => {
   assert.ok(high > 1.1); assert.ok(upright(s.positions()) > 0.9);
   assert.ok(s.stats().dent < 0.15);
   assert.ok(s.stats().forward > 5);
+  assert.ok(s.parts().every(p => p === 0), 'every part still firmly attached');
 });
 
 test('crash damage changes how the car drives', async t => {

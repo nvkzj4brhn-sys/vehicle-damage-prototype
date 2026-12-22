@@ -15,3 +15,5 @@ export function belt(x: number): number {
   const h = x1 - x0, t = Math.min(1, Math.max(0, (x - x0) / h)), t2 = t * t, t3 = t2 * t;
   return (2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * h * slope(i) + (3 * t2 - 2 * t3) * b + (t3 - t2) * h * slope(i + 1);
 }
+/** Half the width of the car at `x`: a rounded rectangle seen from above. */
+export function halfWidthAt(x: number): number { return HALF_WIDTH * Math.max(0, 1 - (Math.abs(x) / HALF_LENGTH) ** 5) ** 0.2; }

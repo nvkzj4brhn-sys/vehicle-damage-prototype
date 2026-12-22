@@ -27,6 +27,7 @@ const num = (page, id) => page.locator('#' + id).textContent().then(Number);
 async function driveTest() {
   const page = await open({ width: 1000, height: 660 });
   await settle(page, 0.3);
+  assert.equal(await page.locator('#parts').textContent(), 'All parts attached.');
   assert.ok(await num(page, 'v') < 2, 'free drive starts at rest');
   await page.keyboard.down('w');
   await page.waitForFunction(() => Number(document.getElementById('v').textContent) > 25, null, { timeout: 40000 });
@@ -63,11 +64,12 @@ const crashTest = async ([key, id, t]) => {
   await page.screenshot({ path: `${out}/${id}.png` });
   assert.ok(await num(page, 'dent') > 10, `${id}: dent shown`);
   assert.ok(await num(page, 'g') > 5, `${id}: force shown`);
+  assert.match(await page.locator('#parts').textContent(), /Came off|Hanging loose/, `${id}: damaged parts listed`);
   if (id === 'wall') { await page.keyboard.press('b'); await page.keyboard.press('b'); await page.waitForTimeout(400); await page.screenshot({ path: `${out}/beams.png` }); }
   console.log(id, 'dent', await num(page, 'dent'), 'cm, peak', await num(page, 'g'), 'g');
   await page.close();
 };
-const jobs = [driveTest, ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'pole', 0.7], ['4', 'angled', 0.6], ['5', 'side', 0.8]].map(c => () => crashTest(c))];
+const jobs = [driveTest, ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6]].map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });
 await settle(phone, 0.3);

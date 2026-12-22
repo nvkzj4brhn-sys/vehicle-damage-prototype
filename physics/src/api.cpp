@@ -5,7 +5,7 @@
 
 static std::unique_ptr<World> w;
 static std::vector<float> outPos, outStrain;
-static std::vector<int> engineNodes;
+static std::vector<int> engineNodes, outParts;
 static double stats[32];
 
 #define API extern "C" EMSCRIPTEN_KEEPALIVE
@@ -27,6 +27,9 @@ API void sim_wheel(int right, int left, int top, int bottom, int mountA, int mou
   w->addWheel(x);
 }
 API void sim_wheel_link(int wheel, int beam) { w->wheels[wheel].links.push_back(beam); }
+API void sim_part(int node, int part) { w->setPart(node, part); }
+API void sim_wear(int beam, double limit) { w->beams[beam].wear = limit; }
+API void sim_joint(int beam, int joint) { w->beams[beam].joint = joint; }
 API void sim_frame(int front, int back) { w->frameFront = front; w->frameBack = back; }
 API void sim_engine_node(int node) { engineNodes.push_back(node); w->setEngine(engineNodes); }
 API void sim_coast() { w->coasting = true; }
@@ -49,6 +52,12 @@ API float* sim_strain() {
   outStrain.resize(w->beams.size());
   for (size_t i = 0; i < w->beams.size(); i++) outStrain[i] = w->beams[i].alive ? float(w->beams[i].strain) : -1;
   return outStrain.data();
+}
+// one state per part: 0 fixed, 1 loose, 2 off
+API int* sim_parts() {
+  outParts.clear();
+  for (const Part& p : w->parts) outParts.push_back(int(p.state));
+  return outParts.data();
 }
 // order must match STATS in web/src/sim.ts
 API double* sim_stats() {
