@@ -56,7 +56,7 @@ async function driveTest() {
 const crashTest = async ([key, id, t]) => {
   const page = await open({ width: 1000, height: 660 });
   await page.waitForFunction(() => document.body.dataset.time);
-  await page.keyboard.press(key);
+  if (key) await page.keyboard.press(key); else await page.click(`[data-v=${id}]`);
   await page.waitForFunction(run => document.body.dataset.run === run, `${id}-2`); // run 1 is the automatic first crash
   await settle(page, t);
   await page.keyboard.press('p');
@@ -64,12 +64,15 @@ const crashTest = async ([key, id, t]) => {
   await page.screenshot({ path: `${out}/${id}.png` });
   assert.ok(await num(page, 'dent') > 10, `${id}: dent shown`);
   assert.ok(await num(page, 'g') > 5, `${id}: force shown`);
-  assert.match(await page.locator('#parts').textContent(), /Came off|Hanging loose/, `${id}: damaged parts listed`);
+  if (id !== 'rearend') assert.match(await page.locator('#parts').textContent(), /Came off|Hanging loose/, `${id}: damaged parts listed`); // that hit only dents
+  const two = ['headon', 'rearend', 'tbone'].includes(id);
+  assert.equal(await page.locator('#otherCar').isVisible(), two, `${id}: the other car is reported only when there is one`);
+  if (two) assert.match(await page.locator('#otherCar').textContent(), /Blue car: dent [1-9]/, `${id}: the other car is dented`);
   if (id === 'wall') { await page.keyboard.press('b'); await page.keyboard.press('b'); await page.waitForTimeout(400); await page.screenshot({ path: `${out}/beams.png` }); }
   console.log(id, 'dent', await num(page, 'dent'), 'cm, peak', await num(page, 'g'), 'g');
   await page.close();
 };
-const jobs = [driveTest, ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6]].map(c => () => crashTest(c))];
+const jobs = [driveTest, ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'headon', 0.7], ['9', 'rearend', 0.7], ['', 'tbone', 0.7]].map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });
 await settle(phone, 0.3);

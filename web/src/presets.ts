@@ -9,13 +9,15 @@ export interface Preset {
   gap: number;                              // metres between car and obstacle at the start
   camera: [number, number, number];         // viewpoint in physics axes, facing the impact
   boxes: BoxDef[]; poles: PoleDef[]; ramps?: RampDef[];
+  /** A second car. In a crash test it stands just past the gap (x is ignored) and, if `moving`, comes the other way at the same speed. */
+  other?: { x: number; y: number; heading: number; moving?: boolean };
   drive?: boolean;                          // the player drives; otherwise the car coasts into the obstacle
 }
 
 const deg = Math.PI / 180;
 export const PRESETS: Preset[] = [
   {
-    id: 'drive', name: 'Free drive', drive: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6],
+    id: 'drive', name: 'Free drive', drive: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], other: { x: 20, y: -6.5, heading: 100 * deg },
     boxes: [
       { x: 71, y: 0, halfX: 1, halfY: 6, height: 1.8, yaw: 0 },
       { x: 42, y: 13, halfX: 1.5, halfY: 1, height: 1.5, yaw: 0.3 },
@@ -31,4 +33,7 @@ export const PRESETS: Preset[] = [
   { id: 'angled', name: 'Angled wall', speed: 56, heading: 0, gap: 3, camera: [-0.6, -6.6, 4.2], boxes: [{ x: 1.5, y: 0, halfX: 1.5, halfY: 3.5, height: 1.8, yaw: 30 * deg }], poles: [] },
   { id: 'side', name: 'Side into pole', speed: 42, heading: 90 * deg, gap: 3, camera: [4.4, -4.4, 3], boxes: [], poles: [{ x: 0.15, y: 0.1, radius: 0.15 }] },
   { id: 'rear', name: 'Rear into wall', speed: 76, heading: 180 * deg, gap: 3, camera: [-0.9, -6.8, 3.4], boxes: [{ x: 1.5, y: 0, halfX: 1.5, halfY: 3, height: 1.8, yaw: 0 }], poles: [] },
+  { id: 'headon', name: 'Head-on, both moving', speed: 50, heading: 0, gap: 6, camera: [-0.2, -8, 4.2], boxes: [], poles: [], other: { x: 0, y: 0.45, heading: 180 * deg, moving: true } },
+  { id: 'rearend', name: 'Into parked car, rear', speed: 50, heading: 0, gap: 3, camera: [0, -8, 3.8], boxes: [], poles: [], other: { x: 0, y: 0.3, heading: 0 } },
+  { id: 'tbone', name: 'Into parked car, side', speed: 50, heading: 0, gap: 3, camera: [-3.4, -6.6, 4.2], boxes: [], poles: [], other: { x: 0, y: 0, heading: 90 * deg } },
 ];

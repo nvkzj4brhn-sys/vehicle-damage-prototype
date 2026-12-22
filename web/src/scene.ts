@@ -36,11 +36,20 @@ function makeWheel(radius: number, width: number) {
   return g;
 }
 
+/** Everything drawn for one car. */
+interface CarView {
+  skin: Skin; body: THREE.Group; meshes: THREE.Mesh[]; paint: THREE.Material;
+  wheels: { group: THREE.Group; right: number; left: number; top: number; bottom: number }[];
+  beamGeo: THREE.BufferGeometry; beamLines: THREE.LineSegments;
+  still: boolean; // drawn since it fell asleep, so there is nothing to redo
+}
+
 /** Body materials by kind. */
 function makeMaterials() {
   const std = (color: string, roughness: number, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, side: THREE.DoubleSide, ...more });
+  const paint = (color: string) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, metalness: 0.25, clearcoat: 0.7, clearcoatRoughness: 0.12, side: THREE.DoubleSide });
   return {
-    paint: new THREE.MeshPhysicalMaterial({ color: '#c8160f', roughness: 0.42, metalness: 0.25, clearcoat: 0.7, clearcoatRoughness: 0.12, side: THREE.DoubleSide }),
+    paint: paint('#c8160f'), paint2: paint('#1f5fa8'), // the player's car is red, the other one blue
     metal: std('#8d9196', 0.45, { metalness: 0.7 }),
     trim: std('#17181a', 0.7), liner: std('#0c0d0e', 1), interior: std('#33302d', 0.95), plate: std('#ecece6', 0.5),
     lamp: std('#eef3f5', 0.12, { metalness: 0.3, emissive: '#ffffff', emissiveIntensity: 0.25 }),
@@ -75,19 +84,16 @@ export class Scene {
   private obstacles = new THREE.Group();
   private labMarks = new THREE.Group();
   private driveMarks = new THREE.Group();
-  private skin: Skin;
-  private bodyGroup = new THREE.Group();
-  private bodyMeshes: THREE.Mesh[];
+  private cars: CarView[] = [];
+  private count = 1;          // cars in this preset
+  private view: View = 'body';
   private materials = makeMaterials();
   private frames = 0;
   private counted = performance.now();
   private last?: Float32Array;
-  private beamGeo = new THREE.BufferGeometry();
-  private beamLines: THREE.LineSegments;
   private beams: [number, number][];
   private stripes = chevrons();
   private eye: Preset['camera'] = [-1, -7, 3];
-  private wheels: { group: THREE.Group; right: number; left: number; top: number; bottom: number }[];
   private sun: THREE.DirectionalLight;
   private frame: [number, number];
   private driving = false;
@@ -141,33 +147,8 @@ export class Scene {
 
     const index = new Map(car.nodes.map((n, i) => [n.id, i]));
     this.frame = [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3];
-    this.wheels = car.wheels.map(w => {
-      const group = makeWheel(w.radius, w.width);
-      this.world.add(group);
-      return { group, right: index.get(w.right)! * 3, left: index.get(w.left)! * 3, top: index.get(w.top)! * 3, bottom: index.get(w.bottom)! * 3 };
-    });
     this.beams = [...car.beams, ...car.struts].map(b => [index.get(b.a)!, index.get(b.b)!]);
-    this.skin = new Skin(car, body);
-    this.bodyMeshes = this.skin.meshes.map(m => {
-      const geo = new THREE.BufferGeometry(), dyn = (a: Float32Array | Uint32Array, n: number) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
-      geo.setAttribute('position', dyn(m.pos, 3)); geo.setAttribute('normal', dyn(m.normal, 3)); geo.setIndex(dyn(m.idx, 1));
-      if (m.kind === 'glass') { // crack picture mapped flat across the window
-        const along = /Window|windscreen/.test(m.pane) ? 1 : 0, uv = new Float32Array(m.pos.length / 3 * 2);
-        for (let v = 0; v < uv.length / 2; v++) { uv[v * 2] = m.rest[v * 3 + along] + 0.5; uv[v * 2 + 1] = m.rest[v * 3 + 2] * 1.4; }
-        geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      }
-      const mesh = new THREE.Mesh(geo, this.materials[m.kind] ?? this.materials.paint);
-      mesh.castShadow = m.kind !== 'interior'; mesh.receiveShadow = m.kind !== 'glass'; mesh.frustumCulled = false;
-      if (m.kind === 'glass') mesh.renderOrder = 1;
-      this.bodyGroup.add(mesh);
-      return mesh;
-    });
-    const buf = (n: number) => new THREE.BufferAttribute(new Float32Array(n), 3).setUsage(THREE.DynamicDrawUsage);
-    this.beamGeo.setAttribute('position', buf(this.beams.length * 6));
-    this.beamGeo.setAttribute('color', buf(this.beams.length * 6));
-    this.beamLines = new THREE.LineSegments(this.beamGeo, new THREE.LineBasicMaterial({ vertexColors: true }));
-    this.beamLines.frustumCulled = false;
-    this.world.add(this.bodyGroup, this.beamLines);
+    for (const paint of ['paint', 'paint2']) this.cars.push(this.makeCar(car, body, index, this.materials[paint]));
 
     this.controls = new OrbitControls(this.camera, canvas);
     Object.assign(this.controls, { enableDamping: true, maxPolarAngle: 1.52, minDistance: 2.5, maxDistance: 25 });
@@ -176,9 +157,44 @@ export class Scene {
     this.setView('body');
   }
 
+  private makeCar(car: CarFile, body: BodyMesh[], index: Map<string, number>, paint: THREE.Material): CarView {
+    const wheels = car.wheels.map(w => {
+      const group = makeWheel(w.radius, w.width);
+      this.world.add(group);
+      return { group, right: index.get(w.right)! * 3, left: index.get(w.left)! * 3, top: index.get(w.top)! * 3, bottom: index.get(w.bottom)! * 3 };
+    });
+    const skin = new Skin(car, body), group = new THREE.Group();
+    const meshes = skin.meshes.map(m => {
+      const geo = new THREE.BufferGeometry(), dyn = (a: Float32Array | Uint32Array, n: number) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('position', dyn(m.pos, 3)); geo.setAttribute('normal', dyn(m.normal, 3)); geo.setIndex(dyn(m.idx, 1));
+      if (m.kind === 'glass') { // crack picture mapped flat across the window
+        const along = /Window|windscreen/.test(m.pane) ? 1 : 0, uv = new Float32Array(m.pos.length / 3 * 2);
+        for (let v = 0; v < uv.length / 2; v++) { uv[v * 2] = m.rest[v * 3 + along] + 0.5; uv[v * 2 + 1] = m.rest[v * 3 + 2] * 1.4; }
+        geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      }
+      const mesh = new THREE.Mesh(geo, m.kind === 'paint' ? paint : this.materials[m.kind] ?? paint);
+      mesh.castShadow = m.kind !== 'interior'; mesh.receiveShadow = m.kind !== 'glass'; mesh.frustumCulled = false;
+      if (m.kind === 'glass') mesh.renderOrder = 1;
+      group.add(mesh);
+      return mesh;
+    });
+    const beamGeo = new THREE.BufferGeometry(), buf = (n: number) => new THREE.BufferAttribute(new Float32Array(n), 3).setUsage(THREE.DynamicDrawUsage);
+    beamGeo.setAttribute('position', buf(this.beams.length * 6));
+    beamGeo.setAttribute('color', buf(this.beams.length * 6));
+    const beamLines = new THREE.LineSegments(beamGeo, new THREE.LineBasicMaterial({ vertexColors: true }));
+    beamLines.frustumCulled = false;
+    this.world.add(group, beamLines);
+    return { skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false };
+  }
+
   setView(v: View) {
-    this.bodyGroup.visible = v !== 'beams';
-    this.beamLines.visible = v !== 'body';
+    this.view = v;
+    this.cars.forEach((c, i) => {
+      c.body.visible = v !== 'beams' && i < this.count;
+      c.beamLines.visible = v !== 'body' && i < this.count;
+      for (const w of c.wheels) w.group.visible = i < this.count;
+      c.still = false;
+    });
     for (const [kind, m] of Object.entries(this.materials)) {
       const glass = kind === 'glass' || kind === 'cracked';
       m.transparent = v === 'both' || glass;
@@ -216,7 +232,9 @@ export class Scene {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(o.radius, o.radius, 3, 40), new THREE.MeshStandardMaterial({ map, roughness: 0.7 }));
       add(m, o.x, o.y, 1.5); m.rotation.set(Math.PI / 2, 0, 0);
     }
-    this.skin.setObstacles(p);
+    for (const c of this.cars) c.skin.setObstacles(p);
+    this.count = p.other ? 2 : 1;
+    this.setView(this.view);
     this.eye = p.camera;
     this.driving = !!p.drive;
     this.labMarks.visible = !p.drive; this.driveMarks.visible = !!p.drive;
@@ -227,8 +245,12 @@ export class Scene {
     this.chase = this.driving; this.hood = this.follow = false;
     if (this.driving) { this.snap = true; return; }
     const far = this.camera.aspect < 1.2 ? 1.35 : 1, [x, y, z] = this.eye;
-    this.controls.target.set(-1.3, 0.5, 0);
+    if (this.count > 1) { // seen from the point between the cars, which the camera then follows
+      this.snap = !this.last;
+      this.controls.target.set(this.snap ? 0 : this.carAt.x, 0.5, this.snap ? 0 : this.carAt.z);
+    } else this.controls.target.set(-1.3, 0.5, 0);
     this.camera.position.set(x * far, z * far, -y * far); // physics z-up to three y-up
+    if (this.count > 1) { this.camera.position.x += this.controls.target.x; this.camera.position.z += this.controls.target.z; }
     this.controls.update();
   }
 
@@ -245,35 +267,58 @@ export class Scene {
 
   /** A fresh car: forget cracks and dents. */
   repair() {
-    this.skin.reset(); this.last = undefined;
-    this.skin.meshes.forEach((m, i) => { if (m.kind === 'glass') this.bodyMeshes[i].material = this.materials.glass; });
+    this.last = undefined;
+    for (const c of this.cars) {
+      c.skin.reset(); c.still = false;
+      c.skin.meshes.forEach((m, i) => { if (m.kind === 'glass') c.meshes[i].material = this.materials.glass; });
+    }
   }
 
-  /** `pos` holds xyz per node; `strain` one value per beam, -1 when broken; `spin` one angle per wheel. */
-  update(pos: Float32Array, strain: Float32Array, spin: number[]) {
+  /** Per car, the player's first: `pos` holds xyz per node; `strain` one value per beam, -1 when broken; `spin` one angle per wheel. */
+  update(pos: Float32Array, strain: Float32Array, spin: number[], otherAsleep: boolean) {
     if (pos === this.last) return; // paused
     this.last = pos;
-    this.placeWheels(pos, spin);
     const [f, b] = this.frame, before = this.carAt.clone();
     this.carAt.set((pos[f] + pos[b]) / 2, 0.6 + Math.max(0, (pos[f + 2] + pos[b + 2]) / 2 - 0.2), -(pos[f + 1] + pos[b + 1]) / 2);
     this.carDir.set(pos[f] - pos[b], 0, -(pos[f + 1] - pos[b + 1])).normalize();
     this.sun.target.position.set(this.driving ? this.carAt.x : -1, 0, this.driving ? this.carAt.z : 0);
     this.sun.position.copy(this.sun.target.position).add(SUN);
+    if (this.count > 1 && !this.driving) { // keep both cars of a crash test in view
+      const o = pos.length / 2;
+      this.carAt.x = (this.carAt.x + (pos[o + f] + pos[o + b]) / 2) / 2; this.carAt.z = (this.carAt.z - (pos[o + f + 1] + pos[o + b + 1]) / 2) / 2;
+      this.follow = true;
+      if (this.snap) { // first picture of a test: aim between the cars
+        this.snap = false; before.copy(this.carAt);
+        const aim = new THREE.Vector3(this.carAt.x, 0.5, this.carAt.z).sub(this.controls.target);
+        this.camera.position.add(aim); this.controls.target.add(aim);
+      }
+    }
     if (this.follow) {
       const moved = this.carAt.clone().sub(before);
       this.camera.position.add(moved); this.controls.target.add(moved);
     }
-    if (this.bodyGroup.visible) {
-      this.skin.update(pos, strain);
-      this.skin.meshes.forEach((m, i) => {
-        const mesh = this.bodyMeshes[i], g = mesh.geometry;
+    const nodes = pos.length / this.count, beams = strain.length / this.count;
+    this.cars.slice(0, this.count).forEach((c, k) => {
+      const asleep = k > 0 && otherAsleep;
+      if (asleep && c.still) return;
+      c.still = asleep;
+      this.draw(c, pos.subarray(k * nodes, (k + 1) * nodes), strain.subarray(k * beams, (k + 1) * beams), spin.slice(k * 4, k * 4 + 4));
+    });
+  }
+
+  private draw(c: CarView, pos: Float32Array, strain: Float32Array, spin: number[]) {
+    this.placeWheels(c, pos, spin);
+    if (c.body.visible) {
+      c.skin.update(pos, strain);
+      c.skin.meshes.forEach((m, i) => {
+        const mesh = c.meshes[i], g = mesh.geometry;
         g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true;
         if (m.hidden || m.damage === 2) g.index!.needsUpdate = true;
         if (m.damage === 1) mesh.material = this.materials.cracked;
       });
     }
-    if (!this.beamLines.visible) return;
-    const bp = this.beamGeo.attributes.position.array as Float32Array, bc = this.beamGeo.attributes.color.array as Float32Array;
+    if (!c.beamLines.visible) return;
+    const bp = c.beamGeo.attributes.position.array as Float32Array, bc = c.beamGeo.attributes.color.array as Float32Array;
     const col = new THREE.Color();
     this.beams.forEach(([a, b], i) => {
       const end = strain[i] < 0 ? a : b, o = i * 6; // broken beams vanish
@@ -282,12 +327,12 @@ export class Scene {
       col.copy(RAMP[j]).lerp(RAMP[j + 1], s - j);
       bc[o] = bc[o + 3] = col.r; bc[o + 1] = bc[o + 4] = col.g; bc[o + 2] = bc[o + 5] = col.b;
     });
-    this.beamGeo.attributes.position.needsUpdate = this.beamGeo.attributes.color.needsUpdate = true;
+    c.beamGeo.attributes.position.needsUpdate = c.beamGeo.attributes.color.needsUpdate = true;
   }
 
-  private placeWheels(pos: Float32Array, spin: number[]) {
+  private placeWheels(c: CarView, pos: Float32Array, spin: number[]) {
     const p = (i: number) => new THREE.Vector3(pos[i], pos[i + 1], pos[i + 2]);
-    this.wheels.forEach((w, i) => {
+    c.wheels.forEach((w, i) => {
       const r = p(w.right), l = p(w.left), axis = l.clone().sub(r).normalize();
       const up = p(w.top).sub(p(w.bottom)), front = up.clone().cross(axis).negate().normalize();
       up.copy(axis).cross(front).negate();

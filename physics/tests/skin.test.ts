@@ -26,8 +26,8 @@ test('outer surfaces face outward', () => {
   assert.equal(wrong, 0);
 });
 
-for (const p of PRESETS.filter(p => !p.drive)) for (const speed of [p.speed, p.speed * 1.5])
-  test(`${p.name} at ${speed} km/h: skin follows with no spikes or holes`, async t => {
+for (const p of PRESETS.filter(p => !p.drive)) for (const speed of [p.speed, p.speed * 1.5]) for (const c of p.other ? [0, 1] : [0])
+  test(`${p.name}${p.other ? `, ${c ? 'blue' : 'red'} car` : ''} at ${speed} km/h: skin follows with no spikes or holes`, async t => {
     const sim = await Sim.create(car, p, speed), skin = new Skin(car, body);
     skin.setObstacles(p);
     const partNodes = new Map<string, number[]>();
@@ -40,15 +40,16 @@ for (const p of PRESETS.filter(p => !p.drive)) for (const speed of [p.speed, p.s
     const total = body.reduce((s, m) => s + m.idx.length / 3, 0);
     for (let time = 0; time < 3 / (speed / 3.6) + 0.35; time += 1 / 60) {
       sim.step(33);
-      const nodes = sim.positions(), began = performance.now();
-      skin.update(nodes, sim.strain());
+      const nodes = sim.positions().subarray(c * sim.nodeCount * 3, (c + 1) * sim.nodeCount * 3), strain = sim.strain().subarray(c * sim.beamCount, (c + 1) * sim.beamCount);
+      const began = performance.now();
+      skin.update(nodes, strain);
       ms += performance.now() - began; frames++;
       // A hole is only right where the structure under it has broken apart.
       let torn = 0, wrong = 0;
       for (const m of skin.meshes) if (m.kind !== 'glass') for (let t = 0; t < m.idx.length; t += 3) if (m.idx[t] === m.idx[t + 1]) {
         torn++;
         let intact = true;
-        for (let c = 0; c < 3; c++) for (let f = 0; f < FOLLOW; f++) if (skin.hold[m.bindNode[m.allIdx[t + c] * FOLLOW + f]] < 1) intact = false;
+        for (let k = 0; k < 3; k++) for (let f = 0; f < FOLLOW; f++) if (skin.hold[m.bindNode[m.allIdx[t + k] * FOLLOW + f]] < 1) intact = false;
         if (intact) wrong++;
       }
       hidden = Math.max(hidden, wrong); ripped = Math.max(ripped, torn);

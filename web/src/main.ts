@@ -8,6 +8,7 @@ import PhysicsWorker from './worker.ts?worker&inline';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const RATES = [1, 0.25, 0.1, 0.025];
+const SPINS = ['spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7'] as const; // four per car
 const DELAY = 25; // ms: draw slightly in the past so there is always a snapshot on both sides
 
 function start() {
@@ -17,7 +18,7 @@ function start() {
 
   const worker = new PhysicsWorker();
   const send = (m: ToWorker) => worker.postMessage(m);
-  let preset = PRESETS[0], run = 0, rate = 1, paused = false, view: View = 'body', maxDent = 0;
+  let preset = PRESETS[0], run = 0, rate = 1, paused = false, view: View = 'body', maxDent = 0, otherDent = 0;
   let snaps: Snapshot[] = [];
 
   worker.onerror = () => fail('The physics could not start in this browser.');
@@ -26,14 +27,14 @@ function start() {
     if (data.run !== run) return;
     snaps.push(data);
     if (snaps.length > 12) snaps.shift();
-    maxDent = Math.max(maxDent, data.stats.dent);
+    maxDent = Math.max(maxDent, data.stats.dent); otherDent = Math.max(otherDent, data.stats.otherDent);
   };
 
   const speed = $<HTMLInputElement>('speed');
   const auto = $<HTMLInputElement>('auto');
   const crash = () => {
     scene.repair();
-    snaps = []; maxDent = 0; paused = false; run++;
+    snaps = []; maxDent = otherDent = 0; paused = false; run++;
     send({ type: 'rate', rate });
     send({ type: 'start', preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run });
     sync();
@@ -118,7 +119,7 @@ function start() {
         pos = a.pos.map((v, i) => v + (b.pos[i] - v) * u);
       }
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
-      scene.update(pos, b.strain, [t.spin0, t.spin1, t.spin2, t.spin3].map((v, i) => blendAngle([was.spin0, was.spin1, was.spin2, was.spin3][i], v, u)));
+      scene.update(pos, b.strain, SPINS.map(k => blendAngle(was[k], t[k], u)), b.asleep);
       if (now - shown > 90) { shown = now; readout(b); }
     }
     scene.render();
@@ -133,9 +134,14 @@ function start() {
     $('gear').textContent = t.gear < 0 ? 'R' : String(t.gear);
     $('rpm').textContent = String(Math.round(t.rpm / 50) * 50);
     $('engine').textContent = `${Math.round(t.engine * 100)}%`;
-    const named = (state: number) => (carJson as CarFile).parts.filter((_, i) => s.parts[i] === state).map(p => p.label).join(', ');
-    const loose = named(1), off = named(2);
-    $('parts').textContent = [off && `Came off: ${off}.`, loose && `Hanging loose: ${loose}.`].filter(Boolean).join(' ') || 'All parts attached.';
+    const partsLine = (car: number) => {
+      const named = (state: number) => (carJson as CarFile).parts.filter((_, i) => s.parts[car][i] === state).map(p => p.label).join(', ');
+      const loose = named(1), off = named(2);
+      return [off && `Came off: ${off}.`, loose && `Hanging loose: ${loose}.`].filter(Boolean).join(' ') || 'All parts attached.';
+    };
+    $('parts').textContent = partsLine(0);
+    $('otherCar').hidden = s.parts.length < 2;
+    if (s.parts.length > 1) $('otherCar').textContent = `Blue car: dent ${(otherDent * 100).toFixed(0)} cm. ${partsLine(1)}`;
     const energy = { moving: t.kinetic, bent: t.plastic + t.fracture, other: t.damping + t.friction + Math.max(t.stored, 0) };
     for (const [id, v] of Object.entries(energy)) {
       const pct = Math.min(100, Math.max(0, v / e * 100));

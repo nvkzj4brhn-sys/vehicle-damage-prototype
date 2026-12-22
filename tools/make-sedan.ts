@@ -22,13 +22,14 @@ type Zone = 'front' | 'cabin' | 'rear' | 'panel' | 'suspension';
 const materials: Record<string, { k: number; damping: number; yield: number; break: number; wear?: number }> = {
   front: { k: 8e5, damping: 60, yield: 6000, break: 0.35 },
   cabin: { k: 1.4e6, damping: 60, yield: 60000, break: 0.35 },
+  side: { k: 8e5, damping: 60, yield: 7000, break: 0.35 },
   rear: { k: 8e5, damping: 60, yield: 7000, break: 0.35 },
   panel: { k: 1.5e5, damping: 25, yield: 2200, break: 0.6 },
   bumper: { k: 1.5e5, damping: 25, yield: 2500, break: 0.6 },
   subframe: { k: 8e5, damping: 60, yield: 16000, break: 0.35 }, // carries the suspension
-  arm: { k: 1.5e6, damping: 150, yield: 30000, break: 0.1, wear: 0.1 },
+  arm: { k: 1.5e6, damping: 2000, yield: 30000, break: 0.1, wear: 0.1 },
   upright: { k: 1.5e6, damping: 150, yield: 120000, break: 0.5 },
-  steering: { k: 1.5e6, damping: 150, yield: 30000, break: 0.2 },
+  steering: { k: 1.5e6, damping: 2000, yield: 30000, break: 0.2 },
   lidHinge: { k: 2e5, damping: 30, yield: 1500, break: 0.08, wear: 0.08 }, // hood and trunk
   hinge: { k: 2e5, damping: 30, yield: 2200, break: 0.1, wear: 0.12 },
   latch: { k: 2e5, damping: 30, yield: 2600, break: 0.18 },
@@ -52,7 +53,7 @@ for (const x of XS) for (const y of YS) for (const z of ZS) {
   if (z > 0.85 && !(x > -1.6 && x < 0.7)) continue;
   if (Math.abs(Math.abs(x) - 1.35) < 0.01 && Math.abs(y) > 0.7 && z < 0.75) continue; // wheel wells
   const engine = x > 0.8 && x < 1.5 && Math.abs(y) < 0.45 && z < 0.75;
-  add(x, y, z, 'body', x > 0.751 ? 'front' : x < -1.3 ? 'rear' : 'cabin', engine ? 5 : 1);
+  add(x, y, z, 'body', x > 0.751 ? 'front' : x < -1.3 ? 'rear' : 'cabin', engine ? 5 : z < 0.3 ? 1.7 : z > 0.85 ? 0.6 : 1); // heavy floor, light roof
   if (engine) engineIds.push('n' + (nodes.length - 1));
 }
 const PANEL_KG = { hood: 18, trunk: 14, door: 26, bumper: 9 };
@@ -67,7 +68,9 @@ for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++
   if (Math.max(...step) > 1 || step[0] + step[1] + step[2] > 2) continue;
   const zones = [a.zone, b.zone];
   const nearAxle = [a, b].every(n => Math.abs(Math.abs(n.pos[0]) - 1.35) < 0.31 && Math.abs(n.pos[1]) < 0.5);
-  const material = nearAxle ? 'subframe' : (['front', 'rear', 'cabin'] as const).find(z => zones.includes(z))!;
+  const zone = (['front', 'rear', 'cabin'] as const).find(z => zones.includes(z))!;
+  // The cabin's outer side gives way behind the doors. The sill below and the core stay strong.
+  const material = nearAxle ? 'subframe' : zone === 'cabin' && [a, b].some(n => Math.abs(n.pos[1]) > 0.6) && [a, b].every(n => n.pos[2] < 0.86) && [a, b].some(n => n.pos[2] > 0.3) ? 'side' : zone;
   beams.push({ a: a.id, b: b.id, material });
 }
 
@@ -144,7 +147,7 @@ for (const [name, ex, sy] of [['FL', 1, 1], ['FR', 1, -1], ['RL', -1, 1], ['RR',
     nodes.push({ id: 'n' + nodes.length, pos: [r3(px), r3(sy * y), z], mass: HUB_MASS, part: 'wheel' + name, zone: 'suspension', radius: 0.02 });
     return 'n' + (nodes.length - 1);
   };
-  const inner = hub(x, 0.6, WHEEL_R), outer = hub(x, 0.8, WHEEL_R), top = hub(x, 0.58, 0.48), bottom = hub(x, 0.58, 0.18), steerArm = hub(x - 0.15, 0.58, WHEEL_R);
+  const inner = hub(x, 0.6, WHEEL_R), outer = hub(x, 0.8, WHEEL_R), top = hub(x, 0.58, 0.48), bottom = hub(x, 0.58, 0.18), steerArm = hub(x - 0.15, 0.58, 0.2); // level with the lower arm, so a diving nose does not steer the wheels
   for (let i = first; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) beams.push({ a: nodes[i].id, b: nodes[j].id, material: 'upright' });
   const body = (px: number, y: number, z: number) => 'n' + find(px, sy * y, z)!;
   const links: number[] = [];
@@ -154,6 +157,8 @@ for (const [name, ex, sy] of [['FL', 1, 1], ['FR', 1, -1], ['RL', -1, 1], ['RR',
   link(steerArm, body(x - 0.3, 0.16, 0.2), 'steering rod');
   const load = sprung * G * (0.5 + ex * cgX / (2 * AXLE)) / 2;
   struts.push({ a: top, b: body(x, 0.48, 0.8), k: SPRING, damping: 2400, preload: Math.round(load * 1.04), travel: 0.09, break: 0.6 });
+  // Steering stop: slack until the wheel turns about 40 degrees. Without it a hard knock can flip a wheel through to a mirrored position.
+  struts.push({ a: steerArm, b: body(x, 0.16, 0.2), k: 1000, damping: 0, preload: 0, travel: 0.1, break: 0.6 });
   wheels.push({
     name, right: sy > 0 ? inner : outer, left: sy > 0 ? outer : inner, top, bottom,
     torqueMounts: [body(x - 0.3, 0.16, 0.2), body(x + 0.3, 0.16, 0.2)],

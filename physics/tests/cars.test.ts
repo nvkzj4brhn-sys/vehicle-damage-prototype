@@ -1,0 +1,97 @@
+// Two cars: contact, momentum, speed of the calculation, and the parked car in free drive.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { PRESETS } from '../../web/src/presets.ts';
+import { DT, NO_INPUT, Sim, type CarFile } from '../../web/src/sim.ts';
+
+const car: CarFile = JSON.parse(readFileSync(new URL('../../cars/sedan.json', import.meta.url), 'utf8'));
+const index = new Map(car.nodes.map((n, i) => [n.id, i]));
+const tests = PRESETS.filter(p => !p.drive);
+const crashes = PRESETS.filter(p => p.other && !p.drive);
+
+/** Largest angle between a wheel still attached and the way its car points, and how upright the car stands (1 = level). */
+function posture(sim: Sim, c: number) {
+  const pos = sim.positions(), o = c * sim.nodeCount * 3, state = sim.parts(c);
+  const at = (id: string) => { const i = o + index.get(id)! * 3; return [pos[i], pos[i + 1], pos[i + 2]]; };
+  const f = at(car.frame.front), b = at(car.frame.back), way = Math.atan2(f[1] - b[1], f[0] - b[0]);
+  let turned = 0;
+  for (const w of car.wheels) {
+    if (state[car.parts.findIndex(p => p.id === 'wheel' + w.name)]) continue;
+    const l = at(w.left), r = at(w.right), a = Math.atan2(r[0] - l[0], l[1] - r[1]) - way;
+    turned = Math.max(turned, Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) * 180 / Math.PI);
+  }
+  const height = (pick: (z: number) => boolean) => { const l = car.nodes.flatMap((n, i) => (n.zone === 'cabin' && n.part === 'body' && pick(n.pos[2]) ? [i] : [])); return l.reduce((s, i) => s + pos[o + i * 3 + 2], 0) / l.length; };
+  return { turned, upright: (height(z => z > 1) - height(z => z < 0.3)) / 1.13 };
+}
+
+// On ice nothing outside the two cars can push them sideways, so their total momentum may not change at all.
+for (const p of crashes) for (const speed of [p.speed, p.speed * 1.5]) test(`${p.name} at ${speed} km/h on ice: momentum is conserved within 1%`, async t => {
+  const sim = await Sim.create(car, p, speed, DT, true), before = sim.stats(), scale = 1400 * speed / 3.6;
+  let drift = 0, error = 0;
+  for (let i = 0; i < 40; i++) {
+    sim.step(100);
+    const s = sim.stats();
+    drift = Math.max(drift, Math.hypot(s.px - before.px, s.py - before.py) / scale);
+    error = Math.max(error, Math.abs(s.error) / s.startEnergy);
+  }
+  t.diagnostic(`momentum change ${(drift * 100).toExponential(1)}%, energy error ${(error * 100).toFixed(2)}%`);
+  assert.ok(sim.positions().every(Number.isFinite));
+  assert.ok(drift < 0.01); assert.ok(error < 0.01);
+});
+
+for (const p of crashes) test(`${p.name}: both cars are damaged, end on their wheels, and the wheels stay in line`, async t => {
+  const sim = await Sim.create(car, p, p.speed), dents = [0, 0];
+  let lean = 1;
+  for (let i = 0; i < 40; i++) { sim.step(200); const s = sim.stats(); dents[0] = Math.max(dents[0], s.dent); dents[1] = Math.max(dents[1], s.otherDent); lean = Math.min(lean, posture(sim, 1).upright); }
+  const [a, b] = [posture(sim, 0), posture(sim, 1)];
+  t.diagnostic(`dents ${dents.map(d => (d * 100).toFixed(0)).join(' and ')} cm, farthest lean ${(Math.acos(Math.min(1, lean)) * 180 / Math.PI).toFixed(0)} degrees, wheels turned up to ${Math.max(a.turned, b.turned).toFixed(0)} degrees`);
+  assert.ok(dents[0] > 0.1 && dents[1] > 0.04, 'dent of the frame; doors and bumpers dent on top of this');
+  assert.ok(a.upright > 0.95 && b.upright > 0.95, 'nobody ends on the roof');
+  assert.ok(Math.max(a.turned, b.turned) < 45);
+});
+
+test('no single-car crash ends on its side or roof', async t => {
+  for (const p of tests.filter(p => !p.other)) {
+    const sim = await Sim.create(car, p, p.speed);
+    sim.step(8000);
+    const { upright } = posture(sim, 0);
+    t.diagnostic(`${p.id}: ${(Math.acos(Math.min(1, upright)) * 180 / Math.PI).toFixed(0)} degrees`);
+    assert.ok(upright > 0.9, p.id);
+  }
+});
+
+test('a mirrored head-on gives both cars the same damage', async () => {
+  const p = PRESETS.find(p => p.id === 'headon')!, sim = await Sim.create(car, p, p.speed);
+  sim.step(3000);
+  assert.deepEqual(sim.parts(0), sim.parts(1));
+  const s = sim.stats();
+  assert.ok(Math.abs(s.dent - s.otherDent) < 0.02);
+});
+
+test('free drive: the parked car sleeps, wakes when hit, and is dented', async t => {
+  const sim = await Sim.create(car, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: { x: 40, y: 0.2, heading: Math.PI / 2 } }, 0);
+  let slept = false;
+  sim.controls({ ...NO_INPUT, gas: 1 });
+  for (let i = 0; i < 100 && sim.stats().impactTime < 0; i++) { sim.step(200); slept ||= sim.asleep(1); }
+  assert.ok(slept, 'fell asleep');
+  let dent = 0;
+  for (let i = 0; i < 20; i++) { sim.step(50); dent = Math.max(dent, sim.stats().otherDent); }
+  const s = sim.stats();
+  t.diagnostic(`dents ${(s.dent * 100).toFixed(0)} and ${(dent * 100).toFixed(0)} cm, energy error ${(100 * s.error / s.startEnergy).toFixed(2)}%`);
+  assert.ok(!sim.asleep(1) && dent > 0.04);
+  assert.ok(Math.abs(s.error) < 0.01 * s.startEnergy);
+});
+
+test('two crashing cars use at most 60% of a processor core', async t => {
+  for (const p of crashes) {
+    const runs: number[] = [];
+    for (let i = 0; i < 4; i++) { // the best of four: other programs can only make it slower
+      const sim = await Sim.create(car, p, p.speed), from = performance.now();
+      sim.step(3000);
+      runs.push((performance.now() - from) / 1500);
+    }
+    t.diagnostic(`${p.id}: ${(Math.min(...runs) * 100).toFixed(0)}%`);
+    assert.ok(Math.min(...runs) < 0.6);
+  }
+});

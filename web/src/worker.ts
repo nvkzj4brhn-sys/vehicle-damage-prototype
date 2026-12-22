@@ -10,7 +10,7 @@ export type ToWorker =
   | { type: 'controls'; controls: Controls };
 export interface Snapshot {
   type: 'snapshot'; run: number; at: number; // wall-clock ms the positions belong to
-  pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[]; rate: number; load: number; behind: boolean;
+  pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[][]; asleep: boolean; rate: number; load: number; behind: boolean;
 }
 export type FromWorker = Snapshot | { type: 'error'; message: string };
 
@@ -23,7 +23,7 @@ let sim: Sim | undefined, run = 0, rate = 1, autoSlow = true, last = 0, owed = 0
 function post(at: number, currentRate: number, load: number, behind: boolean) {
   const pos = sim!.positions(), strain = sim!.strain(), stats = sim!.stats(pos);
   sinceImpact = stats.impactTime < 0 ? -1 : stats.time - stats.impactTime;
-  const msg: Snapshot = { type: 'snapshot', run, at, pos, strain, stats, parts: sim!.parts(), rate: currentRate, load, behind };
+  const msg: Snapshot = { type: 'snapshot', run, at, pos, strain, stats, parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: sim!.carCount > 1 && sim!.asleep(1), rate: currentRate, load, behind };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer] });
 }
 
