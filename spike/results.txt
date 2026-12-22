@@ -1,0 +1,13 @@
+car: 312 nodes, 2098 beams
+wall_15        dt=0.500ms E0=  12kJ crush=0.09m t= 42ms peak=12.6g cabinShort=  0.1cm yielded= 106 broken=  0 mounts=0/130 rebound=-1.40m/s yaw=  -0.0deg/s plastic=68% Eresid=-0.05%
+wall_30        dt=0.500ms E0=  49kJ crush=0.23m t= 47ms peak=26.3g cabinShort=  0.1cm yielded= 310 broken=  0 mounts=0/130 rebound=-3.07m/s yaw=   0.0deg/s plastic=69% Eresid=-0.24%
+wall_56        dt=0.500ms E0= 169kJ crush=0.68m t=105ms peak=39.2g cabinShort=  0.1cm yielded= 511 broken=  0 mounts=0/130 rebound=-2.09m/s yaw=  -0.0deg/s plastic=83% Eresid=-0.39%
+wall_80        dt=0.500ms E0= 346kJ crush=1.12m t=106ms peak=59.0g cabinShort=  0.0cm yielded= 632 broken=  0 mounts=0/130 rebound=-2.22m/s yaw=  -0.0deg/s plastic=84% Eresid=-0.49%
+offset_56      dt=0.500ms E0= 169kJ crush=1.01m t=118ms peak=17.4g cabinShort=  0.1cm yielded= 398 broken= 11 mounts=10/130 rebound=-1.77m/s yaw=  83.5deg/s plastic=74% Eresid=-0.44%
+pole_40        dt=0.500ms E0=  86kJ crush=0.61m t=100ms peak=16.5g cabinShort=  0.0cm yielded= 273 broken=  0 mounts=0/130 rebound=-3.14m/s yaw=  -0.9deg/s plastic=83% Eresid=-4.88%
+offset_56c     dt=0.125ms E0= 169kJ crush=1.02m t=118ms peak=18.8g cabinShort=  0.0cm yielded= 398 broken=  8 mounts=7/130 rebound=-1.68m/s yaw=  77.0deg/s plastic=75% Eresid=-0.06%
+pole_40c       dt=0.125ms E0=  86kJ crush=0.62m t=101ms peak=14.2g cabinShort=  0.0cm yielded= 280 broken=  0 mounts=0/130 rebound=-3.16m/s yaw=  -0.0deg/s plastic=84% Eresid=-0.29%
+-- timestep convergence
+wall_56c       dt=0.500ms E0= 169kJ crush=0.68m t=105ms peak=39.2g cabinShort=  0.1cm yielded= 511 broken=  0 mounts=0/130 rebound=-2.09m/s yaw=  -0.0deg/s plastic=83% Eresid=-0.39%
+wall_56c       dt=0.250ms E0= 169kJ crush=0.69m t=106ms peak=36.9g cabinShort= -0.0cm yielded= 504 broken=  0 mounts=0/130 rebound=-2.21m/s yaw=   0.0deg/s plastic=83% Eresid=-0.17%
+wall_56c       dt=0.125ms E0= 169kJ crush=0.68m t=118ms peak=36.0g cabinShort= -0.0cm yielded= 522 broken=  0 mounts=0/130 rebound=-1.97m/s yaw=   0.0deg/s plastic=83% Eresid=-0.07%

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+build/
+*.o
+/spike/spike
+/spike/*_[0-9]*.txt
+/spike/undeformed.txt
