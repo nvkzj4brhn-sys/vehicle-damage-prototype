@@ -26,7 +26,7 @@ function shape(x: number, y: number, z: number): number[] {
 type Zone = 'front' | 'cabin' | 'rear' | 'panel' | 'suspension';
 const materials: Record<string, { k: number; damping: number; yield: number; break: number; wear?: number }> = {
   front: { k: 8e5, damping: 60, yield: 6000, break: 0.35 },
-  cabin: { k: 1.4e6, damping: 60, yield: FINE ? 7000 : 9000, break: 0.45 }, // the fine nose shields it better, so it needs less to give way at the same speed
+  cabin: { k: 1.4e6, damping: 60, yield: FINE ? 6300 : 9000, break: 0.45 }, // the fine nose shields it better, so it needs less to give way at the same speed
   roof: { k: 6e5, damping: 40, yield: 1000, break: 0.6 }, // pillars and roof: thin, and they bend a long way before they tear
   engine: { k: 1.4e6, damping: 100, yield: 2e5, break: 0.5 }, // a solid block
   side: { k: 8e5, damping: 60, yield: 4500, break: 0.35 },
@@ -66,6 +66,7 @@ for (const x of XS) for (const y of YS) for (const z of ZS) {
   if (engine) engineIds.push('n' + (nodes.length - 1));
 }
 const PANEL = FINE ? 2 : 1, PANEL_K = 0.7, PANEL_DAMPING = 0.45; // how much finer the panels are, and what that leaves for each beam: their nodes are lighter
+const PLATE = 0.25, PLATE_YIELD = 2; // reach of the reinforcement around hinges, latches and mounts, metres, and its strength
 const PANEL_KG = { hood: 18, trunk: 14, door: 26, bumper: 9 };
 const panelMass = PANEL_KG.hood + PANEL_KG.trunk + 4 * PANEL_KG.door + 2 * PANEL_KG.bumper;
 const total = nodes.reduce((s, n) => s + n.mass, 0);
@@ -146,9 +147,12 @@ function panel(id: string, label: string, rows: P3[][], inward: P3, kg: number, 
     near.forEach(m => join(n, m));
   }
   for (let i = first; i < nodes.length; i++) nodes[i].mass = r3(kg / (nodes.length - first));
+  const sheet = beams.filter(b => b.material === material && nodes[+b.a.slice(1)].part === id);
   /** Pin one node of the panel to the body: beams to the closest body nodes and to some deeper ones, so it is held in every direction. */
   const len = Math.hypot(...inward);
   const pin = (n: number, name: string, material: string) => {
+    // A plate spreads the pull: without it a finer sheet folds right at the hinge.
+    if (finer > 1) for (const b of sheet) if ([b.a, b.b].some(i => dist(nodes[+i.slice(1)].pos, nodes[n].pos) < PLATE)) b.yield = PLATE_YIELD;
     const p = nodes[n].pos, depth = (i: number) => nodes[i].pos.reduce((s, v, k) => s + (v - p[k]) * inward[k] / len, 0);
     // Only to the layers that both cars have: shorter hinge beams would tear sooner.
     const near = [...nodes.keys()].slice(0, bodyCount).filter(i => { const steps = (XS[cell[i][0]] - XS[0]) / DX; return Math.abs(steps - Math.round(steps)) < 0.01; }).sort((a, b) => dist(nodes[a].pos, p) - dist(nodes[b].pos, p));

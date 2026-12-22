@@ -17,6 +17,7 @@ constexpr double kDensifyStiffness = 1.5e6;
 constexpr double kBumpStop = 2.5e5;       // stiffness of the suspension's end stops
 // Parts touch each other and the body as if every node were a ball. Structure nodes sit about 0.3 m apart, so balls that
 // meet at 0.2 m leave no gap a part could fall through.
+constexpr double kFrictionShare = 0.06;  // less for the light nodes of a fine mesh, which have more neighbours
 constexpr double kPartReach = 0.2, kPartStiffness = 1e5, kPartDamping = 60, kPartFriction = 0.4;
 constexpr double kPairMargin = 0.3;       // with a new list every 10 steps, enough for 60 m/s closing speed; the most that is ever needed
 constexpr unsigned kPairSteps = 10;
@@ -24,7 +25,7 @@ constexpr unsigned kPairSteps = 10;
 // crushed into each other can slide apart again. Wheels reach further, for their tires.
 constexpr double kWheelReach = 0.28, kCarStiffness = 3e5, kCarPerKg = 8e4, kCarDeepest = 0.45, kSheetDeepest = 0.2;
 constexpr int kSettleSteps = 5;
-constexpr double kPanelSettle = 40, kHingeSettle = 5;  // share of the wobble lost per second: within a panel, and swinging on what still holds it
+constexpr double kPanelSettle = 120, kHingeSettle = 5;  // share of the wobble lost per second: within a panel, and swinging on what still holds it
 constexpr double kFacing = 0.2;         // cosine of the angle between a surface and the direction of the other car
 constexpr double kEdgeRadius = 0.05;      // rounding of a block's upright edges
 constexpr double kPoleDeepest = 0.6;
@@ -34,6 +35,7 @@ constexpr double kFilterHz = 60;          // low-pass for the deceleration readi
 // A light node cannot take the full push: it would swing faster than the time step can follow.
 double groundStiffness(double mass) { return std::min(kGroundStiffness, 4.5e5 * mass); }
 double groundDamping(double mass) { return std::min(kGroundDamping, 1340 * mass); }
+double partDamping(double mass) { return std::min(kPartDamping, 130 * mass); }
 double partStiffness(double mass) { return std::min(kPartStiffness, 2.4e5 * mass); }
 // Many beams of one crumpled corner can be squashed at once, so each gets a small share.
 double densifyStiffness(double a, double b) { return std::min(kDensifyStiffness, 2.2e6 * a * b / (a + b)); }
@@ -306,7 +308,7 @@ void World::findPairs() {
         if (__builtin_reduce_and((at > o.lo - wide) & (at < o.hi + wide))) nearTriangles_.push_back(t);
       }
       if (int(nearTriangles_.size()) > from) near_.push_back({i, int(&q - parts.data()), from, int(nearTriangles_.size()) - from,
-          0.004 + 1.3 * stepDt_ * (length(vel[i] - q.speed) + q.spread)});
+          0.004 + 1.3 * stepDt_ * (length(vel[i] - q.speed) + q.spread), 0, toward});
     }
   }
   listTick_++;
@@ -379,12 +381,12 @@ void World::partForces(double dt) {
     Vec3 n = d * (1 / r), v = vel[c.a] - vel[c.b];
     double vn = dot(v, n);
     e_.contact += 0.5 * k * depth * depth - normal * vn * dt;
-    double damp = vn < 0 ? -kPartDamping * vn : 0;  // only while closing, so parts never stick
+    double damp = vn < 0 ? -partDamping(light) * vn : 0;  // only while closing, so parts never stick
     e_.damping -= damp * vn * dt;
     Vec3 t = v - n * vn;
     double speed = length(t);
     // One node can touch many at once, so each contact may use only a small share of what would stop it.
-    double fr = std::min(kPartFriction * normal, 0.06 * light * speed / dt);
+    double fr = std::min(kPartFriction * normal, kFrictionShare * std::min(1.0, light / 0.45) * light * speed / dt);
     e_.friction += fr * speed * dt;
     Vec3 f = n * (normal + damp) - t * (speed > 1e-9 ? fr / speed : 0);
     push(c.a, f); push(c.b, f * -1);
@@ -429,6 +431,7 @@ void World::surfaceForces(double dt) {
     if (behind && sheet && !at.inside) { letGo(); continue; }  // beside a door or lid, not under it
     if (double deepest = sheet ? kSheetDeepest : kCarDeepest; behind && r > deepest) { letGo(); c.wait = int((r - deepest) / c.step); continue; }
     n = n * ((behind ? -1 : 1) / r);
+    if (dot(n, c.toward) < 0) { letGo(); continue; }  // past an edge: pushing the cars together would hook them into each other
     double depth = nodes[c.node].shell + on->shell - (behind ? -r : r);
     if (depth <= 0 && was.depth <= 0) { c.wait = int(-depth / c.step); continue; }
     double w[3] = {at.u, at.v, at.w}; int id[3] = {on->a, on->b, on->c};
@@ -445,7 +448,7 @@ void World::surfaceForces(double dt) {
     was.depth = depth; was.energy = energy;
     if (depth <= 0) { was.damp = was.rub = 0; continue; }
     e_.contact += energy - normal * vn * dt;
-    double damp = vn < 0 ? -kPartDamping * vn : 0;
+    double damp = vn < 0 ? -partDamping(light) * vn : 0;
     e_.damping -= 0.5 * (damp + was.damp) * vn * dt;  // as with beams: half of the work is done at the speed after the step
     Vec3 t = v - n * vn;
     double speed = length(t), fr = std::min(kPartFriction * normal, 0.06 * light * speed / dt);

@@ -6,6 +6,14 @@ A browser-based car crash simulator. Damage comes from a node-beam (soft-body) p
 
 Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, M switches the sound.
 
+## Crash detail
+
+| Setting | Structure | Use |
+| --- | --- | --- |
+| Fine | 854 nodes, 4,636 beams: twice as fine in the front, rear, hood, trunk, doors and bumpers | Sharper dents. Needs about 1.3 times the computing time of the car before this setting existed |
+| Basic | 449 nodes, 2,543 beams | Slow devices: about half the load of Fine |
+| Auto | Fine if a short trial on this device is fast enough, else Basic. Steps down if the physics falls behind | Default |
+
 ## Run it
 
 ```bash
@@ -32,7 +40,7 @@ npm run build:car && python tools/textures.py
 
 ## Test it
 
-- `npm test`: checks that nothing passes through a pole, that cars come apart again after a crash, and that the roof and cabin give way when they should; crash checks (energy balance, repeatability, time-step accuracy) and driving checks (parking, acceleration, braking, steering, ramp, damaged steering), and that the body follows every crash without holes or spikes. Parts checks: each kind comes off in a crash and stays on in hard driving
+- `npm test`: runs everything for the fine car, then for the basic one (`CAR=sedan-basic`). It checks that nothing passes through a pole, that cars come apart again after a crash, and that the roof and cabin give way when they should; crash checks (energy balance, repeatability, time-step accuracy) and driving checks (parking, acceleration, braking, steering, ramp, damaged steering), and that the body follows every crash without holes or spikes. Parts checks: each kind comes off in a crash and stays on in hard driving
 - After changing the body, repaint it (below); a test checks that body and textures still fit
 - `npm run build && npm run test:browser`: runs every crash in a real browser; needs Playwright. It also checks the menu, the damage pictures and that crashes can be heard. Add names after `--` to run a part, such as `npm run test:browser -- wall drive`. Screenshots go to `build/shots`
 
@@ -50,7 +58,8 @@ npm run build:car && python tools/textures.py
 
 ## Known limits
 
-- Beam strengths are hand-tuned for a believable 56 km/h wall crash, not matched to crash-test data.
+- Beam strengths are hand-tuned for a believable 56 km/h wall crash, not matched to crash-test data. The same goes for how much more the metal resists fast hits.
+- The fine and the basic car crush about equally far, but not identically: parts can come off in one and stay on in the other.
 - Panels lose their wobble through an added settling force, set by eye, because the beam dampers alone let them shake for seconds.
 - Folded panels in one car can pass through each other.
 - Both sides of the car share one texture, and dirt does not build up as you drive. Paint scratched down to metal appears where the structure is strained, not exactly where something touched.

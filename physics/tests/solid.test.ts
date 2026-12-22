@@ -29,7 +29,7 @@ for (const speed of [70, 100, 140]) test(`a pole stops the car at ${speed} km/h 
   assert.ok(deepest > 0.3 && deepest < 3);
 });
 
-for (const id of ['headon', 'rearend', 'tbone']) for (const speed of [50, 90]) test(`${id} at ${speed} km/h: the cars come apart again without tearing`, async t => {
+for (const id of ['headon', 'rearend', 'tbone']) for (const speed of id === 'headon' ? [50, 60, 75, 90, 105, 120] : [50, 90]) test(`${id} at ${speed} km/h: the cars come apart again without tearing`, async t => {
   const sim = await Sim.create(car, preset(id), speed, DT, true) as any;
   sim.step(1600);
   const broken = sim.stats().brokenBeams;

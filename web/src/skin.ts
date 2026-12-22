@@ -33,7 +33,7 @@ export interface SkinMesh {
 
 export const FOLLOW = 6;                        // nodes per skin point
 const TEAR = 2.4, TEAR_MIN = 0.18;       // a triangle edge this many times longer, and this much longer, is torn
-const STIFF = 0.0015;                    // a part whose nodes all kept their places within this, metres, is moved as one solid piece
+const STIFF = 0.0008;                    // a part whose nodes all kept their places within this, metres, is moved as one solid piece
 const CRACK = 0.012, SHATTER = 0.05;     // average edge stretch of a window
 const WRINKLE = 0.085, WRINKLE_FULL = 0.4;
 

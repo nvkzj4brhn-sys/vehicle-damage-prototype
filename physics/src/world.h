@@ -180,7 +180,7 @@ class World {
 
   std::vector<Pole> posts_;       // the poles, then the upright edges of the blocks: beams could slip past those between two nodes
   std::vector<Side> sides_;       // post x beam
-  struct Near { int node, part, first, count; double step; int wait = 0; };  // a node and the triangles of one part of the other car it could touch soon
+  struct Near { int node, part, first, count; double step; int wait = 0; Vec3 toward{}; };  // a node and the triangles of one part of the other car it could touch soon
   std::vector<Near> near_;
   struct Pressed { double depth = 0, energy = 0, damp = 0, rub = 0, k = 0; unsigned seen = 0; int last = -1; };  // how far a node is pressed into a part, and what that contact stores
   std::vector<Pressed> pressed_;  // node x part
