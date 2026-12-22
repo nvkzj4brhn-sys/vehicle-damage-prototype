@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { PRESETS } from '../../web/src/presets.ts';
+import { DT, Sim, type CarFile } from '../../web/src/sim.ts';
+
+const car: CarFile = JSON.parse(readFileSync(new URL('../../cars/sedan.json', import.meta.url), 'utf8'));
+const preset = (id: string) => PRESETS.find(p => p.id === id)!;
+
+async function crash(id: string, speed = preset(id).speed, dt = DT) {
+  const sim = await Sim.create(car, preset(id), speed, dt);
+  const steps = Math.round((3 / (speed / 3.6) + 0.3) / dt); // approach + 0.3 s
+  let worstError = 0, dent = 0;
+  for (let i = 0; i < 20; i++) {
+    sim.step(Math.round(steps / 20), dt);
+    const s = sim.stats();
+    worstError = Math.max(worstError, Math.abs(s.error) / s.startEnergy);
+    dent = Math.max(dent, s.dent);
+  }
+  return { ...sim.stats(), worstError, dent, pos: sim.positions(), strain: sim.strain() };
+}
+
+for (const p of PRESETS) test(`${p.name}: energy is accounted for within 1%`, async t => {
+  const r = await crash(p.id);
+  t.diagnostic(`dent ${r.dent.toFixed(2)} m, peak ${r.peakG.toFixed(1)} g, broken ${r.brokenBeams}, energy error ${(r.worstError * 100).toFixed(2)}%`);
+  assert.ok(r.impactTime > 0, 'the car reached the obstacle');
+  assert.ok(r.pos.every(Number.isFinite));
+  assert.ok(r.worstError < 0.01, `energy error ${(r.worstError * 100).toFixed(2)}%`);
+  assert.ok(r.dent > 0.15, 'the crash left a visible dent');
+});
+
+test('faster crashes do more damage', async t => {
+  const dents = [];
+  for (const v of [15, 30, 56, 80]) dents.push((await crash('wall', v)).dent);
+  t.diagnostic(dents.map(d => d.toFixed(2)).join(' < '));
+  for (let i = 1; i < dents.length; i++) assert.ok(dents[i] > dents[i - 1]);
+});
+
+test('56 km/h wall crash crushes the front 0.5 to 0.9 m', async () => {
+  const { dent } = await crash('wall');
+  assert.ok(dent > 0.5 && dent < 0.9, `${dent}`);
+});
+
+test('repeat runs are identical', async () => {
+  const a = await crash('offset'), b = await crash('offset');
+  assert.deepEqual(a.pos, b.pos);
+  assert.deepEqual(a.strain, b.strain);
+});
+
+test('a 4x smaller time step changes the dent by less than 10%', async t => {
+  for (const id of ['wall', 'pole']) {
+    const a = await crash(id), b = await crash(id, undefined, DT / 4);
+    t.diagnostic(`${id}: ${a.dent.toFixed(3)} m vs ${b.dent.toFixed(3)} m`);
+    assert.ok(Math.abs(a.dent - b.dent) < 0.1 * b.dent);
+  }
+});
+
+test('a car too stiff for the time step is rejected', async () => {
+  const stiff = structuredClone(car);
+  stiff.materials.cabin.k *= 20;
+  await assert.rejects(Sim.create(stiff, preset('wall'), 50), /too stiff/);
+});

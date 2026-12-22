@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Crash test lab</title>
+<meta name="claude:search" content="An interactive 3D car crash simulator. Pick a crash test (wall, offset block, pole, angled wall or side impact), set the speed, and watch a red car's structure bend and crush in slow motion. Soft-body, node-and-beam physics, similar in idea to BeamNG.drive. Set in a pale concrete test hall with yellow and black barriers.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light;--ink:#1b1b1b;--soft:#5b574f;--panel:#f4f2ec;--line:#c9c5bb;--hi:#f7c600;--red:#d8261c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#d9d6cf;color:var(--ink);font:500 16px/1.4 "Barlow Semi Condensed","Arial Narrow",sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 316px;overflow:hidden}
+#stage{position:relative}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline-offset:-3px}
+#status{position:absolute;left:16px;bottom:12px;margin:0;font-size:15px}
+#fail{position:absolute;inset:16px 16px auto;margin:0;padding:12px 16px;background:var(--red);color:#fff}
+aside{background:var(--panel);padding:18px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:16px}
+h1{margin:0;font-size:32px;line-height:1.05;font-weight:700}
+h2{margin:0 0 6px;font-size:15px;font-weight:700}
+.set{display:grid;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#rates{grid-template-columns:1.5fr 1fr 1fr 1fr}#views{grid-template-columns:repeat(3,minmax(0,1fr))}
+button{font:inherit;color:inherit;min-height:44px;padding:4px 6px;background:#fff;border:1px solid var(--line);border-radius:4px;cursor:pointer}
+button:hover{border-color:var(--ink)}
+button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+#crash{background:var(--hi);border-color:var(--hi);font-weight:700;font-size:19px}
+:focus-visible{outline:3px solid #0b63ce;outline-offset:2px}
+label{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:15px}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--ink)}
+.check{justify-content:flex-start;gap:8px;font-weight:500;min-height:32px;margin-top:4px}
+.check input{width:20px;height:20px;accent-color:var(--ink)}
+dl{margin:0;display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;gap:4px 10px}
+dl div{display:flex;flex-direction:column-reverse}
+dt{font-size:14px;color:var(--soft)}
+dd{margin:0;font-size:30px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
+dd small{font-size:14px;font-weight:500;margin-left:2px}
+.bar{display:grid;grid-template-columns:112px 1fr 40px;gap:8px;align-items:center;font-size:15px}
+.bar i{display:block;height:12px;background:#dedad0}.bar b{display:block;height:100%;width:0;background:var(--ink)}
+.bar #bent{background:var(--red)}.bar output{text-align:right;font-variant-numeric:tabular-nums}
+.keys{margin:0;font-size:14px;color:var(--soft)}
+@media(max-width:640px){body{grid-template:minmax(240px,46%) minmax(0,1fr)/minmax(0,1fr)}h1{font-size:26px}.keys{display:none}}
+</style>
+</head>
+<body>
+<main id="stage">
+  <canvas id="view" aria-label="3D view of the crash. Drag to look around, scroll to zoom." tabindex="0"></canvas>
+  <p id="status" role="status">Loading</p>
+  <p id="fail" role="alert" hidden></p>
+</main>
+<aside>
+  <h1>Crash test lab</h1>
+  <dl>
+    <div><dt>Speed</dt><dd><span id="v">0</span><small>km/h</small></dd></div>
+    <div><dt>Deepest dent</dt><dd><span id="dent">0</span><small>cm</small></dd></div>
+    <div><dt>Peak force</dt><dd><span id="g">0</span><small>g</small></dd></div>
+    <div><dt>Broken</dt><dd id="broken">0</dd></div>
+  </dl>
+  <section><h2>Crash test</h2><div class="set" id="presets"></div></section>
+  <section><label for="speed">Impact speed <output id="speedOut"></output></label>
+    <input id="speed" type="range" min="10" max="120" step="1" value="56"></section>
+  <div class="set"><button id="crash" type="button">Crash again</button><button id="pause" type="button">Pause</button></div>
+  <section><h2>Playback</h2><div class="set" id="rates"></div>
+    <label class="check"><input id="auto" type="checkbox" checked> Slow down at impact</label></section>
+  <section><h2>Show</h2><div class="set" id="views"></div></section>
+  <section><h2>Where the crash energy goes</h2>
+    <div class="bar">Still moving<i><b id="moving"></b></i><output id="movingOut">0%</output></div>
+    <div class="bar">Bent metal<i><b id="bent"></b></i><output id="bentOut">0%</output></div>
+    <div class="bar">Heat, friction<i><b id="other"></b></i><output id="otherOut">0%</output></div></section>
+  <button id="camera" type="button">Reset camera</button>
+  <p class="keys">Keys: 1–5 crash test, R again, P pause, T playback speed, B show, C camera. Wheels, driving and loose parts come in later versions.</p>
+</aside>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+// Typed wrapper around the C++ physics: loads a car file, builds a crash test, steps it.
+import createPhysics from './generated/physics.mjs';
+import type { Preset } from './presets.ts';
+
+export const DT = 1 / 2000;
+
+export interface CarFile {
+  name: string;
+  materials: Record<string, { k: number; damping: number; yield: number; break: number }>;
+  nodes: { id: string; pos: number[]; mass: number; part: string; zone: string; radius: number }[];
+  beams: { a: string; b: string; material: string }[];
+  panels: { nodes: string[]; kind: string }[];
+}
+
+const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 'startEnergy', 'kinetic', 'stored',
+  'plastic', 'damping', 'fracture', 'friction', 'error'] as const;
+export type Stats = Record<(typeof STATS)[number], number> & { dent: number };
+
+export class Sim {
+  readonly nodeCount: number;
+  readonly beamCount: number;
+  private p: any;
+  private measureDent: (pos: Float32Array) => number;
+
+  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number) {
+    this.p = p;
+    this.nodeCount = car.nodes.length;
+    this.beamCount = car.beams.length;
+    p._sim_create();
+
+    const c = Math.cos(preset.heading), s = Math.sin(preset.heading);
+    const placed = car.nodes.map(n => [c * n.pos[0] - s * n.pos[1], s * n.pos[0] + c * n.pos[1], n.pos[2]]);
+    const obstacleX = nearestX(preset, placed);
+    const index = new Map<string, number>();
+    car.nodes.forEach((n, i) => {
+      if (index.has(n.id)) throw new Error(`Car file: duplicate node "${n.id}"`);
+      if (!(n.mass > 0)) throw new Error(`Car file: node "${n.id}" needs a positive mass`);
+      index.set(n.id, i);
+      p._sim_node(placed[i][0] + obstacleX - preset.gap, placed[i][1], placed[i][2], n.mass, n.radius);
+    });
+    for (const b of car.beams) {
+      const i = index.get(b.a), j = index.get(b.b), m = car.materials[b.material];
+      if (i === undefined || j === undefined) throw new Error(`Car file: beam ${b.a}-${b.b} uses an unknown node`);
+      if (!m) throw new Error(`Car file: unknown material "${b.material}"`);
+      p._sim_beam(i, j, m.k, m.damping, m.yield, m.break);
+    }
+    const omega = p._sim_max_frequency();
+    if (dt * omega >= 2) throw new Error(`Car file: too stiff or too light to simulate (needs a time step under ${(2000 / omega).toFixed(2)} ms)`);
+    for (const b of preset.boxes) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.height, b.yaw);
+    for (const o of preset.poles) p._sim_pole(o.x, o.y, o.radius);
+    p._sim_start(speedKmh / 3.6, 0);
+    this.measureDent = dentMeter(car);
+  }
+
+  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT) {
+    physics ??= createPhysics();
+    return new Sim(await physics, car, preset, speedKmh, dt);
+  }
+
+  step(n: number, dt = DT) { this.p._sim_step(dt, n); }
+  positions(): Float32Array { return this.copy(this.p._sim_positions(), this.nodeCount * 3); }
+  /** Permanent strain per beam; -1 means broken. */
+  strain(): Float32Array { return this.copy(this.p._sim_strain(), this.beamCount); }
+  stats(pos = this.positions()): Stats {
+    const at = this.p._sim_stats() >> 3;
+    const out: any = { dent: this.measureDent(pos) };
+    STATS.forEach((k, i) => { out[k] = this.p.HEAPF64[at + i]; });
+    return out;
+  }
+  maxFrequency(): number { return this.p._sim_max_frequency(); }
+  private copy(ptr: number, n: number) { return this.p.HEAPF32.slice(ptr >> 2, (ptr >> 2) + n) as Float32Array; }
+}
+let physics: Promise<any> | undefined;
+
+/** x offset that puts the car's nearest node exactly at the obstacle, given travel along +x. */
+function nearestX(preset: Preset, placed: number[][]): number {
+  let best = Infinity;
+  for (const [x, y] of placed) {
+    for (const o of preset.poles) if (Math.abs(y - o.y) < o.radius + 0.35) best = Math.min(best, o.x - o.radius - x);
+    for (const b of preset.boxes) {
+      // Walk from the left until the point is inside the box; 1 cm resolution is plenty.
+      for (let q = b.x - 6; q < b.x + 6; q += 0.01) {
+        const dx = q - b.x, dy = y - b.y, c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+        if (Math.abs(c * dx + s * dy) < b.halfX && Math.abs(-s * dx + c * dy) < b.halfY) { best = Math.min(best, q - x); break; }
+      }
+    }
+  }
+  return Number.isFinite(best) ? best : 0;
+}
+
+/** Deepest movement of any body node relative to the passenger cabin, in metres. */
+function dentMeter(car: CarFile) {
+  const cabin = car.nodes.flatMap((n, i) => (n.zone === 'cabin' && n.pos[2] < 0.85 ? [i] : []));
+  const body = car.nodes.flatMap((n, i) => (n.part === 'body' ? [i] : []));
+  const pick = (f: (p: number[]) => boolean) => cabin.filter(i => f(car.nodes[i].pos));
+  const [front, back, left, right] = [pick(p => p[0] > 0), pick(p => p[0] < -0.6), pick(p => p[1] > 0), pick(p => p[1] < 0)];
+  const mean = (p: ArrayLike<number>, ids: number[]) => {
+    const m = [0, 0, 0];
+    for (const i of ids) for (let k = 0; k < 3; k++) m[k] += p[i * 3 + k] / ids.length;
+    return m;
+  };
+  const sub = (a: number[], b: number[]) => a.map((v, k) => v - b[k]);
+  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unit = (a: number[]) => { const l = Math.sqrt(dot(a, a)); return a.map(v => v / l); };
+  const locals = (p: ArrayLike<number>) => {
+    const o = mean(p, cabin), x = unit(sub(mean(p, front), mean(p, back)));
+    const z = unit(cross(x, sub(mean(p, left), mean(p, right)))), y = cross(z, x);
+    return body.map(i => { const d = sub([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], o); return [dot(d, x), dot(d, y), dot(d, z)]; });
+  };
+  const rest = locals(car.nodes.flatMap(n => n.pos));
+  return (pos: Float32Array) => {
+    let worst = 0;
+    locals(pos).forEach((l, i) => { worst = Math.max(worst, Math.hypot(l[0] - rest[i][0], l[1] - rest[i][1], l[2] - rest[i][2])); });
+    return worst;
+  };
+}

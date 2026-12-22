@@ -1,0 +1,24 @@
+{
+  "name": "vehicle-damage-prototype",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:car": "node tools/make-sedan.ts",
+    "build:physics": "bash physics/build.sh",
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test physics/tests/*.test.ts",
+    "test:browser": "node web/tests/browser.mjs"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}
