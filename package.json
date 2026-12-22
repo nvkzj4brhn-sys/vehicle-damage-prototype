@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:car": "node tools/make-sedan.ts",
+    "build:car": "node tools/make-sedan.ts && node tools/make-body.ts",
     "build:physics": "bash physics/build.sh",
     "dev": "vite",
     "typecheck": "tsc --noEmit",

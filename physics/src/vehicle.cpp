@@ -133,7 +133,7 @@ void World::tireForces(Wheel& w, double driveTorque, double brakeTorque, double 
     if (depth <= 0 || dist < -0.5) return;
     double vn = dot(v, n), damp = -kTireDamping * vn, f = kTireStiffness * depth + damp;
     if (f < 0) { damp -= f; f = 0; }
-    e_.contact += 0.5 * kTireStiffness * depth * depth;
+    e_.contact += 0.5 * kTireStiffness * depth * depth - kTireStiffness * depth * vn * dt;
     e_.tires -= damp * vn * dt;
     push(w.right, n * (f / 2)); push(w.left, n * (f / 2));
     if (obstacle) obstacleForce_ = obstacleForce_ + n * f;

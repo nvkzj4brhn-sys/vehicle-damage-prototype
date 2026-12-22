@@ -1,13 +1,12 @@
-// Draws the crash lab, the car's structure and its body panels.
+// Draws the crash lab, the car's body, its wheels and its beam structure.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
+import { Skin, type BodyMesh } from './skin.ts';
 
 export type View = 'body' | 'both' | 'beams';
-const PAINT: Record<string, THREE.Color> = {
-  paint: new THREE.Color('#d8261c'), glass: new THREE.Color('#1d2b33'), bumper: new THREE.Color('#2a2a2c'),
-};
 const RAMP = ['#4a5157', '#f2b705', '#e8590c', '#c2126b'].map(c => new THREE.Color(c)); // beam strain 0 → 40%+
 const FULL_STRAIN = 0.4;
 
@@ -37,6 +36,35 @@ function makeWheel(radius: number, width: number) {
   return g;
 }
 
+/** Body materials by kind. */
+function makeMaterials() {
+  const std = (color: string, roughness: number, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, side: THREE.DoubleSide, ...more });
+  return {
+    paint: new THREE.MeshPhysicalMaterial({ color: '#c8160f', roughness: 0.42, metalness: 0.25, clearcoat: 0.7, clearcoatRoughness: 0.12, side: THREE.DoubleSide }),
+    trim: std('#17181a', 0.7), liner: std('#0c0d0e', 1), interior: std('#33302d', 0.95), plate: std('#ecece6', 0.5),
+    lamp: std('#eef3f5', 0.12, { metalness: 0.3, emissive: '#ffffff', emissiveIntensity: 0.25 }),
+    tail: std('#8f0d0a', 0.2, { emissive: '#ff1a10', emissiveIntensity: 0.35 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false }),
+    cracked: new THREE.MeshStandardMaterial({ map: cracks(), roughness: 0.4, transparent: true, side: THREE.DoubleSide, depthWrite: false }),
+  } as Record<string, THREE.MeshStandardMaterial>;
+}
+
+/** Spider-web crack picture, the same every time. */
+function cracks() {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d')!;
+  g.fillStyle = 'rgba(40,56,62,.62)'; g.fillRect(0, 0, 512, 512);
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const [x, y] of [[150, 190], [370, 330]]) {
+    const spokes = Array.from({ length: 15 }, (_, i) => (i + rnd() * 0.7) / 15 * Math.PI * 2);
+    g.strokeStyle = 'rgba(235,244,246,.85)'; g.lineWidth = 1.6;
+    for (const a of spokes) { g.beginPath(); g.moveTo(x, y); for (let d = 30; d < 330; d += 30) g.lineTo(x + d * Math.cos(a + (rnd() - 0.5) * 0.12), y + d * Math.sin(a + (rnd() - 0.5) * 0.12)); g.stroke(); }
+    for (const d of [16, 38, 70, 115, 170]) { g.beginPath(); spokes.forEach((a, i) => { const q = d * (0.85 + rnd() * 0.3); g[i ? 'lineTo' : 'moveTo'](x + q * Math.cos(a), y + q * Math.sin(a)); }); g.closePath(); g.stroke(); }
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class Scene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -46,15 +74,16 @@ export class Scene {
   private obstacles = new THREE.Group();
   private labMarks = new THREE.Group();
   private driveMarks = new THREE.Group();
-  private tris: { nodes: number[]; kind: string; edges: number[] }[] = [];
-  private panelGeo = new THREE.BufferGeometry();
-  private panelMat: THREE.MeshStandardMaterial;
-  private panelMesh: THREE.Mesh;
+  private skin: Skin;
+  private bodyGroup = new THREE.Group();
+  private bodyMeshes: THREE.Mesh[];
+  private materials = makeMaterials();
+  private frames = 0;
+  private counted = performance.now();
+  private last?: Float32Array;
   private beamGeo = new THREE.BufferGeometry();
   private beamLines: THREE.LineSegments;
   private beams: [number, number][];
-  private rest: number[]; // original length of every triangle edge
-  private edgeOf = new Map<string, number>();
   private stripes = chevrons();
   private eye: Preset['camera'] = [-1, -7, 3];
   private wheels: { group: THREE.Group; right: number; left: number; top: number; bottom: number }[];
@@ -63,22 +92,26 @@ export class Scene {
   private driving = false;
   private snap = false;       // jump to the chase position instead of gliding there
   private chase = false;      // camera trails the car
+  private hood = false;       // camera rides on the hood
   private follow = false;     // camera moves with the car but the viewer picks the angle
   private carAt = new THREE.Vector3();
   private carDir = new THREE.Vector3(1, 0, 0);
   private lastFrame = performance.now();
 
-  constructor(canvas: HTMLCanvasElement, car: CarFile) {
+  constructor(canvas: HTMLCanvasElement, car: CarFile, body: BodyMesh[]) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.scene.background = new THREE.Color('#d9d6cf');
     this.scene.fog = new THREE.Fog('#d9d6cf', 22, 60);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; // soft studio reflections in paint and glass
+    this.scene.environmentIntensity = 0.38;
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world);
     this.world.add(this.obstacles);
 
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 2.1));
+    this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
     sun.position.set(-5, 11, 7); sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
@@ -113,44 +146,46 @@ export class Scene {
       return { group, right: index.get(w.right)! * 3, left: index.get(w.left)! * 3, top: index.get(w.top)! * 3, bottom: index.get(w.bottom)! * 3 };
     });
     this.beams = [...car.beams, ...car.struts].map(b => [index.get(b.a)!, index.get(b.b)!]);
-    this.beams.forEach(([a, b], i) => this.edgeOf.set(a < b ? `${a},${b}` : `${b},${a}`, i));
-    const rest = (a: number, b: number) => Math.hypot(...car.nodes[a].pos.map((v, k) => v - car.nodes[b].pos[k]));
-    this.rest = [];
-    for (const p of car.panels) {
-      const n = p.nodes.map(id => index.get(id)!);
-      for (let k = 1; k + 1 < n.length; k++) {
-        const t = [n[0], n[k], n[k + 1]];
-        const pairs = [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]];
-        this.tris.push({ nodes: t, kind: p.kind, edges: pairs.map(([a, b]) => this.edgeOf.get(a < b ? `${a},${b}` : `${b},${a}`) ?? -1) });
-        this.rest.push(...pairs.map(([a, b]) => rest(a, b)));
+    this.skin = new Skin(car, body);
+    this.bodyMeshes = this.skin.meshes.map(m => {
+      const geo = new THREE.BufferGeometry(), dyn = (a: Float32Array | Uint32Array, n: number) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('position', dyn(m.pos, 3)); geo.setAttribute('normal', dyn(m.normal, 3)); geo.setIndex(dyn(m.idx, 1));
+      if (m.kind === 'glass') { // crack picture mapped flat across the window
+        const along = /Window|windscreen/.test(m.pane) ? 1 : 0, uv = new Float32Array(m.pos.length / 3 * 2);
+        for (let v = 0; v < uv.length / 2; v++) { uv[v * 2] = m.rest[v * 3 + along] + 0.5; uv[v * 2 + 1] = m.rest[v * 3 + 2] * 1.4; }
+        geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       }
-    }
+      const mesh = new THREE.Mesh(geo, this.materials[m.kind] ?? this.materials.paint);
+      mesh.castShadow = m.kind !== 'interior'; mesh.receiveShadow = m.kind !== 'glass'; mesh.frustumCulled = false;
+      if (m.kind === 'glass') mesh.renderOrder = 1;
+      this.bodyGroup.add(mesh);
+      return mesh;
+    });
     const buf = (n: number) => new THREE.BufferAttribute(new Float32Array(n), 3).setUsage(THREE.DynamicDrawUsage);
-    this.panelGeo.setAttribute('position', buf(this.tris.length * 9));
-    this.panelGeo.setAttribute('color', buf(this.tris.length * 9));
-    this.panelMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, roughness: 0.42, metalness: 0.15 });
-    this.panelMesh = new THREE.Mesh(this.panelGeo, this.panelMat);
-    this.panelMesh.castShadow = true; this.panelMesh.frustumCulled = false;
     this.beamGeo.setAttribute('position', buf(this.beams.length * 6));
     this.beamGeo.setAttribute('color', buf(this.beams.length * 6));
     this.beamLines = new THREE.LineSegments(this.beamGeo, new THREE.LineBasicMaterial({ vertexColors: true }));
     this.beamLines.frustumCulled = false;
-    this.world.add(this.panelMesh, this.beamLines);
+    this.world.add(this.bodyGroup, this.beamLines);
 
     this.controls = new OrbitControls(this.camera, canvas);
     Object.assign(this.controls, { enableDamping: true, maxPolarAngle: 1.52, minDistance: 2.5, maxDistance: 25 });
     this.camera.aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1);
-    this.controls.addEventListener('start', () => { if (this.chase) { this.chase = false; this.follow = true; } });
+    this.controls.addEventListener('start', () => { if (this.chase || this.hood) { this.freeCamera(); } });
     this.setView('body');
   }
 
   setView(v: View) {
-    this.panelMesh.visible = v !== 'beams';
+    this.bodyGroup.visible = v !== 'beams';
     this.beamLines.visible = v !== 'body';
-    this.panelMat.transparent = v === 'both';
-    this.panelMat.opacity = v === 'both' ? 0.35 : 1;
-    this.panelMat.depthWrite = v !== 'both';
-    this.panelMat.needsUpdate = true;
+    for (const [kind, m] of Object.entries(this.materials)) {
+      const glass = kind === 'glass' || kind === 'cracked';
+      m.transparent = v === 'both' || glass;
+      m.opacity = v === 'both' ? 0.22 : kind === 'glass' ? 0.62 : 1;
+      m.depthWrite = v !== 'both' && !glass;
+      m.needsUpdate = true;
+    }
+    this.last = undefined;
   }
 
   setPreset(p: Preset) {
@@ -180,6 +215,7 @@ export class Scene {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(o.radius, o.radius, 3, 40), new THREE.MeshStandardMaterial({ map, roughness: 0.7 }));
       add(m, o.x, o.y, 1.5); m.rotation.set(Math.PI / 2, 0, 0);
     }
+    this.skin.setObstacles(p);
     this.eye = p.camera;
     this.driving = !!p.drive;
     this.labMarks.visible = !p.drive; this.driveMarks.visible = !!p.drive;
@@ -187,7 +223,7 @@ export class Scene {
   }
 
   resetCamera() {
-    this.chase = this.driving; this.follow = false;
+    this.chase = this.driving; this.hood = this.follow = false;
     if (this.driving) { this.snap = true; return; }
     const far = this.camera.aspect < 1.2 ? 1.35 : 1, [x, y, z] = this.eye;
     this.controls.target.set(-1.3, 0.5, 0);
@@ -195,13 +231,27 @@ export class Scene {
     this.controls.update();
   }
 
-  /** Free camera <-> chase camera while driving; back to the test's viewpoint otherwise. */
+  /** While driving: chase, then hood, then free. Otherwise back to the test's viewpoint. */
   switchCamera() {
-    if (this.driving && this.chase) { this.chase = false; this.follow = true; } else this.resetCamera();
+    if (this.driving && this.chase) { this.chase = false; this.hood = true; }
+    else if (this.driving && this.hood) { this.freeCamera(); this.camera.position.copy(this.carAt).addScaledVector(this.carDir, -0.5).add(new THREE.Vector3(-this.carDir.z * 6, 1.5, this.carDir.x * 6)); }
+    else this.resetCamera();
+  }
+  private freeCamera() {
+    this.chase = this.hood = false; this.follow = true;
+    this.controls.target.copy(this.carAt);
+  }
+
+  /** A fresh car: forget cracks and dents. */
+  repair() {
+    this.skin.reset(); this.last = undefined;
+    this.skin.meshes.forEach((m, i) => { if (m.kind === 'glass') this.bodyMeshes[i].material = this.materials.glass; });
   }
 
   /** `pos` holds xyz per node; `strain` one value per beam, -1 when broken; `spin` one angle per wheel. */
   update(pos: Float32Array, strain: Float32Array, spin: number[]) {
+    if (pos === this.last) return; // paused
+    this.last = pos;
     this.placeWheels(pos, spin);
     const [f, b] = this.frame, before = this.carAt.clone();
     this.carAt.set((pos[f] + pos[b]) / 2, 0.6 + Math.max(0, (pos[f + 2] + pos[b + 2]) / 2 - 0.2), -(pos[f + 1] + pos[b + 1]) / 2);
@@ -212,21 +262,15 @@ export class Scene {
       const moved = this.carAt.clone().sub(before);
       this.camera.position.add(moved); this.controls.target.add(moved);
     }
-    const pp = this.panelGeo.attributes.position.array as Float32Array, pc = this.panelGeo.attributes.color.array as Float32Array;
-    this.tris.forEach((t, i) => {
-      let torn = t.edges.some(e => e >= 0 && strain[e] < 0);
-      for (let k = 0; k < 3 && !torn; k++) {
-        const a = t.nodes[k] * 3, b = t.nodes[(k + 1) % 3] * 3;
-        torn = Math.hypot(pos[a] - pos[b], pos[a + 1] - pos[b + 1], pos[a + 2] - pos[b + 2]) > this.rest[i * 3 + k] * 1.6;
-      }
-      const c = PAINT[t.kind] ?? PAINT.paint;
-      for (let k = 0; k < 3; k++) {
-        const n = (torn ? t.nodes[0] : t.nodes[k]) * 3, o = i * 9 + k * 3; // torn panels collapse to a point
-        pp[o] = pos[n]; pp[o + 1] = pos[n + 1]; pp[o + 2] = pos[n + 2];
-        pc[o] = c.r; pc[o + 1] = c.g; pc[o + 2] = c.b;
-      }
-    });
-    this.panelGeo.attributes.position.needsUpdate = this.panelGeo.attributes.color.needsUpdate = true;
+    if (this.bodyGroup.visible) {
+      this.skin.update(pos, strain);
+      this.skin.meshes.forEach((m, i) => {
+        const mesh = this.bodyMeshes[i], g = mesh.geometry;
+        g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true;
+        if (m.hidden || m.damage === 2) g.index!.needsUpdate = true;
+        if (m.damage === 1) mesh.material = this.materials.cracked;
+      });
+    }
     if (!this.beamLines.visible) return;
     const bp = this.beamGeo.attributes.position.array as Float32Array, bc = this.beamGeo.attributes.color.array as Float32Array;
     const col = new THREE.Color();
@@ -252,9 +296,28 @@ export class Scene {
     });
   }
 
+  /** Trade sharpness for smoothness on slow devices: checked once a second, never raised again. */
+  private adapt() {
+    const now = performance.now();
+    this.frames++;
+    if (now - this.counted < 1000) return;
+    const fps = this.frames * 1000 / (now - this.counted), stalled = now - this.counted > 4000; // hidden tab
+    this.frames = 0; this.counted = now;
+    if (stalled || fps > 40 || document.hidden) return;
+    const ratio = this.renderer.getPixelRatio();
+    if (ratio > 0.6) this.renderer.setPixelRatio(Math.max(0.6, ratio * 0.75));
+    else if (this.sun.castShadow) this.sun.castShadow = false;
+  }
+
   private chaseCar() {
     const now = performance.now(), ease = this.snap ? 1 : 1 - Math.exp(-(now - this.lastFrame) / 220);
     this.lastFrame = now;
+    if (this.hood) {
+      this.camera.position.copy(this.carAt).addScaledVector(this.carDir, 0.8); this.camera.position.y += 0.62;
+      this.controls.target.copy(this.camera.position).addScaledVector(this.carDir, 10); this.controls.target.y -= 0.7;
+      this.camera.lookAt(this.controls.target);
+      return;
+    }
     if (!this.chase) return;
     this.snap = false;
     const far = this.camera.aspect < 1 ? 8.6 : 7;
@@ -269,8 +332,9 @@ export class Scene {
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     }
+    this.adapt();
     this.chaseCar();
-    this.controls.update();
+    if (!this.hood) this.controls.update(); // orbit limits would push the hood camera away
     this.renderer.render(this.scene, this.camera);
   }
 }

@@ -1,4 +1,5 @@
 import carJson from '../../cars/sedan.json';
+import bodyJson from '../../cars/sedan.body.json';
 import { PRESETS } from './presets.ts';
 import { Scene, type View } from './scene.ts';
 import { NO_INPUT, type CarFile, type Controls } from './sim.ts';
@@ -11,7 +12,7 @@ const DELAY = 25; // ms: draw slightly in the past so there is always a snapshot
 
 function start() {
   let scene: Scene;
-  try { scene = new Scene($<HTMLCanvasElement>('view'), carJson as CarFile); }
+  try { scene = new Scene($<HTMLCanvasElement>('view'), carJson as CarFile, bodyJson); }
   catch { return fail('This browser could not start 3D graphics. Turn on hardware acceleration or try another browser.'); }
 
   const worker = new PhysicsWorker();
@@ -31,9 +32,10 @@ function start() {
   const speed = $<HTMLInputElement>('speed');
   const auto = $<HTMLInputElement>('auto');
   const crash = () => {
+    scene.repair();
     snaps = []; maxDent = 0; paused = false; run++;
     send({ type: 'rate', rate });
-    send({ type: 'start', preset: preset.id, speed: Number(speed.value), run });
+    send({ type: 'start', preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run });
     sync();
   };
   const choose = (i: number) => {

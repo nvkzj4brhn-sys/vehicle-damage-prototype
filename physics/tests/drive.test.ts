@@ -14,9 +14,11 @@ const drive = (s: Sim, c: Partial<Controls>, seconds: number) => { s.controls({ 
 const heading = (p: Float32Array) => Math.atan2(p[front + 1] - p[back + 1], p[front] - p[back]);
 /** 1 = level, 0 = on its side, -1 = on its roof */
 function upright(p: Float32Array) {
-  const roof = car.nodes.findIndex(n => n.zone === 'cabin' && n.pos[2] > 1) * 3;
-  const floor = car.nodes.findIndex(n => n.zone === 'cabin' && n.pos[2] < 0.3 && n.pos[0] === car.nodes[roof / 3].pos[0] && n.pos[1] === car.nodes[roof / 3].pos[1]) * 3;
-  return (p[roof + 2] - p[floor + 2]) / 0.9;
+  const height = (f: (z: number) => boolean) => {
+    const ids = car.nodes.flatMap((n, i) => (n.zone === 'cabin' && f(n.pos[2]) ? [i] : []));
+    return ids.reduce((s, i) => s + p[i * 3 + 2], 0) / ids.length;
+  };
+  return (height(z => z > 1) - height(z => z < 0.3)) / (car.nodes.find(n => n.pos[2] > 1)!.pos[2] - 0.2);
 }
 async function toSpeed(kmh: number, extra: Partial<Preset> = {}) {
   const s = await start(extra);

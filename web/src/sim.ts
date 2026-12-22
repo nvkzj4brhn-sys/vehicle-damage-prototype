@@ -118,7 +118,7 @@ function nearestX(preset: Preset, placed: number[][]): number {
 
 /** Deepest movement of any body node relative to the passenger cabin, in metres. */
 function dentMeter(car: CarFile) {
-  const cabin = car.nodes.flatMap((n, i) => (n.zone === 'cabin' && n.pos[2] < 0.85 ? [i] : []));
+  const cabin = car.nodes.flatMap((n, i) => (n.zone === 'cabin' && n.pos[2] < 0.6 ? [i] : []));
   const body = car.nodes.flatMap((n, i) => (n.part === 'body' ? [i] : []));
   const pick = (f: (p: number[]) => boolean) => cabin.filter(i => f(car.nodes[i].pos));
   const [front, back, left, right] = [pick(p => p[0] > 0), pick(p => p[0] < -0.6), pick(p => p[1] > 0), pick(p => p[1] < 0)];

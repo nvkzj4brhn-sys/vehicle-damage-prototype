@@ -1,11 +1,21 @@
-// Generates cars/sedan.json: a block-shaped sedan on a 0.3 m lattice, with suspension built from beams.
+// Generates cars/sedan.json: a block-shaped sedan on a 0.3 m lattice shaped to the body, with suspension built from beams.
 import { writeFileSync } from 'node:fs';
+import { belt, ROOF } from './shape.ts';
 
-const DX = 0.3, MASS = 1400, HUB_MASS = 7, G = 9.81, REACH = DX * 1.76;
+const DX = 0.3, MASS = 1400, HUB_MASS = 7, G = 9.81;
 const YS = [0, 1, 2, 3, 4, 5].map(i => -0.8 + i * 0.32);
 const ZS = [0.2, 0.5, 0.8, 1.1];
 const XS = Array.from({ length: 14 }, (_, i) => -1.95 + i * DX);
-const BUMPER_X = 2.1;
+const BUMPER_X = 2.15;
+/** Where a lattice point really sits: the lattice is bent to follow the sedan's shoulder line, pillars and roof. */
+function shape(x: number, y: number, z: number): number[] {
+  if (z > 1) { // roof
+    const t = (x + 1.35) / 1.8;
+    return [ROOF.back + 0.02 + t * (ROOF.front - ROOF.back - 0.04), y * 0.67, ROOF.z - 0.05];
+  }
+  const px = x < -1.9 ? -2.1 : x;
+  return [px, y, z > 0.7 ? belt(px) - 0.05 : z];
+}
 
 type Zone = 'front' | 'cabin' | 'rear' | 'bumper' | 'suspension';
 const materials = {
@@ -22,11 +32,13 @@ const materials = {
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const nodes: { id: string; pos: number[]; mass: number; part: string; zone: Zone; radius: number }[] = [];
 const at = new Map<string, number>();
+const cell: number[][] = []; // lattice column, row and layer of each node
 const key = (x: number, y: number, z: number) => [r3(x), r3(y), r3(z)].join();
 const find = (x: number, y: number, z: number) => at.get(key(x, y, z));
 function add(x: number, y: number, z: number, part: string, zone: Zone, weight: number) {
+  cell.push([x > 2 ? XS.length : Math.round((x - XS[0]) / DX), Math.round((y + 0.8) / 0.32), Math.round((z - 0.2) / DX)]);
   at.set(key(x, y, z), nodes.length);
-  nodes.push({ id: 'n' + nodes.length, pos: [r3(x), r3(y), r3(z)], mass: weight, part, zone, radius: 0.02 });
+  nodes.push({ id: 'n' + nodes.length, pos: shape(x, y, z).map(r3), mass: weight, part, zone, radius: 0.02 });
 }
 
 const engineIds: string[] = [];
@@ -44,7 +56,8 @@ for (const n of nodes) n.mass = Math.round(n.mass * (MASS - 20 * HUB_MASS) / tot
 const beams: { a: string; b: string; material: string }[] = [];
 for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
   const a = nodes[i], b = nodes[j];
-  if (Math.hypot(...a.pos.map((v, k) => v - b.pos[k])) > REACH) continue;
+  const step = cell[i].map((v, k) => Math.abs(v - cell[j][k])); // join neighbours along edges and face diagonals
+  if (Math.max(...step) > 1 || step[0] + step[1] + step[2] > 2) continue;
   const zones = [a.zone, b.zone];
   const nearAxle = [a, b].every(n => Math.abs(Math.abs(n.pos[0]) - 1.35) < 0.31 && Math.abs(n.pos[1]) < 0.5);
   const material = a.part !== b.part ? 'mount' : nearAxle ? 'subframe' : (['bumper', 'front', 'rear', 'cabin'] as const).find(z => zones.includes(z))!;

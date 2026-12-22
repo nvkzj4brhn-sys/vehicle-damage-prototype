@@ -97,9 +97,9 @@ void World::beamForces(double dt) {
 // reverse it; without that cap explicit friction pumps energy in.
 void World::contactAt(int i, Vec3 n, double depth, double k, double mu, double dt) {
   double normal = k * depth;
-  e_.contact += 0.5 * k * depth * depth;
   Vec3 v = vel[i];
   double vn = dot(v, n);
+  e_.contact += 0.5 * k * depth * depth - normal * vn * dt;  // energy after this step's movement
   Vec3 t{v.x - vn * n.x, v.y - vn * n.y, v.z - vn * n.z};
   double speed = std::sqrt(dot(t, t));
   double fr = std::min(mu * normal, 0.5 * nodes[i].mass * speed / dt);
@@ -149,7 +149,8 @@ void World::poleForces(double dt) {
     double depth = o.radius - r;
     if (depth <= 0 || r < 1e-6) continue;
     double nx = dx / r, ny = dy / r, tx = -ny, ty = nx, w = 1 - u, normal = kPoleStiffness * depth;
-    e_.contact += 0.5 * kPoleStiffness * depth * depth;
+    double vn = (w * vel[b.a].x + u * vel[b.b].x) * nx + (w * vel[b.a].y + u * vel[b.b].y) * ny;
+    e_.contact += 0.5 * kPoleStiffness * depth * depth - normal * vn * dt;
     double vt = (w * vel[b.a].x + u * vel[b.b].x) * tx + (w * vel[b.a].y + u * vel[b.b].y) * ty;
     // Same cap as contactAt, shared between every beam that meets at these nodes.
     double mass = std::min(nodes[b.a].mass / valence_[b.a], nodes[b.b].mass / valence_[b.b]);

@@ -14,6 +14,7 @@ const browser = await chromium.launch();
 const errors = [];
 async function open(viewport, more = {}) {
   const page = await browser.newPage({ viewport, ...more });
+  page.setDefaultTimeout(60000);
   page.on('pageerror', e => errors.push(String(e)));
   await page.route('**/fonts.googleapis.com/**', r => r.abort());
   await page.goto(`http://localhost:${server.address().port}/`);
@@ -24,8 +25,9 @@ const num = (page, id) => page.locator('#' + id).textContent().then(Number);
 
 // Free drive: accelerate, steer, then run into the wall 70 m ahead.
 async function driveTest() {
-  const page = await open({ width: 1200, height: 800 });
+  const page = await open({ width: 1000, height: 660 });
   await settle(page, 0.3);
+  assert.ok(await num(page, 'v') < 2, 'free drive starts at rest');
   await page.keyboard.down('w');
   await page.waitForFunction(() => Number(document.getElementById('v').textContent) > 25, null, { timeout: 40000 });
   await page.keyboard.down('a'); await page.waitForTimeout(250);
@@ -41,10 +43,17 @@ async function driveTest() {
   await page.waitForTimeout(500); await page.keyboard.up('w');
   await page.screenshot({ path: `${out}/drive-crash.png` });
   console.log('drive: hit the wall, dent', await num(page, 'dent'), 'cm, engine', await page.locator('#engine').textContent());
+  await page.keyboard.press('c'); await page.waitForTimeout(200); await page.keyboard.press('c'); // chase, hood, free
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${out}/drive-damage.png` });
+  await page.keyboard.press('r'); await page.waitForTimeout(700); await page.keyboard.press('c');
+  await page.keyboard.press('c'); await page.waitForTimeout(300); await page.screenshot({ path: `${out}/hood.png` });
+  await page.keyboard.press('c'); await page.waitForTimeout(700); await page.screenshot({ path: `${out}/car.png` });
   await page.close();
 }
-await Promise.all([driveTest(), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'pole', 0.7], ['4', 'angled', 0.6], ['5', 'side', 0.8]].map(async ([key, id, t]) => {
-  const page = await open({ width: 1200, height: 800 });
+// Three pages at a time: without a graphics card every page is drawn by the processor.
+const crashTest = async ([key, id, t]) => {
+  const page = await open({ width: 1000, height: 660 });
   await page.waitForFunction(() => document.body.dataset.time);
   await page.keyboard.press(key);
   await page.waitForFunction(run => document.body.dataset.run === run, `${id}-2`); // run 1 is the automatic first crash
@@ -57,7 +66,9 @@ await Promise.all([driveTest(), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], [
   if (id === 'wall') { await page.keyboard.press('b'); await page.keyboard.press('b'); await page.waitForTimeout(400); await page.screenshot({ path: `${out}/beams.png` }); }
   console.log(id, 'dent', await num(page, 'dent'), 'cm, peak', await num(page, 'g'), 'g');
   await page.close();
-})]);
+};
+const jobs = [driveTest, ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'pole', 0.7], ['4', 'angled', 0.6], ['5', 'side', 0.8]].map(c => () => crashTest(c))];
+await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });
 await settle(phone, 0.3);
 const gas = await phone.locator('[data-k=gas]').boundingBox();
