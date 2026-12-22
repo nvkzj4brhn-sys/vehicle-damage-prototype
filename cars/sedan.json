@@ -2998,13 +2998,13 @@
     {"a":"n448","b":"n24","material":"steering","joint":"wheelRR steering rod"}
   ],
   "struts": [
-    {"a":"n431","b":"n248","k":30000,"damping":2400,"preload":3345,"travel":0.09,"break":0.6},
+    {"a":"n431","b":"n248","k":45000,"damping":4500,"preload":3345,"travel":0.09,"break":0.6},
     {"a":"n433","b":"n243","k":1000,"damping":0,"preload":0,"travel":0.1,"break":0.6},
-    {"a":"n436","b":"n239","k":30000,"damping":2400,"preload":3345,"travel":0.09,"break":0.6},
+    {"a":"n436","b":"n239","k":45000,"damping":4500,"preload":3345,"travel":0.09,"break":0.6},
     {"a":"n438","b":"n240","k":1000,"damping":0,"preload":0,"travel":0.1,"break":0.6},
-    {"a":"n441","b":"n52","k":30000,"damping":2400,"preload":3082,"travel":0.09,"break":0.6},
+    {"a":"n441","b":"n52","k":45000,"damping":4500,"preload":3082,"travel":0.09,"break":0.6},
     {"a":"n443","b":"n46","k":1000,"damping":0,"preload":0,"travel":0.1,"break":0.6},
-    {"a":"n446","b":"n40","k":30000,"damping":2400,"preload":3082,"travel":0.09,"break":0.6},
+    {"a":"n446","b":"n40","k":45000,"damping":4500,"preload":3082,"travel":0.09,"break":0.6},
     {"a":"n448","b":"n42","k":1000,"damping":0,"preload":0,"travel":0.1,"break":0.6}
   ],
   "wheels": [

@@ -58,6 +58,7 @@ struct Wheel {
   double slipLong = 0, slipLat = 0;  // tread deflection, m
   double padTwist = 0;                // brake pad spring, rad
   double load = 0, slip = 0;         // last normal force (N) and slip ratio, for ABS and traction control
+  double skid = 0;                   // sliding speed of the loaded tread, m/s, for the sound
 };
 
 struct Box { Vec3 lo, hi; };  // axis-aligned bounds

@@ -187,6 +187,9 @@ export class Scene {
     return { skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false };
   }
 
+  /** Cracks and breaks in all windows so far. */
+  get glassDamage() { let n = 0; for (const c of this.cars.slice(0, this.count)) for (const m of c.skin.meshes) n += m.damage; return n; }
+
   setView(v: View) {
     this.view = v;
     this.cars.forEach((c, i) => {

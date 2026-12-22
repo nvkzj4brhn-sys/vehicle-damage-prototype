@@ -35,13 +35,13 @@ test('a parked car stays still for 60 seconds', async t => {
   assert.ok(moved < 0.03 && s.stats().kinetic < 0.1);
 });
 
-test('0-100 km/h in 8-12 s, 100-0 in 36-50 m, energy balanced within 1%', async t => {
+test('0-100 km/h in 8-12 s, 100-0 in 36-45 m, energy balanced within 1%', async t => {
   const { s, t: up } = await toSpeed(100);
   const x = s.positions()[0];
   while (s.stats().forward > 0.3) drive(s, { brake: 1 }, 0.02);
   const stop = s.positions()[0] - x, e = s.stats();
   t.diagnostic(`0-100 ${up.toFixed(1)} s, 100-0 ${stop.toFixed(1)} m, energy error ${(100 * e.error / e.startEnergy).toFixed(2)}%`);
-  assert.ok(up > 8 && up < 12); assert.ok(stop > 36 && stop < 50);
+  assert.ok(up > 8 && up < 12); assert.ok(stop > 36 && stop < 45);
   assert.ok(Math.abs(e.error) < 0.01 * e.startEnergy);
   assert.equal(e.brokenBeams, 0);
 });

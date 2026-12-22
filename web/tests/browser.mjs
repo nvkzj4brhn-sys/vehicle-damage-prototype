@@ -16,6 +16,19 @@ async function open(viewport, more = {}) {
   const page = await browser.newPage({ viewport, ...more });
   page.setDefaultTimeout(60000);
   page.on('pageerror', e => errors.push(String(e)));
+  await page.addInitScript(() => { // listen to what reaches the loudspeaker
+    window.loudest = 0;
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (to, ...rest) {
+      if (to === this.context.destination) {
+        window.audio = this.context;
+        const ear = new AnalyserNode(this.context, { fftSize: 32768 }), wave = new Float32Array(ear.fftSize);
+        connect.call(this, ear);
+        setInterval(() => { ear.getFloatTimeDomainData(wave); window.loudest = Math.max(window.loudest, ...wave.map(Math.abs)); }, 100);
+      }
+      return connect.call(this, to, ...rest);
+    };
+  });
   await page.route('**/fonts.googleapis.com/**', r => r.abort());
   await page.goto(`http://localhost:${server.address().port}/`);
   return page;
@@ -29,14 +42,33 @@ async function driveTest() {
   await settle(page, 0.3);
   assert.equal(await page.locator('#parts').textContent(), 'All parts attached.');
   assert.ok(await num(page, 'v') < 2, 'free drive starts at rest');
+  assert.ok(await page.locator('#menu').isVisible(), 'the menu greets the player');
+  await page.screenshot({ path: `${out}/menu.png` });
   await page.keyboard.down('w');
   await page.waitForFunction(() => Number(document.getElementById('v').textContent) > 25, null, { timeout: 40000 });
+  assert.ok(!await page.locator('#menu').isVisible(), 'driving off closes the menu');
+  assert.ok(await page.evaluate(() => window.loudest) > 0.02, 'the engine can be heard');
   await page.keyboard.down('a'); await page.waitForTimeout(250);
   await page.screenshot({ path: `${out}/drive.png` });
   await page.keyboard.up('a');
   await page.keyboard.down('Space'); await page.keyboard.up('w');
   await page.waitForFunction(() => Number(document.getElementById('v').textContent) < 3, null, { timeout: 40000 });
   await page.keyboard.up('Space');
+  await page.keyboard.press('Escape'); // the menu holds the car still, and the sound switch is remembered
+  // A slow machine first draws what was already on its way, so wait until the clock has stood still for a second.
+  await page.waitForFunction(() => {
+    const now = performance.now(), t = document.body.dataset.time;
+    if (window.stillAt !== t) { window.stillAt = t; window.stillSince = now; }
+    return now - window.stillSince > 1000;
+  }, null, { timeout: 15000 });
+  const held = await page.evaluate(() => { window.loudest = 0; return document.body.dataset.time; });
+  await page.waitForTimeout(1000);
+  assert.equal(await page.evaluate(() => document.body.dataset.time), held, 'the menu pauses the car');
+  assert.ok(await page.evaluate(() => window.loudest) < 0.005, 'a paused car is silent');
+  await page.locator('#menu .mute').click();
+  assert.equal(await page.evaluate(() => localStorage.getItem('sound')), 'off');
+  await page.keyboard.press('m'); await page.keyboard.press('Escape');
+  await page.waitForFunction(t => document.body.dataset.time !== t, held);
   await page.keyboard.press('r'); // back to the start, then straight into the wall
   await page.waitForFunction(() => document.body.dataset.run === 'drive-2');
   await page.keyboard.down('w');
@@ -56,9 +88,14 @@ async function driveTest() {
 const crashTest = async ([key, id, t]) => {
   const page = await open({ width: 1000, height: 660 });
   await page.waitForFunction(() => document.body.dataset.time);
+  // Without a sound card the audio takes seconds to start: get that over with first.
+  await page.waitForFunction(() => window.audio);
+  await page.locator('#menu h1').click();
+  await page.waitForFunction(() => window.audio.state === 'running');
   if (key) await page.keyboard.press(key); else await page.click(`[data-v=${id}]`);
   await page.waitForFunction(run => document.body.dataset.run === run, `${id}-2`); // run 1 is the automatic first crash
   await settle(page, t);
+  assert.ok(await page.evaluate(() => window.loudest) > 0.05, `${id}: the crash can be heard`);
   await page.keyboard.press('p');
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${out}/${id}.png` });
@@ -66,22 +103,29 @@ const crashTest = async ([key, id, t]) => {
   assert.ok(await num(page, 'g') > 5, `${id}: force shown`);
   if (id !== 'rearend') assert.match(await page.locator('#parts').textContent(), /Came off|Hanging loose/, `${id}: damaged parts listed`); // that hit only dents
   const two = ['headon', 'rearend', 'tbone'].includes(id);
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('#cars figure:first-child path:not(.glass)')].some(p => !/255, 255, 255|srgb 1 1 1/.test(getComputedStyle(p).fill))), `${id}: damage picture is coloured`);
   assert.equal(await page.locator('#otherCar').isVisible(), two, `${id}: the other car is reported only when there is one`);
-  if (two) assert.match(await page.locator('#otherCar').textContent(), /Blue car: dent [1-9]/, `${id}: the other car is dented`);
+  if (two) assert.match(await page.locator('#otherCar').textContent(), /^Dent [1-9]/, `${id}: the other car is dented`);
   if (id === 'wall') { await page.keyboard.press('b'); await page.keyboard.press('b'); await page.waitForTimeout(400); await page.screenshot({ path: `${out}/beams.png` }); }
   console.log(id, 'dent', await num(page, 'dent'), 'cm, peak', await num(page, 'g'), 'g');
   await page.close();
 };
-const jobs = [driveTest, ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'headon', 0.7], ['9', 'rearend', 0.7], ['', 'tbone', 0.7]].map(c => () => crashTest(c))];
+// `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
+const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
+const jobs = [...(wanted('drive') ? [driveTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'headon', 0.7], ['9', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
+if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });
 await settle(phone, 0.3);
+await phone.screenshot({ path: `${out}/phone-menu.png` });
+await phone.locator('#go button').tap();
 const gas = await phone.locator('[data-k=gas]').boundingBox();
 const touch = await phone.context().newCDPSession(phone);
 await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: gas.x + 30, y: gas.y + 30 }] });
 await phone.waitForFunction(() => Number(document.getElementById('v').textContent) > 8, null, { timeout: 30000 });
 await phone.screenshot({ path: `${out}/phone.png` });
 assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll on a phone');
+}
 assert.deepEqual(errors, []);
 await browser.close(); server.close();
 console.log('browser test passed');

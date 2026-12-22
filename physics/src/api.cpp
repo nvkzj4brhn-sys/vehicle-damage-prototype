@@ -75,9 +75,11 @@ API double* sim_stats() {
   const Car& car = w->cars[0];
   Vec3 total{}, mine = momentum(car) * (1 / car.mass);
   for (const Car& c : w->cars) total = total + momentum(c);
+  double skid = 0;  // how hard the worst tire slides, m/s
+  for (const Car& c : w->cars) for (const Wheel& q : c.wheels) skid = std::max(skid, q.skid);
   double s[] = {w->time, w->impactTime, car.peakG, double(w->brokenBeams), mine.x, mine.y, e.start + e.work, e.kinetic,
                 e.elastic + e.contact + e.gravity, e.plastic, e.damping + e.tires + e.brakes + e.drag, e.fracture, e.friction,
-                e.error(), car.forwardSpeed, car.drive.rpm, double(car.drive.gear), car.drive.health, total.x, total.y};
+                e.error(), car.forwardSpeed, car.drive.rpm, double(car.drive.gear), car.drive.health, total.x, total.y, skid};
   int n = 0;
   for (double v : s) stats[n++] = v;
   for (int k = 0; k < 8; k++) stats[n++] = k / 4 < int(w->cars.size()) && k % 4 < int(w->cars[k / 4].wheels.size()) ? w->cars[k / 4].wheels[k % 4].angle : 0;

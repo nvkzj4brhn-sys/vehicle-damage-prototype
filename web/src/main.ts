@@ -1,8 +1,10 @@
 import carJson from '../../cars/sedan.json';
 import bodyJson from '../../cars/sedan.body.json';
+import { DamageMap } from './damage.ts';
 import { PRESETS } from './presets.ts';
 import { Scene, type View } from './scene.ts';
 import { NO_INPUT, type CarFile, type Controls } from './sim.ts';
+import { Sound } from './sound.ts';
 import type { FromWorker, Snapshot, ToWorker } from './worker.ts';
 import PhysicsWorker from './worker.ts?worker&inline';
 
@@ -20,6 +22,10 @@ function start() {
   const send = (m: ToWorker) => worker.postMessage(m);
   let preset = PRESETS[0], run = 0, rate = 1, paused = false, view: View = 'body', maxDent = 0, otherDent = 0;
   let snaps: Snapshot[] = [];
+  const sound = new Sound(), menu = $<HTMLDialogElement>('menu');
+  const maps = [...document.querySelectorAll<SVGSVGElement>('#cars svg')].map(s => new DamageMap(s, carJson as CarFile));
+  const nodes = (carJson as CarFile).nodes, roof = nodes.reduce((m, n, i) => (n.pos[2] > nodes[m].pos[2] ? i : m), 0) * 3 + 2;
+  const floor = nodes.findIndex(n => n.id === carJson.frame.front) * 3 + 2;
 
   worker.onerror = () => fail('The physics could not start in this browser.');
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
@@ -33,7 +39,7 @@ function start() {
   const speed = $<HTMLInputElement>('speed');
   const auto = $<HTMLInputElement>('auto');
   const crash = () => {
-    scene.repair();
+    scene.repair(); sound.reset();
     snaps = []; maxDent = otherDent = 0; paused = false; run++;
     send({ type: 'rate', rate });
     send({ type: 'start', preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run });
@@ -41,18 +47,28 @@ function start() {
   };
   const choose = (i: number) => {
     preset = PRESETS[i];
+    if (menu.open && run) menu.close();
     if (!preset.drive) speed.value = String(preset.speed);
     document.body.classList.toggle('drive', !!preset.drive);
-    $('crash').textContent = preset.drive ? 'Repair car' : 'Crash again';
     send({ type: 'autoSlow', on: auto.checked && !preset.drive });
     scene.setPreset(preset);
     crash();
   };
   const setRate = (r: number) => { rate = r; send({ type: 'rate', rate: paused ? 0 : rate }); sync(); };
-  const pause = () => { paused = !paused; send({ type: 'rate', rate: paused ? 0 : rate }); sync(); };
+  const pause = () => { paused = !paused; if (paused) sound.hush(); send({ type: 'rate', rate: paused ? 0 : rate }); sync(); };
   const setView = (v: View) => { view = v; scene.setView(v); sync(); };
 
-  $('presets').append(...PRESETS.map((p, i) => button(p.name, () => choose(i), p.id)));
+  for (const [id, wanted] of [['go', PRESETS.filter(p => p.drive)], ['walls', PRESETS.filter(p => !p.drive && !p.other)], ['others', PRESETS.filter(p => !p.drive && p.other)]] as const)
+    $(id).append(...wanted.map(p => { const b = button(p.name, () => choose(PRESETS.indexOf(p)), p.id), s = document.createElement('small'); s.textContent = p.about; b.append(s); return b; }));
+  // The menu holds the car still while it is open, except at the very start, when nothing moves yet.
+  const openMenu = (hold = true) => { if (menu.open) return; if (hold) { sound.hush(); send({ type: 'rate', rate: 0 }); } menu.showModal(); $('go').querySelector('button')!.focus(); };
+  menu.onclose = () => send({ type: 'rate', rate: paused ? 0 : rate });
+  menu.onclick = e => { if (e.target === menu) menu.close(); }; // outside the box
+  $('menuOpen').onclick = () => openMenu();
+  $('menuClose').onclick = () => menu.close();
+  const mute = () => { sound.toggle(); sync(); };
+  for (const b of document.querySelectorAll<HTMLElement>('.mute')) b.onclick = mute;
+  for (const type of ['pointerdown', 'keydown', 'touchend']) addEventListener(type, () => sound.unlock(), { capture: true });
   $('rates').append(...RATES.map(r => button(r === 1 ? 'Real time' : `1/${1 / r}`, () => setRate(r), String(r))));
   $('views').append(...(['body', 'both', 'beams'] as View[]).map(v => button({ body: 'Body', both: 'X-ray', beams: 'Beams' }[v], () => setView(v), v)));
   $('crash').onclick = crash;
@@ -70,6 +86,8 @@ function start() {
     else if (k === 't') setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length]);
     else if (k === 'b') setView(view === 'body' ? 'both' : view === 'both' ? 'beams' : 'body');
     else if (k === 'c') scene.switchCamera();
+    else if (k === 'm') mute();
+    else if (k === 'escape' && !menu.open && !e.repeat) { e.preventDefault(); openMenu(); }
   });
 
   // Driving: held keys and held on-screen pedals feed the same controls.
@@ -86,6 +104,7 @@ function start() {
   const key = (e: KeyboardEvent, down: boolean) => {
     const k = KEYS[e.code];
     if (!k || !preset.drive || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (menu.open) { if (!/^Key/.test(e.code)) return; menu.close(); } // W A S D drive off; arrows and Space work the menu
     e.preventDefault(); // Space would press the focused button, arrows would scroll or move the slider
     held[k] = down; steerCar();
   };
@@ -101,8 +120,10 @@ function start() {
 
   function sync() {
     const press = (id: string, on: string) => { for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === on)); };
-    press('presets', preset.id); press('rates', String(rate)); press('views', view);
+    for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(rate)); press('views', view);
     $('speedOut').textContent = `${speed.value} km/h`;
+    $('now').textContent = preset.name; $('crash').textContent = preset.drive ? 'Repair car' : 'Crash again';
+    for (const b of document.querySelectorAll('.mute')) b.textContent = sound.on ? 'Sound on' : 'Sound off';
     $('pause').textContent = paused ? 'Resume' : 'Pause';
   }
 
@@ -120,6 +141,10 @@ function start() {
       }
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
       scene.update(pos, b.strain, SPINS.map(k => blendAngle(was[k], t[k], u)), b.asleep);
+      // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
+      const { stats, rate } = snaps.at(-1)!;
+      if (paused || menu.open) sound.hush();
+      else sound.update(stats, !!preset.drive, Math.max(+held.gas, +(held.brake && stats.gear < 0)), rate, scene.glassDamage);
       if (now - shown > 90) { shown = now; readout(b); }
     }
     scene.render();
@@ -140,9 +165,15 @@ function start() {
       return [off && `Came off: ${off}.`, loose && `Hanging loose: ${loose}.`].filter(Boolean).join(' ') || 'All parts attached.';
     };
     $('parts').textContent = partsLine(0);
-    $('otherCar').hidden = s.parts.length < 2;
-    if (s.parts.length > 1) $('otherCar').textContent = `Blue car: dent ${(otherDent * 100).toFixed(0)} cm. ${partsLine(1)}`;
-    const energy = { moving: t.kinetic, bent: t.plastic + t.fracture, other: t.damping + t.friction + Math.max(t.stored, 0) };
+    const beams = s.strain.length / s.parts.length;
+    s.parts.forEach((p, c) => maps[c].update(s.strain.subarray(c * beams, (c + 1) * beams), p));
+    $('other').hidden = s.parts.length < 2;
+    if (s.parts.length > 1) $('otherCar').textContent = `Dent ${(otherDent * 100).toFixed(0)} cm. ${partsLine(1)}`;
+    const front = (carJson as CarFile).parts.flatMap((p, i) => (/^wheelF/.test(p.id) ? [s.parts[0][i]] : []));
+    const over = s.pos[roof] - s.pos[floor] < 0.3;
+    $('stuck').hidden = !preset.drive || !(over || t.engine < 0.05 || front.every(v => v === 2));
+    $('stuck').textContent = `${over ? 'The car is on its side or roof.' : 'The car cannot drive any more.'} Repair it to go on.`;
+    const energy = { moving: t.kinetic, bent: t.plastic + t.fracture, heat: t.damping + t.friction + Math.max(t.stored, 0) };
     for (const [id, v] of Object.entries(energy)) {
       const pct = Math.min(100, Math.max(0, v / e * 100));
       $(id).style.width = `${pct}%`; $(id + 'Out').textContent = `${pct.toFixed(0)}%`;
@@ -155,7 +186,9 @@ function start() {
   }
 
   choose(0);
+  openMenu(false);
   requestAnimationFrame(frame);
+  setTimeout(() => sound.prepare(), 300);
 }
 
 function blendAngle(a: number, b: number, u: number) {

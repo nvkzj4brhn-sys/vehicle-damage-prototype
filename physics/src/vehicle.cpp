@@ -88,7 +88,7 @@ void World::vehicleForces(Car& car, double dt) {
   if (drive.gear > 0 && drive.shiftTimer == 0) {
     // Judge by road speed: wheelspin would otherwise look like high speed and make the gearbox hunt.
     double roadRpm = speed / wheels[0].radius * ratio() * 9.5493;
-    if (roadRpm > 2600 + 3100 * throttle && drive.gear < 5) { drive.gear++; drive.shiftTimer = kShiftTime; }
+    if (roadRpm > (braking > 0 ? 5700 : 2600 + 3100 * throttle) && drive.gear < 5) { drive.gear++; drive.shiftTimer = kShiftTime; }
     else if (roadRpm < 1300 + 1200 * throttle && drive.gear > 1) { drive.gear--; drive.shiftTimer = kShiftTime; }
     wheelRpm = std::fabs(spin * ratio()) * 9.5493;
   }
@@ -179,7 +179,9 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     double decay = 1 / (1 + roll * dt / kRelaxLength);
     w.slipLong = (w.slipLong + sLong * dt) * decay;
     w.slipLat = (w.slipLat + sLat * dt) * decay;
-    double sliding = std::hypot(sLong, sLat);
+    // A rolling tire first flexes; only slip beyond what the tread can stretch is real sliding, which costs grip.
+    double flex = 3 * kGripPeak * load / kTreadStiffness * roll / kRelaxLength;
+    double sliding = std::max(0.0, std::hypot(sLong, sLat) - flex);
     double mu = kGripSlide + (kGripPeak - kGripSlide) / (1 + (sliding / kSlideSpeed) * (sliding / kSlideSpeed));
     double bend = std::hypot(w.slipLong, w.slipLat), full = 3 * mu * load / kTreadStiffness;
     if (bend > full) { w.slipLong *= full / bend; w.slipLat *= full / bend; bend = full; }
@@ -199,9 +201,10 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     couple(w.right, w.left, m);
     e_.work = before;
     double vRoll = dot(v, forward);
+    w.skid = sliding * std::min(1.0, load / 3000);
     w.slip = std::fabs(vRoll) > 1 || roll > 1 ? sLong / std::max({std::fabs(vRoll), roll, 2.0}) : 0;
   } else {
-    w.slipLong = w.slipLat = w.slip = 0;
+    w.slipLong = w.slipLat = w.slip = w.skid = 0;
   }
 
   // Brake pads grip the disc through a stiff spring that slips at the brake's limit. They act between the wheel and its

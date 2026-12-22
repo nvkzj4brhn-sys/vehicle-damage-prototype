@@ -11,13 +11,15 @@ export interface Preset {
   boxes: BoxDef[]; poles: PoleDef[]; ramps?: RampDef[];
   /** A second car. In a crash test it stands just past the gap (x is ignored) and, if `moving`, comes the other way at the same speed. */
   other?: { x: number; y: number; heading: number; moving?: boolean };
+  /** One line for the menu. */
+  about: string;
   drive?: boolean;                          // the player drives; otherwise the car coasts into the obstacle
 }
 
 const deg = Math.PI / 180;
 export const PRESETS: Preset[] = [
   {
-    id: 'drive', name: 'Free drive', drive: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], other: { x: 20, y: -6.5, heading: 100 * deg },
+    id: 'drive', name: 'Free drive', about: 'Walls, poles, a ramp and a parked car', drive: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], other: { x: 20, y: -6.5, heading: 100 * deg },
     boxes: [
       { x: 71, y: 0, halfX: 1, halfY: 6, height: 1.8, yaw: 0 },
       { x: 42, y: 13, halfX: 1.5, halfY: 1, height: 1.5, yaw: 0.3 },
@@ -26,14 +28,14 @@ export const PRESETS: Preset[] = [
     poles: [{ x: 30, y: 7, radius: 0.15 }, { x: 36, y: -5, radius: 0.15 }, { x: 52, y: 7, radius: 0.15 }],
     ramps: [{ x: 26, y: -13, length: 6, halfWidth: 1.8, height: 1.1, yaw: 0 }],
   },
-  { id: 'wall', name: 'Full wall', speed: 56, heading: 0, gap: 3, camera: [-0.9, -6.8, 3.4], boxes: [{ x: 1.5, y: 0, halfX: 1.5, halfY: 3, height: 1.8, yaw: 0 }], poles: [] },
-  { id: 'offset', name: 'Offset block', speed: 56, heading: 0, gap: 3, camera: [-1.4, -6.2, 3.6], boxes: [{ x: 1.5, y: -1.13, halfX: 1.5, halfY: 0.98, height: 1.5, yaw: 0 }], poles: [] },
-  { id: 'overlap', name: 'Small overlap', speed: 64, heading: 0, gap: 3, camera: [-0.6, -5.6, 3], boxes: [{ x: 1.5, y: -1.5, halfX: 1.5, halfY: 0.98, height: 1.5, yaw: 0 }], poles: [] },
-  { id: 'pole', name: 'Pole', speed: 40, heading: 0, gap: 3, camera: [3.6, -4.2, 3.6], boxes: [], poles: [{ x: 0.15, y: 0, radius: 0.15 }] },
-  { id: 'angled', name: 'Angled wall', speed: 56, heading: 0, gap: 3, camera: [-0.6, -6.6, 4.2], boxes: [{ x: 1.5, y: 0, halfX: 1.5, halfY: 3.5, height: 1.8, yaw: 30 * deg }], poles: [] },
-  { id: 'side', name: 'Side into pole', speed: 42, heading: 90 * deg, gap: 3, camera: [4.4, -4.4, 3], boxes: [], poles: [{ x: 0.15, y: 0.1, radius: 0.15 }] },
-  { id: 'rear', name: 'Rear into wall', speed: 76, heading: 180 * deg, gap: 3, camera: [-0.9, -6.8, 3.4], boxes: [{ x: 1.5, y: 0, halfX: 1.5, halfY: 3, height: 1.8, yaw: 0 }], poles: [] },
-  { id: 'headon', name: 'Head-on, both moving', speed: 50, heading: 0, gap: 6, camera: [-0.2, -8, 4.2], boxes: [], poles: [], other: { x: 0, y: 0.45, heading: 180 * deg, moving: true } },
-  { id: 'rearend', name: 'Into parked car, rear', speed: 50, heading: 0, gap: 3, camera: [0, -8, 3.8], boxes: [], poles: [], other: { x: 0, y: 0.3, heading: 0 } },
-  { id: 'tbone', name: 'Into parked car, side', speed: 50, heading: 0, gap: 3, camera: [-3.4, -6.6, 4.2], boxes: [], poles: [], other: { x: 0, y: 0, heading: 90 * deg } },
+  { id: 'wall', name: 'Full wall', about: 'The whole front hits', speed: 56, heading: 0, gap: 3, camera: [-0.9, -6.8, 3.4], boxes: [{ x: 1.5, y: 0, halfX: 1.5, halfY: 3, height: 1.8, yaw: 0 }], poles: [] },
+  { id: 'offset', name: 'Offset block', about: 'Half the front hits', speed: 56, heading: 0, gap: 3, camera: [-1.4, -6.2, 3.6], boxes: [{ x: 1.5, y: -1.13, halfX: 1.5, halfY: 0.98, height: 1.5, yaw: 0 }], poles: [] },
+  { id: 'overlap', name: 'Small overlap', about: 'Only one corner hits', speed: 64, heading: 0, gap: 3, camera: [-0.6, -5.6, 3], boxes: [{ x: 1.5, y: -1.5, halfX: 1.5, halfY: 0.98, height: 1.5, yaw: 0 }], poles: [] },
+  { id: 'pole', name: 'Pole', about: 'A narrow hit in the middle', speed: 40, heading: 0, gap: 3, camera: [3.6, -4.2, 3.6], boxes: [], poles: [{ x: 0.15, y: 0, radius: 0.15 }] },
+  { id: 'angled', name: 'Angled wall', about: 'A wall at 30 degrees', speed: 56, heading: 0, gap: 3, camera: [-0.6, -6.6, 4.2], boxes: [{ x: 1.5, y: 0, halfX: 1.5, halfY: 3.5, height: 1.8, yaw: 30 * deg }], poles: [] },
+  { id: 'side', name: 'Side into pole', about: 'Sliding sideways, door first', speed: 42, heading: 90 * deg, gap: 3, camera: [4.4, -4.4, 3], boxes: [], poles: [{ x: 0.15, y: 0.1, radius: 0.15 }] },
+  { id: 'rear', name: 'Rear into wall', about: 'Backwards, trunk first', speed: 76, heading: 180 * deg, gap: 3, camera: [-0.9, -6.8, 3.4], boxes: [{ x: 1.5, y: 0, halfX: 1.5, halfY: 3, height: 1.8, yaw: 0 }], poles: [] },
+  { id: 'headon', name: 'Head-on', about: 'Both cars at this speed', speed: 50, heading: 0, gap: 6, camera: [-0.2, -8, 4.2], boxes: [], poles: [], other: { x: 0, y: 0.45, heading: 180 * deg, moving: true } },
+  { id: 'rearend', name: 'Into its rear', about: 'Its trunk takes the hit', speed: 50, heading: 0, gap: 3, camera: [0, -8, 3.8], boxes: [], poles: [], other: { x: 0, y: 0.3, heading: 0 } },
+  { id: 'tbone', name: 'Into its side', about: 'Its doors take the hit', speed: 50, heading: 0, gap: 3, camera: [-3.4, -6.6, 4.2], boxes: [], poles: [], other: { x: 0, y: 0, heading: 90 * deg } },
 ];

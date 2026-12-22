@@ -138,7 +138,7 @@ function lengthAt(y: number) { let x = 1.5; while (halfWidthAt(x) > Math.abs(y))
 // Suspension: an upright on two A-arms, a spring strut and a steering (or toe) rod at each corner.
 // Struts are preloaded with the weight they carry, so the car starts at ride height.
 const sprung = nodes.reduce((s, n) => s + n.mass, 0), cgX = nodes.reduce((s, n) => s + n.mass * n.pos[0], 0) / sprung;
-const AXLE = 1.35, WHEEL_R = 0.31, SPRING = 30000;
+const AXLE = 1.35, WHEEL_R = 0.31, SPRING = 45000;
 const struts: object[] = [], wheels: object[] = [];
 for (const [name, ex, sy] of [['FL', 1, 1], ['FR', 1, -1], ['RL', -1, 1], ['RR', -1, -1]] as [string, number, number][]) {
   const x = ex * AXLE, first = nodes.length;
@@ -156,7 +156,7 @@ for (const [name, ex, sy] of [['FL', 1, 1], ['FR', 1, -1], ['RL', -1, 1], ['RR',
   for (const dx of [-0.3, 0.3]) { link(bottom, body(x + dx, 0.16, 0.2), 'lower arm'); link(top, body(x + dx, 0.16, 0.5), 'upper arm'); }
   link(steerArm, body(x - 0.3, 0.16, 0.2), 'steering rod');
   const load = sprung * G * (0.5 + ex * cgX / (2 * AXLE)) / 2;
-  struts.push({ a: top, b: body(x, 0.48, 0.8), k: SPRING, damping: 2400, preload: Math.round(load * 1.04), travel: 0.09, break: 0.6 });
+  struts.push({ a: top, b: body(x, 0.48, 0.8), k: SPRING, damping: 4500, preload: Math.round(load * 1.04), travel: 0.09, break: 0.6 });
   // Steering stop: slack until the wheel turns about 40 degrees. Without it a hard knock can flip a wheel through to a mirrored position.
   struts.push({ a: steerArm, b: body(x, 0.16, 0.2), k: 1000, damping: 0, preload: 0, travel: 0.1, break: 0.6 });
   wheels.push({
