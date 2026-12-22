@@ -6,10 +6,11 @@
 static std::unique_ptr<World> w;
 static std::vector<float> outPos, outStrain;
 static std::vector<int> engineNodes, outParts;
-static double stats[32];
+static double stats[64];
 
 #define API extern "C" EMSCRIPTEN_KEEPALIVE
 API void sim_create() { w = std::make_unique<World>(); engineNodes.clear(); }
+API int sim_car() { engineNodes.clear(); return w->addCar(); }
 API int sim_node(double x, double y, double z, double mass, double radius) { return w->addNode({x, y, z}, mass, radius); }
 API int sim_beam(int a, int b, double k, double c, double fy, double stretch) { return w->addBeam(a, b, k, c, fy, stretch); }
 API void sim_box(double x, double y, double hx, double hy, double h, double yaw) { w->addBox(x, y, hx, hy, h, yaw); }
@@ -26,16 +27,18 @@ API void sim_wheel(int right, int left, int top, int bottom, int mountA, int mou
   x.steerRod = steerRod; x.steered = steerRod >= 0; x.steerSign = steerSign;
   w->addWheel(x);
 }
-API void sim_wheel_link(int wheel, int beam) { w->wheels[wheel].links.push_back(beam); }
+API void sim_wheel_link(int wheel, int beam) { w->cars.back().wheels[wheel].links.push_back(beam); }
 API void sim_part(int node, int part) { w->setPart(node, part); }
 API void sim_wear(int beam, double limit) { w->beams[beam].wear = limit; }
 API void sim_joint(int beam, int joint) { w->beams[beam].joint = joint; }
-API void sim_frame(int front, int back) { w->frameFront = front; w->frameBack = back; }
+API void sim_frame(int front, int back) { w->cars.back().frameFront = front; w->cars.back().frameBack = back; }
 API void sim_engine_node(int node) { engineNodes.push_back(node); w->setEngine(engineNodes); }
 API void sim_coast() { w->coasting = true; }
-API void sim_controls(double gas, double brake, double steer, double hand) { w->controls = {gas, brake, steer, hand}; }
+API void sim_ice() { w->ice = true; }
+API void sim_controls(int car, double gas, double brake, double steer, double hand) { w->cars[car].controls = {gas, brake, steer, hand}; }
 API void sim_pole(double x, double y, double r) { w->addPole(x, y, r); }
-API void sim_start(double vx, double vy) { w->start({vx, vy, 0}); }
+API void sim_velocity(int car, double vx, double vy) { w->setVelocity(car, {vx, vy, 0}); }
+API void sim_start() { w->start(); }
 API void sim_step(double dt, int n) { while (n-- > 0) w->step(dt); }
 API double sim_max_frequency() { return w->maxFrequency(); }
 
@@ -59,16 +62,24 @@ API int* sim_parts() {
   for (const Part& p : w->parts) outParts.push_back(int(p.state));
   return outParts.data();
 }
+// 1 while a car is asleep: its positions are not changing
+API int sim_asleep(int car) { return w->cars[car].asleep; }
 // order must match STATS in web/src/sim.ts
 API double* sim_stats() {
   Energy e = w->energy();
-  double m = 0, px = 0, py = 0;
-  for (size_t i = 0; i < w->nodes.size(); i++) { m += w->nodes[i].mass; px += w->nodes[i].mass * w->vel[i].x; py += w->nodes[i].mass * w->vel[i].y; }
-  double s[] = {w->time, w->impactTime, w->peakG, double(w->brokenBeams), px / m, py / m, e.start + e.work, e.kinetic,
+  auto momentum = [](const Car& c) {
+    Vec3 p{};
+    for (int i = c.firstNode; i < c.endNode; i++) p = p + w->vel[i] * w->nodes[i].mass;
+    return p;
+  };
+  const Car& car = w->cars[0];
+  Vec3 total{}, mine = momentum(car) * (1 / car.mass);
+  for (const Car& c : w->cars) total = total + momentum(c);
+  double s[] = {w->time, w->impactTime, car.peakG, double(w->brokenBeams), mine.x, mine.y, e.start + e.work, e.kinetic,
                 e.elastic + e.contact + e.gravity, e.plastic, e.damping + e.tires + e.brakes + e.drag, e.fracture, e.friction,
-                e.error(), w->forwardSpeed, w->drive.rpm, double(w->drive.gear), w->drive.health};
+                e.error(), car.forwardSpeed, car.drive.rpm, double(car.drive.gear), car.drive.health, total.x, total.y};
   int n = 0;
   for (double v : s) stats[n++] = v;
-  for (const Wheel& x : w->wheels) stats[n++] = x.angle;
+  for (int k = 0; k < 8; k++) stats[n++] = k / 4 < int(w->cars.size()) && k % 4 < int(w->cars[k / 4].wheels.size()) ? w->cars[k / 4].wheels[k % 4].angle : 0;
   return stats;
 }

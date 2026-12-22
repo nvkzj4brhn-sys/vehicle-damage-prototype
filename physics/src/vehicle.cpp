@@ -5,7 +5,7 @@
 namespace {
 constexpr double kTireStiffness = 2e5, kTireDamping = 900;   // vertical
 constexpr double kTreadStiffness = 1.7e5, kTreadDamping = 2500, kRelaxLength = 0.3;
-constexpr double kGripPeak = 1.05, kGripSlide = 0.85, kSlideSpeed = 4;  // grip fades over this sliding speed, m/s
+constexpr double kGripPeak = 1.05, kGripSlide = 0.75, kSlideSpeed = 2;  // grip fades over this sliding speed, m/s
 constexpr double kPadStiffness = 3e4, kPadDamping = 40;      // brake pads, N m/rad and N m s/rad
 constexpr double kRollingResistance = 0.012;
 constexpr double kGears[] = {3.6, 2.1, 1.4, 1.05, 0.85};
@@ -25,12 +25,13 @@ double engineTorque(double rpm) {
 }
 }  // namespace
 
-void World::addWheel(const Wheel& w) { wheels.push_back(w); }
+void World::addWheel(const Wheel& w) { cars.back().wheels.push_back(w); }
 
 void World::setEngine(const std::vector<int>& ids) {
-  engineBeams_.clear();
-  for (size_t i = 0; i < beams.size(); i++)
-    for (int id : ids) if (beams[i].a == id || beams[i].b == id) { engineBeams_.push_back(int(i)); break; }
+  Car& c = cars.back();
+  c.engineBeams.clear();
+  for (int i = c.firstBeam; i < c.endBeam; i++)
+    for (int id : ids) if (beams[i].a == id || beams[i].b == id) { c.engineBeams.push_back(i); break; }
 }
 
 // Two opposite forces at a and b that together apply `moment` (its part along a-b cannot be applied).
@@ -44,30 +45,31 @@ void World::couple(int a, int b, Vec3 moment) {
   e_.work += dot(f, vel[b] - vel[a]) * stepDt_;
 }
 
-void World::vehicleForces(double dt) {
-  stepDt_ = dt;
+void World::vehicleForces(Car& car, double dt) {
+  std::vector<Wheel>& wheels = car.wheels;
+  Drivetrain& drive = car.drive;
   if (wheels.empty()) return;
-  Vec3 ahead = unit(pos[frameFront] - pos[frameBack]);
-  Vec3 v = (vel[frameFront] + vel[frameBack]) * 0.5;
-  forwardSpeed = dot(v, ahead);
-  double speed = std::fabs(forwardSpeed);
+  Vec3 ahead = unit(pos[car.frameFront] - pos[car.frameBack]);
+  Vec3 v = (vel[car.frameFront] + vel[car.frameBack]) * 0.5;
+  car.forwardSpeed = dot(v, ahead);
+  double speed = std::fabs(car.forwardSpeed);
 
   // Pedals. The brake pedal selects reverse once the car has stopped, and the gas pedal selects first again.
-  Controls c = controls;
+  Controls c = car.controls;
   if (coasting) { c = {}; c.brake = impactTime >= 0 ? 1 : 0; }
   bool wantsReverse = c.brake > 0 && c.gas == 0 && !coasting;
-  if (drive.gear > 0 && wantsReverse && forwardSpeed < 0.5) drive.gear = -1;
-  if (drive.gear < 0 && c.gas > 0 && forwardSpeed > -0.5) drive.gear = 1;
+  if (drive.gear > 0 && wantsReverse && car.forwardSpeed < 0.5) drive.gear = -1;
+  if (drive.gear < 0 && c.gas > 0 && car.forwardSpeed > -0.5) drive.gear = 1;
   double throttle = drive.gear > 0 ? c.gas : c.brake, braking = drive.gear > 0 ? c.brake : c.gas;
   if (!coasting && throttle == 0 && braking == 0 && speed < 0.4) braking = 0.6;  // hold still when parked
 
   // Steering: gentler at speed, so full lock never asks for much more grip than there is.
   double limit = std::min(kSteerMax, 12.0 * kWheelbase / std::max(speed * speed, 1.0) + 0.02);
   double target = std::clamp(c.steer, -1.0, 1.0) * limit;
-  steer_ += std::clamp(target - steer_, -kSteerRate * dt, kSteerRate * dt);
+  car.steer += std::clamp(target - car.steer, -kSteerRate * dt, kSteerRate * dt);
   for (Wheel& w : wheels) if (w.steered) {
     Beam& rod = beams[w.steerRod];
-    double next = w.steerSign * kSteerArm * std::sin(steer_), len = length(pos[rod.b] - pos[rod.a]);
+    double next = w.steerSign * kSteerArm * std::sin(car.steer), len = length(pos[rod.b] - pos[rod.a]);
     if (rod.alive) {  // moving the rod's rest length stores or releases energy: count it as work
       double a = len - rod.restLength - rod.actuation, b = len - rod.restLength - next;
       e_.work += 0.5 * rod.stiffness * (b * b - a * a);
@@ -92,10 +94,10 @@ void World::vehicleForces(double dt) {
   }
   double rpm = std::max(wheelRpm, 900 + 1600 * throttle);  // the clutch slips below this
   drive.rpm += (rpm - drive.rpm) * std::min(1.0, dt * 25);
-  if (!engineBeams_.empty() && ++healthTick_ % 40 == 1) {  // crushing around the engine costs power
+  if (!car.engineBeams.empty() && ++car.healthTick % 40 == 1) {  // crushing around the engine costs power
     double strain = 0;
-    for (int i : engineBeams_) strain += beams[i].alive ? std::min(beams[i].strain, 0.5) : 0.5;
-    drive.health = std::clamp(1 - (strain / engineBeams_.size() - 0.03) / 0.17, 0.0, 1.0);
+    for (int i : car.engineBeams) strain += beams[i].alive ? std::min(beams[i].strain, 0.5) : 0.5;
+    drive.health = std::clamp(1 - (strain / car.engineBeams.size() - 0.03) / 0.17, 0.0, 1.0);
   }
   double crank = drive.shiftTimer > 0 || coasting ? 0
       : throttle > 0 ? engineTorque(rpm) * throttle * drive.health : -kEngineBraking * std::min(1.0, std::fabs(spin) / 10);
@@ -110,18 +112,18 @@ void World::vehicleForces(double dt) {
     if (speed > 2 && !coasting) brake *= std::clamp(1 - (std::fabs(w.slip) - 0.14) / 0.12, 0.0, 1.0);  // ABS
     if (w.handbrake) brake = std::max(brake, c.handbrake * 2500);
     if (!attached) brake = 0;
-    tireForces(w, torque, brake, dt);
+    tireForces(car, w, torque, brake, dt);
   }
 
-  double k = kDragArea * length(v) / totalMass_;
-  for (size_t i = 0; i < nodes.size(); i++) {
+  double k = ice ? 0 : kDragArea * length(v) / car.mass;
+  for (int i = car.firstNode; i < car.endNode; i++) {
     Vec3 f = vel[i] * (-k * nodes[i].mass);
-    push(int(i), f);
+    push(i, f);
     e_.drag -= dot(f, vel[i]) * dt;
   }
 }
 
-void World::tireForces(Wheel& w, double driveTorque, double brakeTorque, double dt) {
+void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorque, double dt) {
   Vec3 hub = (pos[w.right] + pos[w.left]) * 0.5, v = (vel[w.right] + vel[w.left]) * 0.5;
   Vec3 axis = unit(pos[w.left] - pos[w.right]);
 
@@ -142,7 +144,7 @@ void World::tireForces(Wheel& w, double driveTorque, double brakeTorque, double 
     e_.contact += 0.5 * kTireStiffness * depth * depth - (push0 * vn + dot(tip, turning)) * dt;
     e_.tires -= damp * vn * dt;
     push(w.right, n * (f / 2)); push(w.left, n * (f / 2));
-    if (obstacle) obstacleForce_ = obstacleForce_ + n * f;
+    if (obstacle) car.hit = car.hit + n * f;
     if (f > best) { best = load = f; normal = n; reach = std::max(dist, 0.1); }
   };
   touch({0, 0, 1}, hub.z, false);
@@ -163,7 +165,7 @@ void World::tireForces(Wheel& w, double driveTorque, double brakeTorque, double 
 
   // Tread as a spring that is dragged by sliding and released by rolling. It grips at a standstill as well as at speed.
   double tireTorque = 0;
-  double grip = coasting && impactTime < 0 ? 0 : 1;
+  double grip = ice || (coasting && impactTime < 0) ? 0 : 1;
   Vec3 forward = unit(cross(axis, normal));
   if (load > 0 && grip > 0 && dot(forward, forward) > 0.5) {
     Vec3 side = cross(normal, forward);

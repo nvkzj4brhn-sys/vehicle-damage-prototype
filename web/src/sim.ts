@@ -23,88 +23,77 @@ export interface CarFile {
 
 const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 'startEnergy', 'kinetic', 'stored',
   'plastic', 'damping', 'fracture', 'friction', 'error',
-  'forward', 'rpm', 'gear', 'engine', 'spin0', 'spin1', 'spin2', 'spin3'] as const;
-export type Stats = Record<(typeof STATS)[number], number> & { dent: number };
+  'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7'] as const;
+export type Stats = Record<(typeof STATS)[number], number> & { dent: number; otherDent: number };
 
 export interface Controls { gas: number; brake: number; steer: number; handbrake: number }
 export const NO_INPUT: Controls = { gas: 0, brake: 0, steer: 0, handbrake: 0 };
 
+/** All per-node, per-beam and per-part lists hold the player's car first, then the other car if the preset has one. */
 export class Sim {
-  readonly nodeCount: number;
+  readonly carCount: number;
+  readonly nodeCount: number; // per car
   readonly beamCount: number;
   readonly partCount: number;
   private p: any;
   private measureDent: (pos: Float32Array, strain: Float32Array) => number;
 
-  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number) {
+  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean) {
     this.p = p;
     this.nodeCount = car.nodes.length;
     this.beamCount = car.beams.length + car.struts.length; // struts follow the beams
     this.partCount = car.parts.length;
+    this.carCount = preset.other ? 2 : 1;
     p._sim_create();
-    const partIndex = new Map([['body', 0], ...car.parts.map((q, i) => [q.id, i + 1] as [string, number])]);
-    const joints = new Map<string, number>();
-
-    const c = Math.cos(preset.heading), s = Math.sin(preset.heading);
-    const placed = car.nodes.map(n => [c * n.pos[0] - s * n.pos[1], s * n.pos[0] + c * n.pos[1], n.pos[2]]);
-    const obstacleX = preset.drive ? 0 : nearestX(preset, placed);
-    const index = new Map<string, number>();
-    car.nodes.forEach((n, i) => {
-      if (index.has(n.id)) throw new Error(`Car file: duplicate node "${n.id}"`);
-      if (!(n.mass > 0)) throw new Error(`Car file: node "${n.id}" needs a positive mass`);
-      index.set(n.id, i);
-      p._sim_node(placed[i][0] + obstacleX - preset.gap, placed[i][1], placed[i][2], n.mass, n.radius);
-      const part = partIndex.get(n.part);
-      if (part === undefined) throw new Error(`Car file: node "${n.id}" belongs to unknown part "${n.part}"`);
-      p._sim_part(i, part);
-    });
-    for (const b of car.beams) {
-      const i = index.get(b.a), j = index.get(b.b), m = car.materials[b.material];
-      if (i === undefined || j === undefined) throw new Error(`Car file: beam ${b.a}-${b.b} uses an unknown node`);
-      if (!m) throw new Error(`Car file: unknown material "${b.material}"`);
-      const beam = p._sim_beam(i, j, m.k, m.damping, m.yield, m.break);
-      if (m.wear) p._sim_wear(beam, m.wear);
-      if (b.joint) { if (!joints.has(b.joint)) joints.set(b.joint, joints.size); p._sim_joint(beam, joints.get(b.joint)); }
+    const v = speedKmh / 3.6;
+    const own = turn(car, preset.heading);
+    if (preset.other) {
+      const o = preset.other, there = turn(car, o.heading);
+      // In a crash test the other car's nearest point is at x = 0. In free drive its position is given directly.
+      const x = preset.drive ? o.x : -Math.min(...there.map(n => n[0]));
+      const start = preset.drive ? 0 : -Math.max(...own.map(n => n[0])) - preset.gap;
+      load(p, car, own, start, 0); load(p, car, there, x, o.y);
+      p._sim_velocity(0, v, 0);
+      if (o.moving) p._sim_velocity(1, -v, 0);
+      else p._sim_controls(1, 0, 0, 0, 1);
+    } else {
+      load(p, car, own, (preset.drive ? 0 : nearestX(preset, own)) - preset.gap, 0);
+      p._sim_velocity(0, v, 0);
     }
-    const id = (n: string) => {
-      const i = index.get(n);
-      if (i === undefined) throw new Error(`Car file: unknown node "${n}"`);
-      return i;
-    };
-    for (const t of car.struts) p._sim_strut(id(t.a), id(t.b), t.k, t.damping, t.preload, t.travel, t.break);
-    car.wheels.forEach((w, i) => {
-      p._sim_wheel(id(w.right), id(w.left), id(w.top), id(w.bottom), id(w.torqueMounts[0]), id(w.torqueMounts[1]),
-        w.radius, w.inertia, w.brake, +w.driven, +w.handbrake, w.steerRod, w.steerSign);
-      for (const l of w.links) p._sim_wheel_link(i, l);
-    });
-    p._sim_frame(id(car.frame.front), id(car.frame.back));
-    for (const n of car.engine) p._sim_engine_node(id(n));
     if (!preset.drive) p._sim_coast();
+    if (ice) p._sim_ice();
     const omega = p._sim_max_frequency();
     if (dt * omega >= 2) throw new Error(`Car file: too stiff or too light to simulate (needs a time step under ${(2000 / omega).toFixed(2)} ms)`);
     for (const b of preset.boxes) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.height, b.yaw);
     for (const r of preset.ramps ?? []) p._sim_ramp(r.x, r.y, r.length, r.halfWidth, r.height, r.yaw);
     for (const o of preset.poles) p._sim_pole(o.x, o.y, o.radius);
-    p._sim_start(speedKmh / 3.6, 0);
+    p._sim_start();
     this.measureDent = dentMeter(car);
   }
 
-  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT) {
+  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false) {
     physics ??= createPhysics();
-    return new Sim(await physics, car, preset, speedKmh, dt);
+    return new Sim(await physics, car, preset, speedKmh, dt, ice);
   }
 
   /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
-  controls(c: Controls) { this.p._sim_controls(c.gas, c.brake, c.steer, c.handbrake); }
+  controls(c: Controls) { this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); }
   step(n: number, dt = DT) { this.p._sim_step(dt, n); }
-  positions(): Float32Array { return this.copy(this.p._sim_positions(), this.nodeCount * 3); }
+  positions(): Float32Array { return this.copy(this.p._sim_positions(), this.nodeCount * 3 * this.carCount); }
   /** Permanent strain per beam; -1 means broken. */
-  strain(): Float32Array { return this.copy(this.p._sim_strain(), this.beamCount); }
+  strain(): Float32Array { return this.copy(this.p._sim_strain(), this.beamCount * this.carCount); }
   /** One state per entry of the car's `parts`: 0 fixed, 1 hanging loose, 2 off. */
-  parts(): number[] { const at = this.p._sim_parts() >> 2; return [...this.p.HEAP32.slice(at + 1, at + 1 + this.partCount)]; }
+  parts(car = 0): number[] {
+    const at = (this.p._sim_parts() >> 2) + car * (this.partCount + 1) + 1; // each car's list starts with its body
+    return [...this.p.HEAP32.slice(at, at + this.partCount)];
+  }
+  /** True while the car stands still and is not being calculated. */
+  asleep(car: number): boolean { return !!this.p._sim_asleep(car); }
   stats(pos = this.positions()): Stats {
     const at = this.p._sim_stats() >> 3;
-    const out: any = { dent: this.measureDent(pos, this.strain()) };
+    const strain = this.strain(), n = this.nodeCount * 3, b = this.beamCount;
+    const out: any = { dent: this.measureDent(pos.subarray(0, n), strain.subarray(0, b)) };
+    out.otherDent = this.carCount > 1 ? this.measureDent(pos.subarray(n), strain.subarray(b)) : 0;
     STATS.forEach((k, i) => { out[k] = this.p.HEAPF64[at + i]; });
     return out;
   }
@@ -112,6 +101,49 @@ export class Sim {
   private copy(ptr: number, n: number) { return this.p.HEAPF32.slice(ptr >> 2, (ptr >> 2) + n) as Float32Array; }
 }
 let physics: Promise<any> | undefined;
+
+/** Node positions of the car turned to face `heading`. */
+function turn(car: CarFile, heading: number): number[][] {
+  const c = Math.cos(heading), s = Math.sin(heading);
+  return car.nodes.map(n => [c * n.pos[0] - s * n.pos[1], s * n.pos[0] + c * n.pos[1], n.pos[2]]);
+}
+
+/** Adds one car to the world. */
+function load(p: any, car: CarFile, placed: number[][], dx: number, dy: number) {
+  p._sim_car();
+  const partIndex = new Map([['body', 0], ...car.parts.map((q, i) => [q.id, i + 1] as [string, number])]);
+  const joints = new Map<string, number>(), index = new Map<string, number>(), beams: number[] = [];
+  car.nodes.forEach((n, i) => {
+    if (index.has(n.id)) throw new Error(`Car file: duplicate node "${n.id}"`);
+    if (!(n.mass > 0)) throw new Error(`Car file: node "${n.id}" needs a positive mass`);
+    const part = partIndex.get(n.part);
+    if (part === undefined) throw new Error(`Car file: node "${n.id}" belongs to unknown part "${n.part}"`);
+    const at = p._sim_node(placed[i][0] + dx, placed[i][1] + dy, placed[i][2], n.mass, n.radius);
+    index.set(n.id, at);
+    p._sim_part(at, part);
+  });
+  const id = (n: string) => {
+    const i = index.get(n);
+    if (i === undefined) throw new Error(`Car file: unknown node "${n}"`);
+    return i;
+  };
+  for (const b of car.beams) {
+    const m = car.materials[b.material];
+    if (!m) throw new Error(`Car file: unknown material "${b.material}"`);
+    const beam = p._sim_beam(id(b.a), id(b.b), m.k, m.damping, m.yield, m.break);
+    beams.push(beam);
+    if (m.wear) p._sim_wear(beam, m.wear);
+    if (b.joint) { if (!joints.has(b.joint)) joints.set(b.joint, beam); p._sim_joint(beam, joints.get(b.joint)); }
+  }
+  for (const t of car.struts) p._sim_strut(id(t.a), id(t.b), t.k, t.damping, t.preload, t.travel, t.break);
+  car.wheels.forEach((w, i) => {
+    p._sim_wheel(id(w.right), id(w.left), id(w.top), id(w.bottom), id(w.torqueMounts[0]), id(w.torqueMounts[1]),
+      w.radius, w.inertia, w.brake, +w.driven, +w.handbrake, w.steerRod < 0 ? -1 : beams[w.steerRod], w.steerSign);
+    for (const l of w.links) p._sim_wheel_link(i, beams[l]);
+  });
+  p._sim_frame(id(car.frame.front), id(car.frame.back));
+  for (const n of car.engine) p._sim_engine_node(id(n));
+}
 
 /** x offset that puts the car's nearest node exactly at the obstacle, given travel along +x. */
 function nearestX(preset: Preset, placed: number[][]): number {

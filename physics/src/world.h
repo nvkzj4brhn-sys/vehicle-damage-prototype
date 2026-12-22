@@ -60,12 +60,16 @@ struct Wheel {
   double load = 0, slip = 0;         // last normal force (N) and slip ratio, for ABS and traction control
 };
 
-// A detachable group of nodes. Part 0 is the car body; a part is off once no beam joins it to another part.
+struct Box { Vec3 lo, hi; };  // axis-aligned bounds
+
+// A group of nodes that holds together: a car's body, or something that can come off it.
 enum class PartState { fixed, loose, off };
 struct Part {
-  bool isWheel = false;
+  int car = 0;
+  bool isBody = false, isWheel = false;
   PartState state = PartState::fixed;
   std::vector<int> nodes, links;  // links = beams to other parts
+  Box bounds{};
 };
 
 struct Controls { double gas = 0, brake = 0, steer = 0, handbrake = 0; };
@@ -75,8 +79,27 @@ struct Drivetrain {
   double rpm = 900, shiftTimer = 0, health = 1;
 };
 
+// One vehicle. Its nodes, beams and parts sit next to each other in the world's lists.
+struct Car {
+  int firstNode = 0, endNode = 0, firstBeam = 0, endBeam = 0, body = 0;  // body = index of its body part
+  std::vector<Wheel> wheels;
+  Controls controls;
+  Drivetrain drive;
+  int frameFront = 0, frameBack = 0;  // cabin nodes that define "forward"
+  double forwardSpeed = 0, mass = 0, steer = 0;
+  std::vector<int> engineBeams;
+  unsigned healthTick = 0;
+  Vec3 hit, filtered;      // force from obstacles and other cars, now and smoothed; ramps don't count
+  double peakG = 0;        // peak of the smoothed force / weight
+  double contact = 0;      // energy held in its contacts, kept while asleep
+  bool asleep = false;     // standing still with nothing near: skipped until something comes close
+  double stillFor = 0;
+  Box bounds{};
+};
+
 class World {
  public:
+  int addCar();  // everything added after this belongs to the new car
   int addNode(Vec3 p, double mass, double radius);
   int addBeam(int a, int b, double k, double c, double yieldForce, double maxStretch);
   void addStrut(int a, int b, double k, double c, double preload, double travel, double maxStretch);
@@ -84,9 +107,10 @@ class World {
   void addRamp(double x, double y, double length, double halfWidth, double height, double yaw);
   void addBox(double x, double y, double halfX, double halfY, double height, double yaw);
   void addPole(double x, double y, double radius);
-  void setPart(int node, int part);  // before start(); nodes are body (part 0) unless set
+  void setPart(int node, int part);  // before start(); nodes are body (part 0 of their car) unless set
   void setEngine(const std::vector<int>& nodes);
-  void start(Vec3 velocity);  // sets every node's velocity and the energy reference
+  void setVelocity(int car, Vec3 v);
+  void start();  // call once everything is added
   void step(double dt);
   Energy energy();
   double maxFrequency() const;  // highest natural frequency, rad/s; stable while dt < 2 / this
@@ -97,46 +121,41 @@ class World {
   std::vector<Solid> solids;
   std::vector<Pole> poles;
 
-  std::vector<Wheel> wheels;
+  std::vector<Car> cars;
   std::vector<Part> parts;
-  Controls controls;
-  Drivetrain drive;
-  int frameFront = 0, frameBack = 0;  // cabin nodes that define "forward"
+  bool ice = false;                   // no friction with the ground and no air drag, to test that momentum is conserved
   bool coasting = false;              // crash test: no driver; tires glide until impact, then the brakes lock
-  double forwardSpeed = 0;
 
   double time = 0;
-  double impactTime = -1;  // first obstacle contact, or -1
-  double peakG = 0;        // peak of the filtered obstacle force / weight
+  double impactTime = -1;  // first contact with an obstacle or another car, or -1
   int brokenBeams = 0;
 
  private:
-  void beamForces(double dt);
-  void groundForces(double dt);
-  void solidForces(double dt);
-  void vehicleForces(double dt);
-  void tireForces(Wheel& w, double driveTorque, double brakeTorque, double dt);
+  void beamForces(const Car& c, double dt);
+  void groundForces(const Car& c, double dt);
+  void solidForces(Car& c, double dt);
+  void vehicleForces(Car& c, double dt);
+  void tireForces(Car& c, Wheel& w, double driveTorque, double brakeTorque, double dt);
   void push(int node, Vec3 f) { force[node] = force[node] + f; }
   void couple(int a, int b, Vec3 moment);
-  void poleForces(double dt);
+  void poleForces(Car& c, double dt);
   struct PoleHit { double depth, nx, ny, u; };  // u = position along the beam
   double poleStiffness(const Beam& b) const;
   PoleHit poleHit(const Pole& o, const Beam& b) const;
   void partForces(double dt);
   void updateParts();
+  void findPairs();
+  void sleepOrWake();
+  double fitReach(int i, int j) const;
   void breakBeam(Beam& b);
   void contactAt(int i, Vec3 normal, double depth, double stiffness, double friction, double dt);
 
-  struct Pair { int a, b; double reach; };
+  struct Pair { int a, b; double reach; bool cars; };
   std::vector<Pair> pairs_;       // nodes of different parts that are close enough to touch soon
-  std::vector<int> partOf_, partNodes_;
-  std::vector<float> reach_;      // contact distance for every part node x node; 0 = never touch
+  std::vector<int> partOf_, carOf_, slot_;  // slot_ = row of a part's node in reach_, or -1 for body nodes
+  std::vector<float> reach_;      // contact distance within one car, for every part node x node; 0 = never touch
   unsigned partTick_ = 0;
   std::vector<double> valence_;  // beams per node
   Energy e_;
-  Vec3 obstacleForce_, filtered_;  // obstacleForce_ leaves out ramps
-  double steer_ = 0, stepDt_ = 0;
-  unsigned healthTick_ = 0;
-  std::vector<int> engineBeams_;
-  double totalMass_ = 0;
+  double stepDt_ = 0;
 };

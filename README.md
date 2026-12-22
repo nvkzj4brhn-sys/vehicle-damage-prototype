@@ -2,7 +2,7 @@
 
 A browser-based car crash simulator. Damage comes from a node-beam (soft-body) physics simulation written in C++ and compiled to WebAssembly.
 
-**Status: milestone 4 of 6, detachable parts.** Drive a front-wheel-drive sedan with a smooth body that dents, crumples and cracks its windows around walls, poles and a ramp, or run seven crash tests with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. There is no second car yet.
+**Status: milestone 5 of 6, second car.** Drive a front-wheel-drive sedan with a smooth body that dents, crumples and cracks its windows around walls, poles, a ramp and a parked second car, or run ten crash tests, three of them between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break.
 
 Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen.
 
@@ -39,7 +39,7 @@ npm run dev
 - Beam strengths are hand-tuned for a believable 56 km/h wall crash, not matched to crash-test data.
 - Folded panels in one car can pass through each other.
 - Fine crumples in the paint are a visual effect added where the structure is strained; the larger dents come from the physics.
-- Loose parts touch the body as if each structure node were a ball, so they can rest a few centimetres off the surface. Attached wheels pass through loose parts.
+- Two cars, like loose parts, touch as if each structure node were a ball, so surfaces can stop a few centimetres apart or cut slightly into each other. Attached wheels pass through loose parts.
 - Doors and lids only open through damage; there is no control to open them.
 - Tires are rigid discs with a slip-based grip model; they cannot burst or deform.
 - In crash tests the tires have no grip until impact, so the car arrives straight; then the brakes lock.
