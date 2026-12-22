@@ -33,9 +33,10 @@ const SUN = new THREE.Vector3(-5, 11, 7);
 /** Pictures and soft shadows made in Blender by tools/textures.py. */
 export interface Look { ao: number[][]; wheel: Record<string, { pos: number[]; normal: number[]; ao: number[]; idx: number[] }> }
 
-const loader = new THREE.TextureLoader();
+const loader = new THREE.TextureLoader(), pictures: THREE.Texture[] = [];
 function picture(url: string, color = false, repeat = false) {
   const t = loader.load(url);
+  pictures.push(t);
   t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
@@ -99,7 +100,7 @@ function makeMaterials() {
   const std = (color: string, roughness: number, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, side: THREE.DoubleSide, ...more });
   const outside = { map: color, aoMap: surface, normalMap: relief }, inside = { normalMap: grain, vertexColors: true };
   const paint = (color: string) => {
-    const m = new THREE.MeshPhysicalMaterial({ ...outside, color, roughness: 1, roughnessMap: surface, metalness: 0.25, clearcoat: 0.8, clearcoatRoughness: 0.08, clearcoatNormalMap: relief, side: THREE.DoubleSide });
+    const m = new THREE.MeshStandardMaterial({ ...outside, color, roughness: 0.6, roughnessMap: surface, metalness: 0.3, side: THREE.DoubleSide }); // one glossy layer: a separate clear coat costs a third more to draw
     m.onBeforeCompile = s => {
       const swap = (what: string, by: string) => { if (!s.fragmentShader.includes(what)) throw new Error(`three.js changed: ${what}`); s.fragmentShader = s.fragmentShader.replace(what, by); };
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float crush; varying float vCrush;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrush = crush;');
@@ -112,16 +113,12 @@ function makeMaterials() {
         diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.34, 0.33, 0.31), primer * 0.85), vec3(0.42, 0.43, 0.45), bare);`);
       swap('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, max(primer, bare));');
       swap('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.75, bare);');
-      swap('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= 1.0 - max(primer, bare);');
       // Crumpled metal has flat facets between sharp folds; smooth shading there looks like cloth.
       swap('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         normal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), min(vCrush * 3.0, 0.85)));
         nonPerturbedNormal = normal;
         #ifdef USE_NORMALMAP_TANGENTSPACE
           tbn[2] = normal;
-        #endif
-        #ifdef USE_CLEARCOAT_NORMALMAP
-          tbn2[2] = normal;
         #endif`);
     };
     return m;
@@ -129,8 +126,8 @@ function makeMaterials() {
   return {
     paint: paint('#c8160f'), paint2: paint('#1f5fa8'), // the player's car is red, the other one blue
     seam: std('#08090a', 0.9), trim: std('#ffffff', 0.62, outside), plate: std('#ffffff', 0.4, outside),
-    lamp: new THREE.MeshPhysicalMaterial({ ...outside, normalMap: null, aoMap: null, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.03, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.25, side: THREE.DoubleSide }),
-    tail: new THREE.MeshPhysicalMaterial({ ...outside, normalMap: null, aoMap: null, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.03, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.3, side: THREE.DoubleSide }),
+    lamp: new THREE.MeshStandardMaterial({ map: color, roughness: 0.12, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.25, side: THREE.DoubleSide }),
+    tail: new THREE.MeshStandardMaterial({ map: color, roughness: 0.12, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.3, side: THREE.DoubleSide }),
     metal: std('#9a9ea3', 0.5, { ...inside, metalness: 0.6 }), plastic: std('#1b1c1e', 0.65, inside), liner: std('#141516', 0.95, inside),
     interior: std('#ffffff', 0.95, { map: cloth, normalMap: weave, vertexColors: true }),
     glass: new THREE.MeshPhysicalMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),
@@ -166,6 +163,8 @@ export class Scene {
   private cars: CarView[] = [];
   private count = 1;          // cars in this preset
   private view: View = 'body';
+  private styled?: View;      // view the materials are set up for
+  private warm = 2;           // rounds of getting everything ready still to do
   private materials = makeMaterials();
   private frames = 0;
   private counted = performance.now();
@@ -188,8 +187,9 @@ export class Scene {
 
   constructor(canvas: HTMLCanvasElement, car: CarFile, body: BodyMesh[], look: Look) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = true;
+    this.renderer.debug.checkShaderErrors = !!import.meta.env.DEV; // asking makes the page wait for the graphics card
     this.scene.background = new THREE.Color('#d9d6cf');
     this.scene.fog = new THREE.Fog('#d9d6cf', 120, 500);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -202,7 +202,7 @@ export class Scene {
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
     sun.position.set(-5, 11, 7); sun.castShadow = true;
-    sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
+    sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
     Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: -20, far: 50 });
     this.scene.add(sun, sun.target);
     this.sun = sun;
@@ -257,7 +257,7 @@ export class Scene {
         geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       }
       const mesh = new THREE.Mesh(geo, m.kind === 'paint' ? paint : this.materials[m.kind] ?? paint);
-      mesh.castShadow = m.kind !== 'interior'; mesh.receiveShadow = m.kind !== 'glass'; mesh.frustumCulled = false;
+      mesh.castShadow = m.kind === 'paint' || m.kind === 'trim'; mesh.receiveShadow = m.kind !== 'glass'; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
       if (m.kind === 'glass') mesh.renderOrder = 1;
       group.add(mesh);
       return mesh;
@@ -282,14 +282,14 @@ export class Scene {
       for (const w of c.wheels) w.group.visible = i < this.count;
       c.still = false;
     });
-    for (const [kind, m] of Object.entries(this.materials)) {
+    if (v !== this.styled) for (const [kind, m] of Object.entries(this.materials)) {
       const glass = kind === 'glass' || kind === 'cracked';
       m.transparent = v === 'both' || glass;
       m.opacity = v === 'both' ? 0.22 : kind === 'glass' ? 0.62 : 1;
       m.depthWrite = v !== 'both' && !glass;
       m.needsUpdate = true;
     }
-    this.last = undefined;
+    this.styled = v; this.last = undefined;
   }
 
   setPreset(p: Preset) {
@@ -406,11 +406,14 @@ export class Scene {
   private draw(c: CarView, pos: Float32Array, strain: Float32Array, spin: number[]) {
     this.placeWheels(c, pos, spin);
     if (c.body.visible) {
-      c.skin.update(pos, strain);
+      c.skin.update(pos, strain, true);
       c.skin.meshes.forEach((m, i) => {
         const mesh = c.meshes[i], g = mesh.geometry;
+        mesh.matrix.fromArray(m.matrix); mesh.matrixWorldNeedsUpdate = true;
+        if (!m.fresh) return; // only moved: the graphics card still has the right shape
         g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = g.attributes.crush.needsUpdate = true;
-        if (m.hidden || m.damage === 2) g.index!.needsUpdate = true;
+        if (m.hidden || m.damage === 2 || mesh.userData.torn) g.index!.needsUpdate = true;
+        mesh.userData.torn = m.hidden > 0;
         if (m.damage === 1) mesh.material = this.materials.cracked;
       });
     }
@@ -446,7 +449,7 @@ export class Scene {
     if (now - this.counted < 1000) return;
     const fps = this.frames * 1000 / (now - this.counted), stalled = now - this.counted > 4000; // hidden tab
     this.frames = 0; this.counted = now;
-    if (stalled || fps > 40 || document.hidden) return;
+    if (stalled || fps > 45 || document.hidden) return;
     const ratio = this.renderer.getPixelRatio();
     if (ratio > 0.6) this.renderer.setPixelRatio(Math.max(0.6, ratio * 0.75));
     else if (this.sun.castShadow) this.sun.castShadow = false;
@@ -469,7 +472,18 @@ export class Scene {
     this.controls.target.lerp(this.carAt.clone().addScaledVector(this.carDir, 1.5), this.snap ? 1 : Math.min(1, ease * 2.5));
   }
 
+  /** Draw everything once, seen or not, while the menu covers the view. Otherwise the first crash waits for the graphics card. */
+  private getReady() {
+    const hidden: THREE.Object3D[] = [], glass: THREE.Mesh[] = [];
+    this.scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    for (const c of this.cars) c.meshes.forEach((m, i) => { if (c.skin.meshes[i].kind === 'glass' && m.material === this.materials.glass && i % 2) { glass.push(m); m.material = this.materials.cracked; } });
+    this.renderer.render(this.scene, this.camera);
+    for (const o of hidden) o.visible = false;
+    for (const m of glass) m.material = this.materials.glass;
+  }
+
   render() {
+    if (this.warm === 2 || (this.warm === 1 && pictures.every(t => t.image))) { this.warm--; this.getReady(); } // again once the pictures have loaded
     const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, r = this.renderer.getPixelRatio();
     if (w && h && (el.width !== Math.floor(w * r) || el.height !== Math.floor(h * r))) {
       this.renderer.setSize(w, h, false);

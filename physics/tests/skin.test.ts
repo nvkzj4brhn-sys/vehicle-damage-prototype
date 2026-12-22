@@ -82,6 +82,28 @@ for (const p of PRESETS.filter(p => !p.drive)) for (const speed of [p.speed, p.s
     assert.ok(gap < 0.001, 'seams closed');
   });
 
+for (const id of ['drive', 'wall', 'pole', 'roll', 'headon'])
+  test(`${id}: moving whole parts instead of rebuilding them leaves the skin in the same place`, async () => {
+    const p = PRESETS.find(p => p.id === id)!, sim = await Sim.create(car, p, p.speed);
+    if (p.drive) sim.controls({ gas: 1, brake: 0, steer: 0.2, handbrake: 0 });
+    const full = new Skin(car, body), lazy = new Skin(car, body), n = car.nodes.length * 3, m = sim.strain().length / sim.carCount;
+    full.setObstacles(p); lazy.setObstacles(p);
+    let off = 0, kept = 0;
+    for (let i = 0; i < 150; i++) {
+      sim.step(33);
+      const pos = sim.positions().slice(0, n), strain = sim.strain().slice(0, m);
+      full.update(pos, strain); lazy.update(pos, strain, true);
+      lazy.meshes.forEach((b, k) => {
+        const a = full.meshes[k].pos, q = b.pos, M = b.matrix;
+        if (!b.fresh) kept++;
+        for (let v = 0; v < q.length; v += 9)
+          off = Math.max(off, Math.hypot(...[0, 1, 2].map(r => M[r] * q[v] + M[r + 4] * q[v + 1] + M[r + 8] * q[v + 2] + M[r + 12] - a[v + r])));
+      });
+    }
+    assert.ok(kept > 0, 'some parts were only moved');
+    assert.ok(off < 0.012, `at most 12 mm apart, was ${(off * 1000).toFixed(1)} mm`);
+  });
+
 test('the pictures and soft shadows made in Blender fit this body', () => {
   const look = read('look.json');
   assert.equal(look.ao.length, body.length);
