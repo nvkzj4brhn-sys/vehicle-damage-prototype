@@ -87,7 +87,7 @@ export class Scene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private world = new THREE.Group(); // z-up physics space inside three's y-up space
-  private camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
+  private camera = new THREE.PerspectiveCamera(38, 1, 0.2, 800);
   private controls: OrbitControls;
   private obstacles = new THREE.Group();
   private labMarks = new THREE.Group();
@@ -120,7 +120,7 @@ export class Scene {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.scene.background = new THREE.Color('#d9d6cf');
-    this.scene.fog = new THREE.Fog('#d9d6cf', 22, 60);
+    this.scene.fog = new THREE.Fog('#d9d6cf', 120, 500);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; // soft studio reflections in paint and glass
     this.scene.environmentIntensity = 0.38;
@@ -131,24 +131,24 @@ export class Scene {
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
     sun.position.set(-5, 11, 7); sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
-    Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 30 });
+    sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
+    Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: -20, far: 50 });
     this.scene.add(sun, sun.target);
     this.sun = sun;
 
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({ color: '#b9b5ac', roughness: 0.95 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshStandardMaterial({ color: '#b9b5ac', roughness: 0.95 }));
     floor.receiveShadow = true;
     this.world.add(floor);
-    const marks = new THREE.MeshBasicMaterial({ color: '#f4f2ec' }); // 1 m distance marks beside the lane
+    const marks = new THREE.MeshBasicMaterial({ color: '#f4f2ec', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }); // 1 m distance marks beside the lane
     const mark = (x: number, y: number, w: number, l: number, to: THREE.Group) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), marks);
       m.position.set(x, y, 0.004); to.add(m);
     };
     for (let x = -14; x <= 4; x++) for (const y of [-2.6, 2.6]) mark(x, y, 0.06, x % 5 ? 0.35 : 0.9, this.labMarks);
     // The driving area has a 10 m grid of crosses, so speed is visible anywhere.
-    const cross = new THREE.PlaneGeometry(0.9, 0.09), grid = new THREE.InstancedMesh(cross, marks, 2 * 41 * 41), at = new THREE.Matrix4();
+    const cross = new THREE.PlaneGeometry(0.9, 0.09), grid = new THREE.InstancedMesh(cross, marks, 2 * 101 * 101), at = new THREE.Matrix4();
     let n = 0;
-    for (let i = -20; i <= 20; i++) for (let j = -20; j <= 20; j++) for (const turn of [0, Math.PI / 2])
+    for (let i = -50; i <= 50; i++) for (let j = -50; j <= 50; j++) for (const turn of [0, Math.PI / 2])
       grid.setMatrixAt(n++, at.makeRotationZ(turn).setPosition(i * 10, j * 10 + 5, 0.004));
     grid.frustumCulled = false;
     this.driveMarks.add(grid);
@@ -161,7 +161,7 @@ export class Scene {
     for (const paint of ['paint', 'paint2']) this.cars.push(this.makeCar(car, body, index, this.materials[paint]));
 
     this.controls = new OrbitControls(this.camera, canvas);
-    Object.assign(this.controls, { enableDamping: true, maxPolarAngle: 1.52, minDistance: 2.5, maxDistance: 25 });
+    Object.assign(this.controls, { enableDamping: true, maxPolarAngle: 1.52, minDistance: 2.5, maxDistance: 80 });
     this.camera.aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1);
     this.controls.addEventListener('start', () => { if (this.chase || this.hood) { this.freeCamera(); } });
     this.setView('body');

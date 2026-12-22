@@ -51,8 +51,8 @@ for (const p of crashes) test(`${p.name}: both cars are damaged, end on their wh
   assert.ok(Math.max(a.turned, b.turned) < 45);
 });
 
-test('no single-car crash ends on its side or roof', async t => {
-  for (const p of tests.filter(p => !p.other)) {
+test('no single-car crash but the rollover ends on its side or roof', async t => {
+  for (const p of tests.filter(p => !p.other && !p.tumble)) {
     const sim = await Sim.create(car, p, p.speed);
     sim.step(8000);
     const { upright } = posture(sim, 0);

@@ -60,3 +60,22 @@ test('sheet metal stays bent', () => {
   const { k, yield: y } = car.materials.panel;
   assert.ok(y / k / 0.35 < 0.012, 'a panel beam springs back by about 1% of its length at most');
 });
+
+test('panels stop shaking soon after a crash, and the hood keeps its hinges at 56 km/h', async t => {
+  for (const id of ['wall', 'offset']) {
+    const sim = await Sim.create(car, preset(id), 56);
+    sim.step(3000); // about 1.3 s after the hit
+    const a = sim.positions(); sim.step(20); const b = sim.positions();
+    let worst = 0;
+    for (const part of ['hood', 'trunk', 'doorFL', 'doorFR', 'doorRL', 'doorRR']) {
+      const ids = car.nodes.flatMap((n, i) => (n.part === part ? [i] : []));
+      let sum = 0, n = 0; // how fast the distances within the panel change
+      for (const i of ids) for (const j of ids) if (i < j) { sum += ((gap(at(b, i), at(b, j)) - gap(at(a, i), at(a, j))) / (20 * DT)) ** 2; n++; }
+      worst = Math.max(worst, Math.sqrt(sum / n));
+    }
+    const hinge = car.nodes.flatMap((n, i) => (n.part === 'hood' && n.pos[0] < 0.95 ? [i] : [])), cowl = pick(p => Math.abs(p[0] - 0.75) < 0.2 && p[2] > 0.7 && p[2] < 1.05);
+    const open = gap(mean(b, hinge), mean(b, cowl)) - gap(mean(rest, hinge), mean(rest, cowl));
+    t.diagnostic(`${id}: shaking ${(worst * 100).toFixed(1)} cm/s, hood ${(open * 100).toFixed(0)} cm from its hinges`);
+    assert.ok(worst < 0.03 && Math.abs(open) < 0.25);
+  }
+});

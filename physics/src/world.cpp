@@ -17,6 +17,8 @@ constexpr unsigned kPairSteps = 10;
 // Two cars touch where a node of one meets the surface of the other. The surface only ever pushes outward, so cars that have
 // crushed into each other can slide apart again. Wheels reach further, for their tires.
 constexpr double kWheelReach = 0.28, kCarStiffness = 3e5, kCarPerKg = 8e4, kCarDeepest = 0.45, kSheetDeepest = 0.2;
+constexpr int kSettleSteps = 5;
+constexpr double kPanelSettle = 40, kHingeSettle = 5;  // share of the wobble lost per second: within a panel, and swinging on what still holds it
 constexpr double kFacing = 0.2;         // cosine of the angle between a surface and the direction of the other car
 constexpr double kEdgeRadius = 0.05;      // rounding of a block's upright edges
 constexpr double kPoleDeepest = 0.6;
@@ -395,6 +397,65 @@ void World::surfaceForces(double dt) {
   }
 }
 
+// Speed and spin of a group of nodes taken as one solid piece.
+struct Motion {
+  double mass = 0;
+  Vec3 middle, speed, spin;
+  Vec3 inertia[3];  // rows of the inverse inertia tensor
+  Vec3 at(Vec3 p) const { return speed + cross(spin, p - middle); }
+  Vec3 turn(Vec3 l) const { return {dot(inertia[0], l), dot(inertia[1], l), dot(inertia[2], l)}; }
+};
+static Motion motionOf(const std::vector<int>& list, const std::vector<Node>& nodes, const std::vector<Vec3>& pos, const std::vector<Vec3>& vel) {
+  Motion o;
+  for (int i : list) { double m = nodes[i].mass; o.mass += m; o.middle = o.middle + pos[i] * m; o.speed = o.speed + vel[i] * m; }
+  o.middle = o.middle * (1 / o.mass); o.speed = o.speed * (1 / o.mass);
+  double xx = 1e-6, yy = 1e-6, zz = 1e-6, xy = 0, xz = 0, yz = 0;
+  Vec3 l;
+  for (int i : list) {
+    double m = nodes[i].mass;
+    Vec3 r = pos[i] - o.middle;
+    l = l + cross(r, vel[i] - o.speed) * m;
+    xx += m * (r.y * r.y + r.z * r.z); yy += m * (r.x * r.x + r.z * r.z); zz += m * (r.x * r.x + r.y * r.y);
+    xy -= m * r.x * r.y; xz -= m * r.x * r.z; yz -= m * r.y * r.z;
+  }
+  Vec3 a{xx, xy, xz}, b{xy, yy, yz}, c{xz, yz, zz};
+  double inv = 1 / dot(a, cross(b, c));
+  o.inertia[0] = cross(b, c) * inv; o.inertia[1] = cross(c, a) * inv; o.inertia[2] = cross(a, b) * inv;  // symmetric
+  o.spin = o.turn(l);
+  return o;
+}
+
+// Sheet metal does not ring on after a hit. Beam dampers hardly slow the lazy, large wobbles that catch the eye, so panels
+// also lose speed relative to their own overall motion, and to the body they hang on. The body takes the opposite push.
+void World::settleParts(double dt) {
+  for (const Car& c : cars) {
+    if (c.asleep) continue;
+    Motion body = motionOf(parts[c.body].nodes, nodes, pos, vel);
+    Vec3 push, twist;
+    double lost = 0;
+    for (const Part& p : parts) {
+      if (&cars[p.car] != &c || p.isBody || p.isWheel) continue;
+      Motion own = motionOf(p.nodes, nodes, pos, vel);
+      double hang = p.state == PartState::fixed ? kPanelSettle : p.state == PartState::loose ? kHingeSettle : 0;
+      for (int i : p.nodes) {
+        double m = nodes[i].mass;
+        Vec3 whole = own.at(pos[i]), v = vel[i], away = (whole - body.at(pos[i])) * (hang * dt);
+        vel[i] = v - (v - whole) * (kPanelSettle * dt) - away;
+        lost += 0.5 * m * (dot(v, v) - dot(vel[i], vel[i]));
+        push = push + away * m;
+        twist = twist + cross(pos[i] - body.middle, away) * m;
+      }
+    }
+    Vec3 speed = push * (1 / body.mass), spin = body.turn(twist);
+    for (int i : parts[c.body].nodes) {
+      Vec3 v = vel[i];
+      vel[i] = v + speed + cross(spin, pos[i] - body.middle);
+      lost += 0.5 * nodes[i].mass * (dot(v, v) - dot(vel[i], vel[i]));
+    }
+    e_.damping += lost;
+  }
+}
+
 void World::beamForces(const Car& c, double dt) {
   for (int i = c.firstBeam; i < c.endBeam; i++) {
     Beam& b = beams[i];
@@ -538,6 +599,7 @@ void World::step(double dt) {
   }
   partForces(dt);
   surfaceForces(dt);
+  if (partTick_ % kSettleSteps == 0) settleParts(dt * kSettleSteps);
   double blend = std::min(1.0, dt * 2 * M_PI * kFilterHz);
   for (Car& c : cars) {
     if (c.asleep) continue;

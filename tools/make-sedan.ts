@@ -32,7 +32,7 @@ const materials: Record<string, { k: number; damping: number; yield: number; bre
   arm: { k: 1.5e6, damping: 2000, yield: 30000, break: 0.035, wear: 0.035 },
   upright: { k: 1.5e6, damping: 150, yield: 120000, break: 0.5 },
   steering: { k: 1.5e6, damping: 2000, yield: 30000, break: 0.2 },
-  lidHinge: { k: 2e5, damping: 30, yield: 1500, break: 0.08, wear: 0.08 }, // hood and trunk
+  lidHinge: { k: 2e5, damping: 30, yield: 4000, break: 0.25, wear: 0.3 }, // hood and trunk: they fold up before the hinges tear
   hinge: { k: 2e5, damping: 30, yield: 2200, break: 0.1, wear: 0.12 },
   latch: { k: 2e5, damping: 30, yield: 2600, break: 0.18 },
   mount: { k: 2e5, damping: 30, yield: 1800, break: 0.08 },

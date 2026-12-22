@@ -37,6 +37,7 @@ npm run dev
 ## Known limits
 
 - Beam strengths are hand-tuned for a believable 56 km/h wall crash, not matched to crash-test data.
+- Panels lose their wobble through an added settling force, set by eye, because the beam dampers alone let them shake for seconds.
 - Folded panels in one car can pass through each other.
 - Fine crumples in the paint are a visual effect added where the structure is strained; the larger dents come from the physics.
 - Two cars, and loose parts, press against each other's outer surfaces. During a hard impact those surfaces can still overlap by up to about 10 cm before they are pushed apart. Attached wheels pass through loose parts.

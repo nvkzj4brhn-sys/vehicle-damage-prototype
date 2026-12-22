@@ -140,6 +140,7 @@ class World {
 
  private:
   void beamForces(const Car& c, double dt);
+  void settleParts(double dt);
   void groundForces(Car& c, double dt);
   void solidForces(Car& c, double dt);
   void vehicleForces(Car& c, double dt);
