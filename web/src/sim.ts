@@ -1,6 +1,11 @@
 // Typed wrapper around the C++ physics: loads a car file, builds a crash test, steps it.
-import createPhysics from './generated/physics.mjs';
+import createFast from './generated/physics.mjs';
+import createPlain from './generated/physics-plain.mjs';
+import { FAST } from './generated/skin.ts';
 import type { Preset } from './presets.ts';
+
+/** Whether this browser knows vector instructions (all since 2023 do). The skin's small module is a ready example. */
+const createPhysics = WebAssembly.validate(Uint8Array.from(atob(FAST), c => c.charCodeAt(0))) ? createFast : createPlain;
 
 export const DT = 1 / 2000;
 

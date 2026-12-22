@@ -1,6 +1,9 @@
 #include "world.h"
 #include <algorithm>
 
+// Written out, these become one instruction each. The ready-made ones take several, to handle NaN.
+inline f4 least(f4 a, f4 b) { return a < b ? a : b; }
+inline f4 most4(f4 a, f4 b) { return a > b ? a : b; }
 namespace {
 constexpr double kGravity = 9.81;
 constexpr double kGroundStiffness = 2e5, kGroundDamping = 600, kGroundFriction = 0.5;
@@ -12,7 +15,7 @@ constexpr double kBumpStop = 2.5e5;       // stiffness of the suspension's end s
 // Parts touch each other and the body as if every node were a ball. Structure nodes sit about 0.3 m apart, so balls that
 // meet at 0.2 m leave no gap a part could fall through.
 constexpr double kPartReach = 0.2, kPartStiffness = 1e5, kPartDamping = 60, kPartFriction = 0.4;
-constexpr double kPairMargin = 0.3;       // with a new list every 10 steps, enough for 60 m/s closing speed
+constexpr double kPairMargin = 0.3;       // with a new list every 10 steps, enough for 60 m/s closing speed; the most that is ever needed
 constexpr unsigned kPairSteps = 10;
 // Two cars touch where a node of one meets the surface of the other. The surface only ever pushes outward, so cars that have
 // crushed into each other can slide apart again. Wheels reach further, for their tires.
@@ -161,6 +164,7 @@ void World::start() {
   for (size_t i = 0; i < triangles.size(); i++) parts[partOf_[triangles[i].a]].surface.push_back(int(i));
   pressed_.assign(nodes.size() * parts.size(), {});
   sides_.assign(posts_.size() * beams.size(), {});
+  packBeams();
   e_ = {};
   Energy now = energy();
   e_.start = now.kinetic + now.elastic;
@@ -174,6 +178,13 @@ void World::setPart(int node, int part) {
 
 // Whatever the spring still held, and any pole's push on the beam, is lost as fracture energy.
 void World::breakBeam(Beam& b) {
+  if (int l = lane_[&b - beams.data()]; l >= 0) {
+    Quad& q = quads_[l / 4];
+    int i = l % 4;
+    b.restLength = q.rest[i]; b.strain = q.strain[i];
+    q.stiffness[i] = q.softness[i] = q.damping[i] = q.squash[i] = 0;
+    q.longest[i] = q.wear[i] = 1e9f;
+  }
   double len = length(pos[b.b] - pos[b.a]), x = len - b.restLength - b.actuation;
   double over = std::fabs(len - b.originalLength) - b.travel, q = kDensifyAt * b.originalLength - len;
   b.alive = false;
@@ -215,6 +226,11 @@ void World::updateParts() {
   }
 }
 
+// How far two parts can close in before the next search: at their present speeds, with a reserve for being pushed faster.
+double World::reachBefore(const Part& a, const Part& b) const {
+  return 0.04 + 1.3 * kPairSteps * stepDt_ * (length(a.speed - b.speed) + a.spread + b.spread);
+}
+
 // Lists the nodes of different parts or cars that could touch before the next update.
 void World::findPairs() {
   for (Car& c : cars) if (!c.asleep) c.bounds = kNowhere;
@@ -222,7 +238,11 @@ void World::findPairs() {
     Car& c = cars[p.car];
     if (c.asleep) continue;
     p.bounds = kNowhere;
-    for (int i : p.nodes) grow(p.bounds, pos[i]);
+    p.speed = {}; p.spread = 0;
+    for (int i : p.nodes) { grow(p.bounds, pos[i]); p.speed = p.speed + vel[i]; }
+    p.speed = p.speed * (1.0 / p.nodes.size());
+    for (int i : p.nodes) { Vec3 v = vel[i] - p.speed; p.spread = std::max(p.spread, dot(v, v)); }
+    p.spread = std::sqrt(p.spread);
     grow(c.bounds, p.bounds.lo); grow(c.bounds, p.bounds.hi);
   }
   sleepOrWake();
@@ -232,10 +252,7 @@ void World::findPairs() {
   near_.clear(); nearTriangles_.clear();
   for (const Part& p : parts) for (const Part& q : parts) {  // nodes of p against the surface of q
     if (p.car == q.car || q.surface.empty() || cars[p.car].asleep || cars[q.car].asleep) continue;
-    // The list must last until the next one: allow for how fast the two parts can close in.
-    double speed = 0;
-    for (int i : {p.nodes[0], p.nodes.back()}) for (int j : {q.nodes[0], q.nodes.back()}) speed = std::max(speed, length(vel[i] - vel[j]));
-    double margin = 0.03 + 2 * kPairSteps * stepDt_ * speed, far = margin + 0.26 + (p.isWheel ? kWheelReach : 0);
+    double margin = reachBefore(p, q), far = margin + 0.26 + (p.isWheel ? kWheelReach : 0);
     if (!isNear(p.bounds, q.bounds, far)) continue;
     // Only surface that faces the other car counts. Metal folded back on itself would otherwise pull the cars into each other.
     auto middle = [&](const Part& o) { const Box& b = o.state == PartState::off ? o.bounds : parts[cars[o.car].body].bounds; return (b.lo + b.hi) * 0.5; };
@@ -252,6 +269,8 @@ void World::findPairs() {
         Vec3 a = pos[o.a], b = pos[o.b], c = pos[o.c];
         if (dot(unit(cross(b - a, c - a)), toward) < kFacing) continue;
         facing.push_back(t);
+        Vec3 m = (a + b + c) * (1 / 3.0);
+        o.size = 1.15 * std::sqrt(std::max({dot(a - m, a - m), dot(b - m, b - m), dot(c - m, c - m)})) + 0.01;  // with room for stretching until the next search
         o.lo = {std::min({a.x, b.x, c.x}), std::min({a.y, b.y, c.y}), std::min({a.z, b.z, c.z})};
         o.hi = {std::max({a.x, b.x, c.x}), std::max({a.y, b.y, c.y}), std::max({a.z, b.z, c.z})};
       }
@@ -263,7 +282,7 @@ void World::findPairs() {
         const Triangle& o = triangles[t];
         if (v.x > o.lo.x - reach && v.x < o.hi.x + reach && v.y > o.lo.y - reach && v.y < o.hi.y + reach && v.z > o.lo.z - reach && v.z < o.hi.z + reach) nearTriangles_.push_back(t);
       }
-      if (int(nearTriangles_.size()) > from) near_.push_back({i, int(&q - parts.data()), from, int(nearTriangles_.size()) - from});
+      if (int(nearTriangles_.size()) > from) near_.push_back({i, int(&q - parts.data()), from, int(nearTriangles_.size()) - from, reachBefore(p, q) / kPairSteps});
     }
   }
   listTick_++;
@@ -276,7 +295,7 @@ void World::findPairs() {
     if (cars[a.car].asleep || cars[b.car].asleep) continue;
     if (two && !(a.isWheel && b.isWheel)) continue;  // see surfaceForces
     if (!two && ((a.isWheel && a.state != PartState::off) || (b.isWheel && b.state != PartState::off))) continue;
-    double most = two && (a.isWheel || b.isWheel) ? kWheelReach : kPartReach, far = most + kPairMargin;
+    double most = two && (a.isWheel || b.isWheel) ? kWheelReach : kPartReach, far = most + std::min(kPairMargin, reachBefore(a, b));
     if (!isNear(a.bounds, b.bounds, far)) continue;
     auto inside = [&](Vec3 v, const Box& o) {
       return v.x > o.lo.x - far && v.x < o.hi.x + far && v.y > o.lo.y - far && v.y < o.hi.y + far && v.z > o.lo.z - far && v.z < o.hi.z + far;
@@ -344,13 +363,22 @@ World::Pressed& World::pressed(const Near& c) { return pressed_[c.node * parts.s
 
 // Pushes a node of one car out through the nearest point of the other car's surface.
 void World::surfaceForces(double dt) {
-  for (const Near& c : near_) {
+  for (Near& c : near_) {
+    if (c.wait > 0) { c.wait--; continue; }  // too far away to have arrived yet
     Vec3 p = pos[c.node], n{};
     double best = 1e9; Closest at{}; const Triangle* on = nullptr;
     bool behind = false;
-    for (int i = c.first; i < c.first + c.count; i++) {
-      const Triangle& t = triangles[nearTriangles_[i]];
-      Vec3 a = pos[t.a], b = pos[t.b], d = pos[t.c];
+    Pressed& was = pressed(c);
+    double close = 1e9;
+    // Last step's nearest triangle goes first: then most others are clearly farther away and need no exact look.
+    int start = 0;
+    while (start < c.count && nearTriangles_[c.first + start] != was.last) start++;
+    for (int i = -1; i < c.count; i++) {
+      if (i < 0 ? start == c.count : i == start) continue;
+      const Triangle& t = triangles[nearTriangles_[c.first + (i < 0 ? start : i)]];
+      Vec3 a = pos[t.a], b = pos[t.b], d = pos[t.c], off = p - (a + b + d) * (1 / 3.0);
+      double far = close + t.size;
+      if (dot(off, off) > far * far) continue;
       Closest q = closest(p, a, b, d);
       Vec3 away = p - (a * q.u + b * q.v + d * q.w);
       double r2 = dot(away, away);
@@ -358,18 +386,18 @@ void World::surfaceForces(double dt) {
       // On a shared edge or corner the triangles can disagree; it is outside if any of them says so.
       bool back = dot(away, cross(b - a, d - a)) < 0;
       behind = r2 < best - 1e-9 ? back : behind && back;
-      if (r2 < best) { best = r2; at = q; on = &t; n = away; }
+      if (r2 < best) { best = r2; close = std::sqrt(r2); at = q; on = &t; n = away; }
     }
-    Pressed& was = pressed(c);
+    was.last = on ? int(on - triangles.data()) : -1;
     auto letGo = [&] { e_.damping += was.energy; was.depth = was.energy = 0; };
     if (!on || best < 1e-14) { letGo(); continue; }
     double r = std::sqrt(best);
     bool sheet = !parts[partOf_[on->a]].isBody;
     if (behind && sheet && !at.inside) { letGo(); continue; }  // beside a door or lid, not under it
-    if (behind && r > (sheet ? kSheetDeepest : kCarDeepest)) { letGo(); continue; }
+    if (double deepest = sheet ? kSheetDeepest : kCarDeepest; behind && r > deepest) { letGo(); c.wait = int((r - deepest) / c.step); continue; }
     n = n * ((behind ? -1 : 1) / r);
     double depth = nodes[c.node].shell + on->shell - (behind ? -r : r);
-    if (depth <= 0 && was.depth <= 0) continue;
+    if (depth <= 0 && was.depth <= 0) { c.wait = int(-depth / c.step); continue; }
     double w[3] = {at.u, at.v, at.w}; int id[3] = {on->a, on->b, on->c};
     double heavy = 0; Vec3 v = vel[c.node];
     for (int i = 0; i < 3; i++) { heavy += w[i] * nodes[id[i]].mass; v = v - vel[id[i]] * w[i]; }
@@ -456,8 +484,89 @@ void World::settleParts(double dt) {
   }
 }
 
+// Sorts the beams into quads. Those with extra behaviour stay on their own.
+void World::packBeams() {
+  quads_.clear();
+  lane_.assign(beams.size(), -1);
+  light_.assign(nodes.size(), {});
+  for (Car& c : cars) {
+    std::vector<bool> rod(beams.size());
+    for (const Wheel& w : c.wheels) if (w.steerRod >= 0) rod[w.steerRod] = true;
+    c.special.clear();
+    c.firstQuad = int(quads_.size());
+    int n = 0;
+    for (int i = c.firstBeam; i < c.endBeam; i++) {
+      const Beam& b = beams[i];
+      if (b.travel > 0 || rod[i]) { c.special.push_back(i); continue; }
+      if (n % 4 == 0) {  // unused places: a beam from the first node to itself, without strength
+        Quad q{};
+        for (int k = 0; k < 4; k++) { q.a[k] = q.b[k] = c.firstNode; q.beam[k] = -1; q.longest[k] = q.wear[k] = 1e9f; }
+        quads_.push_back(q);
+      }
+      Quad& q = quads_.back();
+      int k = n++ % 4;
+      lane_[i] = int(quads_.size() - 1) * 4 + k;
+      q.a[k] = b.a; q.b[k] = b.b; q.beam[k] = i;
+      q.stiffness[k] = float(b.stiffness); q.softness[k] = float(1 / b.stiffness); q.damping[k] = float(b.damping); q.yield[k] = float(b.yieldForce);
+      q.rest[k] = float(b.restLength); q.strain[k] = float(b.strain); q.perLength[k] = float(1 / b.originalLength);
+      q.longest[k] = float(b.originalLength * (1 + b.maxStretch)); q.wear[k] = float(b.wear);
+      q.crushed[k] = float(kDensifyAt * b.originalLength); q.squash[k] = float(kDensifyStiffness);
+    }
+    c.endQuad = int(quads_.size());
+  }
+}
+
+// The same as specialForces, for the thousands of beams without extras.
 void World::beamForces(const Car& c, double dt) {
-  for (int i = c.firstBeam; i < c.endBeam; i++) {
+  const Vec3 from = pos[c.firstNode];
+  for (int i = c.firstNode; i < c.endNode; i++) {
+    const Vec3 p = pos[i] - from, v = vel[i];
+    light_[i] = {{float(p.x), float(p.y), float(p.z), 0}, {float(v.x), float(v.y), float(v.z), 0}, {}};
+  }
+  const f4 one{1, 1, 1, 1}, none{};
+  f4 plastic{}, damped{};
+  auto turn = [](f4 (&m)[4]) {  // rows to columns
+    f4 a = __builtin_shufflevector(m[0], m[1], 0, 4, 1, 5), b = __builtin_shufflevector(m[2], m[3], 0, 4, 1, 5);
+    f4 c = __builtin_shufflevector(m[0], m[1], 2, 6, 3, 7), d = __builtin_shufflevector(m[2], m[3], 2, 6, 3, 7);
+    m[0] = __builtin_shufflevector(a, b, 0, 1, 4, 5); m[1] = __builtin_shufflevector(a, b, 2, 3, 6, 7);
+    m[2] = __builtin_shufflevector(c, d, 0, 1, 4, 5); m[3] = __builtin_shufflevector(c, d, 2, 3, 6, 7);
+  };
+  for (int i = c.firstQuad; i < c.endQuad; i++) {
+    Quad& q = quads_[i];
+    f4 d[4], v[4];
+    for (int k = 0; k < 4; k++) {
+      const Light &a = light_[q.a[k]], &b = light_[q.b[k]];
+      d[k] = b.at - a.at; v[k] = b.speed - a.speed;
+    }
+    turn(d); turn(v);
+    const f4 len = __builtin_elementwise_sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2] + 1e-12f), inv = one / len;
+    f4 f = q.stiffness * (len - q.rest);
+    const f4 most = q.yield * (one + float(kHardening) * least(q.strain, one));
+    const f4 held = most4(least(f, most), -most);
+    const f4 slip = (f - held) * q.softness, bent = __builtin_elementwise_abs(slip);  // permanent: the rest length follows
+    q.rest += slip; q.strain += bent * q.perLength;
+    plastic += most * bent;
+    f = held + q.squash * least(len - q.crushed, none);
+    const f4 rate = (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) * inv, drag = q.damping * rate;
+    f4 g = (f + drag) * inv, lost = drag * rate;
+    if (__builtin_reduce_or((len > q.longest) | (q.strain > q.wear))) for (int k = 0; k < 4; k++) {
+      if (!(len[k] > q.longest[k] || q.strain[k] > q.wear[k])) continue;
+      Beam& b = beams[q.beam[k]];
+      breakBeam(b);
+      if (b.joint >= 0) for (Beam& o : beams) if (o.alive && o.joint == b.joint) breakBeam(o);
+      g[k] = lost[k] = 0;
+    }
+    damped += lost;
+    f4 push[4] = {g * d[0], g * d[1], g * d[2], none};
+    turn(push);
+    for (int k = 0; k < 4; k++) { light_[q.a[k]].force += push[k]; light_[q.b[k]].force -= push[k]; }
+  }
+  e_.plastic += double(plastic[0]) + plastic[1] + plastic[2] + plastic[3];
+  e_.damping += (double(damped[0]) + damped[1] + damped[2] + damped[3]) * dt;
+}
+
+void World::specialForces(const Car& c, double dt) {
+  for (int i : c.special) {
     Beam& b = beams[i];
     if (!b.alive) continue;
     Vec3 d = pos[b.b] - pos[b.a];
@@ -592,6 +701,7 @@ void World::step(double dt) {
     double before = e_.contact;
     vehicleForces(c, dt);
     beamForces(c, dt);
+    specialForces(c, dt);
     groundForces(c, dt);
     solidForces(c, dt);
     poleForces(c, dt);
@@ -610,7 +720,8 @@ void World::step(double dt) {
     for (int i = c.firstNode; i < c.endNode; i++) {
       double h = dt / nodes[i].mass;
       Vec3 &v = vel[i], &p = pos[i];
-      v.x += force[i].x * h; v.y += force[i].y * h; v.z += force[i].z * h;
+      const f4 f = light_[i].force;
+      v.x += (force[i].x + f[0]) * h; v.y += (force[i].y + f[1]) * h; v.z += (force[i].z + f[2]) * h;
       p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
     }
   }
@@ -618,6 +729,7 @@ void World::step(double dt) {
 }
 
 Energy World::energy() {
+  for (const Quad& q : quads_) for (int k = 0; k < 4; k++) if (q.beam[k] >= 0 && beams[q.beam[k]].alive) beams[q.beam[k]].restLength = q.rest[k];
   Energy e = e_;
   for (size_t i = 0; i < nodes.size(); i++) {
     e.kinetic += 0.5 * nodes[i].mass * dot(vel[i], vel[i]);

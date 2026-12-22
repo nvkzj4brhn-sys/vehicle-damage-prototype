@@ -111,7 +111,7 @@ void World::vehicleForces(Car& car, double dt) {
   drive.rpm += (rpm - drive.rpm) * std::min(1.0, dt * 25);
   if (!car.engineBeams.empty() && ++car.healthTick % 40 == 1) {  // crushing around the engine costs power
     double strain = 0;
-    for (int i : car.engineBeams) strain += beams[i].alive ? std::min(beams[i].strain, 0.5) : 0.5;
+    for (int i : car.engineBeams) strain += beams[i].alive ? std::min(strainOf(i), 0.5) : 0.5;
     drive.health = std::clamp(1 - (strain / car.engineBeams.size() - 0.03) / 0.17, 0.0, 1.0);
   }
   double crank = drive.shiftTimer > 0 || coasting ? 0

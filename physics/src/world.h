@@ -31,11 +31,21 @@ struct Beam {
   int joint = -1;        // hinge, latch or mount: when one of its beams breaks, the whole joint lets go
 };
 
+// Four numbers at once. Plain C++ to the compiler, which uses the processor's vector instructions where it may, see physics/build.sh.
+typedef float f4 __attribute__((vector_size(16)));
+
+// Four ordinary beams side by side, holding just what every step needs. Their `restLength` and `strain` live here while the
+// simulation runs; `Beam` has the rest. Broken beams stay in place without any strength.
+struct Quad {
+  int a[4], b[4], beam[4];
+  f4 stiffness, softness, damping, yield, rest, strain, perLength, longest, wear, crushed, squash;
+};
+
 // Solid with flat faces standing on the ground (wall, block, ramp). A point is inside when dot(n, p) < d for all faces.
 struct Face { Vec3 n; double d; };
 struct Solid { std::vector<Face> faces; bool isRamp; };
 struct Pole { double x, y, radius, height = 1e9; };
-struct Triangle { int a, b, c; double shell; Vec3 lo{}, hi{}; };  // piece of a car's outer surface, front side out
+struct Triangle { int a, b, c; double shell; Vec3 lo{}, hi{}; double size = 0; };  // piece of a car's outer surface, front side out
 
 struct Energy {  // joules
   double start = 0, work = 0,  // work = energy added by the engine and steering
@@ -74,6 +84,7 @@ struct Part {
   std::vector<int> nodes, links;  // links = beams to other parts
   std::vector<int> surface;       // triangles
   Box bounds{};
+  Vec3 speed{}; double spread = 0;  // average velocity, and the most any node differs from it
 };
 
 struct Controls { double gas = 0, brake = 0, steer = 0, handbrake = 0; };
@@ -91,6 +102,8 @@ struct Car {
   Drivetrain drive;
   int frameFront = 0, frameBack = 0;  // cabin nodes that define "forward"
   double forwardSpeed = 0, mass = 0, steer = 0;
+  int firstQuad = 0, endQuad = 0;
+  std::vector<int> special;  // beams with extras: suspension struts and steering rods
   std::vector<int> engineBeams;
   unsigned healthTick = 0;
   Vec3 hit, filtered;      // force from obstacles and other cars, now and smoothed; ramps don't count
@@ -120,6 +133,7 @@ class World {
   void start();  // call once everything is added
   void step(double dt);
   Energy energy();
+  double strainOf(int beam) const { int l = lane_[beam]; return l < 0 ? beams[beam].strain : quads_[l / 4].strain[l % 4]; }
   double maxFrequency() const;  // highest natural frequency, rad/s; stable while dt < 2 / this
 
   std::vector<Vec3> pos, vel, force, pos0;
@@ -140,6 +154,9 @@ class World {
 
  private:
   void beamForces(const Car& c, double dt);
+  void specialForces(const Car& c, double dt);
+  void packBeams();
+  double reachBefore(const Part& a, const Part& b) const;
   void settleParts(double dt);
   void groundForces(Car& c, double dt);
   void solidForces(Car& c, double dt);
@@ -163,9 +180,9 @@ class World {
 
   std::vector<Pole> posts_;       // the poles, then the upright edges of the blocks: beams could slip past those between two nodes
   std::vector<Side> sides_;       // post x beam
-  struct Near { int node, part, first, count; };  // a node and the triangles of one part of the other car it could touch soon
+  struct Near { int node, part, first, count; double step; int wait = 0; };  // a node and the triangles of one part of the other car it could touch soon
   std::vector<Near> near_;
-  struct Pressed { double depth = 0, energy = 0, k = 0; unsigned seen = 0; };  // how far a node is pressed into a part, and what that contact stores
+  struct Pressed { double depth = 0, energy = 0, k = 0; unsigned seen = 0; int last = -1; };  // how far a node is pressed into a part, and what that contact stores
   std::vector<Pressed> pressed_;  // node x part
   Pressed& pressed(const Near& c);
   unsigned listTick_ = 0;
@@ -176,6 +193,10 @@ class World {
   std::vector<float> reach_;      // contact distance within one car, for every part node x node; 0 = never touch
   unsigned partTick_ = 0;
   std::vector<double> valence_;  // beams per node
+  std::vector<Quad> quads_;
+  std::vector<int> lane_;         // place of each beam in quads_, or -1
+  struct Light { f4 at, speed, force; };  // per node, for the quads: place relative to the car
+  std::vector<Light> light_;
   Energy e_;
   double stepDt_ = 0;
 };

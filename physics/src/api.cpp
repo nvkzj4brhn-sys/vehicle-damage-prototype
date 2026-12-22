@@ -56,7 +56,7 @@ API float* sim_positions() {
 // permanent strain per beam, or -1 if broken
 API float* sim_strain() {
   outStrain.resize(w->beams.size());
-  for (size_t i = 0; i < w->beams.size(); i++) outStrain[i] = w->beams[i].alive ? float(w->beams[i].strain) : -1;
+  for (size_t i = 0; i < w->beams.size(); i++) outStrain[i] = w->beams[i].alive ? float(w->strainOf(int(i))) : -1;
   return outStrain.data();
 }
 // one state per part: 0 fixed, 1 loose, 2 off
