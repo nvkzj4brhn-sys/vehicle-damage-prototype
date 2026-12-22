@@ -20,7 +20,7 @@ async function crash(id: string, speed = preset(id).speed, dt = DT) {
   return { ...sim.stats(), worstError, dent, pos: sim.positions(), strain: sim.strain() };
 }
 
-for (const p of PRESETS) test(`${p.name}: energy is accounted for within 1%`, async t => {
+for (const p of PRESETS.filter(p => !p.drive)) test(`${p.name}: energy is accounted for within 1%`, async t => {
   const r = await crash(p.id);
   t.diagnostic(`dent ${r.dent.toFixed(2)} m, peak ${r.peakG.toFixed(1)} g, broken ${r.brokenBeams}, energy error ${(r.worstError * 100).toFixed(2)}%`);
   assert.ok(r.impactTime > 0, 'the car reached the obstacle');

@@ -1,12 +1,13 @@
 // Runs the physics in the background at its own pace and posts snapshots to the page.
 import carJson from '../../cars/sedan.json';
 import { PRESETS } from './presets.ts';
-import { DT, Sim, type CarFile, type Stats } from './sim.ts';
+import { DT, NO_INPUT, Sim, type CarFile, type Controls, type Stats } from './sim.ts';
 
 export type ToWorker =
   | { type: 'start'; preset: string; speed: number; run: number }
   | { type: 'rate'; rate: number }       // 1 = real time, 0 = paused
-  | { type: 'autoSlow'; on: boolean };
+  | { type: 'autoSlow'; on: boolean }
+  | { type: 'controls'; controls: Controls };
 export interface Snapshot {
   type: 'snapshot'; run: number; at: number; // wall-clock ms the positions belong to
   pos: Float32Array; strain: Float32Array; stats: Stats; rate: number; load: number; behind: boolean;
@@ -17,7 +18,7 @@ const TICK = 8, MAX_BUSY = 24;       // ms
 const SLOW = 0.1, SLOW_FOR = 0.18;   // speed and length (simulated s) of automatic slow motion
 const wall = () => performance.timeOrigin + performance.now();
 
-let sim: Sim | undefined, run = 0, rate = 1, autoSlow = true, last = 0, owed = 0, stepMs = 0.06, sinceImpact = -1;
+let sim: Sim | undefined, run = 0, rate = 1, autoSlow = true, last = 0, owed = 0, stepMs = 0.06, sinceImpact = -1, controls = NO_INPUT;
 
 function post(at: number, currentRate: number, load: number, behind: boolean) {
   const pos = sim!.positions(), strain = sim!.strain(), stats = sim!.stats(pos);
@@ -29,13 +30,14 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
 self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   if (data.type === 'rate') rate = data.rate;
   else if (data.type === 'autoSlow') autoSlow = data.on;
+  else if (data.type === 'controls') sim?.controls((controls = data.controls));
   else {
     sim = undefined;
     const mine = (run = data.run);
     try {
       const next = await Sim.create(carJson as CarFile, PRESETS.find(p => p.id === data.preset)!, data.speed);
       if (mine !== run) return;
-      sim = next; owed = 0; sinceImpact = -1; last = wall();
+      sim = next; sim.controls(controls); owed = 0; sinceImpact = -1; last = wall();
       post(last, rate, 0, false);
     } catch (e) {
       self.postMessage({ type: 'error', message: String((e as Error).message ?? e) });

@@ -2,7 +2,9 @@
 
 A browser-based car crash simulator. Damage comes from a node-beam (soft-body) physics simulation written in C++ and compiled to WebAssembly.
 
-**Status: milestone 1 of 6, the crash viewer.** Five crash tests, adjustable speed, slow motion, and body, X-ray and beam views. There are no wheels, driving, detachable parts or second car yet.
+**Status: milestone 2 of 6, driving.** Drive a front-wheel-drive sedan around walls, poles and a ramp, or run five crash tests with adjustable speed and slow motion. There are no detachable parts or second car yet.
+
+Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen.
 
 ## Run it
 
@@ -18,7 +20,7 @@ npm run dev
 
 ## Test it
 
-- `npm test`: physics checks (energy balance, repeatability, time-step accuracy, damage grows with speed)
+- `npm test`: crash checks (energy balance, repeatability, time-step accuracy) and driving checks (parking, acceleration, braking, steering, ramp, damaged steering)
 - `npm run build && npm run test:browser`: runs every crash in a real browser; needs Playwright. Screenshots go to `build/shots`
 
 ## Layout
@@ -36,4 +38,5 @@ npm run dev
 
 - Beam strengths are hand-tuned for a believable 56 km/h wall crash, not matched to crash-test data.
 - Folded panels in one car can pass through each other.
-- Without wheels, the car glides freely until impact, then drags.
+- Tires are rigid discs with a slip-based grip model; they cannot burst or deform.
+- In crash tests the tires have no grip until impact, so the car arrives straight; then the brakes lock.

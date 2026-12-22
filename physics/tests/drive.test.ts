@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { PRESETS, type Preset } from '../../web/src/presets.ts';
+import { NO_INPUT, Sim, type CarFile, type Controls } from '../../web/src/sim.ts';
+
+const car: CarFile = JSON.parse(readFileSync(new URL('../../cars/sedan.json', import.meta.url), 'utf8'));
+const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [] };
+const node = (id: string) => car.nodes.findIndex(n => n.id === id) * 3;
+const front = node(car.frame.front), back = node(car.frame.back);
+
+const start = async (extra: Partial<Preset> = {}) => { const s = await Sim.create(car, { ...flat, ...extra }, 0); s.step(1000); return s; };
+const drive = (s: Sim, c: Partial<Controls>, seconds: number) => { s.controls({ ...NO_INPUT, ...c }); s.step(Math.round(seconds * 2000)); };
+const heading = (p: Float32Array) => Math.atan2(p[front + 1] - p[back + 1], p[front] - p[back]);
+/** 1 = level, 0 = on its side, -1 = on its roof */
+function upright(p: Float32Array) {
+  const roof = car.nodes.findIndex(n => n.zone === 'cabin' && n.pos[2] > 1) * 3;
+  const floor = car.nodes.findIndex(n => n.zone === 'cabin' && n.pos[2] < 0.3 && n.pos[0] === car.nodes[roof / 3].pos[0] && n.pos[1] === car.nodes[roof / 3].pos[1]) * 3;
+  return (p[roof + 2] - p[floor + 2]) / 0.9;
+}
+async function toSpeed(kmh: number, extra: Partial<Preset> = {}) {
+  const s = await start(extra);
+  let t = 0;
+  while (s.stats().forward < kmh / 3.6) { drive(s, { gas: 1 }, 0.05); t += 0.05; assert.ok(t < 30, 'never reached speed'); }
+  return { s, t };
+}
+
+test('a parked car stays still for 60 seconds', async t => {
+  const s = await start(), a = s.positions();
+  drive(s, {}, 60);
+  const b = s.positions(), moved = Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+  t.diagnostic(`moved ${(moved * 1000).toFixed(2)} mm, kinetic energy ${s.stats().kinetic.toExponential(1)} J`);
+  assert.ok(moved < 0.03 && s.stats().kinetic < 0.1);
+});
+
+test('0-100 km/h in 8-12 s, 100-0 in 36-50 m, energy balanced within 1%', async t => {
+  const { s, t: up } = await toSpeed(100);
+  const x = s.positions()[0];
+  while (s.stats().forward > 0.3) drive(s, { brake: 1 }, 0.02);
+  const stop = s.positions()[0] - x, e = s.stats();
+  t.diagnostic(`0-100 ${up.toFixed(1)} s, 100-0 ${stop.toFixed(1)} m, energy error ${(100 * e.error / e.startEnergy).toFixed(2)}%`);
+  assert.ok(up > 8 && up < 12); assert.ok(stop > 36 && stop < 50);
+  assert.ok(Math.abs(e.error) < 0.01 * e.startEnergy);
+  assert.equal(e.brokenBeams, 0);
+});
+
+test('runs straight, steers both ways and reverses', async t => {
+  const { s } = await toSpeed(60);
+  t.diagnostic(`drift over the run-up: ${(s.positions()[1] - car.nodes[0].pos[1]).toFixed(3)} m`);
+  assert.ok(Math.abs(s.positions()[1] - car.nodes[0].pos[1]) < 0.3);
+  for (const steer of [1, -1]) {
+    const c = await start();
+    drive(c, { gas: 0.4, steer }, 1.5);
+    assert.ok(Math.sign(heading(c.positions())) === steer);
+  }
+  const r = await start();
+  drive(r, { brake: 1 }, 2);
+  assert.ok(r.stats().forward < -2 && r.stats().gear === -1);
+});
+
+test('full steering at 90 km/h slides or turns, but does not roll the car', async t => {
+  const { s } = await toSpeed(90);
+  let least = 1;
+  for (const steer of [1, 1, 1, -1, -1, -1]) { drive(s, { gas: 0.3, steer }, 0.5); least = Math.min(least, upright(s.positions())); }
+  t.diagnostic(`least upright ${least.toFixed(2)}`);
+  assert.ok(least > 0.85);
+});
+
+test('survives the ramp jump and drives on', async t => {
+  const { s } = await toSpeed(50, { ramps: [{ x: 45, y: 0, length: 6, halfWidth: 2, height: 1.1, yaw: 0 }] });
+  let high = 0;
+  for (let i = 0; i < 60; i++) { drive(s, { gas: 0.5 }, 0.1); high = Math.max(high, s.positions()[back + 2]); }
+  t.diagnostic(`peak floor height ${high.toFixed(2)} m, dent ${(s.stats().dent * 100).toFixed(1)} cm, broken ${s.stats().brokenBeams}`);
+  assert.ok(high > 1.1); assert.ok(upright(s.positions()) > 0.9);
+  assert.ok(s.stats().dent < 0.15);
+  assert.ok(s.stats().forward > 5);
+});
+
+test('crash damage changes how the car drives', async t => {
+  // Clip a block with the left front wheel, then try to drive straight.
+  const { s } = await toSpeed(50, { boxes: [{ x: 45, y: 1.6, halfX: 1.5, halfY: 1, height: 1.2, yaw: 0 }] });
+  drive(s, { gas: 0.3 }, 3);
+  const hit = s.stats();
+  assert.ok(hit.dent > 0.15);
+  drive(s, { brake: 1 }, 1.5);
+  const p = s.positions(), h = heading(p);
+  drive(s, { brake: 1 }, 3); // reverse away
+  const q = s.positions(), moved = Math.hypot(q[0] - p[0], q[1] - p[1]), turn = Math.abs(heading(q) - h) * 57.3;
+  t.diagnostic(`dent ${(hit.dent * 100).toFixed(0)} cm, broken ${hit.brokenBeams}, engine ${(hit.engine * 100).toFixed(0)}%; reversed ${moved.toFixed(1)} m and pulled ${turn.toFixed(0)} degrees`);
+  assert.ok(moved < 1 || turn > 3);
+});

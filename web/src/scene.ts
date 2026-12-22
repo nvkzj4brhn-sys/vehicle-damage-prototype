@@ -21,6 +21,22 @@ function chevrons() {
   return t;
 }
 
+const SUN = new THREE.Vector3(-5, 11, 7);
+
+/** Wheel with its axle along local y. */
+function makeWheel(radius: number, width: number) {
+  const g = new THREE.Group();
+  const rubber = new THREE.MeshStandardMaterial({ color: '#222325', roughness: 0.9 });
+  const metal = new THREE.MeshStandardMaterial({ color: '#c9ccce', roughness: 0.35, metalness: 0.6 });
+  const dark = new THREE.MeshStandardMaterial({ color: '#3a3d40', roughness: 0.7 });
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; g.add(m); return m; };
+  add(new THREE.CylinderGeometry(radius, radius, width, 36), rubber);
+  add(new THREE.CylinderGeometry(radius * 0.68, radius * 0.68, width + 0.006, 30), dark);
+  for (let i = 0; i < 5; i++) add(new THREE.BoxGeometry(radius * 1.3, width + 0.014, 0.05), metal).rotation.y = (i * Math.PI) / 5;
+  add(new THREE.CylinderGeometry(0.05, 0.05, width + 0.03, 16), metal);
+  return g;
+}
+
 export class Scene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -28,6 +44,8 @@ export class Scene {
   private camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
   private controls: OrbitControls;
   private obstacles = new THREE.Group();
+  private labMarks = new THREE.Group();
+  private driveMarks = new THREE.Group();
   private tris: { nodes: number[]; kind: string; edges: number[] }[] = [];
   private panelGeo = new THREE.BufferGeometry();
   private panelMat: THREE.MeshStandardMaterial;
@@ -39,6 +57,16 @@ export class Scene {
   private edgeOf = new Map<string, number>();
   private stripes = chevrons();
   private eye: Preset['camera'] = [-1, -7, 3];
+  private wheels: { group: THREE.Group; right: number; left: number; top: number; bottom: number }[];
+  private sun: THREE.DirectionalLight;
+  private frame: [number, number];
+  private driving = false;
+  private snap = false;       // jump to the chase position instead of gliding there
+  private chase = false;      // camera trails the car
+  private follow = false;     // camera moves with the car but the viewer picks the angle
+  private carAt = new THREE.Vector3();
+  private carDir = new THREE.Vector3(1, 0, 0);
+  private lastFrame = performance.now();
 
   constructor(canvas: HTMLCanvasElement, car: CarFile) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -55,19 +83,36 @@ export class Scene {
     sun.position.set(-5, 11, 7); sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
     Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 30 });
-    this.scene.add(sun);
+    this.scene.add(sun, sun.target);
+    this.sun = sun;
 
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ color: '#b9b5ac', roughness: 0.95 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({ color: '#b9b5ac', roughness: 0.95 }));
     floor.receiveShadow = true;
     this.world.add(floor);
     const marks = new THREE.MeshBasicMaterial({ color: '#f4f2ec' }); // 1 m distance marks beside the lane
-    for (let x = -14; x <= 4; x++) for (const y of [-2.6, 2.6]) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.06, x % 5 ? 0.35 : 0.9), marks);
-      m.position.set(x, y, 0.004); this.world.add(m);
-    }
+    const mark = (x: number, y: number, w: number, l: number, to: THREE.Group) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), marks);
+      m.position.set(x, y, 0.004); to.add(m);
+    };
+    for (let x = -14; x <= 4; x++) for (const y of [-2.6, 2.6]) mark(x, y, 0.06, x % 5 ? 0.35 : 0.9, this.labMarks);
+    // The driving area has a 10 m grid of crosses, so speed is visible anywhere.
+    const cross = new THREE.PlaneGeometry(0.9, 0.09), grid = new THREE.InstancedMesh(cross, marks, 2 * 41 * 41), at = new THREE.Matrix4();
+    let n = 0;
+    for (let i = -20; i <= 20; i++) for (let j = -20; j <= 20; j++) for (const turn of [0, Math.PI / 2])
+      grid.setMatrixAt(n++, at.makeRotationZ(turn).setPosition(i * 10, j * 10 + 5, 0.004));
+    grid.frustumCulled = false;
+    this.driveMarks.add(grid);
+    for (let x = 0; x < 68; x += 4) for (const y of [-3, 3]) mark(x, y, 2, 0.12, this.driveMarks);
+    this.world.add(this.labMarks, this.driveMarks);
 
     const index = new Map(car.nodes.map((n, i) => [n.id, i]));
-    this.beams = car.beams.map(b => [index.get(b.a)!, index.get(b.b)!]);
+    this.frame = [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3];
+    this.wheels = car.wheels.map(w => {
+      const group = makeWheel(w.radius, w.width);
+      this.world.add(group);
+      return { group, right: index.get(w.right)! * 3, left: index.get(w.left)! * 3, top: index.get(w.top)! * 3, bottom: index.get(w.bottom)! * 3 };
+    });
+    this.beams = [...car.beams, ...car.struts].map(b => [index.get(b.a)!, index.get(b.b)!]);
     this.beams.forEach(([a, b], i) => this.edgeOf.set(a < b ? `${a},${b}` : `${b},${a}`, i));
     const rest = (a: number, b: number) => Math.hypot(...car.nodes[a].pos.map((v, k) => v - car.nodes[b].pos[k]));
     this.rest = [];
@@ -95,6 +140,7 @@ export class Scene {
     this.controls = new OrbitControls(this.camera, canvas);
     Object.assign(this.controls, { enableDamping: true, maxPolarAngle: 1.52, minDistance: 2.5, maxDistance: 25 });
     this.camera.aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1);
+    this.controls.addEventListener('start', () => { if (this.chase) { this.chase = false; this.follow = true; } });
     this.setView('body');
   }
 
@@ -123,24 +169,49 @@ export class Scene {
       face.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(s, -c, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-c, -s, 0)));
       this.obstacles.add(face);
     }
+    for (const r of p.ramps ?? []) {
+      const shape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(r.length, 0), new THREE.Vector2(r.length, r.height)]);
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: r.halfWidth * 2, bevelEnabled: false });
+      geo.rotateX(Math.PI / 2).translate(0, r.halfWidth, 0);
+      add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#e0a800', roughness: 0.8 })), r.x, r.y, 0, r.yaw);
+    }
     for (const o of p.poles) {
       const map = this.stripes.clone(); map.repeat.set(3, 8); map.needsUpdate = true;
       const m = new THREE.Mesh(new THREE.CylinderGeometry(o.radius, o.radius, 3, 40), new THREE.MeshStandardMaterial({ map, roughness: 0.7 }));
       add(m, o.x, o.y, 1.5); m.rotation.set(Math.PI / 2, 0, 0);
     }
     this.eye = p.camera;
+    this.driving = !!p.drive;
+    this.labMarks.visible = !p.drive; this.driveMarks.visible = !!p.drive;
     this.resetCamera();
   }
 
   resetCamera() {
+    this.chase = this.driving; this.follow = false;
+    if (this.driving) { this.snap = true; return; }
     const far = this.camera.aspect < 1.2 ? 1.35 : 1, [x, y, z] = this.eye;
     this.controls.target.set(-1.3, 0.5, 0);
     this.camera.position.set(x * far, z * far, -y * far); // physics z-up to three y-up
     this.controls.update();
   }
 
-  /** `pos` holds xyz per node; `strain` one value per beam, -1 when broken. */
-  update(pos: Float32Array, strain: Float32Array) {
+  /** Free camera <-> chase camera while driving; back to the test's viewpoint otherwise. */
+  switchCamera() {
+    if (this.driving && this.chase) { this.chase = false; this.follow = true; } else this.resetCamera();
+  }
+
+  /** `pos` holds xyz per node; `strain` one value per beam, -1 when broken; `spin` one angle per wheel. */
+  update(pos: Float32Array, strain: Float32Array, spin: number[]) {
+    this.placeWheels(pos, spin);
+    const [f, b] = this.frame, before = this.carAt.clone();
+    this.carAt.set((pos[f] + pos[b]) / 2, 0.6 + Math.max(0, (pos[f + 2] + pos[b + 2]) / 2 - 0.2), -(pos[f + 1] + pos[b + 1]) / 2);
+    this.carDir.set(pos[f] - pos[b], 0, -(pos[f + 1] - pos[b + 1])).normalize();
+    this.sun.target.position.set(this.driving ? this.carAt.x : -1, 0, this.driving ? this.carAt.z : 0);
+    this.sun.position.copy(this.sun.target.position).add(SUN);
+    if (this.follow) {
+      const moved = this.carAt.clone().sub(before);
+      this.camera.position.add(moved); this.controls.target.add(moved);
+    }
     const pp = this.panelGeo.attributes.position.array as Float32Array, pc = this.panelGeo.attributes.color.array as Float32Array;
     this.tris.forEach((t, i) => {
       let torn = t.edges.some(e => e >= 0 && strain[e] < 0);
@@ -169,12 +240,36 @@ export class Scene {
     this.beamGeo.attributes.position.needsUpdate = this.beamGeo.attributes.color.needsUpdate = true;
   }
 
+  private placeWheels(pos: Float32Array, spin: number[]) {
+    const p = (i: number) => new THREE.Vector3(pos[i], pos[i + 1], pos[i + 2]);
+    this.wheels.forEach((w, i) => {
+      const r = p(w.right), l = p(w.left), axis = l.clone().sub(r).normalize();
+      const up = p(w.top).sub(p(w.bottom)), front = up.clone().cross(axis).negate().normalize();
+      up.copy(axis).cross(front).negate();
+      w.group.position.copy(r).add(l).multiplyScalar(0.5);
+      w.group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(front, axis, front.clone().cross(axis)));
+      w.group.rotateY(spin[i]);
+    });
+  }
+
+  private chaseCar() {
+    const now = performance.now(), ease = this.snap ? 1 : 1 - Math.exp(-(now - this.lastFrame) / 220);
+    this.lastFrame = now;
+    if (!this.chase) return;
+    this.snap = false;
+    const far = this.camera.aspect < 1 ? 8.6 : 7;
+    const want = this.carAt.clone().addScaledVector(this.carDir, -far); want.y = this.carAt.y + 2.1;
+    this.camera.position.lerp(want, ease);
+    this.controls.target.lerp(this.carAt.clone().addScaledVector(this.carDir, 1.5), this.snap ? 1 : Math.min(1, ease * 2.5));
+  }
+
   render() {
     const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, r = this.renderer.getPixelRatio();
     if (w && h && (el.width !== Math.floor(w * r) || el.height !== Math.floor(h * r))) {
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     }
+    this.chaseCar();
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   }

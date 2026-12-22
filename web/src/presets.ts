@@ -1,16 +1,29 @@
-// Crash tests. The car starts just short of the obstacle and slides along +x.
+// Free drive, then the crash tests, where the car starts just short of the obstacle and coasts along +x.
 export interface BoxDef { x: number; y: number; halfX: number; halfY: number; height: number; yaw: number }
+/** Rises along `yaw` from ground level at (x, y). */
+export interface RampDef { x: number; y: number; length: number; halfWidth: number; height: number; yaw: number }
 export interface PoleDef { x: number; y: number; radius: number }
 export interface Preset {
   id: string; name: string; speed: number; // km/h
   heading: number;                          // which way the car points, radians
   gap: number;                              // metres between car and obstacle at the start
   camera: [number, number, number];         // viewpoint in physics axes, facing the impact
-  boxes: BoxDef[]; poles: PoleDef[];
+  boxes: BoxDef[]; poles: PoleDef[]; ramps?: RampDef[];
+  drive?: boolean;                          // the player drives; otherwise the car coasts into the obstacle
 }
 
 const deg = Math.PI / 180;
 export const PRESETS: Preset[] = [
+  {
+    id: 'drive', name: 'Free drive', drive: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6],
+    boxes: [
+      { x: 71, y: 0, halfX: 1, halfY: 6, height: 1.8, yaw: 0 },
+      { x: 42, y: 13, halfX: 1.5, halfY: 1, height: 1.5, yaw: 0.3 },
+      { x: 18, y: 20, halfX: 6, halfY: 0.6, height: 1.2, yaw: 0 },
+    ],
+    poles: [{ x: 30, y: 7, radius: 0.15 }, { x: 36, y: -5, radius: 0.15 }, { x: 52, y: 7, radius: 0.15 }],
+    ramps: [{ x: 26, y: -13, length: 6, halfWidth: 1.8, height: 1.1, yaw: 0 }],
+  },
   { id: 'wall', name: 'Full wall', speed: 56, heading: 0, gap: 3, camera: [-0.9, -6.8, 3.4], boxes: [{ x: 1.5, y: 0, halfX: 1.5, halfY: 3, height: 1.8, yaw: 0 }], poles: [] },
   { id: 'offset', name: 'Offset block', speed: 56, heading: 0, gap: 3, camera: [-1.4, -6.2, 3.6], boxes: [{ x: 1.5, y: -1.13, halfX: 1.5, halfY: 0.98, height: 1.5, yaw: 0 }], poles: [] },
   { id: 'pole', name: 'Pole', speed: 40, heading: 0, gap: 3, camera: [3.6, -4.2, 3.6], boxes: [], poles: [{ x: 0.15, y: 0, radius: 0.15 }] },

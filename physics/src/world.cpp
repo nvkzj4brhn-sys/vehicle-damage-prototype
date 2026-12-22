@@ -4,10 +4,11 @@
 namespace {
 constexpr double kGravity = 9.81;
 constexpr double kGroundStiffness = 2e5, kGroundDamping = 600, kGroundFriction = 0.5;
-constexpr double kBoxStiffness = 2e6, kPoleStiffness = 3e5, kObstacleFriction = 0.4;
+constexpr double kSolidStiffness = 2e6, kPoleStiffness = 3e5, kObstacleFriction = 0.4;
 constexpr double kHardening = 0.8;        // yield force gain at 100% permanent strain
 constexpr double kDensifyAt = 0.3;        // fraction of original length where a beam is fully crushed
 constexpr double kDensifyStiffness = 1.5e6;
+constexpr double kBumpStop = 2.5e5;       // stiffness of the suspension's end stops
 constexpr double kFilterHz = 60;          // low-pass for the deceleration reading
 }  // namespace
 
@@ -28,15 +29,33 @@ int World::addBeam(int a, int b, double k, double c, double yieldForce, double m
   return int(beams.size()) - 1;
 }
 
+void World::addStrut(int a, int b, double k, double c, double preload, double travel, double maxStretch) {
+  Beam& s = beams[addBeam(a, b, k, c, 1e9, maxStretch)];
+  s.restLength += preload / k;
+  s.travel = travel;
+}
+
 void World::addBox(double x, double y, double hx, double hy, double height, double yaw) {
-  boxes.push_back({x, y, hx, hy, height, std::cos(yaw), std::sin(yaw)});
+  Vec3 u{std::cos(yaw), std::sin(yaw), 0}, v{-u.y, u.x, 0}, c{x, y, 0};
+  solids.push_back({{{u, dot(u, c) + hx}, {u * -1, -dot(u, c) + hx}, {v, dot(v, c) + hy}, {v * -1, -dot(v, c) + hy},
+                     {{0, 0, 1}, height}}, false});
+}
+
+// Wedge rising along `yaw` from ground level at (x, y) to `height`, then a sheer drop.
+void World::addRamp(double x, double y, double len, double hw, double height, double yaw) {
+  Vec3 u{std::cos(yaw), std::sin(yaw), 0}, v{-u.y, u.x, 0}, c{x, y, 0};
+  Vec3 slope = unit({-u.x * height, -u.y * height, len});
+  solids.push_back({{{slope, dot(slope, c)}, {u, dot(u, c) + len}, {v, dot(v, c) + hw}, {v * -1, -dot(v, c) + hw}}, true});
 }
 void World::addPole(double x, double y, double radius) { poles.push_back({x, y, radius}); }
 
 void World::start(Vec3 v) {
   for (Vec3& u : vel) u = v;
+  Vec3 ahead = unit(pos[frameFront] - pos[frameBack]);
+  for (Wheel& w : wheels) w.spin = dot(v, ahead) / w.radius;
   e_ = {};
-  e_.start = 0.5 * totalMass_ * dot(v, v);
+  Energy now = energy();
+  e_.start = now.kinetic + now.elastic;
 }
 
 void World::beamForces(double dt) {
@@ -44,7 +63,7 @@ void World::beamForces(double dt) {
     if (!b.alive) continue;
     Vec3 d = pos[b.b] - pos[b.a];
     double len = std::sqrt(dot(d, d)), inv = 1 / len;
-    double f = b.stiffness * (len - b.restLength);
+    double f = b.stiffness * (len - b.restLength - b.actuation);
     double fy = b.yieldForce * (1 + kHardening * std::min(b.strain, 1.0));
     if (std::fabs(f) > fy) {  // permanent deformation: move the rest length until force == yield
       double sign = f > 0 ? 1 : -1, slip = (std::fabs(f) - fy) / b.stiffness;
@@ -61,6 +80,10 @@ void World::beamForces(double dt) {
     }
     double crushed = kDensifyAt * b.originalLength;
     if (len < crushed) f += kDensifyStiffness * (len - crushed);
+    if (b.travel > 0) {
+      double x = len - b.originalLength;
+      if (std::fabs(x) > b.travel) f += kBumpStop * (x - std::copysign(b.travel, x));
+    }
     double rate = dot(vel[b.b] - vel[b.a], d) * inv, fd = b.damping * rate;
     e_.damping += fd * rate * dt;
     double g = (f + fd) * inv;
@@ -87,30 +110,29 @@ void World::contactAt(int i, Vec3 n, double depth, double k, double mu, double d
 }
 
 void World::groundForces(double dt) {
-  // The car rolls freely until it hits something, then drags as if its wheels were locked.
-  double mu = impactTime >= 0 ? kGroundFriction : 0;
   for (size_t i = 0; i < nodes.size(); i++) {
     force[i].z -= nodes[i].mass * kGravity;
     double depth = nodes[i].radius - pos[i].z;
     if (depth <= 0) continue;
-    contactAt(int(i), {0, 0, 1}, depth, kGroundStiffness, mu, dt);
+    contactAt(int(i), {0, 0, 1}, depth, kGroundStiffness, kGroundFriction, dt);
     force[i].z -= kGroundDamping * vel[i].z;
     e_.damping += kGroundDamping * vel[i].z * vel[i].z * dt;
   }
 }
 
-void World::boxForces(double dt) {
-  for (const Box& b : boxes) for (size_t i = 0; i < nodes.size(); i++) {
-    double dx = pos[i].x - b.x, dy = pos[i].y - b.y;
-    double lx = b.cosYaw * dx + b.sinYaw * dy, ly = -b.sinYaw * dx + b.cosYaw * dy;
-    double px = b.halfX - std::fabs(lx), py = b.halfY - std::fabs(ly), pz = b.height - pos[i].z;
-    if (px <= 0 || py <= 0 || pz <= 0) continue;
+void World::solidForces(double dt) {
+  for (const Solid& o : solids) for (size_t i = 0; i < nodes.size(); i++) {
     // Push out through the nearest face, so entering from the side adds no energy.
-    Vec3 n; double depth;
-    if (pz < px && pz < py) { n = {0, 0, 1}; depth = pz; }
-    else if (px < py) { double s = lx > 0 ? 1 : -1; n = {s * b.cosYaw, s * b.sinYaw, 0}; depth = px; }
-    else { double s = ly > 0 ? 1 : -1; n = {-s * b.sinYaw, s * b.cosYaw, 0}; depth = py; }
-    contactAt(int(i), n, depth, kBoxStiffness, kObstacleFriction, dt);
+    double best = -1e9; const Face* face = nullptr;
+    for (const Face& f : o.faces) {
+      double dist = dot(f.n, pos[i]) - f.d;
+      if (dist > best) { best = dist; face = &f; }
+      if (best >= 0) break;
+    }
+    if (best >= 0) continue;
+    Vec3 was = force[i];
+    contactAt(int(i), face->n, -best, kSolidStiffness, kObstacleFriction, dt);
+    if (!o.isRamp) obstacleForce_ = obstacleForce_ + (force[i] - was);
   }
 }
 
@@ -134,6 +156,7 @@ void World::poleForces(double dt) {
     double fr = -std::copysign(std::min(kObstacleFriction * normal, 0.5 * mass * std::fabs(vt) / dt), vt);
     e_.friction -= fr * vt * dt;
     double fx = normal * nx + fr * tx, fy = normal * ny + fr * ty;
+    obstacleForce_.x += fx; obstacleForce_.y += fy;
     force[b.a].x += w * fx; force[b.a].y += w * fy;
     force[b.b].x += u * fx; force[b.b].y += u * fy;
   }
@@ -142,15 +165,12 @@ void World::poleForces(double dt) {
 void World::step(double dt) {
   for (Vec3& f : force) f = {};
   e_.contact = 0;
+  obstacleForce_ = {};
+  vehicleForces(dt);
   beamForces(dt);
   groundForces(dt);
-  Vec3 before{};
-  for (const Vec3& f : force) { before.x += f.x; before.y += f.y; }
-  boxForces(dt);
+  solidForces(dt);
   poleForces(dt);
-  Vec3 after{};
-  for (const Vec3& f : force) { after.x += f.x; after.y += f.y; }
-  obstacleForce_ = after - before;
   double blend = std::min(1.0, dt * 2 * M_PI * kFilterHz);
   filtered_.x += (obstacleForce_.x - filtered_.x) * blend;
   filtered_.y += (obstacleForce_.y - filtered_.y) * blend;
@@ -172,12 +192,15 @@ Energy World::energy() {
     e.kinetic += 0.5 * nodes[i].mass * dot(vel[i], vel[i]);
     e.gravity += nodes[i].mass * kGravity * (pos[i].z - pos0[i].z);
   }
+  for (const Wheel& w : wheels) e.kinetic += 0.5 * w.inertia * w.spin * w.spin;
   for (const Beam& b : beams) {
     if (!b.alive) continue;
     Vec3 d = pos[b.b] - pos[b.a];
-    double len = std::sqrt(dot(d, d)), x = len - b.restLength, q = kDensifyAt * b.originalLength - len;
+    double len = std::sqrt(dot(d, d)), x = len - b.restLength - b.actuation, q = kDensifyAt * b.originalLength - len;
     e.elastic += 0.5 * b.stiffness * x * x;
     if (q > 0) e.elastic += 0.5 * kDensifyStiffness * q * q;
+    double over = std::fabs(len - b.originalLength) - b.travel;
+    if (b.travel > 0 && over > 0) e.elastic += 0.5 * kBumpStop * over * over;
   }
   return e;
 }

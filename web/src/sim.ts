@@ -9,12 +9,23 @@ export interface CarFile {
   materials: Record<string, { k: number; damping: number; yield: number; break: number }>;
   nodes: { id: string; pos: number[]; mass: number; part: string; zone: string; radius: number }[];
   beams: { a: string; b: string; material: string }[];
+  struts: { a: string; b: string; k: number; damping: number; preload: number; travel: number; break: number }[];
+  wheels: {
+    name: string; right: string; left: string; top: string; bottom: string; torqueMounts: string[]; radius: number; width: number;
+    inertia: number; brake: number; driven: boolean; handbrake: boolean; steerRod: number; steerSign: number; links: number[];
+  }[];
+  frame: { front: string; back: string };
+  engine: string[];
   panels: { nodes: string[]; kind: string }[];
 }
 
 const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 'startEnergy', 'kinetic', 'stored',
-  'plastic', 'damping', 'fracture', 'friction', 'error'] as const;
+  'plastic', 'damping', 'fracture', 'friction', 'error',
+  'forward', 'rpm', 'gear', 'engine', 'spin0', 'spin1', 'spin2', 'spin3'] as const;
 export type Stats = Record<(typeof STATS)[number], number> & { dent: number };
+
+export interface Controls { gas: number; brake: number; steer: number; handbrake: number }
+export const NO_INPUT: Controls = { gas: 0, brake: 0, steer: 0, handbrake: 0 };
 
 export class Sim {
   readonly nodeCount: number;
@@ -25,12 +36,12 @@ export class Sim {
   private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number) {
     this.p = p;
     this.nodeCount = car.nodes.length;
-    this.beamCount = car.beams.length;
+    this.beamCount = car.beams.length + car.struts.length; // struts follow the beams
     p._sim_create();
 
     const c = Math.cos(preset.heading), s = Math.sin(preset.heading);
     const placed = car.nodes.map(n => [c * n.pos[0] - s * n.pos[1], s * n.pos[0] + c * n.pos[1], n.pos[2]]);
-    const obstacleX = nearestX(preset, placed);
+    const obstacleX = preset.drive ? 0 : nearestX(preset, placed);
     const index = new Map<string, number>();
     car.nodes.forEach((n, i) => {
       if (index.has(n.id)) throw new Error(`Car file: duplicate node "${n.id}"`);
@@ -44,9 +55,24 @@ export class Sim {
       if (!m) throw new Error(`Car file: unknown material "${b.material}"`);
       p._sim_beam(i, j, m.k, m.damping, m.yield, m.break);
     }
+    const id = (n: string) => {
+      const i = index.get(n);
+      if (i === undefined) throw new Error(`Car file: unknown node "${n}"`);
+      return i;
+    };
+    for (const t of car.struts) p._sim_strut(id(t.a), id(t.b), t.k, t.damping, t.preload, t.travel, t.break);
+    car.wheels.forEach((w, i) => {
+      p._sim_wheel(id(w.right), id(w.left), id(w.top), id(w.bottom), id(w.torqueMounts[0]), id(w.torqueMounts[1]),
+        w.radius, w.inertia, w.brake, +w.driven, +w.handbrake, w.steerRod, w.steerSign);
+      for (const l of w.links) p._sim_wheel_link(i, l);
+    });
+    p._sim_frame(id(car.frame.front), id(car.frame.back));
+    for (const n of car.engine) p._sim_engine_node(id(n));
+    if (!preset.drive) p._sim_coast();
     const omega = p._sim_max_frequency();
     if (dt * omega >= 2) throw new Error(`Car file: too stiff or too light to simulate (needs a time step under ${(2000 / omega).toFixed(2)} ms)`);
     for (const b of preset.boxes) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.height, b.yaw);
+    for (const r of preset.ramps ?? []) p._sim_ramp(r.x, r.y, r.length, r.halfWidth, r.height, r.yaw);
     for (const o of preset.poles) p._sim_pole(o.x, o.y, o.radius);
     p._sim_start(speedKmh / 3.6, 0);
     this.measureDent = dentMeter(car);
@@ -57,6 +83,8 @@ export class Sim {
     return new Sim(await physics, car, preset, speedKmh, dt);
   }
 
+  /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
+  controls(c: Controls) { this.p._sim_controls(c.gas, c.brake, c.steer, c.handbrake); }
   step(n: number, dt = DT) { this.p._sim_step(dt, n); }
   positions(): Float32Array { return this.copy(this.p._sim_positions(), this.nodeCount * 3); }
   /** Permanent strain per beam; -1 means broken. */
