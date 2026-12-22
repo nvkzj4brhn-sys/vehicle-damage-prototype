@@ -3,7 +3,7 @@ import bodyJson from '../../cars/sedan.body.json';
 import look from '../../cars/look.json';
 import { DamageMap } from './damage.ts';
 import { PRESETS } from './presets.ts';
-import { Scene, type View } from './scene.ts';
+import { Scene, type View, type Quality } from './scene.ts';
 import { NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
 import type { FromWorker, Snapshot, ToWorker } from './worker.ts';
@@ -16,7 +16,9 @@ const DELAY = 20; // ms: draw slightly in the past so there is always a snapshot
 
 function start() {
   let scene: Scene;
-  try { scene = new Scene($<HTMLCanvasElement>('view'), carJson as CarFile, bodyJson, look); }
+  let quality: Quality = 'auto';
+  try { const q = localStorage.getItem('graphics'); if (q === 'full' || q === 'simple') quality = q; } catch { /* private window */ }
+  try { scene = new Scene($<HTMLCanvasElement>('view'), carJson as CarFile, bodyJson, look, quality); }
   catch { return fail('This browser could not start 3D graphics. Turn on hardware acceleration or try another browser.'); }
 
   const worker = new PhysicsWorker();
@@ -74,6 +76,20 @@ function start() {
   for (const type of ['pointerdown', 'keydown', 'touchend']) addEventListener(type, () => sound.unlock(), { capture: true });
   $('rates').append(...RATES.map(r => button(r === 1 ? 'Real time' : `1/${1 / r}`, () => setRate(r), String(r))));
   $('views').append(...(['body', 'both', 'beams'] as View[]).map(v => button({ body: 'Body', both: 'X-ray', beams: 'Beams' }[v], () => setView(v), v)));
+  const setQuality = (q: Quality) => { quality = q; scene.setQuality(q); try { localStorage.setItem('graphics', q); } catch { /* private window */ } sync(); };
+  $('quality').append(...(['auto', 'full', 'simple'] as Quality[]).map(q => button({ auto: 'Auto', full: 'Full', simple: 'Simple' }[q], () => setQuality(q), q)));
+  $('test').onclick = () => {
+    $('result').textContent = 'Testing for about two seconds';
+    setTimeout(() => { // let that text appear first
+      const t = scene.measure(), load = snaps.at(-1)?.load ?? 0, ms = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)} ms`;
+      const help = scene.noCard ? 'The browser does not use a graphics card: turning on hardware acceleration will help most.' : t.simple < t.now * 0.8 ? 'Simple graphics will help.' : 'A smaller window will help.';
+      const why = load > 0.8 ? 'The physics is the bottleneck: the processor is too slow or busy.'
+        : t.now < 12 ? 'The graphics are fast enough. If it stutters, something else is using this computer.'
+        : t.quarter < t.now * 0.6 ? 'The graphics are the bottleneck, mainly the number of pixels. ' + help
+        : 'The graphics are the bottleneck, mainly the detail. ' + help;
+      $('result').textContent = `${why} One picture takes ${ms(t.now)} to draw (60 a second need less than 16), ${ms(t.quarter)} with a quarter of the pixels, ${ms(t.simple)} with simple graphics. Physics ${(load * 100).toFixed(0)}%. ${innerWidth} × ${innerHeight} at ${devicePixelRatio}.`;
+    }, 100);
+  };
   $('crash').onclick = crash;
   $('pause').onclick = pause;
   $('camera').onclick = () => scene.switchCamera();
@@ -123,7 +139,7 @@ function start() {
 
   function sync() {
     const press = (id: string, on: string) => { for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === on)); };
-    for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(rate)); press('views', view);
+    for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(rate)); press('views', view); press('quality', quality);
     $('speedOut').textContent = `${speed.value} km/h`;
     $('now').textContent = preset.name; $('crash').textContent = preset.drive ? 'Repair car' : 'Crash again';
     for (const b of document.querySelectorAll('.mute')) b.textContent = sound.on ? 'Sound on' : 'Sound off';
@@ -138,7 +154,7 @@ function start() {
     if (now - since < 4000) $('pace').textContent = `${(count * 1000 / (now - since)).toFixed(0)} pictures a second, longest wait ${slowest.toFixed(0)} ms, physics ${((snaps.at(-1)?.load ?? 0) * 100).toFixed(0)}%, sharpness ${scene.sharpness}, ${scene.graphics}`;
     count = slowest = 0; since = now;
   }
-  $('noCard').hidden = !/swiftshader|llvmpipe|software|basic render/i.test(scene.graphics);
+  $('noCard').hidden = !scene.noCard;
 
   function frame(now: number) {
     requestAnimationFrame(frame);
@@ -160,7 +176,7 @@ function start() {
       else sound.update(stats, !!preset.drive, Math.max(+held.gas, +(held.brake && stats.gear < 0)), rate, scene.glassDamage);
       if (now - shown > 90) { shown = now; readout(b); }
     }
-    scene.render();
+    scene.render(now);
   }
 
   function readout(s: Snapshot) {

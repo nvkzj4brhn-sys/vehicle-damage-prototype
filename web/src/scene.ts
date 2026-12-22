@@ -1,5 +1,6 @@
 // Draws the crash lab, the car's body, its wheels and its beam structure.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import bodyColor from './textures/body-color.webp';
@@ -28,6 +29,9 @@ function chevrons() {
   return t;
 }
 
+/** What lies in front is drawn first, so that no work goes into what it hides. */
+const ORDER = { body: 0, wheels: 1, obstacles: 2, inside: 3, ground: 4, marks: 5, glass: 6 };
+const INSIDE = new Set(['interior', 'liner', 'plastic', 'metal', 'seam']);
 const SUN = new THREE.Vector3(-5, 11, 7);
 
 /** Pictures and soft shadows made in Blender by tools/textures.py. */
@@ -77,7 +81,7 @@ function wheelMaker(look: Look, radius: number, width: number) {
   return (right: boolean) => {
     const g = new THREE.Group(), turned = new THREE.Group();
     if (right) turned.rotation.x = Math.PI;
-    for (const p of parts) { const m = new THREE.Mesh(p.geometry, p.material); m.castShadow = p === tire; m.receiveShadow = true; turned.add(m); }
+    for (const p of parts) { const m = new THREE.Mesh(p.geometry, p.material); m.castShadow = p === tire; m.receiveShadow = true; m.renderOrder = ORDER.wheels; turned.add(m); }
     g.add(turned);
     return g;
   };
@@ -93,6 +97,54 @@ interface CarView {
   still: boolean; // drawn since it fell asleep, so there is nothing to redo
 }
 
+/** Paint that chips off folded metal. For both the full and the simple material. */
+function chipped(s: { vertexShader: string; fragmentShader: string }) {
+  const full = s.fragmentShader.includes('#include <roughnessmap_fragment>');
+  const swap = (what: string, by: string) => { if (!s.fragmentShader.includes(what)) throw new Error(`three.js changed: ${what}`); s.fragmentShader = s.fragmentShader.replace(what, by); };
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float crush; varying float vCrush;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrush = crush;');
+  swap('#include <common>', '#include <common>\nvarying float vCrush;');
+  // Folded metal loses its paint along the scratches: first a light primer edge, then bare steel.
+  swap('#include <map_fragment>', `vec4 look = texture2D(map, vMapUv);
+    diffuseColor.rgb = look.rgb * mix(vec3(1.0), diffuseColor.rgb, smoothstep(0.65, 0.95, look.a)); // handles and lamps keep their own colour
+    float scratch = texture2D(aoMap, vAoMapUv).b, worn = clamp(vCrush * 1.3, 0.0, 0.8);
+    float primer = smoothstep(1.0 - worn, 1.05 - worn, scratch), bare = smoothstep(1.05 - worn, 1.12 - worn, scratch);
+    diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.34, 0.33, 0.31), primer * 0.85), vec3(0.42, 0.43, 0.45), bare);`);
+  if (full) swap('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, max(primer, bare));');
+  if (full) swap('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.75, bare);');
+  // Crumpled metal has flat facets between sharp folds; smooth shading there looks like cloth.
+  swap('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+    normal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), min(vCrush * 3.0, 0.85)));
+    ${full ? 'nonPerturbedNormal = normal;' : ''}
+    #ifdef USE_NORMALMAP_TANGENTSPACE
+      tbn[2] = normal;
+    #endif`);
+}
+
+/** The same surface without reflections and fine relief: several times cheaper to draw. */
+function simple(m: THREE.MeshStandardMaterial): THREE.Material {
+  const shiny = m.metalness > 0.7 ? 1.5 : 1; // bare metal lives off its reflections: make up for some of that
+  const s = new THREE.MeshLambertMaterial({
+    color: m.color.clone().multiplyScalar(shiny), map: m.map, aoMap: m.aoMap, vertexColors: m.vertexColors, emissive: m.emissive, emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity,
+    side: m.side, transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite,
+  });
+  if (m.onBeforeCompile === chipped) s.onBeforeCompile = chipped;
+  return s;
+}
+
+/** Whether the browser draws without a graphics card. Asked before the real view exists, because smooth edges can only be chosen at its start. */
+function withoutCard() {
+  const gl = document.createElement('canvas').getContext('webgl2'), found = !!gl && SOFTWARE.test(cardName(gl));
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return found;
+}
+const SOFTWARE = /swiftshader|llvmpipe|software|basic render/i;
+function cardName(gl: WebGLRenderingContext | WebGL2RenderingContext) {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+}
+
+export type Quality = 'auto' | 'full' | 'simple';
+
 /** Body materials by kind. The outside shares one set of pictures; fabrics and plastics repeat a small one. */
 function makeMaterials() {
   const color = picture(bodyColor, true), surface = picture(bodySurface), relief = picture(bodyNormal); // surface: soft shadow, roughness, scratches
@@ -101,36 +153,17 @@ function makeMaterials() {
   const outside = { map: color, aoMap: surface, normalMap: relief }, inside = { normalMap: grain, vertexColors: true };
   const paint = (color: string) => {
     const m = new THREE.MeshStandardMaterial({ ...outside, color, roughness: 0.6, roughnessMap: surface, metalness: 0.3, side: THREE.DoubleSide }); // one glossy layer: a separate clear coat costs a third more to draw
-    m.onBeforeCompile = s => {
-      const swap = (what: string, by: string) => { if (!s.fragmentShader.includes(what)) throw new Error(`three.js changed: ${what}`); s.fragmentShader = s.fragmentShader.replace(what, by); };
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float crush; varying float vCrush;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrush = crush;');
-      swap('#include <common>', '#include <common>\nvarying float vCrush;');
-      // Folded metal loses its paint along the scratches: first a light primer edge, then bare steel.
-      swap('#include <map_fragment>', `vec4 look = texture2D(map, vMapUv);
-        diffuseColor.rgb = look.rgb * mix(vec3(1.0), diffuseColor.rgb, smoothstep(0.65, 0.95, look.a)); // handles and lamps keep their own colour
-        float scratch = texture2D(roughnessMap, vRoughnessMapUv).b, worn = clamp(vCrush * 1.3, 0.0, 0.8);
-        float primer = smoothstep(1.0 - worn, 1.05 - worn, scratch), bare = smoothstep(1.05 - worn, 1.12 - worn, scratch);
-        diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.34, 0.33, 0.31), primer * 0.85), vec3(0.42, 0.43, 0.45), bare);`);
-      swap('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, max(primer, bare));');
-      swap('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.75, bare);');
-      // Crumpled metal has flat facets between sharp folds; smooth shading there looks like cloth.
-      swap('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-        normal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), min(vCrush * 3.0, 0.85)));
-        nonPerturbedNormal = normal;
-        #ifdef USE_NORMALMAP_TANGENTSPACE
-          tbn[2] = normal;
-        #endif`);
-    };
+    m.onBeforeCompile = chipped;
     return m;
   };
   return {
     paint: paint('#c8160f'), paint2: paint('#1f5fa8'), // the player's car is red, the other one blue
-    seam: std('#08090a', 0.9), trim: std('#ffffff', 0.62, outside), plate: std('#ffffff', 0.4, outside),
+    seam: new THREE.MeshBasicMaterial({ color: '#040505', side: THREE.DoubleSide }) as THREE.Material as THREE.MeshStandardMaterial, trim: std('#ffffff', 0.62, outside), plate: std('#ffffff', 0.4, outside),
     lamp: new THREE.MeshStandardMaterial({ map: color, roughness: 0.12, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.25, side: THREE.DoubleSide }),
     tail: new THREE.MeshStandardMaterial({ map: color, roughness: 0.12, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.3, side: THREE.DoubleSide }),
     metal: std('#9a9ea3', 0.5, { ...inside, metalness: 0.6 }), plastic: std('#1b1c1e', 0.65, inside), liner: std('#141516', 0.95, inside),
     interior: std('#ffffff', 0.95, { map: cloth, normalMap: weave, vertexColors: true }),
-    glass: new THREE.MeshPhysicalMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),
+    glass: new THREE.MeshStandardMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),
     cracked: new THREE.MeshStandardMaterial({ map: cracks(), roughness: 0.4, transparent: true, side: THREE.DoubleSide, depthWrite: false }),
   } as Record<string, THREE.MeshStandardMaterial>;
 }
@@ -166,6 +199,14 @@ export class Scene {
   private styled?: View;      // view the materials are set up for
   private warm = 2;           // rounds of getting everything ready still to do
   private materials = makeMaterials();
+  readonly noCard: boolean;
+  private quality: Quality = 'auto';
+  private plain = false;      // simple materials, no shadows
+  private twins = new Map<THREE.Material, THREE.Material>(); // full to simple and back
+  private slow = 0;           // seconds in a row below the screen's own pace
+  private fastest = 100;      // shortest time between two pictures: what the screen can do, ms
+  private previous = 0;
+  private grid: THREE.InstancedMesh;
   private frames = 0;
   private counted = performance.now();
   private last?: Float32Array;
@@ -185,9 +226,10 @@ export class Scene {
   private carDir = new THREE.Vector3(1, 0, 0);
   private lastFrame = performance.now();
 
-  constructor(canvas: HTMLCanvasElement, car: CarFile, body: BodyMesh[], look: Look) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); // laptops: the faster of two graphics chips
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  constructor(canvas: HTMLCanvasElement, car: CarFile, body: BodyMesh[], look: Look, quality: Quality) {
+    this.noCard = withoutCard();
+    const plain = quality === 'simple' || (quality === 'auto' && this.noCard);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !plain, powerPreference: 'high-performance' }); // laptops: the faster of two graphics chips
     this.renderer.shadowMap.enabled = true;
     this.renderer.debug.checkShaderErrors = !!import.meta.env.DEV; // asking makes the page wait for the graphics card
     this.scene.background = new THREE.Color('#d9d6cf');
@@ -207,23 +249,25 @@ export class Scene {
     this.scene.add(sun, sun.target);
     this.sun = sun;
 
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshStandardMaterial({ color: '#b9b5ac', roughness: 0.95 }));
-    floor.receiveShadow = true;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshLambertMaterial({ color: '#b9b5ac' })); // fills most of the screen: keep it simple
+    floor.receiveShadow = true; floor.renderOrder = ORDER.ground;
     this.world.add(floor);
     const marks = new THREE.MeshBasicMaterial({ color: '#f4f2ec', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }); // 1 m distance marks beside the lane
+    const lines = new Map<THREE.Group, THREE.BufferGeometry[]>(); // drawn in one go per group
     const mark = (x: number, y: number, w: number, l: number, to: THREE.Group) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), marks);
-      m.position.set(x, y, 0.004); to.add(m);
+      (lines.get(to) ?? lines.set(to, []).get(to)!).push(new THREE.PlaneGeometry(w, l).translate(x, y, 0.004));
     };
     for (let x = -14; x <= 4; x++) for (const y of [-2.6, 2.6]) mark(x, y, 0.06, x % 5 ? 0.35 : 0.9, this.labMarks);
     // The driving area has a 10 m grid of crosses, so speed is visible anywhere.
-    const cross = new THREE.PlaneGeometry(0.9, 0.09), grid = new THREE.InstancedMesh(cross, marks, 2 * 101 * 101), at = new THREE.Matrix4();
+    // Only the part around the camera exists, and moves along in steps of 10 m.
+    const cross = new THREE.PlaneGeometry(0.9, 0.09), grid = this.grid = new THREE.InstancedMesh(cross, marks, 2 * 41 * 41), at = new THREE.Matrix4();
     let n = 0;
-    for (let i = -50; i <= 50; i++) for (let j = -50; j <= 50; j++) for (const turn of [0, Math.PI / 2])
+    for (let i = -20; i <= 20; i++) for (let j = -20; j <= 20; j++) for (const turn of [0, Math.PI / 2])
       grid.setMatrixAt(n++, at.makeRotationZ(turn).setPosition(i * 10, j * 10 + 5, 0.004));
     grid.frustumCulled = false;
-    this.driveMarks.add(grid);
+    grid.renderOrder = ORDER.marks; this.driveMarks.add(grid);
     for (let x = 0; x < 68; x += 4) for (const y of [-3, 3]) mark(x, y, 2, 0.12, this.driveMarks);
+    for (const [to, list] of lines) { const m = new THREE.Mesh(mergeGeometries(list), marks); m.renderOrder = ORDER.marks; to.add(m); }
     this.world.add(this.labMarks, this.driveMarks);
 
     const index = new Map(car.nodes.map((n, i) => [n.id, i]));
@@ -237,6 +281,7 @@ export class Scene {
     this.camera.aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1);
     this.controls.addEventListener('start', () => { if (this.chase || this.hood) { this.freeCamera(); } });
     this.setView('body');
+    this.setQuality(quality);
   }
 
   private makeCar(car: CarFile, body: BodyMesh[], look: Look, makeWheel: (right: boolean) => THREE.Group, index: Map<string, number>, paint: THREE.Material): CarView {
@@ -258,7 +303,7 @@ export class Scene {
       }
       const mesh = new THREE.Mesh(geo, m.kind === 'paint' ? paint : this.materials[m.kind] ?? paint);
       mesh.castShadow = m.kind === 'paint' || m.kind === 'trim'; mesh.receiveShadow = m.kind !== 'glass'; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
-      if (m.kind === 'glass') mesh.renderOrder = 1;
+      mesh.renderOrder = m.kind === 'glass' ? ORDER.glass : INSIDE.has(m.kind) ? ORDER.inside : ORDER.body;
       group.add(mesh);
       return mesh;
     });
@@ -273,6 +318,29 @@ export class Scene {
 
   /** Cracks and breaks in all windows so far. */
   get glassDamage() { let n = 0; for (const c of this.cars.slice(0, this.count)) for (const m of c.skin.meshes) n += m.damage; return n; }
+
+  /** `auto` starts with everything and gives up what this device cannot keep up with. */
+  setQuality(q: Quality) {
+    this.quality = q; this.slow = 0;
+    this.setSimple(q === 'simple' || (q === 'auto' && this.noCard));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * (this.plain ? 0.75 : 1));
+  }
+  private setSimple(on: boolean) {
+    if (on === this.plain) return;
+    this.plain = on; this.sun.castShadow = !on;
+    const swap = (m: THREE.Material) => {
+      if (!this.twins.has(m)) {
+        if (!(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) return m;
+        const t = simple(m as THREE.MeshStandardMaterial);
+        this.twins.set(m, t); this.twins.set(t, m);
+      }
+      return this.twins.get(m)!;
+    };
+    for (const k in this.materials) this.materials[k] = swap(this.materials[k]) as THREE.MeshStandardMaterial;
+    this.scene.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); });
+    this.styled = undefined; this.setView(this.view);
+    this.warm = Math.max(this.warm, 1); // get the new materials ready in one go
+  }
 
   setView(v: View) {
     this.view = v;
@@ -296,7 +364,7 @@ export class Scene {
     for (const o of this.obstacles.children) (o as THREE.Mesh).geometry?.dispose();
     this.obstacles.clear();
     const add = (m: THREE.Mesh, x: number, y: number, z: number, yaw = 0) => {
-      m.position.set(x, y, z); m.rotation.z = yaw; m.castShadow = m.receiveShadow = true; this.obstacles.add(m);
+      m.position.set(x, y, z); m.rotation.z = yaw; m.castShadow = m.receiveShadow = true; m.renderOrder = ORDER.obstacles; this.obstacles.add(m);
     };
     const concrete = new THREE.MeshStandardMaterial({ color: '#8c8982', roughness: 0.9 });
     for (const b of p.boxes) {
@@ -442,25 +510,48 @@ export class Scene {
     });
   }
 
-  get sharpness() { return `${(this.renderer.getPixelRatio() / devicePixelRatio * 100).toFixed(0)}%${this.sun.castShadow ? '' : ' without shadows'}`; }
+  get sharpness() { return `${(this.renderer.getPixelRatio() / devicePixelRatio * 100).toFixed(0)}%, ${this.plain ? 'simple' : 'full'} graphics`; }
   /** Name of the graphics card, as far as the browser tells. */
-  get graphics(): string {
-    const gl = this.renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
-    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-  }
+  get graphics() { return cardName(this.renderer.getContext()); }
 
-  /** Trade sharpness for smoothness on slow devices: checked once a second, never raised again. */
-  private adapt() {
-    const now = performance.now();
+  /** Give up looks for smoothness on slow devices: checked once a second, never raised again. */
+  private adapt(now: number) {
+    const gap = now - this.previous; this.previous = now;
+    if (gap > 4) this.fastest = Math.min(this.fastest, gap);
     this.frames++;
     if (now - this.counted < 1000) return;
     const fps = this.frames * 1000 / (now - this.counted), stalled = now - this.counted > 4000; // hidden tab
     this.frames = 0; this.counted = now;
-    if (stalled || fps > 45 || document.hidden) return;
-    const ratio = this.renderer.getPixelRatio();
+    if (stalled || document.hidden || this.quality !== 'auto') return;
+    // Falling just short of the screen's pace already looks jerky. More than 60 is not needed.
+    const target = Math.min(60, 1000 / this.fastest);
+    this.slow = fps < target * 0.92 ? this.slow + 1 : 0;
+    if (this.slow < 2) return; // one slow second can have any cause
+    this.slow = 0;
+    const ratio = this.renderer.getPixelRatio(), least = Math.min(devicePixelRatio, 1.5) * (this.plain ? 0.5 : 0.75);
     // Every change is itself a short wait, so go to the fitting sharpness at once instead of in many small steps.
-    if (ratio > 0.6) this.renderer.setPixelRatio(Math.max(0.6, ratio * Math.min(0.8, Math.sqrt(fps / 60))));
-    else if (this.sun.castShadow) this.sun.castShadow = false;
+    if (ratio > least + 0.01) this.renderer.setPixelRatio(Math.max(least, ratio * Math.min(0.85, Math.sqrt(fps / target))));
+    else this.setSimple(true);
+  }
+
+  /** Times drawing itself, in ms per picture: as it is now, with a quarter of the pixels, and with simple graphics. */
+  measure() {
+    const r = this.renderer, gl = r.getContext(), one = new Uint8Array(4), ratio = r.getPixelRatio(), plain = this.plain;
+    const time = () => {
+      const all: number[] = [];
+      for (let i = 0, end = performance.now() + 700; i < 3 || (i < 40 && performance.now() < end); i++) {
+        const t = performance.now();
+        r.render(this.scene, this.camera);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one); // waits until the picture is really finished
+        all.push(performance.now() - t);
+      }
+      return all.slice(1).sort((a, b) => a - b)[(all.length - 1) >> 1]; // the first one may still prepare things
+    };
+    const now = time();
+    r.setPixelRatio(ratio / 2); const quarter = time(); r.setPixelRatio(ratio);
+    this.setSimple(true); const simple = time(); this.setSimple(plain);
+    this.counted = this.previous = performance.now(); this.frames = this.slow = 0;
+    return { now, quarter, simple };
   }
 
   private chaseCar() {
@@ -490,15 +581,16 @@ export class Scene {
     for (const m of glass) m.material = this.materials.glass;
   }
 
-  render() {
+  render(now: number) {
     if (this.warm === 2 || (this.warm === 1 && pictures.every(t => t.image))) { this.warm--; this.getReady(); } // again once the pictures have loaded
     const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, r = this.renderer.getPixelRatio();
     if (w && h && (el.width !== Math.floor(w * r) || el.height !== Math.floor(h * r))) {
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     }
-    this.adapt();
+    this.adapt(now);
     this.chaseCar();
+    this.grid.position.set(Math.round(this.camera.position.x / 10) * 10, Math.round(-this.camera.position.z / 10) * 10, 0);
     if (!this.hood) this.controls.update(); // orbit limits would push the hood camera away
     this.renderer.render(this.scene, this.camera);
   }

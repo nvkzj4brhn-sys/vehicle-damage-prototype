@@ -82,6 +82,12 @@ async function driveTest() {
   await page.keyboard.press('r'); await page.waitForTimeout(700); await page.keyboard.press('c');
   await page.keyboard.press('c'); await page.waitForTimeout(300); await page.screenshot({ path: `${out}/hood.png` });
   await page.waitForFunction(() => /pictures a second/.test(document.querySelector('#pace').textContent)); // the speed check
+  await page.click('#test'); // the speed test, and both kinds of graphics
+  await page.waitForFunction(() => /One picture takes [\d.]+ ms/.test(document.querySelector('#result').textContent));
+  for (const [q, name] of [['full', 'full graphics'], ['simple', 'simple graphics'], ['auto', 'graphics']]) {
+    await page.click(`#quality [data-v=${q}]`);
+    await page.waitForFunction(n => document.querySelector('#pace').textContent.includes(n), name);
+  }
   await page.keyboard.press('c'); await page.waitForTimeout(700); await page.screenshot({ path: `${out}/car.png` });
   await page.close();
 }
