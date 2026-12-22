@@ -42,5 +42,6 @@ npm run dev
 - Two cars, like loose parts, touch as if each structure node were a ball, so surfaces can stop a few centimetres apart or cut slightly into each other. Attached wheels pass through loose parts.
 - Doors and lids only open through damage; there is no control to open them.
 - Tires are rigid discs with a slip-based grip model; they cannot burst or deform.
+- Handling is tuned to be quick and forgiving, not to match a real car: sideways tire forces tip the body only 40% as much as they really would, a stability aid steers against spins, and the handbrake loosens the rear tires.
 - Sounds are synthesized from noise and tones, not recorded, so they are recognizable rather than lifelike.
 - In crash tests the tires have no grip until impact, so the car arrives straight; then the brakes lock.

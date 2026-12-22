@@ -4,15 +4,20 @@
 
 namespace {
 constexpr double kTireStiffness = 2e5, kTireDamping = 900;   // vertical
-constexpr double kTreadStiffness = 1.7e5, kTreadDamping = 2500, kRelaxLength = 0.3;
-constexpr double kGripPeak = 1.05, kGripSlide = 0.75, kSlideSpeed = 2;  // grip fades over this sliding speed, m/s
+constexpr double kTreadStiffness = 3e5, kTreadDamping = 2500, kRelaxLength = 0.3;
+constexpr double kGripPeak = 1.4, kGripSlide = 1.15, kSlideSpeed = 2;  // grip fades over this sliding speed, m/s
+constexpr double kRearGrip = 1.2;    // stickier rear tires, so the car runs wide before it spins
+constexpr double kHandbrakeGrip = 0.75;  // rear tires let go when the handbrake is pulled, for sharp turns
+constexpr double kTipping = 0.4;     // share of the sideways tire force's tipping effect that is kept; the full effect rolls the car on grippy tires
 constexpr double kPadStiffness = 3e4, kPadDamping = 40;      // brake pads, N m/rad and N m s/rad
 constexpr double kRollingResistance = 0.012;
 constexpr double kGears[] = {3.6, 2.1, 1.4, 1.05, 0.85};
-constexpr double kReverse = 3.5, kFinalDrive = 3.9, kEfficiency = 0.9, kShiftTime = 0.25;
-constexpr double kTorqueCurve[][2] = {{0, 120}, {1000, 150}, {2500, 220}, {4000, 245}, {6000, 215}, {6800, 0}};  // rpm, N m
+constexpr double kReverse = 3.5, kFinalDrive = 3.9, kEfficiency = 0.9, kShiftTime = 0.12;
+constexpr double kTorqueCurve[][2] = {{0, 180}, {1000, 225}, {2500, 330}, {4000, 365}, {6000, 330}, {6800, 0}};  // rpm, N m
 constexpr double kEngineBraking = 28;  // N m at the crankshaft
-constexpr double kSteerMax = 0.56, kSteerRate = 2.2, kSteerArm = 0.15, kWheelbase = 2.7;
+constexpr double kSteerMax = 0.56, kSteerRate = 3, kSteerArm = 0.15;
+constexpr double kSteerSlip = 0.14;  // the slip angle where the front tires grip best, rad
+constexpr double kYawGrip = 12.5, kYawAid = 0.6;  // m/s2, s
 constexpr double kDragArea = 0.4;  // half air density x drag coefficient x frontal area
 
 double engineTorque(double rpm) {
@@ -63,9 +68,19 @@ void World::vehicleForces(Car& car, double dt) {
   double throttle = drive.gear > 0 ? c.gas : c.brake, braking = drive.gear > 0 ? c.brake : c.gas;
   if (!coasting && throttle == 0 && braking == 0 && speed < 0.4) braking = 0.6;  // hold still when parked
 
-  // Steering: gentler at speed, so full lock never asks for much more grip than there is.
-  double limit = std::min(kSteerMax, 12.0 * kWheelbase / std::max(speed * speed, 1.0) + 0.02);
-  double target = std::clamp(c.steer, -1.0, 1.0) * limit;
+  // Steering: a key is either up or fully down, so stop turning the wheels where the front tires grip best. Past that
+  // angle, measured from where the front axle is actually heading, they only slide. In a skid this also steers into it.
+  double target = std::clamp(c.steer, -1.0, 1.0) * kSteerMax;
+  if (car.forwardSpeed > 3) {
+    Vec3 front = vel[car.frameFront], left = unit(cross({0, 0, 1}, ahead));
+    double heading = std::atan2(dot(front, left), dot(front, ahead));
+    // Stability aid: steer back when the car turns faster than its grip can bend its path, which is how a spin starts.
+    double yaw = dot(front - vel[car.frameBack], left) / length(pos[car.frameFront] - pos[car.frameBack]);
+    double extra = std::fabs(yaw) - kYawGrip / car.forwardSpeed;
+    if (extra > 0 && c.handbrake == 0) target -= std::copysign(extra * kYawAid, yaw);
+    double most = kSteerSlip + (kSteerMax - kSteerSlip) * std::clamp((8 - car.forwardSpeed) / 5, 0.0, 1.0);
+    target = std::clamp(std::clamp(target, heading - most, heading + most), -kSteerMax, kSteerMax);
+  }
   car.steer += std::clamp(target - car.steer, -kSteerRate * dt, kSteerRate * dt);
   for (Wheel& w : wheels) if (w.steered) {
     Beam& rod = beams[w.steerRod];
@@ -165,7 +180,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
 
   // Tread as a spring that is dragged by sliding and released by rolling. It grips at a standstill as well as at speed.
   double tireTorque = 0;
-  double grip = ice || (coasting && impactTime < 0) ? 0 : 1;
+  double grip = ice || (coasting && impactTime < 0) ? 0 : w.steered ? 1 : car.controls.handbrake > 0 ? kHandbrakeGrip : kRearGrip;
   Vec3 forward = unit(cross(axis, normal));
   if (load > 0 && grip > 0 && dot(forward, forward) > 0.5) {
     Vec3 side = cross(normal, forward);
@@ -174,7 +189,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     // upright, so leaving that motion out would feed energy into the suspension.
     Vec3 arm = pos[w.left] - pos[w.right];
     Vec3 tilt = cross(arm, vel[w.left] - vel[w.right]) * (1 / dot(arm, arm));
-    Vec3 patch = v + cross(tilt, normal * -reach);
+    Vec3 patch = v + cross(tilt, normal * (-reach * kTipping));
     double sLong = dot(patch, forward) - w.spin * reach, sLat = dot(patch, side);
     double decay = 1 / (1 + roll * dt / kRelaxLength);
     w.slipLong = (w.slipLong + sLong * dt) * decay;
@@ -183,6 +198,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     double flex = 3 * kGripPeak * load / kTreadStiffness * roll / kRelaxLength;
     double sliding = std::max(0.0, std::hypot(sLong, sLat) - flex);
     double mu = kGripSlide + (kGripPeak - kGripSlide) / (1 + (sliding / kSlideSpeed) * (sliding / kSlideSpeed));
+    mu *= grip;
     double bend = std::hypot(w.slipLong, w.slipLat), full = 3 * mu * load / kTreadStiffness;
     if (bend > full) { w.slipLong *= full / bend; w.slipLat *= full / bend; bend = full; }
     double q = bend / full, f = bend > 1e-12 ? mu * load * (1 - (1 - q) * (1 - q) * (1 - q)) / bend : 0;
@@ -195,7 +211,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     tireTorque = -fLong * reach - kRollingResistance * load * reach * std::clamp(w.spin, -1.0, 1.0);
     e_.tires += kRollingResistance * load * reach * std::clamp(w.spin, -1.0, 1.0) * w.spin * dt;
     // The force acts at the ground, so it also tilts the upright (its part about the axle spins the wheel instead).
-    Vec3 m = cross(normal * -reach, ft);
+    Vec3 m = cross(normal * (-reach * kTipping), ft);
     m = m - axis * dot(m, axis);
     double before = e_.work;
     couple(w.right, w.left, m);
