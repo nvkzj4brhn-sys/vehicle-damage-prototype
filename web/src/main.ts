@@ -1,4 +1,5 @@
-import carJson from '../../cars/sedan.json';
+import fineJson from '../../cars/sedan.json';
+import basicJson from '../../cars/sedan-basic.json';
 import bodyJson from '../../cars/sedan.body.json';
 import look from '../../cars/look.json';
 import { DamageMap } from './damage.ts';
@@ -6,7 +7,7 @@ import { PRESETS } from './presets.ts';
 import { Scene, type View, type Quality } from './scene.ts';
 import { NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
-import type { FromWorker, Snapshot, ToWorker } from './worker.ts';
+import type { Detail, FromWorker, Snapshot, ToWorker } from './worker.ts';
 import PhysicsWorker from './worker.ts?worker&inline';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -16,9 +17,10 @@ const DELAY = 20; // ms: draw slightly in the past so there is always a snapshot
 
 function start() {
   let scene: Scene;
-  let quality: Quality = 'auto';
+  let quality: Quality = 'auto', detail: Detail = 'auto', fine = true, car = fineJson as CarFile;
+  try { const d = localStorage.getItem('detail'); if (d === 'fine' || d === 'basic') detail = d; } catch { /* private window */ }
   try { const q = localStorage.getItem('graphics'); if (q === 'full' || q === 'simple') quality = q; } catch { /* private window */ }
-  try { scene = new Scene($<HTMLCanvasElement>('view'), carJson as CarFile, bodyJson, look, quality); }
+  try { scene = new Scene($<HTMLCanvasElement>('view'), car, bodyJson, look, quality); }
   catch { return fail('This browser could not start 3D graphics. Turn on hardware acceleration or try another browser.'); }
 
   const worker = new PhysicsWorker();
@@ -27,14 +29,19 @@ function start() {
   let snaps: Snapshot[] = [];
   const ages: number[] = []; // how old the latest snapshots were on arrival. The physics has its own clock, which can drift from the page's.
   const sound = new Sound(), menu = $<HTMLDialogElement>('menu');
-  const maps = [...document.querySelectorAll<SVGSVGElement>('#cars svg')].map(s => new DamageMap(s, carJson as CarFile));
-  const nodes = (carJson as CarFile).nodes, roof = nodes.reduce((m, n, i) => (n.pos[2] > nodes[m].pos[2] ? i : m), 0) * 3 + 2;
-  const floor = nodes.findIndex(n => n.id === carJson.frame.front) * 3 + 2;
+  let maps: DamageMap[], roof: number, floor: number;
+  const learn = () => {
+    maps = [...document.querySelectorAll<SVGSVGElement>('#cars svg')].map(s => new DamageMap(s, car));
+    roof = car.nodes.reduce((m, n, i) => (n.pos[2] > car.nodes[m].pos[2] ? i : m), 0) * 3 + 2;
+    floor = car.nodes.findIndex(n => n.id === car.frame.front) * 3 + 2;
+  };
+  learn();
 
   worker.onerror = () => fail('The physics could not start in this browser.');
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
     if (data.type === 'error') return fail(data.message);
     if (data.run !== run) return;
+    if (data.fine !== fine) { fine = data.fine; car = (fine ? fineJson : basicJson) as CarFile; scene.setCar(car); learn(); }
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
     snaps.push(data);
     if (snaps.length > 12) snaps.shift();
@@ -47,7 +54,7 @@ function start() {
     scene.repair(); sound.reset();
     snaps = []; maxDent = otherDent = 0; paused = false; run++;
     send({ type: 'rate', rate });
-    send({ type: 'start', preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run });
+    send({ type: 'start', preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail });
     sync();
   };
   const choose = (i: number) => {
@@ -78,12 +85,14 @@ function start() {
   $('views').append(...(['body', 'both', 'beams'] as View[]).map(v => button({ body: 'Body', both: 'X-ray', beams: 'Beams' }[v], () => setView(v), v)));
   const setQuality = (q: Quality) => { quality = q; scene.setQuality(q); try { localStorage.setItem('graphics', q); } catch { /* private window */ } sync(); };
   $('quality').append(...(['auto', 'full', 'simple'] as Quality[]).map(q => button({ auto: 'Auto', full: 'Full', simple: 'Simple' }[q], () => setQuality(q), q)));
+  const setDetail = (d: Detail) => { detail = d; try { localStorage.setItem('detail', d); } catch { /* private window */ } crash(); };
+  $('detail').append(...(['auto', 'fine', 'basic'] as Detail[]).map(d => button({ auto: 'Auto', fine: 'Fine', basic: 'Basic' }[d], () => setDetail(d), d)));
   $('test').onclick = () => {
     $('result').textContent = 'Testing for about two seconds';
     setTimeout(() => { // let that text appear first
       const t = scene.measure(), load = snaps.at(-1)?.load ?? 0, ms = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)} ms`;
       const help = scene.noCard ? 'The browser does not use a graphics card: turning on hardware acceleration will help most.' : t.simple < t.now * 0.8 ? 'Simple graphics will help.' : 'A smaller window will help.';
-      const why = load > 0.8 ? 'The physics is the bottleneck: the processor is too slow or busy.'
+      const why = load > 0.8 ? 'The physics is the bottleneck: the processor is too slow or busy.' + (fine ? ' Basic crash detail will help.' : '')
         : t.now < 12 ? 'The graphics are fast enough. If it stutters, something else is using this computer.'
         : t.quarter < t.now * 0.6 ? 'The graphics are the bottleneck, mainly the number of pixels. ' + help
         : 'The graphics are the bottleneck, mainly the detail. ' + help;
@@ -139,7 +148,7 @@ function start() {
 
   function sync() {
     const press = (id: string, on: string) => { for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === on)); };
-    for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(rate)); press('views', view); press('quality', quality);
+    for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(rate)); press('views', view); press('quality', quality); press('detail', detail);
     $('speedOut').textContent = `${speed.value} km/h`;
     $('now').textContent = preset.name; $('crash').textContent = preset.drive ? 'Repair car' : 'Crash again';
     for (const b of document.querySelectorAll('.mute')) b.textContent = sound.on ? 'Sound on' : 'Sound off';
@@ -151,7 +160,7 @@ function start() {
   function pace(now: number) {
     count++; slowest = Math.max(slowest, now - previous); previous = now;
     if (now - since < 2000) return;
-    if (now - since < 4000) $('pace').textContent = `${(count * 1000 / (now - since)).toFixed(0)} pictures a second, longest wait ${slowest.toFixed(0)} ms, physics ${((snaps.at(-1)?.load ?? 0) * 100).toFixed(0)}%, sharpness ${scene.sharpness}, ${scene.graphics}`;
+    if (now - since < 4000) $('pace').textContent = `${(count * 1000 / (now - since)).toFixed(0)} pictures a second, longest wait ${slowest.toFixed(0)} ms, physics ${((snaps.at(-1)?.load ?? 0) * 100).toFixed(0)}%, sharpness ${scene.sharpness}, ${scene.graphics}, ${fine ? 'fine' : 'basic'} crash detail`;
     count = slowest = 0; since = now;
   }
   $('noCard').hidden = !scene.noCard;
@@ -188,8 +197,8 @@ function start() {
     $('gear').textContent = t.gear < 0 ? 'R' : String(t.gear);
     $('rpm').textContent = String(Math.round(t.rpm / 50) * 50);
     $('engine').textContent = `${Math.round(t.engine * 100)}%`;
-    const partsLine = (car: number) => {
-      const named = (state: number) => (carJson as CarFile).parts.filter((_, i) => s.parts[car][i] === state).map(p => p.label).join(', ');
+    const partsLine = (which: number) => {
+      const named = (state: number) => car.parts.filter((_, i) => s.parts[which][i] === state).map(p => p.label).join(', ');
       const loose = named(1), off = named(2);
       return [off && `Came off: ${off}.`, loose && `Hanging loose: ${loose}.`].filter(Boolean).join(' ') || 'All parts attached.';
     };
@@ -198,7 +207,7 @@ function start() {
     s.parts.forEach((p, c) => maps[c].update(s.strain.subarray(c * beams, (c + 1) * beams), p));
     $('other').hidden = s.parts.length < 2;
     if (s.parts.length > 1) $('otherCar').textContent = `Dent ${(otherDent * 100).toFixed(0)} cm. ${partsLine(1)}`;
-    const front = (carJson as CarFile).parts.flatMap((p, i) => (/^wheelF/.test(p.id) ? [s.parts[0][i]] : []));
+    const front = car.parts.flatMap((p, i) => (/^wheelF/.test(p.id) ? [s.parts[0][i]] : []));
     const over = s.pos[roof] - s.pos[floor] < 0.3;
     $('stuck').hidden = !preset.drive || !(over || t.engine < 0.05 || front.every(v => v === 2));
     $('stuck').textContent = `${over ? 'The car is on its side or roof.' : 'The car cannot drive any more.'} Repair it to go on.`;

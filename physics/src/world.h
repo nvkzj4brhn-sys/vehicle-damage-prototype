@@ -38,14 +38,14 @@ typedef float f4 __attribute__((vector_size(16)));
 // simulation runs; `Beam` has the rest. Broken beams stay in place without any strength.
 struct Quad {
   int a[4], b[4], beam[4];
-  f4 stiffness, softness, damping, yield, rest, strain, perLength, longest, wear, crushed, squash;
+  f4 stiffness, softness, damping, yield, rest, strain, perLength, longest, wear, crushed, squash, drag;
 };
 
 // Solid with flat faces standing on the ground (wall, block, ramp). A point is inside when dot(n, p) < d for all faces.
 struct Face { Vec3 n; double d; };
 struct Solid { std::vector<Face> faces; bool isRamp; };
 struct Pole { double x, y, radius, height = 1e9; };
-struct Triangle { int a, b, c; double shell; Vec3 lo{}, hi{}; double size = 0; };  // piece of a car's outer surface, front side out
+struct Triangle { int a, b, c; double shell; f4 lo{}, hi{}; Vec3 facing{}; double size = 0; };  // piece of a car's outer surface, front side out
 
 struct Energy {  // joules
   double start = 0, work = 0,  // work = energy added by the engine and steering
@@ -166,7 +166,7 @@ class World {
   void couple(int a, int b, Vec3 moment);
   void poleForces(Car& c, double dt);
   struct PoleHit { double depth, nx, ny, u; };  // u = position along the beam
-  struct Side { float x = 0, y = 0; };          // the side a beam met a pole from; 0, 0 = not touching
+  struct Side { float x = 0, y = 0; double depth = 0, energy = 0; };          // the side a beam met a pole from; 0, 0 = not touching
   double poleStiffness(const Beam& b) const;
   PoleHit poleHit(const Pole& o, const Beam& b, Side& side) const;
   void surfaceForces(double dt);
@@ -182,7 +182,7 @@ class World {
   std::vector<Side> sides_;       // post x beam
   struct Near { int node, part, first, count; double step; int wait = 0; };  // a node and the triangles of one part of the other car it could touch soon
   std::vector<Near> near_;
-  struct Pressed { double depth = 0, energy = 0, k = 0; unsigned seen = 0; int last = -1; };  // how far a node is pressed into a part, and what that contact stores
+  struct Pressed { double depth = 0, energy = 0, damp = 0, rub = 0, k = 0; unsigned seen = 0; int last = -1; };  // how far a node is pressed into a part, and what that contact stores
   std::vector<Pressed> pressed_;  // node x part
   Pressed& pressed(const Near& c);
   unsigned listTick_ = 0;

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import type { CarFile } from '../web/src/sim.ts';
 import type { BodyMesh } from '../web/src/skin.ts';
 
-const file = new URL('../cars/sedan.json', import.meta.url);
+const file = new URL(process.argv[2] === 'basic' ? '../cars/sedan-basic.json' : '../cars/sedan.json', import.meta.url);
 const text = readFileSync(file, 'utf8'), car: CarFile = JSON.parse(text);
 const body: BodyMesh[] = JSON.parse(readFileSync(new URL('../cars/sedan.body.json', import.meta.url), 'utf8'));
 const outer = new Set(car.surface.flat()), MOST = 0.13;

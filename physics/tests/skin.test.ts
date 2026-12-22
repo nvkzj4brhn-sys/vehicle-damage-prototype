@@ -7,7 +7,7 @@ import { FAST, PLAIN } from '../../web/src/generated/skin.ts';
 import { FOLLOW, Skin, type BodyMesh } from '../../web/src/skin.ts';
 
 const read = (f: string) => JSON.parse(readFileSync(new URL(`../../cars/${f}`, import.meta.url), 'utf8'));
-const car: CarFile = read('sedan.json'), body: BodyMesh[] = read('sedan.body.json');
+const car: CarFile = read(`${process.env.CAR ?? 'sedan'}.json`), body: BodyMesh[] = read('sedan.body.json');
 
 test('the undamaged skin matches the modelled body', () => {
   const skin = new Skin(car, body);

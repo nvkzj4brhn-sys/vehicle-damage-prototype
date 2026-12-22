@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { PRESETS } from '../../web/src/presets.ts';
 import { DT, Sim, type CarFile } from '../../web/src/sim.ts';
 
-const car: CarFile = JSON.parse(readFileSync(new URL('../../cars/sedan.json', import.meta.url), 'utf8'));
+const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
 const preset = (id: string) => PRESETS.find(p => p.id === id)!;
 const pick = (f: (p: number[]) => boolean) => car.nodes.flatMap((n, i) => (n.part === 'body' && f(n.pos) ? [i] : []));
 const rest = Float32Array.from(car.nodes.flatMap(n => n.pos));

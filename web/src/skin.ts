@@ -32,7 +32,7 @@ export interface SkinMesh {
 }
 
 export const FOLLOW = 6;                        // nodes per skin point
-const TEAR = 2.2, TEAR_MIN = 0.15;       // a triangle edge this many times longer, and this much longer, is torn
+const TEAR = 2.4, TEAR_MIN = 0.18;       // a triangle edge this many times longer, and this much longer, is torn
 const STIFF = 0.0015;                    // a part whose nodes all kept their places within this, metres, is moved as one solid piece
 const CRACK = 0.012, SHATTER = 0.05;     // average edge stretch of a window
 const WRINKLE = 0.085, WRINKLE_FULL = 0.4;
@@ -310,7 +310,7 @@ function dist(p: Float32Array, i: number, j: number) {
 function turnToward(Q: Float32Array | number[], o: number, a: number[]) {
   const [a0, a1, a2, a3, a4, a5, a6, a7, a8] = a;
   let x = Q[o], y = Q[o + 1], z = Q[o + 2], w = Q[o + 3];
-  for (let it = 0; it < 8; it++) {
+  for (let it = 0; it < 100; it++) { // nearly always done after a few; nodes in a flat, folded piece need more, and without them the skin would lag behind a hit
     const r0 = 1 - 2 * (y * y + z * z), r1 = 2 * (x * y - w * z), r2 = 2 * (x * z + w * y);
     const r3 = 2 * (x * y + w * z), r4 = 1 - 2 * (x * x + z * z), r5 = 2 * (y * z - w * x);
     const r6 = 2 * (x * z - w * y), r7 = 2 * (y * z + w * x), r8 = 1 - 2 * (x * x + y * y);

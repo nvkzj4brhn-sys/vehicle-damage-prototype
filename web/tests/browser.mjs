@@ -88,6 +88,12 @@ async function driveTest() {
     await page.click(`#quality [data-v=${q}]`);
     await page.waitForFunction(n => document.querySelector('#pace').textContent.includes(n), name);
   }
+  for (const d of ['basic', 'fine', 'auto']) { // each starts over with the other structure
+    const run = await page.evaluate(() => document.body.dataset.run);
+    await page.click(`#detail [data-v=${d}]`);
+    await page.waitForFunction(r => document.body.dataset.run !== r, run);
+    if (d !== 'auto') await page.waitForFunction(n => document.querySelector('#pace').textContent.includes(n), `${d} crash detail`);
+  }
   await page.keyboard.press('c'); await page.waitForTimeout(700); await page.screenshot({ path: `${out}/car.png` });
   await page.close();
 }

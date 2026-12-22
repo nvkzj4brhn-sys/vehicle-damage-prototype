@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { PRESETS, type Preset } from '../../web/src/presets.ts';
 import { NO_INPUT, Sim, type CarFile, type Controls } from '../../web/src/sim.ts';
 
-const car: CarFile = JSON.parse(readFileSync(new URL('../../cars/sedan.json', import.meta.url), 'utf8'));
+const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
 const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [] };
 const node = (id: string) => car.nodes.findIndex(n => n.id === id) * 3;
 const front = node(car.frame.front), back = node(car.frame.back);

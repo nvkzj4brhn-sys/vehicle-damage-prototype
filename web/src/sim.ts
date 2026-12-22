@@ -16,7 +16,7 @@ export interface CarFile {
   /** Outer surface, for contact with other cars: three nodes each, counterclockwise seen from outside. */
   surface: string[][];
   /** Beams that share a `joint` name let go together: a hinge, latch or mount. */
-  beams: { a: string; b: string; material: string; joint?: string }[];
+  beams: { a: string; b: string; material: string; joint?: string; k?: number; yield?: number; damping?: number }[]; // k, yield and damping: times the material's
   /** Detachable parts, by the `part` name on their nodes. Everything else is body. */
   parts: { id: string; label: string }[];
   struts: { a: string; b: string; k: number; damping: number; preload: number; travel: number; break: number }[];
@@ -141,7 +141,7 @@ function load(p: any, car: CarFile, placed: number[][], dx: number, dy: number) 
   for (const b of car.beams) {
     const m = car.materials[b.material];
     if (!m) throw new Error(`Car file: unknown material "${b.material}"`);
-    const beam = p._sim_beam(id(b.a), id(b.b), m.k, m.damping, m.yield, m.break);
+    const beam = p._sim_beam(id(b.a), id(b.b), m.k * (b.k ?? 1), m.damping * (b.damping ?? 1), m.yield * (b.yield ?? 1), m.break);
     beams.push(beam);
     if (m.wear) p._sim_wear(beam, m.wear);
     if (b.joint) { if (!joints.has(b.joint)) joints.set(b.joint, beam); p._sim_joint(beam, joints.get(b.joint)); }

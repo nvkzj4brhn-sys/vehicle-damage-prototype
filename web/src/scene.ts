@@ -207,14 +207,18 @@ export class Scene {
   private fastest = 100;      // shortest time between two pictures: what the screen can do, ms
   private previous = 0;
   private grid: THREE.InstancedMesh;
+  private bodyParts: BodyMesh[];
+  private look: Look;
+  private wheels: THREE.Group[][] = []; // per car; they outlive a change of structure
   private frames = 0;
   private counted = performance.now();
   private last?: Float32Array;
-  private beams: [number, number][];
+  private beams: [number, number][] = [];
   private stripes = chevrons();
   private eye: Preset['camera'] = [-1, -7, 3];
   private sun: THREE.DirectionalLight;
-  private frame: [number, number];
+  private frame: [number, number] = [0, 0];
+  private preset?: Preset;
   private driving = false;
   private trails = false;     // a crash test that wanders off: the camera moves along
   private spread = 1;         // how much farther back it stands because the cars have moved apart
@@ -227,6 +231,7 @@ export class Scene {
   private lastFrame = performance.now();
 
   constructor(canvas: HTMLCanvasElement, car: CarFile, body: BodyMesh[], look: Look, quality: Quality) {
+    this.bodyParts = body; this.look = look;
     this.noCard = withoutCard();
     const plain = quality === 'simple' || (quality === 'auto' && this.noCard);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !plain, powerPreference: 'high-performance' }); // laptops: the faster of two graphics chips
@@ -270,11 +275,9 @@ export class Scene {
     for (const [to, list] of lines) { const m = new THREE.Mesh(mergeGeometries(list), marks); m.renderOrder = ORDER.marks; to.add(m); }
     this.world.add(this.labMarks, this.driveMarks);
 
-    const index = new Map(car.nodes.map((n, i) => [n.id, i]));
-    this.frame = [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3];
-    this.beams = [...car.beams, ...car.struts].map(b => [index.get(b.a)!, index.get(b.b)!]);
     const makeWheel = wheelMaker(look, car.wheels[0].radius, car.wheels[0].width);
-    for (const paint of ['paint', 'paint2']) this.cars.push(this.makeCar(car, body, look, makeWheel, index, this.materials[paint]));
+    this.wheels = [0, 1].map(() => car.wheels.map(w => { const g = makeWheel(w.name.endsWith('R')); this.world.add(g); return g; }));
+    this.buildCars(car);
 
     this.controls = new OrbitControls(this.camera, canvas);
     Object.assign(this.controls, { enableDamping: true, maxPolarAngle: 1.52, minDistance: 2.5, maxDistance: 80 });
@@ -284,11 +287,29 @@ export class Scene {
     this.setQuality(quality);
   }
 
-  private makeCar(car: CarFile, body: BodyMesh[], look: Look, makeWheel: (right: boolean) => THREE.Group, index: Map<string, number>, paint: THREE.Material): CarView {
-    const wheels = car.wheels.map(w => {
-      const group = makeWheel(w.name.endsWith('R'));
-      this.world.add(group);
-      return { group, right: index.get(w.right)! * 3, left: index.get(w.left)! * 3, top: index.get(w.top)! * 3, bottom: index.get(w.bottom)! * 3 };
+  /** Shows the same car with another structure underneath, undamaged. */
+  setCar(car: CarFile) {
+    for (const c of this.cars) {
+      this.world.remove(c.body, c.beamLines);
+      for (const m of c.meshes) m.geometry.dispose();
+      c.beamGeo.dispose(); (c.beamLines.material as THREE.Material).dispose();
+    }
+    this.cars = [];
+    this.buildCars(car);
+    if (this.preset) for (const c of this.cars) c.skin.setObstacles(this.preset);
+    this.setView(this.view);
+  }
+  private buildCars(car: CarFile) {
+    const index = new Map(car.nodes.map((n, i) => [n.id, i]));
+    this.frame = [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3];
+    this.beams = [...car.beams, ...car.struts].map(b => [index.get(b.a)!, index.get(b.b)!]);
+    ['paint', 'paint2'].forEach((paint, i) => this.cars.push(this.makeCar(car, index, this.materials[paint], this.wheels[i])));
+  }
+
+  private makeCar(car: CarFile, index: Map<string, number>, paint: THREE.Material, groups: THREE.Group[]): CarView {
+    const { bodyParts: body, look } = this;
+    const wheels = car.wheels.map((w, i) => {
+      return { group: groups[i], right: index.get(w.right)! * 3, left: index.get(w.left)! * 3, top: index.get(w.top)! * 3, bottom: index.get(w.bottom)! * 3 };
     });
     const skin = new Skin(car, body), group = new THREE.Group();
     const meshes = skin.meshes.map((m, i) => {
@@ -361,6 +382,7 @@ export class Scene {
   }
 
   setPreset(p: Preset) {
+    this.preset = p;
     for (const o of this.obstacles.children) (o as THREE.Mesh).geometry?.dispose();
     this.obstacles.clear();
     const add = (m: THREE.Mesh, x: number, y: number, z: number, yaw = 0) => {

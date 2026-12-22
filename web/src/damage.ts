@@ -17,7 +17,7 @@ export class DamageMap {
   private groups: { path: SVGPathElement; beams: number[]; full: number; part: number }[];
 
   constructor(svg: SVGSVGElement, car: CarFile) {
-    svg.setAttribute('viewBox', '4 2 92 204');
+    svg.replaceChildren(); svg.setAttribute('viewBox', '4 2 92 204');
     const make = (d: string) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); svg.append(p); return p; };
     const node = new Map(car.nodes.map(n => [n.id, n]));
     this.groups = Object.entries(SHAPES).map(([id, d]) => {

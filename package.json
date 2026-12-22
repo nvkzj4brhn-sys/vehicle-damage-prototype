@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:car": "node tools/make-sedan.ts && node tools/make-body.ts && node tools/fit-shell.ts",
+    "build:car": "node tools/make-sedan.ts && node tools/make-sedan.ts basic && node tools/make-body.ts && node tools/fit-shell.ts && node tools/fit-shell.ts basic",
     "build:physics": "bash physics/build.sh",
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test physics/tests/*.test.ts",
+    "test": "node --test physics/tests/*.test.ts && CAR=sedan-basic node --test physics/tests/*.test.ts",
     "test:browser": "node web/tests/browser.mjs"
   },
   "dependencies": {

@@ -1,4 +1,4 @@
-// Generates cars/sedan.json: a block-shaped sedan on a 0.3 m lattice shaped to the body, with suspension built from beams
+// Generates cars/sedan.json, or with the word `basic` the lighter cars/sedan-basic.json for slow devices: a block-shaped sedan on a 0.3 m lattice shaped to the body, with suspension built from beams
 // and detachable panels held on by hinges, latches and mounts.
 import { writeFileSync } from 'node:fs';
 import { belt, halfWidthAt, ROOF } from './shape.ts';
@@ -6,7 +6,12 @@ import { belt, halfWidthAt, ROOF } from './shape.ts';
 const DX = 0.3, MASS = 1400, HUB_MASS = 7, G = 9.81;
 const YS = [0, 1, 2, 3, 4, 5].map(i => -0.8 + i * 0.32);
 const ZS = [0.2, 0.5, 0.8, 1.1];
-const XS = Array.from({ length: 14 }, (_, i) => -1.95 + i * DX);
+const FINE = process.argv[2] !== 'basic';
+// The fine car has twice as many layers in the front and rear, where the metal folds up, and finer panels.
+const XS = Array.from({ length: 14 }, (_, i) => -1.95 + i * DX).flatMap(x => (FINE && x < 1.94 && (x > 0.74 || x < -0.76) ? [x, x + DX / 2] : [x]));
+/** Share of a full lattice step that belongs to a layer: 1, or less where the layers are close together. */
+const thick = (x: number) => { const i = column(x); return ((XS[i + 1] ?? XS[i]) - (XS[i - 1] ?? XS[i])) / DX / (i > 0 && i < XS.length - 1 ? 2 : 1); };
+const column = (x: number) => XS.findIndex(v => Math.abs(v - x) < 0.01);
 /** Where a lattice point really sits: the lattice is bent to follow the sedan's shoulder line, pillars and roof. */
 function shape(x: number, y: number, z: number): number[] {
   if (z > 1) { // roof
@@ -21,7 +26,7 @@ function shape(x: number, y: number, z: number): number[] {
 type Zone = 'front' | 'cabin' | 'rear' | 'panel' | 'suspension';
 const materials: Record<string, { k: number; damping: number; yield: number; break: number; wear?: number }> = {
   front: { k: 8e5, damping: 60, yield: 6000, break: 0.35 },
-  cabin: { k: 1.4e6, damping: 60, yield: 9000, break: 0.45 },
+  cabin: { k: 1.4e6, damping: 60, yield: FINE ? 7000 : 9000, break: 0.45 }, // the fine nose shields it better, so it needs less to give way at the same speed
   roof: { k: 6e5, damping: 40, yield: 1000, break: 0.6 }, // pillars and roof: thin, and they bend a long way before they tear
   engine: { k: 1.4e6, damping: 100, yield: 2e5, break: 0.5 }, // a solid block
   side: { k: 8e5, damping: 60, yield: 4500, break: 0.35 },
@@ -29,15 +34,16 @@ const materials: Record<string, { k: number; damping: number; yield: number; bre
   panel: { k: 1.5e5, damping: 40, yield: 500, break: 0.6 }, // sheet metal hardly springs back
   bumper: { k: 1.5e5, damping: 40, yield: 900, break: 0.6 },
   subframe: { k: 8e5, damping: 60, yield: 16000, break: 0.35 }, // carries the suspension
-  arm: { k: 1.5e6, damping: 2000, yield: 30000, break: 0.035, wear: 0.035 },
+  arm: { k: 1.5e6, damping: 2000, yield: FINE ? 60000 : 30000, break: 0.035, wear: 0.035 },
   upright: { k: 1.5e6, damping: 150, yield: 120000, break: 0.5 },
   steering: { k: 1.5e6, damping: 2000, yield: 30000, break: 0.2 },
-  lidHinge: { k: 2e5, damping: 30, yield: 4000, break: 0.25, wear: 0.3 }, // hood and trunk: they fold up before the hinges tear
+  lidHinge: { k: 2e5, damping: 30, yield: 4000, break: FINE ? 0.1 : 0.25, wear: FINE ? 0.1 : 0.3 }, // hood and trunk: they fold up before the hinges tear, finer sheet more easily so that less pull gets there
   hinge: { k: 2e5, damping: 30, yield: 2200, break: 0.1, wear: 0.12 },
   latch: { k: 2e5, damping: 30, yield: 2600, break: 0.18 },
   mount: { k: 2e5, damping: 30, yield: 1800, break: 0.08 },
 };
 
+const FOLD = 2.15; // makes up for the steeper braces between close layers: chosen so that both cars crush about equally far
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const nodes: { id: string; pos: number[]; mass: number; part: string; zone: Zone; radius: number }[] = [];
 const at = new Map<string, number>();
@@ -45,7 +51,7 @@ const cell: number[][] = []; // lattice column, row and layer of each node
 const key = (x: number, y: number, z: number) => [r3(x), r3(y), r3(z)].join();
 const find = (x: number, y: number, z: number) => at.get(key(x, y, z));
 function add(x: number, y: number, z: number, part: string, zone: Zone, weight: number) {
-  cell.push([Math.round((x - XS[0]) / DX), Math.round((y + 0.8) / 0.32), Math.round((z - 0.2) / DX)]);
+  cell.push([column(x), Math.round((y + 0.8) / 0.32), Math.round((z - 0.2) / DX)]);
   at.set(key(x, y, z), nodes.length);
   nodes.push({ id: 'n' + nodes.length, pos: shape(x, y, z).map(r3), mass: weight, part, zone, radius: 0.02 });
 }
@@ -53,17 +59,19 @@ function add(x: number, y: number, z: number, part: string, zone: Zone, weight: 
 const engineIds: string[] = [];
 for (const x of XS) for (const y of YS) for (const z of ZS) {
   if (z > 0.85 && !(x > -1.6 && x < 0.7)) continue;
-  if (Math.abs(Math.abs(x) - 1.35) < 0.01 && Math.abs(y) > 0.7 && z < 0.75) continue; // wheel wells
-  const engine = x > 0.8 && x < 1.5 && Math.abs(y) < 0.45 && z < 0.75;
-  add(x, y, z, 'body', x > 0.751 ? 'front' : x < -1.3 ? 'rear' : 'cabin', engine ? 5 : z < 0.3 ? 1.7 : z > 0.85 ? 0.6 : 1); // heavy floor, light roof
+  if (Math.abs(Math.abs(x) - 1.35) < 0.29 && Math.abs(y) > 0.7 && z < 0.75) continue; // wheel wells
+  const engine = x > 1 && x < 1.4 && Math.abs(y) < 0.45 && z < 0.75;
+  const tower = z > 0.7 && z < 0.9 && Math.abs(Math.abs(x) - 1.35) < 0.01 && Math.abs(Math.abs(y) - 0.48) < 0.01; // where the suspension struts push
+  add(x, y, z, 'body', x > 0.751 ? 'front' : x < -1.3 ? 'rear' : 'cabin', (engine ? 5 : z < 0.3 ? 1.7 : z > 0.85 ? 0.6 : 1) * (tower ? 1 : thick(x))); // heavy floor, light roof
   if (engine) engineIds.push('n' + (nodes.length - 1));
 }
+const PANEL = FINE ? 2 : 1, PANEL_K = 0.7, PANEL_DAMPING = 0.45; // how much finer the panels are, and what that leaves for each beam: their nodes are lighter
 const PANEL_KG = { hood: 18, trunk: 14, door: 26, bumper: 9 };
 const panelMass = PANEL_KG.hood + PANEL_KG.trunk + 4 * PANEL_KG.door + 2 * PANEL_KG.bumper;
 const total = nodes.reduce((s, n) => s + n.mass, 0);
 for (const n of nodes) n.mass = Math.round(n.mass * (MASS - 20 * HUB_MASS - panelMass) / total * 1e4) / 1e4;
 
-const beams: { a: string; b: string; material: string; joint?: string }[] = [];
+const beams: { a: string; b: string; material: string; joint?: string; k?: number; yield?: number; damping?: number }[] = [];
 for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
   const a = nodes[i], b = nodes[j];
   const step = cell[i].map((v, k) => Math.abs(v - cell[j][k])); // join neighbours along edges and face diagonals
@@ -74,7 +82,10 @@ for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++
   // The cabin's outer side gives way behind the doors. The sill below and the core stay strong.
   const block = [a, b].every(n => engineIds.includes(n.id));
   const material = block ? 'engine' : nearAxle ? 'subframe' : zone === 'cabin' && [a, b].some(n => n.pos[2] > 1.2) ? 'roof' : zone === 'cabin' && [a, b].some(n => Math.abs(n.pos[1]) > 0.6) && [a, b].every(n => n.pos[2] < 0.86) && [a, b].some(n => n.pos[2] > 0.3) ? 'side' : zone;
-  beams.push({ a: a.id, b: b.id, material });
+  // Between close layers the same metal is shared out differently: beams along the car are shorter and so stiffer, those across it thinner.
+  const xs = [XS[cell[i][0]], XS[cell[j][0]]], along = (xs[1] - xs[0]) / DX, share = xs.reduce((s, x) => s + thick(x), 0) / 2;
+  const fold = along > 0 ? { k: Math.min(1.5, 1 / along), yield: FOLD } : { k: share, yield: share };
+  beams.push({ a: a.id, b: b.id, material, ...(share < 0.99 && !block ? { k: r3(fold.k), yield: r3(fold.yield), damping: r3(share) } : {}) });
 }
 
 // Outer surface: every lattice square with a filled cell on only one side.
@@ -95,11 +106,12 @@ function square(q: number[], out: number[]) {
   const next = (c: number[], axis: number, by: number) => c.map((v, k) => v + (k === axis ? by : 0));
   const filled = (c: number[]) => [...corners(c, 0), ...corners(next(c, 0, 1), 0)].every(v => v !== undefined);
   // The wheel wells are closed off here, or parts of another car would hook into them.
-  const well = (c: number[]) => (c[1] === 0 || c[1] === 4) && c[2] < 2 && [1, 2, 10, 11].includes(c[0]) && c[2] >= 0;
-  for (const i of [1, 10]) for (const [out, inner, sy] of [[0, 1, -1], [5, 4, 1]]) {
+  const wells = [-1.65, 1.05].map(column), span = column(-1.05) - wells[0];
+  const well = (c: number[]) => (c[1] === 0 || c[1] === 4) && c[2] < 2 && wells.some(i => c[0] >= i && c[0] < i + span) && c[2] >= 0;
+  for (const i of wells) for (const [out, inner, sy] of [[0, 1, -1], [5, 4, 1]]) {
     const at = (x: number, y: number, z: number) => grid.get([i + x, y, z].join())!;
-    for (const z of [0, 1]) square([at(0, out, z), at(2, out, z), at(2, out, z + 1), at(0, out, z + 1)], [0, sy, 0]);
-    square([at(0, inner, 0), at(2, inner, 0), at(2, out, 0), at(0, out, 0)], [0, 0, -1]);
+    for (const z of [0, 1]) square([at(0, out, z), at(span, out, z), at(span, out, z + 1), at(0, out, z + 1)], [0, sy, 0]);
+    square([at(0, inner, 0), at(span, inner, 0), at(span, out, 0), at(0, out, 0)], [0, 0, -1]);
   }
   for (const c of cell) if (filled(c)) for (const axis of [0, 1, 2]) for (const by of [-1, 1])
     if (!filled(next(c, axis, by)) && !well(next(c, axis, by))) square(corners(by < 0 ? c : next(c, axis, 1), axis) as number[], [0, 1, 2].map(k => (k === axis ? by : 0)));
@@ -109,11 +121,11 @@ function square(q: number[], out: number[]) {
 type P3 = [number, number, number];
 const bodyCount = nodes.length, parts: { id: string; label: string }[] = [];
 const dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-function panel(id: string, label: string, rows: P3[][], inward: P3, kg: number, material: string, extra: P3[] = []) {
+function panel(id: string, label: string, rows: P3[][], inward: P3, kg: number, material: string, extra: P3[] = [], finer = 1) {
   parts.push({ id, label });
   const first = nodes.length, w = rows[0].length;
   const node = (p: number[]) => nodes.push({ id: 'n' + nodes.length, pos: p.map(r3), mass: 0, part: id, zone: 'panel', radius: 0.02 }) - 1;
-  const join = (a: number, b: number) => beams.push({ a: nodes[a].id, b: nodes[b].id, material });
+  const join = (a: number, b: number) => beams.push({ a: nodes[a].id, b: nodes[b].id, material, ...(finer > 1 ? { yield: r3(1 / finer), k: PANEL_K, damping: PANEL_DAMPING } : {}) }); // finer mesh: each beam stands for a narrower strip
   const outer = rows.map(r => r.map(node)), inner: number[][] = [];
   rows.forEach((_, i) => { for (let j = 0; j < w; j++) {
     if (j + 1 < w) join(outer[i][j], outer[i][j + 1]);
@@ -138,31 +150,38 @@ function panel(id: string, label: string, rows: P3[][], inward: P3, kg: number, 
   const len = Math.hypot(...inward);
   const pin = (n: number, name: string, material: string) => {
     const p = nodes[n].pos, depth = (i: number) => nodes[i].pos.reduce((s, v, k) => s + (v - p[k]) * inward[k] / len, 0);
-    const near = [...nodes.keys()].slice(0, bodyCount).sort((a, b) => dist(nodes[a].pos, p) - dist(nodes[b].pos, p));
+    // Only to the layers that both cars have: shorter hinge beams would tear sooner.
+    const near = [...nodes.keys()].slice(0, bodyCount).filter(i => { const steps = (XS[cell[i][0]] - XS[0]) / DX; return Math.abs(steps - Math.round(steps)) < 0.01; }).sort((a, b) => dist(nodes[a].pos, p) - dist(nodes[b].pos, p));
     const surface = near.slice(0, 4), low = near.filter(i => !surface.includes(i) && depth(i) > Math.max(...surface.map(depth)) + 0.12).slice(0, 2);
     for (const b of [...surface, ...low]) beams.push({ a: nodes[n].id, b: nodes[b].id, material, joint: `${id} ${name}` });
   };
-  return { outer, pin };
+  const last = outer.length - 1, side = w - 1;
+  return { outer, pin, last, side };
 }
+/** Adds points halfway between those of a list. */
+function split(l: readonly number[], by: number) { return by === 1 ? [...l] : l.flatMap((v, i) => (i ? [(l[i - 1] + v) / 2, v] : [v])); }
 const top = (x: number, y: number): P3 => [x, y, belt(x) + 0.012 + 0.03 * (1 - (y / 0.8) ** 2)];
 {
-  const ys = [-0.62, -0.21, 0.21, 0.62];
-  const hood = panel('hood', 'hood', [0.9, 1.28, 1.66, 2.02].map(x => ys.map(y => top(x, y))), [0, 0, -0.045], PANEL_KG.hood, 'panel');
-  hood.pin(hood.outer[0][0], 'right hinge', 'lidHinge'); hood.pin(hood.outer[0][3], 'left hinge', 'lidHinge');
-  hood.pin(hood.outer[3][1], 'latch', 'latch'); hood.pin(hood.outer[3][2], 'latch', 'latch');
-  const trunk = panel('trunk', 'trunk lid', [-1.48, -1.75, -2.02].map(x => ys.map(y => top(x, y))), [0, 0, -0.045], PANEL_KG.trunk, 'panel');
-  trunk.pin(trunk.outer[0][0], 'right hinge', 'lidHinge'); trunk.pin(trunk.outer[0][3], 'left hinge', 'lidHinge');
-  trunk.pin(trunk.outer[2][1], 'latch', 'latch'); trunk.pin(trunk.outer[2][2], 'latch', 'latch');
+  const ys = split([-0.62, -0.21, 0.21, 0.62], PANEL);
+  const hood = panel('hood', 'hood', split([0.9, 1.28, 1.66, 2.02], PANEL).map(x => ys.map(y => top(x, y))), [0, 0, -0.045], PANEL_KG.hood, 'panel', [], PANEL);
+  hood.pin(hood.outer[0][0], 'right hinge', 'lidHinge'); hood.pin(hood.outer[0][hood.side], 'left hinge', 'lidHinge');
+  hood.pin(hood.outer[hood.last][hood.side / 3], 'latch', 'latch'); hood.pin(hood.outer[hood.last][hood.side / 3 * 2], 'latch', 'latch');
+  const trunk = panel('trunk', 'trunk lid', split([-1.48, -1.75, -2.02], PANEL).map(x => ys.map(y => top(x, y))), [0, 0, -0.045], PANEL_KG.trunk, 'panel', [], PANEL);
+  trunk.pin(trunk.outer[0][0], 'right hinge', 'lidHinge'); trunk.pin(trunk.outer[0][trunk.side], 'left hinge', 'lidHinge');
+  trunk.pin(trunk.outer[trunk.last][trunk.side / 3], 'latch', 'latch'); trunk.pin(trunk.outer[trunk.last][trunk.side / 3 * 2], 'latch', 'latch');
 }
 for (const [side, sy] of [['L', 1], ['R', -1]] as const) for (const [end, xs, glass] of [['F', [0.87, 0.4, -0.08], [-0.05, -0.27]], ['R', [-0.16, -0.52, -0.89], [-0.37, -0.61]]] as const) {
-  const rows = xs.map(x => ([[0.27, 0.86], [0.57, 0.87], [belt(x) - 0.03, 0.84]] as const).map(([z, y]) => [x, sy * y, z] as P3));
-  const door = panel(`door${end}${side}`, `${end === 'F' ? 'front' : 'rear'} ${side === 'L' ? 'left' : 'right'} door`, rows, [0, -sy * 0.045, 0], PANEL_KG.door, 'panel', glass.map(x => [x, sy * 0.6, 1.3] as P3));
-  door.pin(door.outer[0][0], 'lower hinge', 'hinge'); door.pin(door.outer[0][2], 'upper hinge', 'hinge'); door.pin(door.outer[2][1], 'latch', 'latch');
+  const rows = split(xs, PANEL).map(x => {
+    const column = [[0.27, 0.86], [0.57, 0.87], [belt(x) - 0.03, 0.84]], z = split(column.map(c => c[0]), PANEL), y = split(column.map(c => c[1]), PANEL);
+    return z.map((v, i) => [x, sy * y[i], v] as P3);
+  });
+  const door = panel(`door${end}${side}`, `${end === 'F' ? 'front' : 'rear'} ${side === 'L' ? 'left' : 'right'} door`, rows, [0, -sy * 0.045, 0], PANEL_KG.door, 'panel', glass.map(x => [x, sy * 0.6, 1.3] as P3), PANEL);
+  door.pin(door.outer[0][0], 'lower hinge', 'hinge'); door.pin(door.outer[0][door.side], 'upper hinge', 'hinge'); door.pin(door.outer[door.last][door.side / 2], 'latch', 'latch');
 }
 for (const [id, label, s] of [['frontBumper', 'front bumper', 1], ['rearBumper', 'rear bumper', -1]] as const) {
-  const rows = [-0.79, -0.6, -0.3, 0, 0.3, 0.6, 0.79].map(y => [0.24, 0.48].map(z => [s * (lengthAt(y) - 0.02), y, z] as P3));
-  const b = panel(id, label, rows, [-s * 0.06, 0, 0], PANEL_KG.bumper, 'bumper');
-  for (const z of [0, 1]) { b.pin(b.outer[1][z], 'right mount', 'mount'); b.pin(b.outer[5][z], 'left mount', 'mount'); }
+  const rows = (FINE ? [-0.79, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.79] : [-0.79, -0.6, -0.3, 0, 0.3, 0.6, 0.79]).map(y => (FINE ? [0.24, 0.36, 0.48] : [0.24, 0.48]).map(z => [s * (lengthAt(y) - 0.02), y, z] as P3));
+  const b = panel(id, label, rows, [-s * 0.06, 0, 0], PANEL_KG.bumper, 'bumper', [], FINE ? 1.6 : 1);
+  for (const z of [0, b.side]) { b.pin(b.outer[1][z], 'right mount', 'mount'); b.pin(b.outer[b.last - 1][z], 'left mount', 'mount'); }
 }
 /** How far forward the nose reaches at a distance `y` from the middle. */
 function lengthAt(y: number) { let x = 1.5; while (halfWidthAt(x) > Math.abs(y)) x += 0.005; return x; }
@@ -202,6 +221,6 @@ const frame = { front: 'n' + find(0.45, 0.16, 0.2), back: 'n' + find(-0.75, 0.16
 console.log(`weight on front wheels ${((0.5 + cgX / (2 * AXLE)) * 100).toFixed(0)}%`);
 
 const lines = (a: object[]) => '[\n' + a.map(o => '    ' + JSON.stringify(o)).join(',\n') + '\n  ]';
-writeFileSync(new URL('../cars/sedan.json', import.meta.url),
+writeFileSync(new URL(FINE ? '../cars/sedan.json' : '../cars/sedan-basic.json', import.meta.url),
   `{\n  "name": "sedan",\n  "materials": ${JSON.stringify(materials)},\n  "nodes": ${lines(nodes)},\n  "beams": ${lines(beams)},\n  "surface": ${lines(surface)},\n  "struts": ${lines(struts)},\n  "wheels": ${lines(wheels)},\n  "parts": ${lines(parts)},\n  "frame": ${JSON.stringify(frame)},\n  "engine": ${JSON.stringify(engineIds)}\n}\n`);
 console.log(`${nodes.length} nodes, ${beams.length} beams`);

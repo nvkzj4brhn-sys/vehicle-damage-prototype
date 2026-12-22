@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { PRESETS } from '../../web/src/presets.ts';
 import { NO_INPUT, Sim, type CarFile } from '../../web/src/sim.ts';
 
-const car: CarFile = JSON.parse(readFileSync(new URL('../../cars/sedan.json', import.meta.url), 'utf8'));
+const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
 const ofPart = (id: string) => car.nodes.flatMap((n, i) => (n.part === id ? [i] : []));
 const middle = (p: Float32Array, ids: number[]) => [0, 1, 2].map(k => ids.reduce((s, i) => s + p[i * 3 + k], 0) / ids.length);
 const kind = (id: string) => (id.startsWith('door') ? 'door' : id.startsWith('wheel') ? 'wheel' : id);
