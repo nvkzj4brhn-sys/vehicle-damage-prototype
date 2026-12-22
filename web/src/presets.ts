@@ -11,6 +11,8 @@ export interface Preset {
   boxes: BoxDef[]; poles: PoleDef[]; ramps?: RampDef[];
   /** A second car. In a crash test it stands just past the gap (x is ignored) and, if `moving`, comes the other way at the same speed. */
   other?: { x: number; y: number; heading: number; moving?: boolean };
+  /** Starts in the air and turning over: roll angle now, height above the ground, and roll speed per second (radians, metres). */
+  tumble?: { angle: number; height: number; spin: number };
   /** One line for the menu. */
   about: string;
   drive?: boolean;                          // the player drives; otherwise the car coasts into the obstacle
@@ -35,6 +37,7 @@ export const PRESETS: Preset[] = [
   { id: 'angled', name: 'Angled wall', about: 'A wall at 30 degrees', speed: 56, heading: 0, gap: 3, camera: [-0.6, -6.6, 4.2], boxes: [{ x: 1.5, y: 0, halfX: 1.5, halfY: 3.5, height: 1.8, yaw: 30 * deg }], poles: [] },
   { id: 'side', name: 'Side into pole', about: 'Sliding sideways, door first', speed: 42, heading: 90 * deg, gap: 3, camera: [4.4, -4.4, 3], boxes: [], poles: [{ x: 0.15, y: 0.1, radius: 0.15 }] },
   { id: 'rear', name: 'Rear into wall', about: 'Backwards, trunk first', speed: 76, heading: 180 * deg, gap: 3, camera: [-0.9, -6.8, 3.4], boxes: [{ x: 1.5, y: 0, halfX: 1.5, halfY: 3, height: 1.8, yaw: 0 }], poles: [] },
+  { id: 'roll', name: 'Rollover', about: 'Thrown sideways onto its roof', speed: 40, heading: 90 * deg, gap: 0, camera: [3.5, -7, 3], boxes: [], poles: [], tumble: { angle: 130 * deg, height: 0.9, spin: 150 * deg } },
   { id: 'headon', name: 'Head-on', about: 'Both cars at this speed', speed: 50, heading: 0, gap: 6, camera: [-0.2, -8, 4.2], boxes: [], poles: [], other: { x: 0, y: 0.45, heading: 180 * deg, moving: true } },
   { id: 'rearend', name: 'Into its rear', about: 'Its trunk takes the hit', speed: 50, heading: 0, gap: 3, camera: [0, -8, 3.8], boxes: [], poles: [], other: { x: 0, y: 0.3, heading: 0 } },
   { id: 'tbone', name: 'Into its side', about: 'Its doors take the hit', speed: 50, heading: 0, gap: 3, camera: [-3.4, -6.6, 4.2], boxes: [], poles: [], other: { x: 0, y: 0, heading: 90 * deg } },

@@ -47,7 +47,15 @@ interface CarView {
 /** Body materials by kind. */
 function makeMaterials() {
   const std = (color: string, roughness: number, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, side: THREE.DoubleSide, ...more });
-  const paint = (color: string) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, metalness: 0.25, clearcoat: 0.7, clearcoatRoughness: 0.12, side: THREE.DoubleSide });
+  const paint = (color: string) => {
+    const m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, metalness: 0.25, clearcoat: 0.7, clearcoatRoughness: 0.12, side: THREE.DoubleSide });
+    m.onBeforeCompile = s => { // crumpled metal has flat facets between sharp folds; smooth shading there looks like cloth
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float crush; varying float vCrush;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrush = crush;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCrush;').replace('#include <normal_fragment_begin>',
+        '#include <normal_fragment_begin>\nnormal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), min(vCrush * 3.0, 0.85)));\nnonPerturbedNormal = normal;');
+    };
+    return m;
+  };
   return {
     paint: paint('#c8160f'), paint2: paint('#1f5fa8'), // the player's car is red, the other one blue
     metal: std('#8d9196', 0.45, { metalness: 0.7 }),
@@ -97,6 +105,8 @@ export class Scene {
   private sun: THREE.DirectionalLight;
   private frame: [number, number];
   private driving = false;
+  private trails = false;     // a crash test that wanders off: the camera moves along
+  private spread = 1;         // how much farther back it stands because the cars have moved apart
   private snap = false;       // jump to the chase position instead of gliding there
   private chase = false;      // camera trails the car
   private hood = false;       // camera rides on the hood
@@ -166,7 +176,7 @@ export class Scene {
     const skin = new Skin(car, body), group = new THREE.Group();
     const meshes = skin.meshes.map(m => {
       const geo = new THREE.BufferGeometry(), dyn = (a: Float32Array | Uint32Array, n: number) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
-      geo.setAttribute('position', dyn(m.pos, 3)); geo.setAttribute('normal', dyn(m.normal, 3)); geo.setIndex(dyn(m.idx, 1));
+      geo.setAttribute('position', dyn(m.pos, 3)); geo.setAttribute('normal', dyn(m.normal, 3)); geo.setAttribute('crush', dyn(m.crush, 1)); geo.setIndex(dyn(m.idx, 1));
       if (m.kind === 'glass') { // crack picture mapped flat across the window
         const along = /Window|windscreen/.test(m.pane) ? 1 : 0, uv = new Float32Array(m.pos.length / 3 * 2);
         for (let v = 0; v < uv.length / 2; v++) { uv[v * 2] = m.rest[v * 3 + along] + 0.5; uv[v * 2 + 1] = m.rest[v * 3 + 2] * 1.4; }
@@ -239,7 +249,7 @@ export class Scene {
     this.count = p.other ? 2 : 1;
     this.setView(this.view);
     this.eye = p.camera;
-    this.driving = !!p.drive;
+    this.driving = !!p.drive; this.trails = !p.drive && (!!p.other || !!p.tumble);
     this.labMarks.visible = !p.drive; this.driveMarks.visible = !!p.drive;
     this.resetCamera();
   }
@@ -248,12 +258,13 @@ export class Scene {
     this.chase = this.driving; this.hood = this.follow = false;
     if (this.driving) { this.snap = true; return; }
     const far = this.camera.aspect < 1.2 ? 1.35 : 1, [x, y, z] = this.eye;
-    if (this.count > 1) { // seen from the point between the cars, which the camera then follows
+    this.spread = 1;
+    if (this.trails) { // seen from the car, or the point between the cars, which the camera then follows
       this.snap = !this.last;
       this.controls.target.set(this.snap ? 0 : this.carAt.x, 0.5, this.snap ? 0 : this.carAt.z);
     } else this.controls.target.set(-1.3, 0.5, 0);
     this.camera.position.set(x * far, z * far, -y * far); // physics z-up to three y-up
-    if (this.count > 1) { this.camera.position.x += this.controls.target.x; this.camera.position.z += this.controls.target.z; }
+    if (this.trails) { this.camera.position.x += this.controls.target.x; this.camera.position.z += this.controls.target.z; }
     this.controls.update();
   }
 
@@ -284,11 +295,15 @@ export class Scene {
     const [f, b] = this.frame, before = this.carAt.clone();
     this.carAt.set((pos[f] + pos[b]) / 2, 0.6 + Math.max(0, (pos[f + 2] + pos[b + 2]) / 2 - 0.2), -(pos[f + 1] + pos[b + 1]) / 2);
     this.carDir.set(pos[f] - pos[b], 0, -(pos[f + 1] - pos[b + 1])).normalize();
-    this.sun.target.position.set(this.driving ? this.carAt.x : -1, 0, this.driving ? this.carAt.z : 0);
+    this.sun.target.position.set(this.driving || this.trails ? this.carAt.x : -1, 0, this.driving || this.trails ? this.carAt.z : 0);
     this.sun.position.copy(this.sun.target.position).add(SUN);
-    if (this.count > 1 && !this.driving) { // keep both cars of a crash test in view
+    let apart = 0;
+    if (this.trails && this.count > 1) { // keep both cars of a crash test in view
       const o = pos.length / 2;
+      apart = Math.hypot(pos[f] - pos[o + f], pos[f + 1] - pos[o + f + 1]);
       this.carAt.x = (this.carAt.x + (pos[o + f] + pos[o + b]) / 2) / 2; this.carAt.z = (this.carAt.z - (pos[o + f + 1] + pos[o + b + 1]) / 2) / 2;
+    }
+    if (this.trails) {
       this.follow = true;
       if (this.snap) { // first picture of a test: aim between the cars
         this.snap = false; before.copy(this.carAt);
@@ -299,6 +314,11 @@ export class Scene {
     if (this.follow) {
       const moved = this.carAt.clone().sub(before);
       this.camera.position.add(moved); this.controls.target.add(moved);
+      if (this.trails) {
+        const spread = Math.max(1, apart / 7);
+        this.camera.position.sub(this.controls.target).multiplyScalar(spread / this.spread).add(this.controls.target);
+        this.spread = spread;
+      }
     }
     const nodes = pos.length / this.count, beams = strain.length / this.count;
     this.cars.slice(0, this.count).forEach((c, k) => {
@@ -315,7 +335,7 @@ export class Scene {
       c.skin.update(pos, strain);
       c.skin.meshes.forEach((m, i) => {
         const mesh = c.meshes[i], g = mesh.geometry;
-        g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true;
+        g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = g.attributes.crush.needsUpdate = true;
         if (m.hidden || m.damage === 2) g.index!.needsUpdate = true;
         if (m.damage === 1) mesh.material = this.materials.cracked;
       });

@@ -21,19 +21,21 @@ function shape(x: number, y: number, z: number): number[] {
 type Zone = 'front' | 'cabin' | 'rear' | 'panel' | 'suspension';
 const materials: Record<string, { k: number; damping: number; yield: number; break: number; wear?: number }> = {
   front: { k: 8e5, damping: 60, yield: 6000, break: 0.35 },
-  cabin: { k: 1.4e6, damping: 60, yield: 60000, break: 0.35 },
-  side: { k: 8e5, damping: 60, yield: 7000, break: 0.35 },
+  cabin: { k: 1.4e6, damping: 60, yield: 9000, break: 0.45 },
+  roof: { k: 6e5, damping: 40, yield: 1000, break: 0.6 }, // pillars and roof: thin, and they bend a long way before they tear
+  engine: { k: 1.4e6, damping: 100, yield: 2e5, break: 0.5 }, // a solid block
+  side: { k: 8e5, damping: 60, yield: 4500, break: 0.35 },
   rear: { k: 8e5, damping: 60, yield: 7000, break: 0.35 },
-  panel: { k: 1.5e5, damping: 25, yield: 2200, break: 0.6 },
-  bumper: { k: 1.5e5, damping: 25, yield: 2500, break: 0.6 },
+  panel: { k: 1.5e5, damping: 40, yield: 500, break: 0.6 }, // sheet metal hardly springs back
+  bumper: { k: 1.5e5, damping: 40, yield: 900, break: 0.6 },
   subframe: { k: 8e5, damping: 60, yield: 16000, break: 0.35 }, // carries the suspension
-  arm: { k: 1.5e6, damping: 2000, yield: 30000, break: 0.1, wear: 0.1 },
+  arm: { k: 1.5e6, damping: 2000, yield: 30000, break: 0.035, wear: 0.035 },
   upright: { k: 1.5e6, damping: 150, yield: 120000, break: 0.5 },
   steering: { k: 1.5e6, damping: 2000, yield: 30000, break: 0.2 },
   lidHinge: { k: 2e5, damping: 30, yield: 1500, break: 0.08, wear: 0.08 }, // hood and trunk
   hinge: { k: 2e5, damping: 30, yield: 2200, break: 0.1, wear: 0.12 },
   latch: { k: 2e5, damping: 30, yield: 2600, break: 0.18 },
-  mount: { k: 2e5, damping: 30, yield: 1800, break: 0.12 },
+  mount: { k: 2e5, damping: 30, yield: 1800, break: 0.08 },
 };
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -70,8 +72,37 @@ for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++
   const nearAxle = [a, b].every(n => Math.abs(Math.abs(n.pos[0]) - 1.35) < 0.31 && Math.abs(n.pos[1]) < 0.5);
   const zone = (['front', 'rear', 'cabin'] as const).find(z => zones.includes(z))!;
   // The cabin's outer side gives way behind the doors. The sill below and the core stay strong.
-  const material = nearAxle ? 'subframe' : zone === 'cabin' && [a, b].some(n => Math.abs(n.pos[1]) > 0.6) && [a, b].every(n => n.pos[2] < 0.86) && [a, b].some(n => n.pos[2] > 0.3) ? 'side' : zone;
+  const block = [a, b].every(n => engineIds.includes(n.id));
+  const material = block ? 'engine' : nearAxle ? 'subframe' : zone === 'cabin' && [a, b].some(n => n.pos[2] > 1.2) ? 'roof' : zone === 'cabin' && [a, b].some(n => Math.abs(n.pos[1]) > 0.6) && [a, b].every(n => n.pos[2] < 0.86) && [a, b].some(n => n.pos[2] > 0.3) ? 'side' : zone;
   beams.push({ a: a.id, b: b.id, material });
+}
+
+// Outer surface: every lattice square with a filled cell on only one side.
+const surface: [string, string, string][] = [];
+/** Two triangles, turned so that they face along `out`. */
+function square(q: number[], out: number[]) {
+  const [a, b, , d] = q.map(i => nodes[i].pos), u = b.map((v, k) => v - a[k]), w = d.map((v, k) => v - a[k]);
+  const turned = (u[1] * w[2] - u[2] * w[1]) * out[0] + (u[2] * w[0] - u[0] * w[2]) * out[1] + (u[0] * w[1] - u[1] * w[0]) * out[2] < 0;
+  const n = (turned ? [...q].reverse() : q).map(i => nodes[i].id);
+  surface.push([n[0], n[1], n[2]], [n[0], n[2], n[3]]);
+}
+{
+  const grid = new Map(cell.map((c, i) => [c.join(), i]));
+  const corners = (c: number[], axis: number) => { // the square at the low end of `axis`
+    const [p, q] = [0, 1, 2].filter(k => k !== axis);
+    return [[0, 0], [1, 0], [1, 1], [0, 1]].map(([s, t]) => { const v = [...c]; v[p] += s; v[q] += t; return grid.get(v.join()); });
+  };
+  const next = (c: number[], axis: number, by: number) => c.map((v, k) => v + (k === axis ? by : 0));
+  const filled = (c: number[]) => [...corners(c, 0), ...corners(next(c, 0, 1), 0)].every(v => v !== undefined);
+  // The wheel wells are closed off here, or parts of another car would hook into them.
+  const well = (c: number[]) => (c[1] === 0 || c[1] === 4) && c[2] < 2 && [1, 2, 10, 11].includes(c[0]) && c[2] >= 0;
+  for (const i of [1, 10]) for (const [out, inner, sy] of [[0, 1, -1], [5, 4, 1]]) {
+    const at = (x: number, y: number, z: number) => grid.get([i + x, y, z].join())!;
+    for (const z of [0, 1]) square([at(0, out, z), at(2, out, z), at(2, out, z + 1), at(0, out, z + 1)], [0, sy, 0]);
+    square([at(0, inner, 0), at(2, inner, 0), at(2, out, 0), at(0, out, 0)], [0, 0, -1]);
+  }
+  for (const c of cell) if (filled(c)) for (const axis of [0, 1, 2]) for (const by of [-1, 1])
+    if (!filled(next(c, axis, by)) && !well(next(c, axis, by))) square(corners(by < 0 ? c : next(c, axis, 1), axis) as number[], [0, 1, 2].map(k => (k === axis ? by : 0)));
 }
 
 // Detachable panels. Each is a thin truss: an outer sheet of nodes, an inner node behind every square, all joined up.
@@ -97,6 +128,7 @@ function panel(id: string, label: string, rows: P3[][], inward: P3, kg: number, 
     if (i) join(n, inner[i - 1][j]);
     inner[i].push(n);
   } }
+  for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j + 1 < w; j++) square([outer[i][j], outer[i + 1][j], outer[i + 1][j + 1], outer[i][j + 1]], inward.map(v => -v));
   for (const p of extra) { // window supports: braced to the nearest nodes of the panel
     const near = [...nodes.keys()].slice(first).sort((a, b) => dist(nodes[a].pos, p) - dist(nodes[b].pos, p)).slice(0, 6), n = node(p);
     near.forEach(m => join(n, m));
@@ -171,5 +203,5 @@ console.log(`weight on front wheels ${((0.5 + cgX / (2 * AXLE)) * 100).toFixed(0
 
 const lines = (a: object[]) => '[\n' + a.map(o => '    ' + JSON.stringify(o)).join(',\n') + '\n  ]';
 writeFileSync(new URL('../cars/sedan.json', import.meta.url),
-  `{\n  "name": "sedan",\n  "materials": ${JSON.stringify(materials)},\n  "nodes": ${lines(nodes)},\n  "beams": ${lines(beams)},\n  "struts": ${lines(struts)},\n  "wheels": ${lines(wheels)},\n  "parts": ${lines(parts)},\n  "frame": ${JSON.stringify(frame)},\n  "engine": ${JSON.stringify(engineIds)}\n}\n`);
+  `{\n  "name": "sedan",\n  "materials": ${JSON.stringify(materials)},\n  "nodes": ${lines(nodes)},\n  "beams": ${lines(beams)},\n  "surface": ${lines(surface)},\n  "struts": ${lines(struts)},\n  "wheels": ${lines(wheels)},\n  "parts": ${lines(parts)},\n  "frame": ${JSON.stringify(frame)},\n  "engine": ${JSON.stringify(engineIds)}\n}\n`);
 console.log(`${nodes.length} nodes, ${beams.length} beams`);

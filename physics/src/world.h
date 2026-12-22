@@ -15,7 +15,8 @@ inline Vec3 unit(Vec3 a) { double l = length(a); return l > 1e-12 ? a * (1 / l) 
 
 struct Node {
   double mass;
-  double radius;  // clearance kept between the node and the ground
+  double radius;     // clearance kept between the node and the ground
+  double shell = 0;  // how far the visible skin lies outside the node: obstacles and other cars are met there
 };
 
 struct Beam {
@@ -33,7 +34,8 @@ struct Beam {
 // Solid with flat faces standing on the ground (wall, block, ramp). A point is inside when dot(n, p) < d for all faces.
 struct Face { Vec3 n; double d; };
 struct Solid { std::vector<Face> faces; bool isRamp; };
-struct Pole { double x, y, radius; };
+struct Pole { double x, y, radius, height = 1e9; };
+struct Triangle { int a, b, c; double shell; Vec3 lo{}, hi{}; };  // piece of a car's outer surface, front side out
 
 struct Energy {  // joules
   double start = 0, work = 0,  // work = energy added by the engine and steering
@@ -70,6 +72,7 @@ struct Part {
   bool isBody = false, isWheel = false;
   PartState state = PartState::fixed;
   std::vector<int> nodes, links;  // links = beams to other parts
+  std::vector<int> surface;       // triangles
   Box bounds{};
 };
 
@@ -93,6 +96,7 @@ struct Car {
   Vec3 hit, filtered;      // force from obstacles and other cars, now and smoothed; ramps don't count
   double peakG = 0;        // peak of the smoothed force / weight
   double contact = 0;      // energy held in its contacts, kept while asleep
+  bool tumbles = false;
   bool asleep = false;     // standing still with nothing near: skipped until something comes close
   double stillFor = 0;
   Box bounds{};
@@ -111,6 +115,8 @@ class World {
   void setPart(int node, int part);  // before start(); nodes are body (part 0 of their car) unless set
   void setEngine(const std::vector<int>& nodes);
   void setVelocity(int car, Vec3 v);
+  void addTriangle(int a, int b, int c);  // outer surface of the newest car, counterclockwise seen from outside
+  void setTumble(int car, Vec3 spin);  // also turning, rad/s; contact with the ground then counts as an impact
   void start();  // call once everything is added
   void step(double dt);
   Energy energy();
@@ -121,6 +127,7 @@ class World {
   std::vector<Beam> beams;
   std::vector<Solid> solids;
   std::vector<Pole> poles;
+  std::vector<Triangle> triangles;
 
   std::vector<Car> cars;
   std::vector<Part> parts;
@@ -133,7 +140,7 @@ class World {
 
  private:
   void beamForces(const Car& c, double dt);
-  void groundForces(const Car& c, double dt);
+  void groundForces(Car& c, double dt);
   void solidForces(Car& c, double dt);
   void vehicleForces(Car& c, double dt);
   void tireForces(Car& c, Wheel& w, double driveTorque, double brakeTorque, double dt);
@@ -141,8 +148,10 @@ class World {
   void couple(int a, int b, Vec3 moment);
   void poleForces(Car& c, double dt);
   struct PoleHit { double depth, nx, ny, u; };  // u = position along the beam
+  struct Side { float x = 0, y = 0; };          // the side a beam met a pole from; 0, 0 = not touching
   double poleStiffness(const Beam& b) const;
-  PoleHit poleHit(const Pole& o, const Beam& b) const;
+  PoleHit poleHit(const Pole& o, const Beam& b, Side& side) const;
+  void surfaceForces(double dt);
   void partForces(double dt);
   void updateParts();
   void findPairs();
@@ -151,6 +160,15 @@ class World {
   void breakBeam(Beam& b);
   void contactAt(int i, Vec3 normal, double depth, double stiffness, double friction, double dt);
 
+  std::vector<Pole> posts_;       // the poles, then the upright edges of the blocks: beams could slip past those between two nodes
+  std::vector<Side> sides_;       // post x beam
+  struct Near { int node, part, first, count; };  // a node and the triangles of one part of the other car it could touch soon
+  std::vector<Near> near_;
+  struct Pressed { double depth = 0, energy = 0, k = 0; unsigned seen = 0; };  // how far a node is pressed into a part, and what that contact stores
+  std::vector<Pressed> pressed_;  // node x part
+  Pressed& pressed(const Near& c);
+  unsigned listTick_ = 0;
+  std::vector<int> nearTriangles_;
   struct Pair { int a, b; double reach; bool cars; };
   std::vector<Pair> pairs_;       // nodes of different parts that are close enough to touch soon
   std::vector<int> partOf_, carOf_, slot_;  // slot_ = row of a part's node in reach_, or -1 for body nodes

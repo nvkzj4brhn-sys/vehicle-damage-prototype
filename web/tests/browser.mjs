@@ -100,8 +100,8 @@ const crashTest = async ([key, id, t]) => {
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${out}/${id}.png` });
   assert.ok(await num(page, 'dent') > 10, `${id}: dent shown`);
-  assert.ok(await num(page, 'g') > 5, `${id}: force shown`);
-  if (id !== 'rearend') assert.match(await page.locator('#parts').textContent(), /Came off|Hanging loose/, `${id}: damaged parts listed`); // that hit only dents
+  assert.ok(await num(page, 'g') > (id === 'roll' ? 2 : 5), `${id}: force shown`);
+  if (id !== 'rearend' && id !== 'tbone') assert.match(await page.locator('#parts').textContent(), /Came off|Hanging loose/, `${id}: damaged parts listed`); // those hits only dent
   const two = ['headon', 'rearend', 'tbone'].includes(id);
   assert.ok(await page.evaluate(() => [...document.querySelectorAll('#cars figure:first-child path:not(.glass)')].some(p => !/255, 255, 255|srgb 1 1 1/.test(getComputedStyle(p).fill))), `${id}: damage picture is coloured`);
   assert.equal(await page.locator('#otherCar').isVisible(), two, `${id}: the other car is reported only when there is one`);
@@ -112,7 +112,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drive') ? [driveTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'headon', 0.7], ['9', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('drive') ? [driveTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });

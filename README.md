@@ -2,7 +2,7 @@
 
 A browser-based car crash simulator. Damage comes from a node-beam (soft-body) physics simulation written in C++ and compiled to WebAssembly.
 
-**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a front-wheel-drive sedan with a smooth body that dents, crumples and cracks its windows around walls, poles, a ramp and a parked second car, or run ten crash tests, three of them between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
+**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a front-wheel-drive sedan with a smooth body that dents, crumples and cracks its windows around walls, poles, a ramp and a parked second car, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
 
 Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, M switches the sound.
 
@@ -20,7 +20,7 @@ npm run dev
 
 ## Test it
 
-- `npm test`: crash checks (energy balance, repeatability, time-step accuracy) and driving checks (parking, acceleration, braking, steering, ramp, damaged steering), and that the body follows every crash without holes or spikes. Parts checks: each kind comes off in a crash and stays on in hard driving
+- `npm test`: checks that nothing passes through a pole, that cars come apart again after a crash, and that the roof and cabin give way when they should; crash checks (energy balance, repeatability, time-step accuracy) and driving checks (parking, acceleration, braking, steering, ramp, damaged steering), and that the body follows every crash without holes or spikes. Parts checks: each kind comes off in a crash and stays on in hard driving
 - `npm run build && npm run test:browser`: runs every crash in a real browser; needs Playwright. It also checks the menu, the damage pictures and that crashes can be heard. Add names after `--` to run a part, such as `npm run test:browser -- wall drive`. Screenshots go to `build/shots`
 
 ## Layout
@@ -39,7 +39,8 @@ npm run dev
 - Beam strengths are hand-tuned for a believable 56 km/h wall crash, not matched to crash-test data.
 - Folded panels in one car can pass through each other.
 - Fine crumples in the paint are a visual effect added where the structure is strained; the larger dents come from the physics.
-- Two cars, like loose parts, touch as if each structure node were a ball, so surfaces can stop a few centimetres apart or cut slightly into each other. Attached wheels pass through loose parts.
+- Two cars, and loose parts, press against each other's outer surfaces. During a hard impact those surfaces can still overlap by up to about 10 cm before they are pushed apart. Attached wheels pass through loose parts.
+- The pole and walls never bend or break.
 - Doors and lids only open through damage; there is no control to open them.
 - Tires are rigid discs with a slip-based grip model; they cannot burst or deform.
 - Handling is tuned to be quick and forgiving, not to match a real car: sideways tire forces tip the body only 40% as much as they really would, a stability aid steers against spins, and the handbrake loosens the rear tires.

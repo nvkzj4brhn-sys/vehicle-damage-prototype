@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Crash test lab</title>
-<meta name="claude:search" content="An interactive 3D car driving and crash simulator. Drive a red car with the keyboard or on-screen pedals around walls, poles and a ramp, crash into a parked blue car, or pick a crash test, including head-on and side crashes between two cars, set the speed and watch the body crumple and the windows crack in slow motion. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics. The hood, trunk lid, doors, bumpers and wheels can hang loose or come off. Soft-body, node-and-beam physics, similar in idea to BeamNG.drive. Set in a pale concrete test hall with yellow and black barriers.">
+<meta name="claude:search" content="An interactive 3D car driving and crash simulator. Drive a red car with the keyboard or on-screen pedals around walls, poles and a ramp, crash into a parked blue car, or pick a crash test, including a rollover and head-on and side crashes between two cars, set the speed and watch the body crumple and the windows crack in slow motion. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics. The hood, trunk lid, doors, bumpers and wheels can hang loose or come off. Soft-body, node-and-beam physics.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;700&display=swap">
 <style>
@@ -109,8 +109,8 @@ body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.d
 <dialog id="menu" aria-labelledby="title">
   <header><h1 id="title">Crash test lab</h1><button class="mute" type="button">Sound on</button></header>
   <div id="go"></div>
-  <h2>Hit an obstacle</h2><div class="set" id="walls"></div>
-  <h2>Hit a blue car</h2><div class="set" id="others"></div>
+  <h2>One car</h2><div class="set" id="walls"></div>
+  <h2>Two cars</h2><div class="set" id="others"></div>
   <p class="keys">Drive with W A S D or the arrow keys. Space is the handbrake, R repairs the car, Esc opens this menu.</p>
   <button id="menuClose" type="button">Close menu</button>
 </dialog>

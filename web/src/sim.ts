@@ -7,7 +7,9 @@ export const DT = 1 / 2000;
 export interface CarFile {
   name: string;
   materials: Record<string, { k: number; damping: number; yield: number; break: number; wear?: number }>;
-  nodes: { id: string; pos: number[]; mass: number; part: string; zone: string; radius: number }[];
+  nodes: { id: string; pos: number[]; mass: number; part: string; zone: string; radius: number; shell?: number }[];
+  /** Outer surface, for contact with other cars: three nodes each, counterclockwise seen from outside. */
+  surface: string[][];
   /** Beams that share a `joint` name let go together: a hinge, latch or mount. */
   beams: { a: string; b: string; material: string; joint?: string }[];
   /** Detachable parts, by the `part` name on their nodes. Everything else is body. */
@@ -46,7 +48,7 @@ export class Sim {
     this.carCount = preset.other ? 2 : 1;
     p._sim_create();
     const v = speedKmh / 3.6;
-    const own = turn(car, preset.heading);
+    const own = turn(car, preset.heading, preset.tumble);
     if (preset.other) {
       const o = preset.other, there = turn(car, o.heading);
       // In a crash test the other car's nearest point is at x = 0. In free drive its position is given directly.
@@ -59,6 +61,7 @@ export class Sim {
     } else {
       load(p, car, own, (preset.drive ? 0 : nearestX(preset, own)) - preset.gap, 0);
       p._sim_velocity(0, v, 0);
+      if (preset.tumble) p._sim_tumble(0, 0, preset.tumble.spin);
     }
     if (!preset.drive) p._sim_coast();
     if (ice) p._sim_ice();
@@ -102,10 +105,12 @@ export class Sim {
 }
 let physics: Promise<any> | undefined;
 
-/** Node positions of the car turned to face `heading`. */
-function turn(car: CarFile, heading: number): number[][] {
-  const c = Math.cos(heading), s = Math.sin(heading);
-  return car.nodes.map(n => [c * n.pos[0] - s * n.pos[1], s * n.pos[0] + c * n.pos[1], n.pos[2]]);
+/** Node positions of the car turned to face `heading`, and rolled over if `tumble` says so. */
+function turn(car: CarFile, heading: number, tumble?: Preset['tumble']): number[][] {
+  const c = Math.cos(heading), s = Math.sin(heading), rc = Math.cos(tumble?.angle ?? 0), rs = Math.sin(tumble?.angle ?? 0);
+  const placed = car.nodes.map(({ pos: [x, y, z] }) => { const w = rc * y - rs * z; return [c * x - s * w, s * x + c * w, rs * y + rc * z]; });
+  if (tumble) { const low = Math.min(...placed.map(p => p[2])); for (const p of placed) p[2] += tumble.height - low; }
+  return placed;
 }
 
 /** Adds one car to the world. */
@@ -121,6 +126,7 @@ function load(p: any, car: CarFile, placed: number[][], dx: number, dy: number) 
     const at = p._sim_node(placed[i][0] + dx, placed[i][1] + dy, placed[i][2], n.mass, n.radius);
     index.set(n.id, at);
     p._sim_part(at, part);
+    if (n.shell) p._sim_shell(at, n.shell);
   });
   const id = (n: string) => {
     const i = index.get(n);
@@ -135,6 +141,7 @@ function load(p: any, car: CarFile, placed: number[][], dx: number, dy: number) 
     if (m.wear) p._sim_wear(beam, m.wear);
     if (b.joint) { if (!joints.has(b.joint)) joints.set(b.joint, beam); p._sim_joint(beam, joints.get(b.joint)); }
   }
+  for (const t of car.surface) p._sim_triangle(id(t[0]), id(t[1]), id(t[2]));
   for (const t of car.struts) p._sim_strut(id(t.a), id(t.b), t.k, t.damping, t.preload, t.travel, t.break);
   car.wheels.forEach((w, i) => {
     p._sim_wheel(id(w.right), id(w.left), id(w.top), id(w.bottom), id(w.torqueMounts[0]), id(w.torqueMounts[1]),

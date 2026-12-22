@@ -18,6 +18,7 @@ export interface SkinMesh {
   allIdx: Uint32Array; restEdge: Float32Array;
   split: Uint8Array;       // 1 where the structure under a point has come apart
   tearAt: Float32Array;    // squared edge length at which each triangle edge tears
+  crush: Float32Array;     // 0 = smooth, 1 = fully crumpled, per point: drawn with sharp folds
   wrinkle: Float32Array;   // fixed crumple direction per point
 }
 
@@ -25,7 +26,7 @@ export const FOLLOW = 6;                        // nodes per skin point
 const SPLIT = 0.22;                      // beside broken structure, a point is cut off once its nodes disagree this much about its place, metres
 const TEAR = 2.2, TEAR_MIN = 0.15;       // a triangle edge this many times longer, and this much longer, is torn
 const CRACK = 0.012, SHATTER = 0.05;     // average edge stretch of a window
-const WRINKLE = 0.085, WRINKLE_FULL = 0.4;
+const FOLD_FROM = 0.1, WRINKLE = 0.085, WRINKLE_FULL = 0.4;
 
 export class Skin {
   readonly meshes: SkinMesh[];
@@ -42,7 +43,7 @@ export class Skin {
   private smooth2: Float32Array;
   private nodeBeams: number[][];
   private strain: Float32Array;
-  private solids: { x: number; y: number; reach: number; push: (p: Float32Array, i: number) => void }[] = [];
+  private solids: { x: number; y: number; reach: number; push: (p: Float32Array, i: number, nodeX: number, nodeY: number) => void }[] = [];
 
   constructor(car: CarFile, body: BodyMesh[]) {
     const n = car.nodes.length, index = new Map(car.nodes.map((v, i) => [v.id, i]));
@@ -87,16 +88,16 @@ export class Skin {
     const restEdge = new Float32Array(allIdx.length);
     for (let t = 0; t < allIdx.length; t++) restEdge[t] = dist(rest, allIdx[t], allIdx[t % 3 === 2 ? t - 2 : t + 1]);
     // Depends only on the rest position, so points that share a place crumple together and seams stay closed.
-    const wrinkle = new Float32Array(count * 3);
+    const wrinkle = new Float32Array(count * 3), sin = (v: number) => Math.asin(Math.sin(v)) / (Math.PI / 2), cos = (v: number) => sin(v + Math.PI / 2); // zigzags: sheet metal folds along creases
     for (let v = 0; v < count * 3; v += 3) {
       const a = rest[v], b = rest[v + 1], c = rest[v + 2];
-      wrinkle[v] = WRINKLE * Math.sin(41 * b + 17 * c + 3 * Math.sin(23 * a)) * Math.cos(29 * c);
-      wrinkle[v + 1] = WRINKLE * Math.sin(37 * a + 19 * c + 2 * Math.sin(27 * b)) * 0.8;
-      wrinkle[v + 2] = WRINKLE * Math.sin(43 * a + 2.5 * Math.sin(21 * b)) * Math.cos(31 * b);
+      wrinkle[v] = WRINKLE * sin(41 * b + 17 * c + 3 * sin(23 * a)) * cos(29 * c);
+      wrinkle[v + 1] = WRINKLE * sin(37 * a + 19 * c + 2 * sin(27 * b)) * 0.8;
+      wrinkle[v + 2] = WRINKLE * sin(43 * a + 2.5 * sin(21 * b)) * cos(31 * b);
     }
     return {
       wrinkle, tearAt: restEdge.map(l => Math.max(l * TEAR, l + TEAR_MIN) ** 2), kind: m.kind, pane: m.pane, rest, pos: rest.slice(), normal: new Float32Array(count * 3), idx: allIdx.slice(),
-      split: new Uint8Array(count), hidden: 0, pushed: 0, damage: 0, bindNode, bindWeight, bindOffset, allIdx, restEdge,
+      crush: new Float32Array(count), split: new Uint8Array(count), hidden: 0, pushed: 0, damage: 0, bindNode, bindWeight, bindOffset, allIdx, restEdge,
     };
   }
 
@@ -121,9 +122,13 @@ export class Skin {
         else { const m = y > 0 ? py : -py; q[i] -= s * m; q[i + 1] += c * m; }
       } });
     }
-    for (const o of p.poles) this.solids.push({ x: o.x, y: o.y, reach: o.radius, push: (q, i) => {
-      const dx = q[i] - o.x, dy = q[i + 1] - o.y, r = Math.hypot(dx, dy);
-      if (r < o.radius && r > 1e-6) { q[i] = o.x + dx / r * o.radius; q[i + 1] = o.y + dy / r * o.radius; }
+    for (const o of p.poles) this.solids.push({ x: o.x, y: o.y, reach: o.radius, push: (q, i, nodeX, nodeY) => {
+      const dx = q[i] - o.x, dy = q[i + 1] - o.y;
+      if (dx * dx + dy * dy >= o.radius * o.radius) return;
+      // Out on the side of the structure behind it, or a deep dent would show metal behind the pole.
+      const nx = nodeX - o.x, ny = nodeY - o.y, l = Math.hypot(nx, ny) || 1, along = (dx * nx + dy * ny) / l, side = (dy * nx - dx * ny) / l;
+      const move = Math.sqrt(o.radius * o.radius - side * side) - along;
+      q[i] += nx / l * move; q[i + 1] += ny / l * move;
     } });
     for (const r of p.ramps ?? []) {
       const c = Math.cos(r.yaw), s = Math.sin(r.yaw);
@@ -228,8 +233,10 @@ export class Skin {
       }
       x /= sum; y /= sum; z /= sum; crushed /= sum;
       m.split[v] = sum < 0.999 && spread / sum - x * x - y * y - z * z > SPLIT * SPLIT ? 1 : 0;
-      if (crushed > 0.02 && !glass) { // crumple detail finer than the structure can carry
-        const k = Math.min(crushed, 0.6);
+      const fold = glass ? 0 : Math.min(Math.max(crushed - FOLD_FROM, 0), 0.6); // light dents stay smooth
+      m.crush[v] = fold / 0.6;
+      if (fold > 0) { // crumple detail finer than the structure can carry
+        const k = fold;
         x += k * wrinkle[v * 3]; y += k * wrinkle[v * 3 + 1]; z += k * wrinkle[v * 3 + 2];
       }
       const o = v * 3;
@@ -241,7 +248,7 @@ export class Skin {
     m.pushed = 0;
     if (near.length) for (let o = 0; o < pos.length; o += 3) {
       const x = pos[o], y = pos[o + 1], z = pos[o + 2];
-      for (let k = 0; k < near.length; k++) near[k].push(pos, o);
+      for (let k = 0; k < near.length; k++) near[k].push(pos, o, p[bindNode[o / 3 * FOLLOW] * 3], p[bindNode[o / 3 * FOLLOW] * 3 + 1]);
       m.pushed = Math.max(m.pushed, Math.abs(pos[o] - x), Math.abs(pos[o + 1] - y), Math.abs(pos[o + 2] - z));
     }
     this.normals(m);

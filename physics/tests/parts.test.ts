@@ -9,15 +9,15 @@ const ofPart = (id: string) => car.nodes.flatMap((n, i) => (n.part === id ? [i] 
 const middle = (p: Float32Array, ids: number[]) => [0, 1, 2].map(k => ids.reduce((s, i) => s + p[i * 3 + k], 0) / ids.length);
 const kind = (id: string) => (id.startsWith('door') ? 'door' : id.startsWith('wheel') ? 'wheel' : id);
 
-test('each kind of part comes off in at least one preset crash and then lies clear of its place', async t => {
+test('each kind of part comes off in at least one crash, up to 1.5 times the preset speed, and then lies clear of its place', async t => {
   const off = new Set<string>();
-  for (const p of PRESETS.filter(p => !p.drive)) {
-    const sim = await Sim.create(car, p, p.speed);
+  for (const p of PRESETS.filter(p => !p.drive)) for (const speed of [p.speed, p.speed * 1.5]) {
+    const sim = await Sim.create(car, p, speed);
     for (let i = 0; i < 6; i++) sim.step(1000); // 3 s, so parts have landed
     const state = sim.parts(), pos = sim.positions();
     const names = (s: number) => car.parts.filter((_, i) => state[i] === s).map(q => q.id);
     names(2).forEach(id => off.add(kind(id)));
-    t.diagnostic(`${p.id}: off ${names(2).join(' ') || '-'}; loose ${names(1).join(' ') || '-'}`);
+    t.diagnostic(`${p.id} ${speed}: off ${names(2).join(' ') || '-'}; loose ${names(1).join(' ') || '-'}`);
     assert.ok(pos.every(Number.isFinite));
     for (let i = 0; i < pos.length; i += 3) assert.ok(pos[i + 2] > -0.05 && Math.hypot(pos[i], pos[i + 1]) < 60, 'nothing sinks into the ground or flies away');
     const q = sim.stats();
