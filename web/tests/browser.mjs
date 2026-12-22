@@ -26,7 +26,7 @@ await Promise.all([['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'pole', 0.7]
   const page = await open({ width: 1200, height: 800 });
   await page.waitForFunction(() => document.body.dataset.time);
   await page.keyboard.press(key);
-  await page.waitForFunction(() => Number(document.body.dataset.time) < 0.2);
+  await page.waitForFunction(run => document.body.dataset.run === run, `${id}-2`); // run 1 is the automatic first crash
   await settle(page, t);
   await page.keyboard.press('p');
   await page.waitForTimeout(300);

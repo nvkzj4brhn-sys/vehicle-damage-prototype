@@ -101,6 +101,7 @@ function start() {
       : s.behind ? 'Playing slower than real time: this device is at its limit'
       : `${s.rate === 1 ? 'Real time' : `Slow motion, 1/${Math.round(1 / s.rate)}`}. Physics uses ${(s.load * 100).toFixed(0)}% of real time`;
     document.body.dataset.time = t.time.toFixed(3);
+    document.body.dataset.run = `${preset.id}-${s.run}`; // lets the browser test tell runs apart
   }
 
   choose(0);
