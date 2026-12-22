@@ -2,6 +2,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import bodyColor from './textures/body-color.webp';
+import bodyNormal from './textures/body-normal.webp';
+import bodySurface from './textures/body-surface.webp';
+import clothColor from './textures/cloth-color.webp';
+import clothNormal from './textures/cloth-normal.webp';
+import grainNormal from './textures/grain-normal.webp';
+import tireColor from './textures/tire-color.webp';
+import tireNormal from './textures/tire-normal.webp';
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
@@ -22,19 +30,59 @@ function chevrons() {
 
 const SUN = new THREE.Vector3(-5, 11, 7);
 
-/** Wheel with its axle along local y. */
-function makeWheel(radius: number, width: number) {
-  const g = new THREE.Group();
-  const rubber = new THREE.MeshStandardMaterial({ color: '#222325', roughness: 0.9 });
-  const metal = new THREE.MeshStandardMaterial({ color: '#c9ccce', roughness: 0.35, metalness: 0.6 });
-  const dark = new THREE.MeshStandardMaterial({ color: '#3a3d40', roughness: 0.7 });
-  const add = (geo: THREE.BufferGeometry, mat: THREE.Material) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; g.add(m); return m; };
-  add(new THREE.CylinderGeometry(radius, radius, width, 36), rubber);
-  add(new THREE.CylinderGeometry(radius * 0.68, radius * 0.68, width + 0.006, 30), dark);
-  for (let i = 0; i < 5; i++) add(new THREE.BoxGeometry(radius * 1.3, width + 0.014, 0.05), metal).rotation.y = (i * Math.PI) / 5;
-  add(new THREE.CylinderGeometry(0.05, 0.05, width + 0.03, 16), metal);
+/** Pictures and soft shadows made in Blender by tools/textures.py. */
+export interface Look { ao: number[][]; wheel: Record<string, { pos: number[]; normal: number[]; ao: number[]; idx: number[] }> }
+
+const loader = new THREE.TextureLoader();
+function picture(url: string, color = false, repeat = false) {
+  const t = loader.load(url);
+  t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+/** Tire cross-section around local y: distance from the axle, place along it. Its length matches the picture made in Blender. */
+function tireGeometry(radius: number, width: number) {
+  const rim = 0.212, r = 0.022, half = width / 2, profile: [number, number][] = [[rim, -half * 0.9], [rim + 0.03, -half], [radius - r, -half * 0.99]];
+  for (const a of [30, 60, 90]) profile.push([radius - r + r * Math.sin(a * Math.PI / 180), -half * 0.99 + r * (1 - Math.cos(a * Math.PI / 180))]);
+  profile.push(...profile.map(([a, b]) => [a, -b] as [number, number]).reverse());
+  const along = [0]; for (let k = 1; k < profile.length; k++) along.push(along[k - 1] + Math.hypot(profile[k][0] - profile[k - 1][0], profile[k][1] - profile[k - 1][1]));
+  const steps = 48, pos: number[] = [], uv: number[] = [], idx: number[] = [], n = profile.length;
+  for (let s = 0; s <= steps; s++) profile.forEach(([d, y], k) => {
+    const a = s / steps * Math.PI * 2; pos.push(d * Math.sin(a), y, d * Math.cos(a)); uv.push(s / steps * 4, along[k] / along[n - 1]);
+    if (s < steps && k < n - 1) { const o = s * n + k; idx.push(o, o + n, o + 1, o + 1, o + n, o + n + 1); }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  const normal = g.attributes.normal; // the first and last ring meet: give them the same shading
+  for (let k = 0; k < n; k++) { const v = new THREE.Vector3().fromBufferAttribute(normal, k).add(new THREE.Vector3().fromBufferAttribute(normal, steps * n + k)).normalize(); normal.setXYZ(k, v.x, v.y, v.z); normal.setXYZ(steps * n + k, v.x, v.y, v.z); }
   return g;
 }
+
+/** Builds wheels with their axle along local y and the outside facing +y, or -y for the right-hand side. */
+function wheelMaker(look: Look, radius: number, width: number) {
+  const tire = new THREE.Mesh(tireGeometry(radius, width), new THREE.MeshStandardMaterial({ map: picture(tireColor, true, true), normalMap: picture(tireNormal, false, true), roughness: 0.85 }));
+  const paints: Record<string, THREE.MeshStandardMaterial> = {
+    alloy: new THREE.MeshStandardMaterial({ color: '#c3c7cb', roughness: 0.3, metalness: 0.75, vertexColors: true }),
+    steel: new THREE.MeshStandardMaterial({ color: '#8b8d90', roughness: 0.4, metalness: 0.8, vertexColors: true }),
+    dark: new THREE.MeshStandardMaterial({ color: '#26282a', roughness: 0.6, metalness: 0.3, vertexColors: true, side: THREE.DoubleSide }),
+  };
+  const parts = [tire, ...Object.entries(look.wheel).map(([kind, w]) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(w.pos.map(v => v / 1e4), 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(w.normal.map(v => v / 100), 3));
+    g.setAttribute('color', shade(w.ao)); g.setIndex(w.idx);
+    return new THREE.Mesh(g, paints[kind]);
+  })];
+  return (right: boolean) => {
+    const g = new THREE.Group(), turned = new THREE.Group();
+    if (right) turned.rotation.x = Math.PI;
+    for (const p of parts) { const m = new THREE.Mesh(p.geometry, p.material); m.castShadow = p === tire; m.receiveShadow = true; turned.add(m); }
+    g.add(turned);
+    return g;
+  };
+}
+/** Soft shadow per point, 0-100, as a grey colour. */
+const shade = (ao: number[]) => new THREE.Float32BufferAttribute(ao.flatMap(v => { const c = (v / 100) ** 1.4; return [c, c, c]; }), 3);
 
 /** Everything drawn for one car. */
 interface CarView {
@@ -44,25 +92,48 @@ interface CarView {
   still: boolean; // drawn since it fell asleep, so there is nothing to redo
 }
 
-/** Body materials by kind. */
+/** Body materials by kind. The outside shares one set of pictures; fabrics and plastics repeat a small one. */
 function makeMaterials() {
+  const color = picture(bodyColor, true), surface = picture(bodySurface), relief = picture(bodyNormal); // surface: soft shadow, roughness, scratches
+  const cloth = picture(clothColor, true, true), weave = picture(clothNormal, false, true), grain = picture(grainNormal, false, true);
   const std = (color: string, roughness: number, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, side: THREE.DoubleSide, ...more });
+  const outside = { map: color, aoMap: surface, normalMap: relief }, inside = { normalMap: grain, vertexColors: true };
   const paint = (color: string) => {
-    const m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, metalness: 0.25, clearcoat: 0.7, clearcoatRoughness: 0.12, side: THREE.DoubleSide });
-    m.onBeforeCompile = s => { // crumpled metal has flat facets between sharp folds; smooth shading there looks like cloth
+    const m = new THREE.MeshPhysicalMaterial({ ...outside, color, roughness: 1, roughnessMap: surface, metalness: 0.25, clearcoat: 0.8, clearcoatRoughness: 0.08, clearcoatNormalMap: relief, side: THREE.DoubleSide });
+    m.onBeforeCompile = s => {
+      const swap = (what: string, by: string) => { if (!s.fragmentShader.includes(what)) throw new Error(`three.js changed: ${what}`); s.fragmentShader = s.fragmentShader.replace(what, by); };
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float crush; varying float vCrush;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrush = crush;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCrush;').replace('#include <normal_fragment_begin>',
-        '#include <normal_fragment_begin>\nnormal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), min(vCrush * 3.0, 0.85)));\nnonPerturbedNormal = normal;');
+      swap('#include <common>', '#include <common>\nvarying float vCrush;');
+      // Folded metal loses its paint along the scratches: first a light primer edge, then bare steel.
+      swap('#include <map_fragment>', `vec4 look = texture2D(map, vMapUv);
+        diffuseColor.rgb = look.rgb * mix(vec3(1.0), diffuseColor.rgb, smoothstep(0.65, 0.95, look.a)); // handles and lamps keep their own colour
+        float scratch = texture2D(roughnessMap, vRoughnessMapUv).b, worn = clamp(vCrush * 1.3, 0.0, 0.8);
+        float primer = smoothstep(1.0 - worn, 1.05 - worn, scratch), bare = smoothstep(1.05 - worn, 1.12 - worn, scratch);
+        diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.34, 0.33, 0.31), primer * 0.85), vec3(0.42, 0.43, 0.45), bare);`);
+      swap('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, max(primer, bare));');
+      swap('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.75, bare);');
+      swap('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= 1.0 - max(primer, bare);');
+      // Crumpled metal has flat facets between sharp folds; smooth shading there looks like cloth.
+      swap('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        normal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), min(vCrush * 3.0, 0.85)));
+        nonPerturbedNormal = normal;
+        #ifdef USE_NORMALMAP_TANGENTSPACE
+          tbn[2] = normal;
+        #endif
+        #ifdef USE_CLEARCOAT_NORMALMAP
+          tbn2[2] = normal;
+        #endif`);
     };
     return m;
   };
   return {
     paint: paint('#c8160f'), paint2: paint('#1f5fa8'), // the player's car is red, the other one blue
-    metal: std('#8d9196', 0.45, { metalness: 0.7 }),
-    trim: std('#17181a', 0.7), liner: std('#0c0d0e', 1), interior: std('#33302d', 0.95), plate: std('#ecece6', 0.5),
-    lamp: std('#eef3f5', 0.12, { metalness: 0.3, emissive: '#ffffff', emissiveIntensity: 0.25 }),
-    tail: std('#8f0d0a', 0.2, { emissive: '#ff1a10', emissiveIntensity: 0.35 }),
-    glass: new THREE.MeshPhysicalMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false }),
+    seam: std('#08090a', 0.9), trim: std('#ffffff', 0.62, outside), plate: std('#ffffff', 0.4, outside),
+    lamp: new THREE.MeshPhysicalMaterial({ ...outside, normalMap: null, aoMap: null, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.03, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.25, side: THREE.DoubleSide }),
+    tail: new THREE.MeshPhysicalMaterial({ ...outside, normalMap: null, aoMap: null, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.03, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.3, side: THREE.DoubleSide }),
+    metal: std('#9a9ea3', 0.5, { ...inside, metalness: 0.6 }), plastic: std('#1b1c1e', 0.65, inside), liner: std('#141516', 0.95, inside),
+    interior: std('#ffffff', 0.95, { map: cloth, normalMap: weave, vertexColors: true }),
+    glass: new THREE.MeshPhysicalMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),
     cracked: new THREE.MeshStandardMaterial({ map: cracks(), roughness: 0.4, transparent: true, side: THREE.DoubleSide, depthWrite: false }),
   } as Record<string, THREE.MeshStandardMaterial>;
 }
@@ -115,7 +186,7 @@ export class Scene {
   private carDir = new THREE.Vector3(1, 0, 0);
   private lastFrame = performance.now();
 
-  constructor(canvas: HTMLCanvasElement, car: CarFile, body: BodyMesh[]) {
+  constructor(canvas: HTMLCanvasElement, car: CarFile, body: BodyMesh[], look: Look) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
@@ -158,7 +229,8 @@ export class Scene {
     const index = new Map(car.nodes.map((n, i) => [n.id, i]));
     this.frame = [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3];
     this.beams = [...car.beams, ...car.struts].map(b => [index.get(b.a)!, index.get(b.b)!]);
-    for (const paint of ['paint', 'paint2']) this.cars.push(this.makeCar(car, body, index, this.materials[paint]));
+    const makeWheel = wheelMaker(look, car.wheels[0].radius, car.wheels[0].width);
+    for (const paint of ['paint', 'paint2']) this.cars.push(this.makeCar(car, body, look, makeWheel, index, this.materials[paint]));
 
     this.controls = new OrbitControls(this.camera, canvas);
     Object.assign(this.controls, { enableDamping: true, maxPolarAngle: 1.52, minDistance: 2.5, maxDistance: 80 });
@@ -167,16 +239,18 @@ export class Scene {
     this.setView('body');
   }
 
-  private makeCar(car: CarFile, body: BodyMesh[], index: Map<string, number>, paint: THREE.Material): CarView {
+  private makeCar(car: CarFile, body: BodyMesh[], look: Look, makeWheel: (right: boolean) => THREE.Group, index: Map<string, number>, paint: THREE.Material): CarView {
     const wheels = car.wheels.map(w => {
-      const group = makeWheel(w.radius, w.width);
+      const group = makeWheel(w.name.endsWith('R'));
       this.world.add(group);
       return { group, right: index.get(w.right)! * 3, left: index.get(w.left)! * 3, top: index.get(w.top)! * 3, bottom: index.get(w.bottom)! * 3 };
     });
     const skin = new Skin(car, body), group = new THREE.Group();
-    const meshes = skin.meshes.map(m => {
+    const meshes = skin.meshes.map((m, i) => {
       const geo = new THREE.BufferGeometry(), dyn = (a: Float32Array | Uint32Array, n: number) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('position', dyn(m.pos, 3)); geo.setAttribute('normal', dyn(m.normal, 3)); geo.setAttribute('crush', dyn(m.crush, 1)); geo.setIndex(dyn(m.idx, 1));
+      if (body[i].uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(body[i].uv, 2));
+      if (look.ao[i].length) geo.setAttribute('color', shade(look.ao[i]));
       if (m.kind === 'glass') { // crack picture mapped flat across the window
         const along = /Window|windscreen/.test(m.pane) ? 1 : 0, uv = new Float32Array(m.pos.length / 3 * 2);
         for (let v = 0; v < uv.length / 2; v++) { uv[v * 2] = m.rest[v * 3 + along] + 0.5; uv[v * 2 + 1] = m.rest[v * 3 + 2] * 1.4; }

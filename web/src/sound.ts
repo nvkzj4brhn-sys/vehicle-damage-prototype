@@ -39,9 +39,10 @@ export class Sound {
 
   /** `rate` is the playback speed: slow motion also lowers the pitch. `glass` counts cracks and breaks so far. */
   update(s: Stats, driving: boolean, gas: number, rate: number, glass: number) {
-    const n = this.nodes, was = this.last;
+    // A run starts undamaged, so a crash that happens before the first picture is drawn is still heard.
+    const n = this.nodes, was = this.last ?? { time: 0, plastic: 0, fracture: 0, brokenBeams: 0 };
     this.last = s;
-    if (!n || !this.on || !was || rate === 0) { this.glass = glass; return; }
+    if (!n || !this.on || rate === 0) { this.glass = glass; return; }
     const t = this.ctx!.currentTime, dt = s.time - was.time, slow = Math.max(0.35, rate ** 0.4);
     if (dt <= 0) return;
     const to = (p: AudioParam, v: number, ease = 0.03) => p.setTargetAtTime(v, t, ease);

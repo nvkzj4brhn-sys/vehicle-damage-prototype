@@ -1,5 +1,6 @@
 import carJson from '../../cars/sedan.json';
 import bodyJson from '../../cars/sedan.body.json';
+import look from '../../cars/look.json';
 import { DamageMap } from './damage.ts';
 import { PRESETS } from './presets.ts';
 import { Scene, type View } from './scene.ts';
@@ -15,7 +16,7 @@ const DELAY = 25; // ms: draw slightly in the past so there is always a snapshot
 
 function start() {
   let scene: Scene;
-  try { scene = new Scene($<HTMLCanvasElement>('view'), carJson as CarFile, bodyJson); }
+  try { scene = new Scene($<HTMLCanvasElement>('view'), carJson as CarFile, bodyJson, look); }
   catch { return fail('This browser could not start 3D graphics. Turn on hardware acceleration or try another browser.'); }
 
   const worker = new PhysicsWorker();

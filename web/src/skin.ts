@@ -5,13 +5,14 @@
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 
-export interface BodyMesh { kind: string; part: string; pane: string; pos: number[]; idx: number[] }
+export interface BodyMesh { kind: string; part: string; pane: string; pos: number[]; idx: number[]; uv?: number[] }
 export interface SkinMesh {
   kind: string; pane: string;
   rest: Float32Array; pos: Float32Array; normal: Float32Array;
   idx: Uint32Array;        // triangles to draw this frame
   hidden: number;          // torn triangles this frame
   pushed: number;          // farthest any point was moved to keep it out of an obstacle, metres
+  twin: Uint32Array;       // first point at the same place: points are doubled where the texture has a border, but share their shading
   /** Glass only: 0 = whole, 1 = cracked, 2 = gone */
   damage: number;
   bindNode: Uint16Array; bindWeight: Float32Array; bindOffset: Float32Array;
@@ -85,6 +86,7 @@ export class Skin {
         for (let a = 0; a < 3; a++) bindOffset[s * 3 + a] = rest[v * 3 + a] - this.rest[i * 3 + a];
       }
     }
+    const first = new Map<string, number>(), twin = Uint32Array.from({ length: count }, (_, v) => { const k = m.pos.slice(v * 3, v * 3 + 3).join(); if (!first.has(k)) first.set(k, v); return first.get(k)!; });
     const restEdge = new Float32Array(allIdx.length);
     for (let t = 0; t < allIdx.length; t++) restEdge[t] = dist(rest, allIdx[t], allIdx[t % 3 === 2 ? t - 2 : t + 1]);
     // Depends only on the rest position, so points that share a place crumple together and seams stay closed.
@@ -96,7 +98,7 @@ export class Skin {
       wrinkle[v + 2] = WRINKLE * sin(43 * a + 2.5 * sin(21 * b)) * cos(31 * b);
     }
     return {
-      wrinkle, tearAt: restEdge.map(l => Math.max(l * TEAR, l + TEAR_MIN) ** 2), kind: m.kind, pane: m.pane, rest, pos: rest.slice(), normal: new Float32Array(count * 3), idx: allIdx.slice(),
+      twin, wrinkle, tearAt: restEdge.map(l => Math.max(l * TEAR, l + TEAR_MIN) ** 2), kind: m.kind, pane: m.pane, rest, pos: rest.slice(), normal: new Float32Array(count * 3), idx: allIdx.slice(),
       crush: new Float32Array(count), split: new Uint8Array(count), hidden: 0, pushed: 0, damage: 0, bindNode, bindWeight, bindOffset, allIdx, restEdge,
     };
   }
@@ -268,11 +270,11 @@ export class Skin {
   }
 
   private normals(m: SkinMesh) {
-    const { pos, normal, allIdx, idx, restEdge } = m;
+    const { pos, normal, allIdx, idx, restEdge, twin } = m;
     normal.fill(0);
     for (let t = 0; t < idx.length; t += 3) {
-      const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
-      if (a === b) continue;
+      if (idx[t] === idx[t + 1]) continue;
+      const a = twin[idx[t]] * 3, b = twin[idx[t + 1]] * 3, c = twin[idx[t + 2]] * 3;
       const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
       const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
       const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
@@ -284,6 +286,7 @@ export class Skin {
       const l = Math.sqrt(normal[o] ** 2 + normal[o + 1] ** 2 + normal[o + 2] ** 2) || 1;
       normal[o] /= l; normal[o + 1] /= l; normal[o + 2] /= l;
     }
+    for (let v = 0; v < twin.length; v++) if (twin[v] !== v) for (let a = 0; a < 3; a++) normal[v * 3 + a] = normal[twin[v] * 3 + a];
     if (m.kind === 'glass') {
       let stretch = 0;
       for (let t = 0; t < allIdx.length; t++)

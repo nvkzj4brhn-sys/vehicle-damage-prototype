@@ -7,7 +7,7 @@ const file = new URL('../cars/sedan.json', import.meta.url);
 const text = readFileSync(file, 'utf8'), car: CarFile = JSON.parse(text);
 const body: BodyMesh[] = JSON.parse(readFileSync(new URL('../cars/sedan.body.json', import.meta.url), 'utf8'));
 const outer = new Set(car.surface.flat()), MOST = 0.13;
-const points = body.filter(m => ['paint', 'glass', 'trim'].includes(m.kind));
+const points = body.filter(m => ['paint', 'glass', 'trim', 'seam', 'plastic'].includes(m.kind));
 const lines = text.split('\n');
 for (const n of car.nodes) {
   let shell = 0.02;

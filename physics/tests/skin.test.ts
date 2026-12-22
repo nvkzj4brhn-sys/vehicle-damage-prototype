@@ -81,3 +81,14 @@ for (const p of PRESETS.filter(p => !p.drive)) for (const speed of [p.speed, p.s
     assert.ok(pushed < standOff, `moved ${pushed} m, stand-off ${standOff} m`);
     assert.ok(gap < 0.001, 'seams closed');
   });
+
+test('the pictures and soft shadows made in Blender fit this body', () => {
+  const look = read('look.json');
+  assert.equal(look.ao.length, body.length);
+  body.forEach((m, i) => {
+    const where = `${m.kind} ${m.part}: run tools/textures.py again after changing the body`;
+    if (m.kind !== 'glass') assert.equal(m.uv!.length, m.pos.length / 3 * 2, where);
+    if (['paint', 'trim', 'lamp', 'tail', 'plate'].includes(m.kind)) assert.ok(m.uv!.every(v => v >= 0 && v <= 1), where);
+    if (['interior', 'liner', 'metal', 'plastic'].includes(m.kind)) assert.equal(look.ao[i].length, m.pos.length / 3, where);
+  });
+});

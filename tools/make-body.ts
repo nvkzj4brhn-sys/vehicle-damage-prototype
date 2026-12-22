@@ -104,16 +104,16 @@ grid(wrap.map(archColumn), (i, j, _mid, side) => {
   if (free.length < 4 && free.every(c => c[2] < WHEEL_Z)) return null; // beside the arch, below the axle
   const x = (corners[0][0] + corners[1][0]) / 2, y = (corners[0][1] + corners[1][1]) / 2, f = (rowsF[j][0] + rowsF[j + 1][0]) / 2, a = (columns[i] + columns[i + 1]) / 2;
   const onSide = y > 0.8, door = onSide && f > 0.07 ? doorAt(x, side) : undefined;
-  if (onSide && f > 0.06 && f < 0.99 && SEAMS.some(s => Math.abs(x - s) < GAP * 1.5)) return { kind: 'trim' };
+  if (onSide && f > 0.06 && f < 0.99 && SEAMS.some(s => Math.abs(x - s) < GAP * 1.5)) return { kind: 'seam' };
   if (a > atX(BUMPER_X)) { // nose
     const seam = (f > SPLIT && f < SPLIT + 0.012) || (f < SPLIT && a < atX(BUMPER_X) + 0.007);
-    if (seam) return { kind: 'trim' };
+    if (seam) return { kind: 'seam' };
     if (f < SPLIT) return { kind: (f > 0.24 && a > noseY(0.36)) || f < 0.07 ? 'trim' : 'paint', part: 'frontBumper' };
     if (f > 0.7 && f < 0.92 && a > atX(LAMP_X) && a < noseY(0.44)) return { kind: 'lamp' };
     if (f > 0.7 && f < 0.87 && a > noseY(0.27)) return { kind: 'trim' };
   }
   if (a < atX(-BUMPER_X)) { // tail
-    if ((f > SPLIT && f < SPLIT + 0.012) || (f < SPLIT && a > atX(-BUMPER_X) - 0.007)) return { kind: 'trim' };
+    if ((f > SPLIT && f < SPLIT + 0.012) || (f < SPLIT && a > atX(-BUMPER_X) - 0.007)) return { kind: 'seam' };
     if (f > 0.7 && f < 0.92 && a > tailY(0.46) && a < atX(-2.0)) return { kind: 'tail' };
     if (f < SPLIT) return { kind: f > 0.38 && f < 0.58 && a < tailY(0.26) ? 'plate' : f < 0.17 ? 'trim' : 'paint', part: 'rearBumper' };
   }
@@ -152,7 +152,7 @@ fill(deckEdge, withKeys([...range(-deckEnd, -1.4, 14), ...range(-1.3, 0.75, 14),
     }
     const seam = [...HOOD, ...TRUNK].some(s => Math.abs(x - s) < GAP * 1.2) && u < 0.908;
     const edge = u > 0.9 && u < 0.908 && ((x > HOOD[0] && x < HOOD[1]) || (x > TRUNK[0] && x < TRUNK[1]));
-    if (seam || edge) return { kind: 'trim' };
+    if (seam || edge) return { kind: 'seam' };
     return { kind: 'paint', part: u > 0.9 ? 'body' : x > HOOD[0] && x < HOOD[1] ? 'hood' : x > TRUNK[0] && x < TRUNK[1] ? 'trunk' : 'body' };
   }, us);
 
@@ -216,7 +216,7 @@ box(0.5, 0.74, 0, 0.7, 0.62, belt(0.6));                                        
 const wall = (x: number, y: number, z0: number, z1: number, kind = 'liner') =>
   grid(range(0, y, 6).map(v => range(z0, z1, 6).map(z => [x, v, z] as P)), () => ({ kind }));
 wall(0.8, 0.74, FLOOR, belt(0.8) - 0.01); wall(-1.2, 0.74, FLOOR, belt(-1.2) - 0.01); wall(-1.88, 0.7, FLOOR, 0.62);
-box(1.02, 1.62, 0, 0.32, 0.3, 0.66, 0, 'metal'); box(1.1, 1.55, 0.06, 0.2, 0.66, 0.71, 0, 'trim'); box(1.72, 1.78, 0, 0.42, 0.28, 0.64, 0, 'trim'); // engine, its cover, radiator
+box(1.02, 1.62, 0, 0.32, 0.3, 0.66, 0, 'metal'); box(1.1, 1.55, 0.06, 0.2, 0.66, 0.71, 0, 'plastic'); box(1.72, 1.78, 0, 0.42, 0.28, 0.64, 0, 'plastic'); // engine, its cover, radiator
 grid(range(-1.86, -1.2, 5).map(x => range(0, 0.7, 6).map(y => [x, y, 0.5] as P)), () => ({ kind: 'interior' }));                                 // trunk floor
 box(1.89, 1.97, 0, 0.55, 0.34, 0.46, 0, 'metal'); box(-1.97, -1.89, 0, 0.55, 0.34, 0.46, 0, 'metal');                                           // crash bars
 
@@ -229,9 +229,38 @@ for (const [x0, x1, name] of [[SEAMS[1] + GAP, SEAMS[0] - GAP, 'doorF'], [SEAMS[
   grid(card, tag('interior'));
   const loop = <T,>(rows: T[][]) => [...rows.map(r => r[0]), ...rows[rows.length - 1].slice(1), ...rows.slice(0, -1).reverse().map(r => r[r.length - 1]), ...rows[0].slice(0, -1).reverse()];
   const rim = as.map(a => fs.map(f => at(a, f, rowsF.reduce((b, r) => (Math.abs(r[0] - f) < Math.abs(b[0] - f) ? r : b))[1] + 0.004)));
-  grid([loop(rim), loop(card)], tag('trim'));
+  grid([loop(rim), loop(card)], tag('plastic'));
 }
 
-const out = [...meshes.values()].map(({ kind, part, pane, pos, idx }) => ({ kind, part, pane, pos, idx }));
+// ---- texture coordinates. The outside is laid flat on one picture of 2048 x 1536, seen from the side, above, the front and the
+// back; both halves of the car share it. The rest uses small repeating pictures. Points on a border between views are doubled.
+type View = 'side' | 'top' | 'front' | 'rear' | 'lamp' | 'tail' | 'plate';
+const SHEET = [2048, 1536], TILE = 0.32;                    // pixels; metres covered by one repeating picture
+const VIEWS: Record<View, { px: number; at: XY; a: number; b: number; from: XY; flip?: boolean }> = { // pixels per metre, corner on the picture, axes, corner in metres
+  side: { px: 455, at: [12, 12], a: 0, b: 2, from: [-2.21, 0.16] }, top: { px: 455, at: [12, 594], a: 0, b: 1, from: [-2.21, 0] },
+  front: { px: 455, at: [12, 1026], a: 1, b: 2, from: [0, 0.16] }, rear: { px: 455, at: [440, 1026], a: 1, b: 2, from: [0, 0.16] },
+  lamp: { px: 1500, at: [872, 1026], a: 1, b: 2, from: [0.43, 0.54] }, tail: { px: 1500, at: [1310, 1026], a: 1, b: 2, from: [0.44, 0.68] },
+  plate: { px: 1000, at: [872, 1320], a: 1, b: 2, from: [0.262, 0.453], flip: true },
+};
+const uvOf = (p: P, view: View): XY => {
+  const { px, at, a, b, from, flip } = VIEWS[view], u = flip ? from[0] - p[a] : Math.abs(p[a] - (a ? 0 : from[0])) - (a ? from[0] : 0);
+  return [(at[0] + u * px) / SHEET[0], 1 - (at[1] + (p[b] < 0 && b === 1 ? -p[b] : p[b]) * px - from[1] * px) / SHEET[1]];
+};
+function unwrap(m: { kind: string; pos: number[]; idx: number[] }) {
+  const sheet = ['paint', 'trim', 'lamp', 'tail', 'plate'].includes(m.kind), pos: number[] = [], uv: number[] = [], seen = new Map<string, number>();
+  const idx = m.idx.map((_, t) => {
+    const c = [0, 1, 2].map(k => { const v = m.idx[t - t % 3 + k] * 3; return m.pos.slice(v, v + 3) as P; }), [u, w] = [1, 2].map(k => c[k].map((v, q) => v - c[0][q]));
+    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]].map(Math.abs), top = n.indexOf(Math.max(...n)), x = c[0][0] + c[1][0] + c[2][0];
+    const view: View = m.kind in VIEWS ? m.kind as View : top === 2 && x > -5.7 && c[0][2] > 0.6 ? 'top' : top === 0 && Math.abs(x) > 5.4 ? (x > 0 ? 'front' : 'rear') : top === 2 && c[0][2] > 0.6 ? 'top' : 'side';
+    const p = c[t % 3], key = `${m.idx[t]} ${sheet ? view : top}`;
+    if (!seen.has(key)) {
+      seen.set(key, pos.length / 3); pos.push(...p);
+      uv.push(...(sheet ? uvOf(p, view) : [p[top === 0 ? 1 : 0] / TILE, p[top === 2 ? 1 : 2] / TILE]).map(v => Math.round(v * 1e4) / 1e4));
+    }
+    return seen.get(key)!;
+  });
+  return { pos, idx, uv };
+}
+const out = [...meshes.values()].map(m => ({ kind: m.kind, part: m.part, pane: m.pane, ...(m.kind === 'glass' ? { pos: m.pos, idx: m.idx } : unwrap(m)) }));
 writeFileSync(new URL('../cars/sedan.body.json', import.meta.url), '[\n' + out.map(m => JSON.stringify(m)).join(',\n') + '\n]\n');
 console.log(`body: ${out.reduce((s, m) => s + m.pos.length / 3, 0)} vertices, ${out.reduce((s, m) => s + m.idx.length / 3, 0)} triangles, ${out.length} meshes`);

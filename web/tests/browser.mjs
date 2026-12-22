@@ -95,7 +95,8 @@ const crashTest = async ([key, id, t]) => {
   if (key) await page.keyboard.press(key); else await page.click(`[data-v=${id}]`);
   await page.waitForFunction(run => document.body.dataset.run === run, `${id}-2`); // run 1 is the automatic first crash
   await settle(page, t);
-  assert.ok(await page.evaluate(() => window.loudest) > 0.05, `${id}: the crash can be heard`);
+  // Sound follows the drawn pictures, and without a graphics card those can be a second apart.
+  await page.waitForFunction(() => window.loudest > 0.05, null, { timeout: 15000 }).catch(() => assert.fail(`${id}: the crash can be heard`));
   await page.keyboard.press('p');
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${out}/${id}.png` });
