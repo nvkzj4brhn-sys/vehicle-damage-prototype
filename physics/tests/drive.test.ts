@@ -120,6 +120,24 @@ test('holds its line at high speed: full steering with full gas neither slides o
   }
 });
 
+test('rolls over when it skids broadside fast enough, and only then', async t => {
+  const least = async (kmh: number, moves: [number, Partial<Controls>][], across = 0) => {
+    const s = await Sim.create(car, flat, across ? 20 : kmh); s.step(400);
+    if (across) s.push(kmh / 3.6 * Math.cos(across), kmh / 3.6 * Math.sin(across));
+    let up = 1; for (const [seconds, c] of moves) for (let i = 0; i < seconds * 10; i++) { drive(s, c, 0.1); up = Math.min(up, upright(s.positions())); }
+    return up;
+  };
+  const held: [number, Partial<Controls>][] = [[0.4, { gas: 1, steer: 1 }], [4, { gas: 1, steer: 1, handbrake: 1 }]], drift: typeof held = [[0.4, { gas: 1, steer: 1 }], [0.5, { gas: 1, steer: 1, handbrake: 1 }], [3, { gas: 1, steer: 1 }], [1, {}]];
+  for (const [what, kmh, moves, across, over] of [
+    ['thrown broadside', 50, [[4, {}]], 1.57, false], ['thrown broadside', 100, [[4, {}]], 1.57, true], ['thrown at 60 degrees', 120, [[4, {}]], 1.05, true],
+    ['handbrake held', 70, held, 0, false], ['handbrake held', 150, held, 0, true], ['drift', 90, drift, 0, false], ['drift', 150, drift, 0, false],
+  ] as [string, number, typeof held, number, boolean][]) {
+    const up = await least(kmh, moves, across);
+    t.diagnostic(`${what} at ${kmh} km/h: least upright ${up.toFixed(2)}`);
+    assert.ok(over ? up < 0.2 : up > 0.95, `${what} at ${kmh}`);
+  }
+});
+
 /** Brakes with the handbrake into a bend, steering like someone at a keyboard: left, right or nothing, 0.15 s late. */
 async function brakeInBend(kmh: number, radius: number, smooth: boolean) {
   const { s } = await toSpeed(kmh); s.smooth(smooth); drive(s, {}, 0.1);

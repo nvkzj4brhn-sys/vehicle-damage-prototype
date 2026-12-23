@@ -35,29 +35,33 @@ test('driving hard keeps every part attached', async () => {
   }
 });
 
-test('wild driving on a flat road never turns a wheel over, breaks anything or bends the frame', async t => {
+test('wild driving on a flat road never turns a wheel over, breaks anything or bends the frame, unless the car rolls over', async t => {
   const at = new Map(car.nodes.map((n, i) => [n.id, i]));
-  let worst = 0;
+  let worst = 0, rolled = 0;
   for (const smooth of [false, true]) for (let seed = 0; seed < 5; seed++) {
     let r = seed * 7919 + 13;
     const random = () => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648;
     const sim = await Sim.create(car, { ...PRESETS[0], boxes: [], poles: [], ramps: [] }, 40 + random() * 100);
     sim.smooth(smooth);
     sim.step(200);
-    for (let i = 0; i < 16; i++) {
+    let over = false;
+    for (let i = 0; i < 16 && !over; i++) {
       const brake = random() < 0.2 ? 1 : 0;
       sim.controls({ gas: !brake && random() < 0.6 ? 1 : 0, brake, steer: Math.floor(random() * 3) - 1, handbrake: random() < 0.45 ? 1 : 0 });
-      for (let j = 0; j < 8; j++) {
+      for (let j = 0; j < 8 && !over; j++) {
         sim.step(200);
-        const p = sim.positions(), way = (a: string, b: string) => [0, 1].map(k => p[at.get(a)! * 3 + k] - p[at.get(b)! * 3 + k]);
+        const p = sim.positions(), z = (id: string) => p[at.get(id)! * 3 + 2];
+        over = Math.max(...car.wheels.map(w => z(w.left))) - Math.min(...car.wheels.map(w => z(w.left))) > 0.6; // tipping: about 25 degrees
+        if (over) { rolled++; break; }
+        assert.equal(sim.stats().brokenBeams, 0); assert.ok(sim.stats().plastic < 60);
+        const way = (a: string, b: string) => [0, 1].map(k => p[at.get(a)! * 3 + k] - p[at.get(b)! * 3 + k]);
         const [ax, ay] = way(car.frame.front, car.frame.back);
         for (const w of car.wheels) { const [wx, wy] = way(w.left, w.right); worst = Math.max(worst, Math.abs(Math.atan2(wx * ax + wy * ay, wy * ax - wx * ay))); }
       }
     }
-    assert.equal(sim.stats().brokenBeams, 0);
-    assert.ok(sim.stats().plastic < 60);
   }
-  t.diagnostic(`wheels turned at most ${(worst * 57.3).toFixed(0)} degrees`);
+  t.diagnostic(`wheels turned at most ${(worst * 57.3).toFixed(0)} degrees; rolled over in ${rolled} of 10 drives`);
+  assert.ok(rolled < 4);
   assert.ok(worst < 1.1); // 40 degrees by steering, the rest is give under load
 });
 

@@ -9,7 +9,7 @@ Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen 
 | Control | What it does |
 | --- | --- |
 | Handbrake off the gas | Above about 50 km/h it slows the car, with the tail held in line. Slower than that it swings the car round |
-| Handbrake with gas and steering | Starts a drift. Keep holding steering and gas to stay in it |
+| Handbrake with gas and steering | Starts a drift. Keep holding steering and gas to stay in it. Holding the handbrake for more than a second turns the car across the road, and from about 120 km/h it then rolls over |
 | Direct steering | The front wheels turn at once (default) |
 | Smooth steering | A and D turn a simulated steering wheel, shown on the screen. It takes about half a second to turn fully and springs back when let go |
 
@@ -85,6 +85,6 @@ npm run build:car && python tools/textures.py
 - Above 120 km/h, crashes are computed less exactly: up to about 3% of the energy goes missing at 160 km/h, against under 1% at 50 km/h.
 - Doors and lids only open through damage; there is no control to open them.
 - Tires are rigid discs with a slip-based grip model; they cannot burst or deform.
-- Handling is tuned to be quick and forgiving, not to match a real car: sideways tire forces tip the body only 10% as much as they really would, the engine holds back in bends, tire grip grows by up to 55% with speed, far more than air pressure gives a normal car, and a stability aid steers against spins. Off the gas at speed, the handbrake keeps the rear wheels just short of locking and adds some front braking, which a real one does not. Drifting is assisted: after a pull on the handbrake, holding steering and gas keeps the car sideways, and the program does the countersteering. Letting go straightens the car.
+- Handling is tuned to be quick and forgiving, not to match a real car: in bends and drifts sideways tire forces tip the body at most 20% as much as they really would, while a car skidding broadside feels a third more than that full force, so that it rolls over, the engine holds back in bends, tire grip grows by up to 55% with speed, far more than air pressure gives a normal car, and a stability aid steers against spins. Off the gas at speed, the handbrake keeps the rear wheels just short of locking and adds some front braking, which a real one does not. Drifting is assisted: after a pull on the handbrake, holding steering and gas keeps the car sideways, and the program does the countersteering. Letting go straightens the car.
 - Sounds are synthesized from noise and tones, not recorded, so they are recognizable rather than lifelike.
 - In crash tests the tires have no grip until impact, so the car arrives straight; then the brakes lock.

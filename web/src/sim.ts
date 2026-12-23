@@ -96,6 +96,8 @@ export class Sim {
     return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place);
   }
 
+  /** Throws the player's car: all of it moves at this velocity, m/s. For tests. */
+  push(vx: number, vy: number) { this.p._sim_velocity(0, vx, vy); }
   /** Steer through a steering wheel that takes time to turn, instead of at once. */
   smooth(on: boolean) { this.p._sim_smooth(0, +on); }
   /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
