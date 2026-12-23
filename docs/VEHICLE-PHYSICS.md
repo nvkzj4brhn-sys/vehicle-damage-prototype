@@ -37,4 +37,54 @@ Measured on the original car, against what a family sedan does:
 
 ### Decision
 
-The structure, the time step, the tire's brush model and the collision system are sound and stay. The help is what has to go. As it was tuned on request, it is kept as **Easy** handling, bit for bit; **Realistic** handling is a second set of driving code over the same world, the same beams and the same tires. Crash tests use neither.
+The structure, the time step, the tire's brush model and the collision system are sound and stay. The help is what has to go. As it was tuned on request, it is kept as **Easy** handling, unchanged; **Realistic** handling replaces the driver's help, engine, brakes and air on the same world, the same beams and the same tire model. Crash tests use neither.
+
+## Stages 2 to 6: what was built
+
+Realistic handling is in `physics/src/realistic.cpp`. Every number that makes one vehicle differ from another is in `cars/vehicles.json`; the list of names is in `physics/src/tune.h`. A new vehicle is a new entry in that file, without touching the physics.
+
+| Stage | Built |
+| --- | --- |
+| 2 Chassis, suspension | Full weight transfer through the suspension. Per axle: spring rate, stiffening spring, separate compression and rebound damping, anti-roll bar, camber, toe. Per vehicle: mass, balance, centre of mass, ride height, track. Drag, lift and downforce per axle |
+| 3 Tires, ground | Grip grows less than the load, tread stiffness by axle, a little more grip along than across, less grip on the tire's edge, road and off-road tires. Nine kinds of ground, each with grip, sliding grip, build-up, rolling drag, plowing and bumps. Tires start to float on standing water above about 75 km/h |
+| 4 Drivetrain, brakes, steering | Flywheel, idle control, slipping clutch, engine braking, five to seven gears, automatic or manual. Front-, rear- and all-wheel drive with open or limited-slip differentials. Front and rear brake shares, ABS that finds each wheel's best slip, locking without it, discs that heat up and fade. The inner wheel turns further than the outer one. Traction and stability control. Each aid can be off |
+| 5 Damage | Bent rods and arms change toe and camber, and so the handling; a torn strut, arm or wheel stops carrying, driving and braking; torn mounts cost engine power. All of it follows from the same beams that crumple |
+| 6 Checking | Forces display (F), `physics/tests/real.test.ts` for all vehicles on both structures, cost measured |
+
+A held key asks for as much steering as the front tires can use at that speed, on that ground, plus a little. In a slide the wheels follow the direction of travel when the keys are let go, as a real steering wheel does. Nothing else steers for the driver.
+
+### Measured
+
+| | Sedan | Sports car | Hatchback | SUV |
+| --- | --- | --- | --- | --- |
+| Weight, on the front wheels | 1450 kg, 52% | 1380 kg, 47% | 1200 kg, 57% | 2100 kg, 53% |
+| Drive | Rear | Rear, limited slip | Front | All, limited slip |
+| 0 to 100 km/h | 8.2 s | 4.2 s | 10.7 s | 7.9 s |
+| 100 to 0 km/h | 39 m | 35 m | 41 m | 42 m |
+| Most cornering | 0.9 g | 1.1 g | 0.9 g | 0.8 g |
+| Body roll there | 5.7° | 3.3° | 5.0° | 5.4° |
+
+The ranges the tests hold these to are typical figures for such cars, set from general knowledge. They are not measurements of particular models.
+
+| Ground | Braking | Cornering |
+| --- | --- | --- |
+| Dry asphalt | 1.06 g | 0.85 g |
+| Wet asphalt | 0.80 g | 0.69 g |
+| Gravel, dirt | 0.76, 0.81 g | 0.65, 0.68 g |
+| Grass, sand | 0.62 g | 0.54, 0.45 g |
+| Mud | 0.51 g | 0.40 g |
+| Snow | 0.37 g | 0.33 g |
+| Ice | 0.14 g | 0.11 g |
+
+Sedan, braking from 80 km/h, steady bend at 50 km/h. Computing time is the same as with easy handling, 12% of real time for one fine car on the test machine. Easy handling moves the car as before to within 0.004 mm after two seconds.
+
+### Still missing
+
+- All four vehicles share the sedan's body, wheelbase and crash structure; the heavier ones do not have a stronger body. Wheelbase and suspension arms are part of the structure that `tools/make-sedan.ts` builds.
+- All use the same double wishbone suspension.
+- Tires are rigid discs: they do not deform, burst, heat up or wear.
+- Springs, tires and roads are plausible, not fitted to measured data.
+- In rough driving the energy account can be off by up to about 3%, most with the light hatchback; in the ordinary maneuvers of the tests it stays within 1%.
+- The engine has no temperature, and a crushed radiator does not stop it.
+- Rain and snow change grip and color only: nothing falls from the sky, no puddles, no tracks.
+- Crash tests and the crash test center use the sedan on dry asphalt.

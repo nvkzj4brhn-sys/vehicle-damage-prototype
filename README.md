@@ -6,10 +6,19 @@ A browser-based car crash simulator. Damage comes from a node-beam (soft-body) p
 
 Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, V switches the steering, M switches the sound.
 
+H switches between two kinds of handling, F shows the forces on the car.
+
+| Handling | What it is |
+| --- | --- |
+| Realistic (default) | Four vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 450 hp sports car, a front-wheel drive hatchback and an all-wheel drive SUV. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
+| Easy | The sedan with extra grip and power, and help with drifting. The table below describes it |
+
+[How the vehicle physics works, and how close it comes](docs/VEHICLE-PHYSICS.md). Vehicles are described in `cars/vehicles.json`; copy an entry to make another.
+
 | Control | What it does |
 | --- | --- |
 | Handbrake off the gas | Above about 50 km/h it slows the car, with the tail held in line. Slower than that it swings the car round |
-| Handbrake with gas and steering | Starts a drift. Keep holding steering and gas to stay in it. Holding the handbrake for more than a second turns the car across the road, and from about 120 km/h it then rolls over |
+| Handbrake with gas and steering | Starts a drift (easy handling). Keep holding steering and gas to stay in it. Holding the handbrake for more than a second turns the car across the road, and from about 120 km/h it then rolls over |
 | Direct steering | The front wheels turn at once (default) |
 | Smooth steering | A and D turn a simulated steering wheel, shown on the screen. It takes about half a second to turn fully and springs back when let go |
 
@@ -108,7 +117,8 @@ npm run build:car && python tools/textures.py
 - Above 120 km/h, crashes are computed less exactly: up to about 3% of the energy goes missing at 160 km/h, against under 1% at 50 km/h.
 - Doors and lids only open through damage; there is no control to open them.
 - Tires are rigid discs with a slip-based grip model; they cannot burst or deform.
-- Handling is tuned to be quick and forgiving, not to match a real car: in bends and drifts sideways tire forces tip the body at most 20% as much as they really would, while a car skidding broadside feels a third more than that full force, so that it rolls over, the engine holds back in bends, tire grip grows by up to 55% with speed, far more than air pressure gives a normal car, and a stability aid steers against spins. Off the gas at speed, the handbrake keeps the rear wheels just short of locking and adds some front braking, which a real one does not. Drifting is assisted: after a pull on the handbrake, holding steering and gas keeps the car sideways, and the program does the countersteering. It does so through the grip of the front tires only: the wheels you see stay turned the way you steer, where a real drifting car's would point the other way. Letting go straightens the car.
+- Realistic handling: see the list at the end of `docs/VEHICLE-PHYSICS.md`.
+- Easy handling is tuned to be quick and forgiving, not to match a real car: in bends and drifts sideways tire forces tip the body at most 20% as much as they really would, while a car skidding broadside feels a third more than that full force, so that it rolls over, the engine holds back in bends, tire grip grows by up to 55% with speed, far more than air pressure gives a normal car, and a stability aid steers against spins. Off the gas at speed, the handbrake keeps the rear wheels just short of locking and adds some front braking, which a real one does not. Drifting is assisted: after a pull on the handbrake, holding steering and gas keeps the car sideways, and the program does the countersteering. It does so through the grip of the front tires only: the wheels you see stay turned the way you steer, where a real drifting car's would point the other way. Letting go straightens the car.
 - Sounds are synthesized from noise and tones, not recorded, so they are recognizable rather than lifelike.
-- The brakes are stronger than a real car's: from 100 km/h the car stops in about 22 m, where a good road car needs 32 to 38 m. To keep the wheels on, part of the braking acts on the body directly.
+- With easy handling the brakes are stronger than a real car's: from 100 km/h the car stops in about 22 m, where a good road car needs 32 to 38 m. To keep the wheels on, part of the braking acts on the body directly.
 - In crash tests the tires have no grip until impact, so the car arrives straight; then the brakes lock.
