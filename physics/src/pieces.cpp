@@ -227,7 +227,8 @@ void World::piecesAndCars(double dt) {
       NearNode& o = nearNodes_[i];
       Vec3 at = pos[o.node], l = local(p, at - p.at), n{};
       if (o.held <= 0) o.side = 0;
-      double depth = o.reach - outside(p, l, n, o.side);
+      const double gap = outside(p, l, n, o.side);
+      double depth = tireReach(o.node, turned(p, n), o.reach) - gap;
       if ((depth <= 0 || depth > kDeepest) && o.held <= 0) continue;
       if (depth > kDeepest) depth = 0;
       double light = std::min(nodes[o.node].mass, 1 / ease(p, l));

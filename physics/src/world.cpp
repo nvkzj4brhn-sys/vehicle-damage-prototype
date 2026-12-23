@@ -24,6 +24,7 @@ constexpr unsigned kPairSteps = 10;
 // Two cars touch where a node of one meets the surface of the other. The surface only ever pushes outward, so cars that have
 // crushed into each other can slide apart again. Wheels reach further, for their tires.
 constexpr double kWheelReach = 0.28, kCarStiffness = 6e5, kCarPerKg = 2e5, kMostCover = 0.25, kCarDeepest = 0.45, kSheetDeepest = 0.2;
+constexpr double kTireSide = 0.02;        // how far a tire stands out beyond the end of its axle, sideways
 constexpr int kSettleSteps = 5;
 constexpr double kPanelSettle = 120, kHingeSettle = 5;  // share of the wobble lost per second: within a panel, and swinging on what still holds it
 constexpr double kFacing = 0.2;         // cosine of the angle between a surface and the direction of the other car
@@ -177,6 +178,7 @@ void World::setTumble(int car, Vec3 spin) {
 }
 
 void World::start() {
+  for (const Car& c : cars) for (const Wheel& w : c.wheels) nodes[nodes[w.left].shell > nodes[w.right].shell ? w.left : w.right].axle = nodes[w.left].shell > nodes[w.right].shell ? w.right : w.left;
   for (const Car& c : cars) for (const Wheel& w : c.wheels) if (partOf_[w.left] != c.body) parts[partOf_[w.left]].isWheel = true;
   int rows = 0;
   for (size_t i = 0; i < nodes.size(); i++) {
@@ -202,6 +204,7 @@ void World::start() {
   }
   pressed_.assign(nodes.size() * parts.size(), {});
   sides_.assign(posts_.size() * beams.size(), {});
+  tireHeld_.assign(solids.size() * nodes.size(), 0);
   packBeams();
   startPieces();
   e_ = {};
@@ -279,6 +282,13 @@ void World::breakBeam(Beam& b) {
   if (b.travel > 0 && over > 0) e_.fracture += 0.5 * kBumpStop * over * over;
   if (q > 0) e_.fracture += 0.5 * densifyStiffness(nodes[b.a].mass, nodes[b.b].mass) * q * q;
   for (size_t k = 0; k < posts_.size(); k++) { Side& s = sides_[k * beams.size() + (&b - beams.data())]; e_.fracture += s.energy; s = {}; }
+}
+
+// How far a tire reaches from the outer end of its axle in direction n: a disc, not a ball, or cars side by side would meet on thin air.
+double World::tireReach(int node, Vec3 n, double size) const {
+  if (nodes[node].axle < 0) return size;
+  double across = std::min(1.0, std::fabs(dot(n, unit(pos[node] - pos[nodes[node].axle]))));
+  return size * (1 - across * across) + kTireSide * across;  // squared: a body leaning a little toward the tire is not met by its rim, which the wheel arch covers
 }
 
 // Contact distance of two nodes in the same car. Only one of them has a row unless both are in parts; then the later part's row counts.
@@ -381,6 +391,9 @@ void World::findPairs() {
   if (terrain) findTrees();
   sleepOrWake();
   findPieces();
+  static thread_local std::vector<Pair> tires;  // those that were touching
+  tires.clear();
+  for (const Pair& c : pairs_) if (c.held > 0) tires.push_back(c);
   pairs_.clear();
   static thread_local std::vector<Near> before;
   before.swap(near_);
@@ -462,10 +475,12 @@ void World::findPairs() {
           int j = near[k + n];
           double reach = two ? most : fitReach(i, j);
           if (reach > 0) pairs_.push_back({i, j, reach, two});
+          if (two) for (Pair& c : tires) if (c.a == i && c.b == j) { pairs_.back().held = c.held; c.held = 0; }
         }
       }
     }
   }
+  for (const Pair& c : tires) if (c.held > 0) { double light = std::min(nodes[c.a].mass, nodes[c.b].mass), k = std::clamp(kCarPerKg * light, partStiffness(light), kCarStiffness); e_.damping += 0.5 * k * c.held * c.held; }
 }
 
 // The first car is the player's and never sleeps.
@@ -489,16 +504,21 @@ void World::sleepOrWake() {
 }
 
 void World::partForces(double dt) {
-  for (const Pair& c : pairs_) {
+  for (Pair& c : pairs_) {
     Vec3 d = pos[c.a] - pos[c.b];
     double r2 = dot(d, d);
-    if (r2 >= c.reach * c.reach || r2 < 1e-10) continue;
+    if ((r2 >= c.reach * c.reach && c.held <= 0) || r2 < 1e-10) continue;
     double light = std::min(nodes[c.a].mass, nodes[c.b].mass);
     double k = c.cars ? std::clamp(kCarPerKg * light, partStiffness(light), kCarStiffness) : partStiffness(light);
-    double r = std::sqrt(r2), depth = c.reach - r, normal = k * depth;
-    Vec3 n = d * (1 / r), v = vel[c.a] - vel[c.b];
-    double vn = dot(v, n);
-    e_.contact += 0.5 * k * depth * depth - normal * vn * dt;
+    double r = std::sqrt(r2), reach = c.reach;
+    Vec3 n = d * (1 / r);
+    if (c.cars) reach = std::min(reach, tireReach(c.a, n, reach / 2) + tireReach(c.b, n, reach / 2));  // two tires
+    double depth = reach - r;
+    if (depth <= 0 && c.held <= 0) continue;
+    Vec3 v = vel[c.a] - vel[c.b];
+    double vn = dot(v, n), normal = k * depth;
+    if (c.cars) { normal = press(c.held, depth, k, vn, dt); if (normal <= 0) continue; }
+    else e_.contact += 0.5 * k * depth * depth - normal * vn * dt;
     double damp = vn < 0 ? -partDamping(light) * vn : 0;  // only while closing, so parts never stick
     e_.damping -= damp * vn * dt;
     Vec3 t = v - n * vn;
@@ -550,7 +570,7 @@ void World::surfaceForces(double dt) {
     if (double deepest = sheet ? kSheetDeepest : kCarDeepest; behind && r > deepest) { letGo(); c.wait = int((r - deepest) / c.step); continue; }
     n = n * ((behind ? -1 : 1) / r);
     if (dot(n, c.toward) < 0) { letGo(); continue; }  // past an edge: pushing the cars together would hook them into each other
-    double depth = nodes[c.node].cover + at.u * nodes[on->a].cover + at.v * nodes[on->b].cover + at.w * nodes[on->c].cover - (behind ? -r : r);  // blended, so it never jumps from one triangle to the next
+    double depth = tireReach(c.node, n, nodes[c.node].cover) + at.u * nodes[on->a].cover + at.v * nodes[on->b].cover + at.w * nodes[on->c].cover - (behind ? -r : r);  // blended, so it never jumps from one triangle to the next
     if (depth <= 0 && was.depth <= 0) { c.wait = int(-depth / c.step); continue; }
     double w[3] = {at.u, at.v, at.w}; int id[3] = {on->a, on->b, on->c};
     double heavy = 0; Vec3 v = vel[c.node];
@@ -811,12 +831,23 @@ void World::solidForces(Car& c, double dt) {
     // Push out through the nearest face, so entering from the side adds no energy.
     double best = -1e9; const Face* face = nullptr;
     for (const Face& f : o.faces) {
-      double dist = dot(f.n, pos[i]) - f.d - (o.isRamp ? nodes[i].radius : nodes[i].shell);
+      double dist = dot(f.n, pos[i]) - f.d - (o.isRamp ? nodes[i].radius : tireReach(i, f.n, nodes[i].shell));
       if (dist > best) { best = dist; face = &f; }
       if (best >= 0) break;
     }
-    if (best >= 0) continue;
+    double* held = nodes[i].axle >= 0 && !o.isRamp ? &tireHeld_[(&o - solids.data()) * nodes.size() + i] : nullptr;
+    if (best >= 0 && !(held && *held > 0)) continue;
     Vec3 was = force[i];
+    if (held) {  // a tire's reach changes as it turns, which must not add energy
+      const double m = nodes[i].mass, vn = dot(vel[i], face->n), normal = press(*held, -best, std::min(kSolidStiffness, kSolidPerKg * m), vn, dt);
+      if (normal <= 0) continue;
+      const Vec3 slip = vel[i] - face->n * vn;
+      const double speed = length(slip), fr = std::min(kObstacleFriction * normal, 0.5 * m * speed / dt);
+      e_.friction += fr * speed * dt;
+      force[i] = force[i] + face->n * normal - slip * (speed > 1e-9 ? fr / speed : 0);
+      c.hit = c.hit + (force[i] - was);
+      continue;
+    }
     // Light panel nodes get a softer push: a stiffer one would swing faster than the time step can follow.
     contactAt(i, face->n, -best, std::min(kSolidStiffness, kSolidPerKg * nodes[i].mass), kObstacleFriction, dt);
     if (!o.isRamp || (each && std::fabs(face->n.z) < 0.1)) c.hit = c.hit + (force[i] - was);
@@ -836,7 +867,8 @@ World::PoleHit World::poleHit(const Pole& o, const Beam& b, Side& side) const {
   double ex = B.x - A.x, ey = B.y - A.y, l2 = ex * ex + ey * ey;
   double u = l2 > 1e-9 ? std::clamp(((o.x - A.x) * ex + (o.y - A.y) * ey) / l2, 0.0, 1.0) : 0.5;
   double dx = A.x + u * ex - o.x, dy = A.y + u * ey - o.y, r = std::sqrt(dx * dx + dy * dy);
-  double size = o.radius + (1 - u) * nodes[b.a].shell + u * nodes[b.b].shell;
+  const Vec3 way = touching ? Vec3{side.x, side.y, 0} : Vec3{dx / std::max(r, 1e-6), dy / std::max(r, 1e-6), 0};
+  double size = o.radius + (1 - u) * tireReach(b.a, way, nodes[b.a].shell) + u * tireReach(b.b, way, nodes[b.b].shell);
   if (A.z + u * (B.z - A.z) > o.height || (!touching && (r >= size || r < 1e-6))) { side = {}; return {}; }
   double ahead = dx * side.x + dy * side.y;
   if (!touching || (ahead > 0.5 * size && r > 1e-6)) { side = {float(dx / r), float(dy / r)}; ahead = r; }  // slides around freely while shallow

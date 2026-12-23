@@ -18,6 +18,7 @@ struct Node {
   double radius;     // clearance kept between the node and the ground
   double shell = 0;  // how far the visible skin lies outside the node: obstacles are met there
   double cover = 0;  // the same for other cars: more at the nose and tail, where the skin stands far out
+  int axle = -1;     // for the outer end of an axle, which carries the tire: the other end
 };
 
 struct Beam {
@@ -262,6 +263,7 @@ class World {
   std::vector<const Solid*> nearSolids_; std::vector<const Pole*> nearPoles_;
   void sleepOrWake();
   double fitReach(int i, int j) const;
+  double tireReach(int node, Vec3 n, double size) const;
   void breakBeam(Beam& b);
   void contactAt(int i, Vec3 normal, double depth, double stiffness, double friction, double dt);
 
@@ -276,7 +278,8 @@ class World {
   Pressed& pressed(const Near& c);
   unsigned listTick_ = 0;
   std::vector<int> nearTriangles_;
-  struct Pair { int a, b; double reach; bool cars; };
+  std::vector<double> tireHeld_;  // solid x node: how far a tire is pressed into it
+  struct Pair { int a, b; double reach; bool cars; double held = 0; };  // held: for two tires, how far they are pressed together
   std::vector<Pair> pairs_;       // nodes of different parts that are close enough to touch soon
   std::vector<int> partOf_, carOf_, slot_;  // slot_ = row of a part's node in reach_, or -1 for body nodes
   std::vector<float> reach_;      // contact distance within one car, for every part node x node; 0 = never touch
