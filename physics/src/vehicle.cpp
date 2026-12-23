@@ -15,6 +15,10 @@ struct Handling {
 };
 constexpr Handling kDriving{1.5, 1.2, 1.08, 1.27, 0.1, 0.7, 6, 0.16, 13.5}, kTesting{1.4, 1.15, 1, 1.2, 0.4, 0.56, 3, 0.14, 12.5};
 constexpr double kSlideSpeed = 2;  // grip fades over this sliding speed, m/s
+// Air pressing the car down gives more grip at speed: none extra below 50 km/h, the most from 170 on. More than a real car of
+// this kind gets, so that fast bends stay within reach of the keyboard. Tires also let go more gently the faster they roll.
+constexpr double kFastGrip = 0.55, kFastFrom = 14, kFastFull = 48, kSlideShare = 0.1;
+constexpr double kReady = 1.2;   // s
 constexpr double kLockedGrip = 0.78;  // what a rear tire keeps once its wheel is locked and it only scrubs over the road
 constexpr double kLeverRate = 8, kHandbrakeTorque = 2500;  // the lever takes a moment to pull
 constexpr double kPadStiffness = 3e4, kPadDamping = 40;      // brake pads, N m/rad and N m s/rad
@@ -98,6 +102,8 @@ void World::vehicleForces(Car& car, double dt) {
   if (!coasting && throttle == 0 && braking == 0 && speed < 0.4) braking = 0.6;  // hold still when parked
 
   if (car.lever == 0) car.pulledAt = speed;
+  car.ready = c.handbrake > 0 ? kReady : std::max(0.0, car.ready - dt);
+  car.stick = coasting ? 1 : 1 + kFastGrip * std::clamp((speed - kFastFrom) / (kFastFull - kFastFrom), 0.0, 1.0);
   const bool slowing = c.handbrake > 0 && c.gas == 0 && car.pulledAt > kTurnSpeed;
 
   if (car.smooth && !coasting) {  // the keys turn a steering wheel; the wheel steers
@@ -122,7 +128,7 @@ void World::vehicleForces(Car& car, double dt) {
     // Stability aid: steer back when the car turns faster than its grip can bend its path, which is how a spin starts.
     double yaw = dot(front - vel[car.frameBack], left) / length(pos[car.frameFront] - pos[car.frameBack]);
     car.yaw += (yaw - car.yaw) * std::min(1.0, dt * kYawSmooth);  // the body's own shaking must not reach the steering, or both would shake
-    double extra = std::fabs(yaw) - feel.yawGrip / car.forwardSpeed;
+    double extra = std::fabs(yaw) - feel.yawGrip * car.stick / car.forwardSpeed;
     // Sliding sideways: a loose steering wheel turns into the slide by itself, which catches the car. Whoever keeps steering
     // the other way holds part of that back, and the slide lasts longer.
     double slide = c.steer * heading < 0 ? std::clamp((std::fabs(heading) - 0.25) / 0.25, 0.0, 1.0) : 0;
@@ -142,7 +148,7 @@ void World::vehicleForces(Car& car, double dt) {
     // A slide counts as a drift from a clear angle on, and until the driver ends it or the car has straightened out.
     car.loose = 0;
     if (c.steer * heading > 0) car.drift = 0;  // swinging over to the other side: that slide has to build up first
-    bool held = !coasting && !slowing && (!car.smooth || turned > 0.1) && c.steer * heading < 0 && (throttle > 0 || c.handbrake > 0) && car.slide > (car.drift > 0 || c.handbrake > 0 ? 0.03 : kDriftStart);
+    bool held = !coasting && !slowing && (!car.smooth || turned > 0.1) && c.steer * heading < 0 && (throttle > 0 || c.handbrake > 0) && (car.drift > 0 || car.ready > 0) && car.slide > (car.drift > 0 || c.handbrake > 0 ? 0.03 : kDriftStart);
     car.drift = std::clamp(car.drift + (held ? 25 : -4) * dt, 0.0, 1.0);
     if (held) {
       double off = (c.handbrake > 0 ? kHandbrakeAngle : kDriftAngle) * (0.35 + 0.65 * turned) - car.slide;
@@ -278,7 +284,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   double grip = ice || (coasting && impactTime < 0) ? 0 : w.steered ? tires.front : tires.rear;
   // Only a wheel that has stopped turning loses grip, and it gets it back as it rolls again.
   if (w.handbrake && !coasting) grip *= 1 - (1 - kLockedGrip) * std::clamp((std::fabs(w.slip) - 0.3) / 0.5, 0.0, 1.0);
-  grip *= kSoftGrip + (1 - kSoftGrip) * firm;
+  grip *= (kSoftGrip + (1 - kSoftGrip) * firm) * car.stick;
   const double rolling = kRollingResistance * (1 + kSoftDrag * (1 - firm));
   Vec3 forward = unit(cross(axis, normal));
   if (load > 0 && grip > 0 && dot(forward, forward) > 0.5) {
@@ -296,7 +302,8 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     // A rolling tire first flexes; only slip beyond what the tread can stretch is real sliding, which costs grip.
     double flex = 3 * tires.peak * load / kTreadStiffness * roll / kRelaxLength;
     double sliding = std::max(0.0, std::hypot(sLong, sLat) - flex);
-    double mu = tires.slide + (tires.peak - tires.slide) / (1 + (sliding / kSlideSpeed) * (sliding / kSlideSpeed));
+    const double fade = coasting ? kSlideSpeed : std::max(kSlideSpeed, kSlideShare * roll);
+    double mu = tires.slide + (tires.peak - tires.slide) / (1 + (sliding / fade) * (sliding / fade));
     mu *= grip;
     double bend = std::hypot(w.slipLong, w.slipLat), full = 3 * mu * load / kTreadStiffness;
     if (bend > full) { w.slipLong *= full / bend; w.slipLat *= full / bend; bend = full; }

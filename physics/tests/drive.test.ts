@@ -106,6 +106,20 @@ test('the handbrake alone keeps the car straight, and a slide can be caught', as
   assert.ok(most > 25 && most < 90 && drift() < 5 && c.stats().forward > 5);
 });
 
+test('holds its line at high speed: full steering with full gas neither slides out nor loses grip', async t => {
+  for (const smooth of [false, true]) for (const kmh of [110, 140, 170, 200]) {
+    const s = await Sim.create(car, flat, kmh); s.smooth(smooth); s.step(400);
+    let least = 9, slid = 0;
+    for (let i = 0; i < 16; i++) {
+      const a = s.stats(); drive(s, { gas: 1, steer: 1 }, 0.25); const b = s.stats(), turn = Math.atan2(a.vx * b.vy - a.vy * b.vx, a.vx * b.vx + a.vy * b.vy), d = heading(s.positions()) - Math.atan2(b.vy, b.vx);
+      if (i > 2) least = Math.min(least, turn / 0.25 * Math.hypot(b.vx, b.vy) / 9.81);
+      slid = Math.max(slid, Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 57.3);
+    }
+    t.diagnostic(`${kmh} km/h, ${smooth ? 'smooth' : 'direct'}: at least ${least.toFixed(2)} g sideways, ${slid.toFixed(0)} degrees of slide`);
+    assert.ok(least > 1.45 && slid < 17 && upright(s.positions()) > 0.95);
+  }
+});
+
 /** Brakes with the handbrake into a bend, steering like someone at a keyboard: left, right or nothing, 0.15 s late. */
 async function brakeInBend(kmh: number, radius: number, smooth: boolean) {
   const { s } = await toSpeed(kmh); s.smooth(smooth); drive(s, {}, 0.1);
