@@ -119,6 +119,7 @@ struct Car {
   Drivetrain drive;
   int frameFront = 0, frameBack = 0;  // cabin nodes that define "forward"
   double forwardSpeed = 0, mass = 0, steer = 0;
+  double aim = 0;                   // angle at which the front tires grip; `steer` is where the wheels point. They differ while a slide is held
   double lever = 0;                 // how far the handbrake is pulled, 0..1
   double trip = 0;                  // 0..1: how far it is skidding sideways, which lets it tip over
   double stick = 1;                 // extra tire grip at speed

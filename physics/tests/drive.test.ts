@@ -249,3 +249,17 @@ test('crash damage changes how the car drives', async t => {
   }
   assert.ok(most > 10, 'at least one of the two hits bends the steering');
 });
+
+test('the front wheels stay turned the way the key is held, all through a drift', async t => {
+  const w = car.wheels.find(q => q.steerRod >= 0)!, l = node(w.left), r = node(w.right);
+  for (const [kmh, steer, smooth] of [[50, 1, false], [80, -1, false], [120, 1, false], [80, 1, true]] as const) {
+    const { s } = await toSpeed(kmh);
+    s.smooth(smooth);
+    const turned = () => { const p = s.positions(), a = Math.atan2(p[l + 1] - p[r + 1], p[l] - p[r]) - Math.PI / 2 - heading(p); return Math.atan2(Math.sin(a), Math.cos(a)) * 57.3 * steer; };
+    drive(s, { steer, gas: 1 }, 0.4); drive(s, { steer, handbrake: 1 }, 0.5); drive(s, { steer, gas: 1 }, 0.5);
+    let least = 90, most = -90;
+    for (let i = 0; i < 150; i++) { drive(s, { steer, gas: 1 }, 0.02); least = Math.min(least, turned()); most = Math.max(most, turned()); }
+    t.diagnostic(`${kmh} km/h, ${smooth ? 'smooth' : 'direct'}: front wheels turned ${least.toFixed(0)} to ${most.toFixed(0)} degrees`);
+    assert.ok(least > 10 && most - least < 10);
+  }
+});
