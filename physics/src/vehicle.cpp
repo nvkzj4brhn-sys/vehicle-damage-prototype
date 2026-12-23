@@ -84,6 +84,14 @@ double engineTorque(double rpm) {
 
 // The gear a car would be in when it cruises at its present speed.
 void World::matchGear(Car& c) {
+  if (const Tune& t = c.tune; t.real > 0) {
+    const double gears[] = {t.gear1, t.gear2, t.gear3, t.gear4, t.gear5, t.gear6, t.gear7, t.gear8}, road = std::fabs(c.forwardSpeed) / c.wheels[0].radius * t.final * 60 / (2 * M_PI);
+    c.drive.gear = 1;
+    while (c.drive.gear < std::clamp(int(t.gears), 1, 8) && road * gears[c.drive.gear - 1] > 0.5 * t.redline) c.drive.gear++;
+    c.drive.rpm = std::max(t.idle, road * gears[c.drive.gear - 1]);
+    c.drive.omega = c.drive.rpm * 2 * M_PI / 60;
+    return;
+  }
   auto rpm = [&](int gear) { return c.forwardSpeed / c.wheels[0].radius * kGears[gear - 1] * kFinalDrive * 9.5493; };
   c.drive.gear = 1;
   while (c.drive.gear < 5 && rpm(c.drive.gear) > 4000) c.drive.gear++;

@@ -4,12 +4,12 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { HALF_WIDTH, HIGHWAY, TRACK, type Land } from '../../web/src/land.ts';
 import { PRESETS } from '../../web/src/presets.ts';
-import { DT, NO_INPUT, parkLand, Sim, type CarFile, type Place } from '../../web/src/sim.ts';
+import { DT, NO_INPUT, parkLand, Sim, TRAFFIC, type CarFile, type Controls, type Place } from '../../web/src/sim.ts';
 import { PACK, settle, SLOTS, Traffic } from '../../web/src/traffic.ts';
 
 const read = (f: string): CarFile => JSON.parse(readFileSync(new URL(`../../cars/${f}.json`, import.meta.url), 'utf8'));
 const mine = read(process.env.CAR ?? 'sedan'), basic = read('sedan-basic'), park = PRESETS.find(p => p.park)!;
-const settled = await settle(basic, c => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: undefined }, 0));
+const settled = await settle(basic, c => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: undefined }, 0, DT, false, undefined, undefined, 0, TRAFFIC));
 await Sim.create(mine, park, 0);
 const land: Land = parkLand()!;
 type Car = Traffic['cars'][number];
@@ -50,15 +50,65 @@ test('100 cars drive for two minutes: on the road, without touching each other, 
   assert.ok(closest > 1.75); assert.ok(Math.min(...km) > 0.4); assert.ok(changes > 20 && used.size > 8);
 });
 
-test('a car standing in the road is not hit: others stop, then drive around it', async t => {
-  for (const kind of [HIGHWAY, 1]) {
-    const { t: traffic, c } = single(kind), sim = await start(near(c, 150));
-    let least = 1e9, slowest = 99, passed = false;
-    const me = sim.of(0);
-    run(sim, traffic, 40, () => { const d = Math.hypot(c.px - me.x, c.py - me.y), on = (c.px - me.x) * me.hx + (c.py - me.y) * me.hy; if (d < 40 && !passed) { least = Math.min(least, d); slowest = Math.min(slowest, c.v); } if (on > 15 && d < 200) passed = true; });
-    t.diagnostic(`${name(c).name}: slowest ${(slowest * 3.6).toFixed(0)} km/h, ${least.toFixed(1)} m between the middles, went around: ${passed}, became real ${c.real} times`);
-    assert.ok(passed && slowest < 1 && !c.wreck && c.slot < 0 && c.real > 0); assert.equal(sim.stats().impactTime, -1);
+/** The player drives along the lane of `c` at `v` m/s, `left` metres beside it. Returns where `c` is, seen from the player: ahead and to the left. */
+function drive(sim: Sim, c: Car, way: { x: number[]; y: number[] }, v: number, left = 0, extra: Partial<Controls> = {}) {
+  const w = sim.of(0), l = Math.hypot(w.hx, w.hy), hx = w.hx / l, hy = w.hy / l, go = w.vx * hx + w.vy * hy;
+  let k = 0, best = 1e9; way.x.forEach((x, q) => { const d = (x - w.x) ** 2 + (way.y[q] - w.y) ** 2; if (d < best) { best = d; k = q; } });
+  k = Math.min(way.x.length - 2, k + 3 + Math.round(go * 0.2));
+  const ex = way.x[k + 1] - way.x[k], ey = way.y[k + 1] - way.y[k], m = Math.hypot(ex, ey), tx = way.x[k] - ey / m * left - w.x, ty = way.y[k] + ex / m * left - w.y;
+  sim.controls({ ...NO_INPUT, gas: Math.max(0, Math.min(1, (v - go) * 0.4 + 0.15)), brake: v < go - 1 ? Math.min(1, (go - v) * 0.3) : 0, steer: Math.max(-1, Math.min(1, 4 * Math.atan2(hx * ty - hy * tx, hx * tx + hy * ty))), ...extra });
+  return { ahead: (c.px - w.x) * hx + (c.py - w.y) * hy, left: hx * (c.py - w.y) - hy * (c.px - w.x) };
+}
+const wayOf = (c: Car) => ({ x: [...c.x], y: [...c.y] });
+
+test('a slower or standing player is overtaken without stopping behind', async t => {
+  for (const [kind, kmh] of [[HIGHWAY, 0], [HIGHWAY, 50], [HIGHWAY, 80], [1, 0], [1, 30]]) {
+    const { t: traffic, c } = single(kind), way = wayOf(c), sim = await start(near(c, kmh ? 90 : 150), kmh);
+    let slowest = 99, least = 99, passed = 0, time = 0;
+    run(sim, traffic, 20, () => { time += 0.01; const q = drive(sim, c, way, kmh / 3.6, 0, kmh ? {} : { gas: 0, handbrake: 1 }); least = Math.min(least, Math.hypot(q.ahead, q.left)); if (!passed) { slowest = Math.min(slowest, c.v); if (q.ahead > 6) passed = time; } });
+    t.diagnostic(`${name(c).name}, player at ${kmh} km/h: passed after ${passed.toFixed(1)} s, never slower than ${(slowest * 3.6).toFixed(0)} km/h, ${least.toFixed(1)} m between the middles`);
+    assert.ok(passed > 0 && !c.hurt && slowest * 3.6 > Math.max(25, kmh)); assert.equal(sim.stats().impactTime, -1); assert.ok(Math.abs(c.aside) < 0.5, 'back in its lane');
   }
+});
+
+test('when the player cuts in, drivers take a different time to react, and brake no harder than people do', async t => {
+  const times: number[] = []; let hits = 0;
+  for (let k = 0; k < 8; k++) {
+    const { t: traffic, c } = single(HIGHWAY), v = c.v, way = wayOf(c); (traffic as any).seed = 7919 * (k + 1);
+    const sim = await start(near(c, 24, 0, 3.6), v * 3.6); let time = 0, there = 0, reacts = 0, most = 0;
+    run(sim, traffic, 6, () => { time += 0.01; const q = drive(sim, c, way, time < 1 ? v : v * 0.75, time < 0.8 ? 3.6 : 0); if (!there && Math.abs(q.left) < 2) there = time; if (there && !reacts && c.a < -1.2) reacts = time - there; if (!c.hurt) most = Math.max(most, -c.acc); });
+    times.push(reacts); if (c.hurt) hits++; assert.ok(most < 8.5, `${most.toFixed(1)} m/s2`);
+  }
+  t.diagnostic(`reacted after ${times.map(x => x.toFixed(1)).join(', ')} s, ${hits} of 8 hit the player`);
+  assert.ok(Math.max(...times) - Math.min(...times) > 0.5 && Math.min(...times) > 0.1 && hits < 5);
+});
+
+test('pushed at the tail, a car spins around, and its driver does nothing at first', async t => {
+  let spun = 0; const waits: number[] = [];
+  for (let k = 0; k < 6; k++) {
+    const { t: traffic, c } = single(HIGHWAY), kmh = [80, 90, 100][k % 3]; c.pace = kmh / 3.6 / 31; c.v = kmh / 3.6; for (let q = 0; q < 80; q++) traffic.step(0.01);
+    const way = wayOf(c), sim = await start(near(c, -4.3, 0, 2.3), c.v * 3.6); (traffic as any).seed = 104729 * (k + 1);
+    let time = 0, hit = 0, foot = '', wait = 0, turned = 0; const h0 = [c.hx, c.hy];
+    run(sim, traffic, 5, () => {
+      time += 0.01; const since = hit ? time - hit : -1; drive(sim, c, way, since > 0.6 ? 10 : c.v + 0.5, time < 0.2 ? 2.3 : -1.5, time > 0.2 && since < 0.6 ? { steer: -1, gas: 1 } : {});
+      if (c.hurt && !hit) { hit = time; foot = JSON.stringify(c.foot); } if (hit && !wait && JSON.stringify(c.foot) !== foot) wait = time - hit;
+      if (hit) turned = Math.max(turned, Math.acos(Math.max(-1, Math.min(1, c.hx * h0[0] + c.hy * h0[1]))) * 57.3);
+    });
+    waits.push(wait); if (turned > 90) spun++;
+  }
+  t.diagnostic(`${spun} of 6 spun around; the feet stayed where they were for ${waits.map(x => x.toFixed(1)).join(', ')} s`);
+  assert.ok(spun >= 4 && Math.min(...waits.filter(x => x > 0)) > 0.35);
+});
+
+test('after a light bump some drive on and others pull up slowly', async t => {
+  const speeds: number[] = [];
+  for (let k = 0; k < 6; k++) {
+    const { t: traffic, c } = single(HIGHWAY); c.pace = 0.6; c.v = 18; for (let q = 0; q < 80; q++) traffic.step(0.01);
+    const way = wayOf(c), sim = await start(near(c, -7), 72); (traffic as any).seed = 15485863 * (k + 1);
+    let hit = false, most = 0; run(sim, traffic, 8, () => { drive(sim, c, way, hit ? 8 : 21); hit ||= c.hurt; if (hit) most = Math.max(most, -c.acc); });
+    assert.ok(hit && !c.bad && most < 8, `${most.toFixed(1)} m/s2`); speeds.push(c.v * 3.6);
+  }
+  t.diagnostic(`8 s later: ${speeds.map(v => v.toFixed(0)).join(', ')} km/h`); assert.ok(speeds.some(v => v > 40) && speeds.some(v => v < 15));
 });
 
 test('nothing jumps when a car becomes real or glides again', async t => {

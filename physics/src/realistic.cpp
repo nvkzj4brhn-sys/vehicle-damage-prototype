@@ -105,7 +105,7 @@ void World::realForces(Car& car, double dt) {
   // A hand that holds the wheel off its middle holds the front wheels too.
   const double free = car.byHand ? std::max(0.0, 1 - std::fabs(wish) / 0.08) : 1 - std::fabs(wish);
   const double loose = free * heading * std::clamp((std::fabs(heading) - 0.02) / 0.06, 0.0, 1.0);
-  const double goal = std::clamp(wish * useful + loose, -t.steerMax, t.steerMax);
+  const double goal = std::clamp(car.byAngle ? c.steer : wish * useful + loose, -t.steerMax, t.steerMax);
   car.steer = car.aim = toward(car.steer, goal, std::max({useful, std::fabs(goal), 0.12}) / std::max(t.steerTime * (car.byHand ? kHandLag : 1), 0.02) * dt);
   const double wide = 0.5 * length(pos[car.wheels[0].left] - pos[car.wheels[1].right]), bend = std::tan(car.steer) / wheelbase;
   double angle[2];

@@ -5,7 +5,7 @@ import { PRESETS, type Preset } from './presets.ts';
 import { nearestRoad, type Land } from './land.ts';
 import { MOST, settle, SLOTS, Traffic } from './traffic.ts';
 import { Pace } from './pace.ts';
-import { DT, NO_INPUT, parkLand, Sim, type CarReport, type Place, type CarFile, type Controls, type Forces, type Stats } from './sim.ts';
+import { DT, NO_INPUT, parkLand, Sim, TRAFFIC, type CarReport, type Place, type CarFile, type Controls, type Forces, type Stats } from './sim.ts';
 import type { Setup } from './vehicles.ts';
 
 export type ToWorker =
@@ -64,7 +64,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   else if (data.type === 'smooth') { smooth = data.how; sim?.smooth(smooth); } // remembered for a car that is still being built
   else if (data.type === 'traffic') { crowd = Math.min(MOST, data.count); if (preset?.park) traffic?.setCount(crowd, sim); }
   else if (data.type === 'aids') sim?.aids(data);
-  else if (data.type === 'ground') sim?.ground(data.kind);
+  else if (data.type === 'ground') { sim?.ground(data.kind); traffic?.weather(data.kind); }
   else if (data.type === 'shift') sim?.shift(data.up);
   else if (data.type === 'controls') { controls = data.controls; sim?.controls(controls); }
   else {
@@ -80,14 +80,14 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
         const p = old.positions(), n = (fine ? fineJson : basicJson) as CarFile, at = (id: string) => n.nodes.findIndex(q => q.id === id) * 3, f = at(n.frame.front), b = at(n.frame.back);
         place = nearestRoad(parkLand()!, p[f], p[f + 1], Math.atan2(p[f + 1] - p[b + 1], p[f] - p[b]));
       }
-      if (chosen.park) settled ??= await settle(basicJson as CarFile, c => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: undefined }, 0));
+      if (chosen.park) settled ??= await settle(basicJson as CarFile, c => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: undefined }, 0, DT, false, undefined, undefined, 0, TRAFFIC));
       const next = await Sim.create((good ? fineJson : basicJson) as CarFile, chosen, data.speed, DT, false, place, basicJson as CarFile, chosen.park ? SLOTS : 0, chosen.drive ? data.setup : undefined);
       if (chosen.drive) next.ground(data.ground ?? 0);
       if (mine !== run) return;
       if (chosen.park) {
         const land = parkLand()!, at = place ?? land.start;
         traffic ??= new Traffic(land, basicJson as CarFile, settled!, Date.now() >>> 0);
-        traffic.restart(at.x, at.y); traffic.setCount(crowd, undefined, 60);
+        traffic.weather(data.ground ?? 0); traffic.restart(at.x, at.y); traffic.setCount(crowd, undefined, 60);
       }
       if (chosen.park && !landSent) { // the page draws it. Lists that only the picture needs are handed over instead of copied.
         landSent = true;

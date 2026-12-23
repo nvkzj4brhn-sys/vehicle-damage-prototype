@@ -46,6 +46,9 @@ export interface CarReport { speed: number; hitAt: number; hitSpeed: number; cha
 export interface Place { x: number; y: number; heading: number }
 
 /** All per-node, per-beam and per-part lists hold the player's car first, then the other car if the preset has one. */
+/** What traffic drives: the ordinary sedan, without stability control, so that it can be spun around. */
+export const TRAFFIC: Setup = { vehicle: 'sedan', aids: 'abs', manual: false };
+
 export class Sim {
   readonly carCount: number;
   readonly nodeCount: number; // per car
@@ -67,7 +70,7 @@ export class Sim {
 
   private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, extra?: CarFile, slots = 0, setup?: Setup) {
     this.p = p; this.setup = setup;
-    const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle)); this.extra = extra; this.slots = slots;
+    const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle)); if (extra && slots) extra = adapt(extra, vehicleOf(TRAFFIC.vehicle)); this.extra = extra; this.slots = slots;
     this.nodeCount = car.nodes.length;
     this.beamCount = car.beams.length + car.struts.length; // struts follow the beams
     this.partCount = car.parts.length;
@@ -121,6 +124,7 @@ export class Sim {
       this.stops = car.struts.flatMap((t, i) => (tops.includes(t.a) || i >= 4 ? [] : [car.beams.length + i]));
       this.aids(setup);
     }
+    for (let i = 0; i < slots; i++) { this.tune(this.carCount + i, TRAFFIC); p._sim_by_angle(this.carCount + i); }
     p._sim_start();
     for (let i = 0; i < slots; i++) p._sim_away(this.carCount + i);
     this.measureDent = dentMeter(car);
@@ -136,11 +140,14 @@ export class Sim {
     if (!this.setup) return;
     this.setup = { ...s, vehicle: this.setup.vehicle };
     for (const i of this.stops) this.p._sim_travel(i, stopOf(vehicleOf(this.setup.vehicle), s.lock));
+    this.tune(0, this.setup);
+  }
+  private tune(car: number, s: Setup) {
     names ??= text(this.p, this.p._sim_tune_names()).trim().split(' ');
-    for (const [k, v] of Object.entries(tuneOf(vehicleOf(this.setup.vehicle), s))) {
+    for (const [k, v] of Object.entries(tuneOf(vehicleOf(s.vehicle), s))) {
       const i = names.indexOf(k);
       if (i < 0) throw new Error(`Vehicle file: unknown setting "${k}"`);
-      this.p._sim_tune(0, i, v);
+      this.p._sim_tune(car, i, v);
     }
   }
   /** What the ground is made of: a place in GROUNDS. */
@@ -165,12 +172,13 @@ export class Sim {
     this.p._sim_place(k, v[0], v[1], v[2], yaw);
   }
   away(slot: number) { this.p._sim_away(this.carCount + slot); }
+  /** `steer`: the angle of the front wheels, rad. */
   drive(slot: number, c: Controls) { this.p._sim_controls(this.carCount + slot, c.gas, c.brake, c.steer, c.handbrake); }
   where(slot: number) { return this.of(this.carCount + slot); }
   /** Where one of the cars is, by its place in the list, how it moves, and what has happened to it. */
   of(car: number) {
     const o = this.p._sim_where(car) >> 3, w = this.p.HEAPF64;
-    return { x: (w[o] + w[o + 3]) / 2, y: (w[o + 1] + w[o + 4]) / 2, hx: w[o] - w[o + 3], hy: w[o + 1] - w[o + 4], vx: w[o + 6], vy: w[o + 7], up: w[o + 9], touched: w[o + 10] > 0, peakG: w[o + 11], broken: w[o + 12], asleep: w[o + 13] > 0, hitAt: w[o + 14], hitSpeed: w[o + 15], change: w[o + 16] };
+    return { x: (w[o] + w[o + 3]) / 2, y: (w[o + 1] + w[o + 4]) / 2, hx: w[o] - w[o + 3], hy: w[o + 1] - w[o + 4], vx: w[o + 6], vy: w[o + 7], up: w[o + 9], touched: w[o + 10] > 0, peakG: w[o + 11], broken: w[o + 12], asleep: w[o + 13] > 0, hitAt: w[o + 14], hitSpeed: w[o + 15], change: w[o + 16], g: w[o + 17] };
   }
   /** For the crash test center: what has happened to each car. Dents are measured for one car at a time, as that takes longer. */
   reports(pos: Float32Array, strain: Float32Array): CarReport[] {

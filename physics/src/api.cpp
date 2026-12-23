@@ -56,6 +56,8 @@ API void sim_controls(int car, double gas, double brake, double steer, double ha
 }
 API const char* sim_tune_names() { return kTuneNames; }
 // One number of the car's tune, by its place in that list.
+// Steering given as the angle of the front wheels, rad, instead of -1 to 1. Realistic driving only.
+API void sim_by_angle(int car) { w->cars[car].byAngle = true; }
 API void sim_tune(int car, int field, double v) { reinterpret_cast<double*>(&w->cars[car].tune)[field] = v; }
 // How far a strut can move before it meets its stop, m.
 API void sim_travel(int beam, double travel) { w->beams[beam].travel = travel; }
@@ -83,13 +85,13 @@ API void sim_tumble(int car, double wx, double wy) { w->setTumble(car, {wx, wy, 
 API float* sim_spot(int car) { static std::vector<float> at; at.resize((w->cars[car].endNode - w->cars[car].firstNode) * 3); return at.data(); }
 API void sim_place(int car, double vx, double vy, double vz, double yaw) { w->place(car, sim_spot(car), {vx, vy, vz}, yaw); }
 API void sim_away(int car) { w->putAway(car); }
-// front and back of the frame, velocity, how upright, touched, peak g, broken beams, asleep, time of the first hit, speed then, most change of velocity by hits
+// front and back of the frame, velocity, how upright, touched, peak g, broken beams, asleep, time of the first hit, speed then, most change of velocity by hits, g of the hit going on
 API double* sim_where(int car) {
   const Car& c = w->cars[car];
   Vec3 f = w->pos[c.frameFront], b = w->pos[c.frameBack], v = (w->vel[c.frameFront] + w->vel[c.frameBack]) * 0.5;
   Vec3 left = w->pos[c.wheels[0].left] - w->pos[c.wheels[0].right], up = cross(f - b, left);
-  static double out[17];
-  double s[] = {f.x, f.y, f.z, b.x, b.y, b.z, v.x, v.y, v.z, up.z / std::max(length(up), 1e-9), double(c.touched), c.peakG, double(c.broken), double(c.asleep), c.touchedAt, length(c.before), c.change};
+  static double out[18];
+  double s[] = {f.x, f.y, f.z, b.x, b.y, b.z, v.x, v.y, v.z, up.z / std::max(length(up), 1e-9), double(c.touched), c.peakG, double(c.broken), double(c.asleep), c.touchedAt, length(c.before), c.change, length(c.filtered) / (c.mass * 9.81)};
   std::copy(std::begin(s), std::end(s), out);
   return out;
 }
