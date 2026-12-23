@@ -206,7 +206,7 @@ function start() {
   $('forcesOn').onclick = () => showForces(!forces);
   let traffic = 60;
   try { const n = Number(localStorage.getItem('traffic') ?? NaN); if (n >= 0 && n <= MOST) traffic = n; } catch { /* private window */ }
-  const sliders = document.querySelectorAll<HTMLInputElement>('.traffic input');
+  const sliders = document.querySelectorAll<HTMLInputElement>('.traffic input[type=range]');
   const setTraffic = (n: number, tell = true) => {
     traffic = n;
     for (const s of sliders) { s.value = String(n); s.setAttribute('aria-valuetext', cars(n)); s.closest('.traffic')!.querySelector('output')!.textContent = cars(n); }
@@ -216,6 +216,11 @@ function start() {
   const cars = (n: number) => (n ? `${n} cars` : 'None');
   for (const s of sliders) { s.oninput = () => setTraffic(Number(s.value), false); s.onchange = () => setTraffic(Number(s.value)); }
   setTraffic(traffic);
+  let cops = true; try { cops = localStorage.getItem('police') !== 'off'; } catch { /* private window */ }
+  const switches = document.querySelectorAll<HTMLInputElement>('.cops');
+  const setCops = (on: boolean) => { cops = on; for (const s of switches) s.checked = on; send({ type: 'police', on }); try { localStorage.setItem('police', on ? 'on' : 'off'); } catch { /* private window */ } };
+  for (const s of switches) s.onchange = () => setCops(s.checked);
+  setCops(cops);
   const setDetail = (d: Detail) => { detail = d; try { localStorage.setItem('detail', d); } catch { /* private window */ } if (planner.editing) sync(); else crash(); };
   $('detail').append(...(['auto', 'fine', 'basic'] as Detail[]).map(d => button({ auto: 'Auto', fine: 'Fine', basic: 'Basic' }[d], () => setDetail(d), d)));
   $('test').onclick = () => {
@@ -397,7 +402,7 @@ function start() {
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
       if (paused || menu.open) sound.hush();
-      else sound.update(stats, !!preset.drive, Math.max(+held.gas, +(held.brake && stats.gear < 0)), rate, scene.glassDamage);
+      else { sound.update(stats, !!preset.drive, Math.max(+held.gas, +(held.brake && stats.gear < 0)), rate, scene.glassDamage); sound.siren(preset.park ? scene.siren(pos) : 0, rate); }
       if (steering === 'mouse' && preset.drive) turnHand(now);
       else if (steering === 'smooth' && preset.drive) $('rim').style.transform = `rotate(${(-120 * (was.wheel + (t.wheel - was.wheel) * u)).toFixed(1)}deg)`;
       if (chart && preset.park) place(pos);
@@ -416,7 +421,8 @@ function start() {
     const k = chart!.width / SIZE;
     g.drawImage(chart!, (cx - across / 2 + HALF) * k, (HALF - cy - across / 2) * k, across * k, across * k, 0, 0, size, size);
     g.fillStyle = '#1f5fa8'; g.strokeStyle = '#fff'; g.lineWidth = size / 160;
-    for (const [tx, ty] of scene.trafficSpots()) { const u = (tx - cx) * scale + size / 2, v = (cy - ty) * scale + size / 2; if (u < -4 || v < -4 || u > size + 4 || v > size + 4) continue; g.beginPath(); g.arc(u, v, size / 62, 0, 7); g.fill(); g.stroke(); }
+    for (const [tx, ty, cop] of scene.trafficSpots()) {
+      if (cop) g.fillStyle = cop > 1 ? (performance.now() % 700 < 350 ? '#d8261c' : '#0b63ce') : '#1b1b1b'; else g.fillStyle = '#1f5fa8'; const u = (tx - cx) * scale + size / 2, v = (cy - ty) * scale + size / 2; if (u < -4 || v < -4 || u > size + 4 || v > size + 4) continue; g.beginPath(); g.arc(u, v, size / (cop > 1 ? 34 : cop ? 48 : 62), 0, 7); g.fill(); g.stroke(); }
     g.save(); g.translate((x - cx) * scale + size / 2, (cy - y) * scale + size / 2); g.rotate(-Math.atan2(pos[f + 1] - pos[b + 1], pos[f] - pos[b]));
     const u = size / 22; g.beginPath(); g.moveTo(u * 1.1, 0); g.lineTo(-u * 0.8, u * 0.75); g.lineTo(-u * 0.4, 0); g.lineTo(-u * 0.8, -u * 0.75); g.closePath();
     g.fillStyle = '#d8261c'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = size / 110; g.stroke(); g.restore();
@@ -460,9 +466,23 @@ function start() {
     $('status').textContent = paused ? 'Paused'
       : s.behind ? 'Playing slower than real time: this device is at its limit'
       : `${s.rate === 1 ? 'Real time' : `Slow motion, 1/${Math.round(1 / s.rate)}`}. Physics uses ${(s.load * 100).toFixed(0)}% of real time`;
-    document.body.dataset.traffic = String((s.traffic?.length ?? 0) / PACK);
+    let civil = 0; if (s.traffic) for (let o = 15; o < s.traffic.length; o += PACK) if (!s.traffic[o]) civil++;
+    document.body.dataset.traffic = String(civil); showChase(s);
     document.body.dataset.time = t.time.toFixed(3);
     document.body.dataset.run = `${preset.id}-${s.run}`; // lets the browser test tell runs apart
+  }
+
+  /** The speed limit, and what the police are doing. */
+  function showChase(s: Snapshot) {
+    const p = s.police, box = $('police'), sign = $('limit'), kmh = Math.hypot(s.stats.vx, s.stats.vy) * 3.6, on = !!p && p.state !== 'calm';
+    sign.hidden = !p?.limit; if (p?.limit) { sign.textContent = String(p.limit); sign.setAttribute('aria-label', `Speed limit ${p.limit}`); sign.classList.toggle('over', kmh > p.limit + 5); }
+    document.body.classList.toggle('wanted', on); document.body.dataset.police = p?.state ?? 'off'; box.hidden = !on;
+    if (!p || !on) return;
+    box.classList.toggle('on', p.state !== 'away');
+    const title = { chase: 'Police chase', lost: 'Out of sight', busted: 'Busted', away: 'You got away', calm: '' }[p.state], n = `${p.units} police car${p.units === 1 ? '' : 's'} after you`;
+    const text = p.state === 'chase' ? p.note || n : p.state === 'lost' ? `Stay hidden for ${Math.ceil(p.left)} s` : p.state === 'busted' ? 'They let you go with a warning. Drive on.' : 'The police have lost you.';
+    const [b, span] = [box.querySelector('b')!, box.querySelector('span')!]; if (b.textContent !== title) b.textContent = title; if (span.textContent !== text) span.textContent = text;
+    box.querySelector('em')!.textContent = p.level ? '●'.repeat(p.level) + '○'.repeat(4 - p.level) : '';
   }
 
   choose(0);

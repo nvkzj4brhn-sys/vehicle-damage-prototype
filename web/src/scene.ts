@@ -21,7 +21,8 @@ import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
 import { Crowd, type Piece, type WheelPiece } from './crowd.ts';
-import { PAINTS, SLOTS } from './traffic.ts';
+import { PAINTS, SLOTS, WHITE } from './traffic.ts';
+import { LightBars, livery } from './patrol.ts';
 import type { SlotState } from './worker.ts';
 
 export type View = 'body' | 'both' | 'beams';
@@ -132,6 +133,16 @@ function chipped(s: { vertexShader: string; fragmentShader: string }) {
     #endif`);
 }
 
+/** The same with the markings of a police car: on all cars that wear this paint, or in a crowd on those with a tint below 0. */
+function policed(s: Parameters<typeof chipped>[0] & { uniforms: Record<string, THREE.IUniform> }) {
+  chipped(s); s.uniforms.livery = { value: livery() };
+  s.vertexShader = s.vertexShader.replace('varying float vCrush;', 'varying float vCrush; varying vec3 vRest; varying float vCop;\n#ifndef USE_INSTANCING\nattribute vec3 rest;\n#endif\n')
+    .replace('vTint = vec3(1.0);', 'vTint = vec3(1.0); vCop = 1.0;\n#ifndef USE_INSTANCING\nvRest = rest;\n#endif').replace('vTint = tint;', 'vCop = tint.r < 0.0 ? 1.0 : 0.0; vTint = tint.r < 0.0 ? vec3(0.81, 0.83, 0.84) : tint; vRest = position;');
+  s.fragmentShader = s.fragmentShader.replace('varying float vCrush;', 'varying float vCrush; varying vec3 vRest; varying float vCop; uniform sampler2D livery;')
+    .replace('vec4 look = texture2D', `if (vCop > 0.5 && abs(vRest.y) > 0.62) { vec2 at = vec2((vRest.x + 2.3) / 4.6, (vRest.z - 0.3) / 0.65); if (vRest.y > 0.0) at.x = 1.0 - at.x; vec4 mark = texture2D(livery, at); if (at.y > 0.0 && at.y < 1.0) diffuseColor.rgb = mix(diffuseColor.rgb, mark.rgb, mark.a); }
+    vec4 look = texture2D`);
+}
+
 /** The same surface without reflections and fine relief: several times cheaper to draw. */
 function simple(m: THREE.MeshStandardMaterial): THREE.Material {
   const shiny = m.metalness > 0.7 ? 1.5 : 1; // bare metal lives off its reflections: make up for some of that
@@ -139,7 +150,7 @@ function simple(m: THREE.MeshStandardMaterial): THREE.Material {
     color: m.color.clone().multiplyScalar(shiny), map: m.map, aoMap: m.aoMap, vertexColors: m.vertexColors, emissive: m.emissive, emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity,
     side: m.side, transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite,
   });
-  if (m.onBeforeCompile === chipped) s.onBeforeCompile = chipped;
+  if (m.onBeforeCompile === chipped || m.onBeforeCompile === policed) s.onBeforeCompile = m.onBeforeCompile;
   return s;
 }
 
@@ -164,7 +175,8 @@ export type Quality = 'auto' | 'full' | 'simple';
 function makeMaterials() {
   const all = baseMaterials(), out = { ...all };
   for (const k in all) if (!k.startsWith('paint') && k !== 'cracked') { out[k + 'T'] = all[k].clone(); } // traffic is drawn in another way, so it has its own
-  for (const k of ['paintT', ...Array.from({ length: SLOTS }, (_, i) => 'slot' + i)]) { const m = out[k] = all.paint.clone(); m.color.set('#ffffff'); m.onBeforeCompile = chipped; }
+  for (const k of ['paintT', ...Array.from({ length: SLOTS }, (_, i) => 'slot' + i)]) { const m = out[k] = all.paint.clone(); m.color.set('#ffffff'); m.onBeforeCompile = k === 'paintT' ? policed : chipped; }
+  const cop = out.police = all.paint.clone(); cop.color.set('#e9ebec'); cop.onBeforeCompile = policed;
   return out;
 }
 function baseMaterials() {
@@ -548,6 +560,7 @@ export class Scene {
     for (let i = 0; i < SLOTS; i++) {
       const groups = car.wheels.map(w => { const g = makeWheel(w.name.endsWith('R')); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; });
       const c = this.makeCar(car, index, this.materials['slot' + i], groups, this.trafficBeams);
+      c.skin.meshes.forEach((m, k) => { if (m.kind === 'paint') c.meshes[k].geometry.setAttribute('rest', new THREE.Float32BufferAttribute(m.rest.slice(), 3)); });
       this.real.push(c); this.showReal(c, false);
     }
     // The skin of one of them, standing still, is the shape of all gliding ones: nothing jumps when one becomes real.
@@ -564,11 +577,13 @@ export class Scene {
     const wheels: WheelPiece[] = sides[0].map((m, i) => ({ geometry: m.geometry, material: twins.get(m.material as THREE.Material) ?? twins.set(m.material as THREE.Material, swap((m.material as THREE.Material).clone())).get(m.material as THREE.Material)!, left: m.matrixWorld.clone(), right: sides[1][i].matrixWorld.clone() }));
     this.crowd = new Crowd(pieces, wheels, car.wheels.map(w => [0, 1, 2].map(k => (settled[at(w.right) + k] + settled[at(w.left) + k]) / 2)));
     this.world.add(this.crowd.group); this.crowd.group.visible = this.park;
+    this.bars = new LightBars(car, settled); this.world.add(this.bars.group); this.bars.group.visible = this.park;
     c.skin.reset();
     if (this.preset) for (const r of this.real) r.skin.setObstacles(this.preset, this.park ? this.land : undefined);
     this.styled = undefined; this.setView(this.view); this.warm = Math.max(this.warm, 1);
   }
   private trafficBeams: [number, number][] = [];
+  private bars?: LightBars; private roofs: (Float32Array | undefined)[] = [];
   private showReal(c: CarView, on: boolean) {
     c.body.visible = on && this.view !== 'beams'; c.beamLines.visible = on && this.view !== 'body';
     for (const w of c.wheels) w.group.visible = on;
@@ -580,21 +595,33 @@ export class Scene {
     this.crowd.set(a?.traffic, b.traffic ?? new Float32Array(0), u);
     this.real.forEach((c, i) => {
       const s = b.slots.find(s => s.slot === i);
+      this.roofs[i] = undefined;
       if (!s) { if (c.use) { c.use = undefined; this.showReal(c, false); } return; }
       if (c.use !== s.use) { // another car: whole again, in its own paint
         c.use = s.use; c.skin.reset();
         c.skin.meshes.forEach((m, k) => { if (m.kind === 'glass') c.meshes[k].material = this.materials.glass; });
-        const m = this.materials['slot' + i]; m.color.set(PAINTS[s.paint]); (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(PAINTS[s.paint]);
+        const cop = s.paint === WHITE, wear = this.materials[cop ? 'police' : 'slot' + i];
+        c.skin.meshes.forEach((m, k) => { if (m.kind === 'paint') c.meshes[k].material = this.plain ? this.twin(wear) : wear; });
+        const m = this.materials['slot' + i]; if (!cop) m.color.set(PAINTS[s.paint]); if (!cop) (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(PAINTS[s.paint]);
         this.showReal(c, true);
       }
+      this.roofs[i] = s.pos;
       if (s.asleep && c.still) return;
       c.still = s.asleep;
       const was = a?.slots.find(o => o.slot === i && o.use === s.use), pos = was && u < 1 ? was.pos.map((v, k) => v + (s.pos[k] - v) * u) : s.pos;
       this.draw(c, pos, s.strain, s.spin.map((v, k) => (was ? was.spin[k] + (v - was.spin[k]) * u : v)), this.trafficBeams);
+      this.roofs[i] = pos;
     });
+    this.bars!.set(this.crowd.police(), this.roofs, performance.now(), !this.plain);
   }
   /** Place and way of every traffic car, for the map. */
   *trafficSpots() { if (!this.crowd || !this.park) return; yield* this.crowd.spots(); }
+
+  /** How loud the nearest siren is for the player, 0 to 1. */
+  siren(pos: Float32Array) {
+    let near = 0; if (this.crowd && this.park) for (const { p, on } of this.crowd.police()) if (on) near = Math.max(near, 1 - Math.hypot(p[0] - pos[0], p[1] - pos[1]) / 260);
+    return near;
+  }
 
   setLand(land: Land) {
     this.land = land;
@@ -609,7 +636,7 @@ export class Scene {
     this.park = on;
     const { nature, lab, sun } = this, wide = on || this.center, half = wide ? 46 : 22;
     if (nature) nature.group.visible = on;
-    if (this.crowd) this.crowd.group.visible = on;
+    if (this.crowd) this.crowd.group.visible = this.bars!.group.visible = on;
     if (!on) for (const c of this.real) { c.use = undefined; this.showReal(c, false); }
     lab.floor.visible = !on;
     this.scene.environment = on && nature ? nature.environment : lab.environment;

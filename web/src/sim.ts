@@ -49,6 +49,10 @@ export interface Place { x: number; y: number; heading: number }
 /** What traffic drives: the ordinary sedan, without stability control, so that it can be spun around. */
 export const TRAFFIC: Setup = { vehicle: 'sedan', aids: 'abs', manual: false };
 
+/** Police cars: the same body with a much stronger engine, stability control and a little more grip. */
+export const PURSUIT: Setup = { vehicle: 'sedan', aids: 'all', manual: false };
+const POWER = 1.9;
+
 export class Sim {
   readonly carCount: number;
   readonly nodeCount: number; // per car
@@ -143,9 +147,9 @@ export class Sim {
     for (const i of this.stops) this.p._sim_travel(i, stopOf(vehicleOf(this.setup.vehicle), s.lock));
     this.tune(0, this.setup);
   }
-  private tune(car: number, s: Setup) {
+  private tune(car: number, s: Setup, more = (t: Record<string, number>) => t) {
     names ??= text(this.p, this.p._sim_tune_names()).trim().split(' ');
-    for (const [k, v] of Object.entries(tuneOf(vehicleOf(s.vehicle), s))) {
+    for (const [k, v] of Object.entries(more(tuneOf(vehicleOf(s.vehicle), s)))) {
       const i = names.indexOf(k);
       if (i < 0) throw new Error(`Vehicle file: unknown setting "${k}"`);
       this.p._sim_tune(car, i, v);
@@ -169,10 +173,11 @@ export class Sim {
   controls(c: Controls) { this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); }
   step(n: number, dt = DT) { this.p._sim_step(dt, n); }
   /** Puts traffic car `slot` into the world as good as new. `at`: xyz per node. */
-  put(slot: number, at: Float32Array, v: number[], yaw: number) {
+  put(slot: number, at: Float32Array, v: number[], yaw: number, police = false) {
     const k = this.carCount + slot;
     this.p.HEAPF32.set(at, this.p._sim_spot(k) >> 2);
     this.p._sim_place(k, v[0], v[1], v[2], yaw);
+    if (police) this.tune(k, PURSUIT, t => ({ ...Object.fromEntries(Object.entries(t).map(([n, q]) => [n, n.startsWith('torque') || n === 'clutch' ? q * POWER : q])), shiftTime: 0.12, gripF: t.gripF * 1.05, gripR: t.gripR * 1.08 }));
   }
   away(slot: number) { this.p._sim_away(this.carCount + slot); }
   /** `steer`: the angle of the front wheels, rad. */

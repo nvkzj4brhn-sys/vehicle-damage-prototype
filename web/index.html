@@ -86,6 +86,12 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
 #forces th{font-weight:500;color:var(--soft);text-align:right;padding:0 0 2px 10px}#forces tbody th{text-align:left;padding-left:0}#forces td{text-align:right;font-weight:700;padding-left:10px}#forces dl{grid-template-columns:repeat(7,auto);margin-top:6px;gap:2px 14px}#forces dd{font-size:18px}
 #forces p{margin:6px 0 0;display:flex;align-items:center;gap:5px;flex-wrap:wrap}#forces i{width:12px;height:12px;border-radius:50%;margin-left:8px}#forces i:first-child{margin-left:0}
 @media(max-width:640px){#forces{left:6px;right:6px;top:6px;font-size:12px;overflow:hidden}body.park #forces{top:116px}#forces p{display:none}#forces dl{grid-template-columns:repeat(4,auto)}}
+#limit{position:absolute;right:14px;top:226px;width:58px;height:58px;border-radius:50%;background:#fff;border:7px solid var(--red);font-size:21px;font-weight:700;line-height:44px;text-align:center;font-variant-numeric:tabular-nums}#limit.over{background:var(--hi)}#limit[hidden],#police[hidden]{display:none}
+#police{position:absolute;left:16px;top:14px;display:flex;align-items:stretch;gap:0;background:var(--ink);color:#fff;border-radius:4px;overflow:hidden;max-width:calc(100% - 246px)}#police p{margin:0;padding:8px 14px 9px 12px}#police b{display:block;font-size:22px;line-height:1.1}#police span{font-size:15px}
+#police i{width:12px;background:#d8261c}#police i+i{background:#0b63ce}#police.on i{animation:blink .7s steps(1) infinite}#police.on i+i{animation-delay:-.35s}@keyframes blink{50%{opacity:.15}}#police em{align-self:center;font-style:normal;letter-spacing:3px;padding-right:12px;color:var(--hi)}
+body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}body.wanted #forces{top:84px}
+@media(max-width:640px){#limit{top:128px;width:44px;height:44px;border-width:5px;line-height:34px;font-size:16px}#police{left:8px;top:8px;max-width:calc(100% - 134px)}#police b{font-size:18px}#police em{display:none}}
+@media(prefers-reduced-motion:reduce){#police.on i{animation:none}}
 </style>
 </head>
 <body>
@@ -95,7 +101,9 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
   <p id="hint">Drive with W A S D or the arrow keys. Space is the handbrake.</p>
   <canvas id="plan" aria-hidden="true"></canvas>
   <p id="planHint">Drag cars and obstacles to move them, and the round handle to turn them. Drag the ground to move the plan, scroll to zoom. The crosses are 10 m apart.</p>
-  <canvas id="map" role="img" aria-label="Map of the nature park, with your car as a red arrow and traffic as blue dots"></canvas>
+  <canvas id="map" role="img" aria-label="Map of the nature park, with your car as a red arrow, traffic as blue dots and police cars as larger ones"></canvas>
+  <div id="limit" role="img" aria-label="Speed limit" hidden></div>
+  <div id="police" role="status" hidden><i></i><i></i><p><b></b><span></span></p><em aria-hidden="true"></em></div>
   <svg id="wheel" viewBox="-60 -60 120 120" aria-hidden="true"><g id="rim"><g class="back"><circle r="48"/><path d="M-48 0H48M0 0V48"/></g><circle r="48"/><path d="M-48 0H48M0 0V48"/><path class="top" d="M-12.4 -46.4A48 48 0 0 1 12.4 -46.4"/></g></svg>
   <div id="pedals">
     <div><button type="button" data-k="left" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8"/></svg></button><button type="button" data-k="right" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8"/></svg></button></div>
@@ -139,7 +147,7 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
   <section class="planning"><h2>Setups</h2><select id="setups" aria-label="Load a setup"></select>
     <form id="saveSetup"><input id="setupName" type="text" maxlength="40" placeholder="Name" aria-label="Name for this setup" autocomplete="off"><button type="submit">Save</button></form>
     <button id="forget" type="button" hidden>Delete this saved setup</button><p id="savedNote" role="status"></p></section>
-  <section class="traffic park"><label>Traffic<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"></section>
+  <section class="traffic park"><label>Traffic<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></section>
   <section class="driving picks"><h2>Car and road</h2>
     <label>Handling<select data-pick="handling"></select></label><label class="real">Car<select data-pick="vehicle"></select></label>
     <label class="real">Driver aids<select data-pick="aids"></select></label><label class="real">Gears<select data-pick="gears"></select></label>
@@ -179,7 +187,7 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
   <div class="real"><h2>Car</h2><div class="set" id="vehicleMenu"></div></div>
   <button class="tuneOpen" type="button">Drive and steering: driven wheels, steering angle</button>
   <h2>Steering</h2><div class="set" id="steeringMenu"></div>
-  <div class="traffic"><label>Traffic in the nature park<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"></div>
+  <div class="traffic"><label>Traffic in the nature park<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></div>
   <h2>One car</h2><div class="set" id="walls"></div>
   <h2>Two cars</h2><div class="set" id="others"></div>
   <p class="keys">Drive with W A S D or the arrow keys. Space is the handbrake: off the gas it slows the car, with gas and steering it swings the tail out. H switches the handling, F shows the forces, V switches the steering, R repairs the car (in the park on the nearest road), Esc opens this menu.</p>

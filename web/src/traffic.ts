@@ -2,14 +2,16 @@
 // slower cars, and brakes for whatever gets in the way, after a moment of surprise that is different every time. Cars far from the player just glide along their lane, which costs next to nothing. One that
 // might touch something becomes a real car of beams in time, see `Sim.put`, driven by the same driver through its pedals.
 import { groundAt, HALF_WIDTH, HIGHWAY, TRACK, type Land } from './land.ts';
+import { newCop, PATROL_AREA, PATROLS, Police, type Cop } from './police.ts';
 import type { CarFile, Sim } from './sim.ts';
 
 /** How many traffic cars can be real at once. */
-export const SLOTS = 6;
+export const SLOTS = 8;
 export const MOST = 150;
-/** Numbers per car in `pack`: place, way ahead, way up, wheel turn, steering, slot or -1, how often the car was replaced, how often it became real, paint. */
-export const PACK = 15;
+/** Numbers per car in `pack`: place, way ahead, way up, wheel turn, steering, slot or -1, how often the car was replaced, how often it became real, paint, and 0 for ordinary cars, 1 for police on patrol, 2 with its lights on. */
+export const PACK = 16;
 export const PAINTS = ['#d9dbdc', '#1c1e21', '#7d8286', '#1f5fa8', '#e8e4d8', '#5b1a1c', '#2f5a3c', '#a9aeb2', '#c9861c', '#274156'];
+export const WHITE = PAINTS.length; // police cars, see `livery` in scene.ts
 
 const PACE = [31, 20, 12.5, 7], FAST_LANE = 36;           // m/s
 const LANE = [7.8, 1.75, 1.25, 0], FAST = 4.1;            // from the middle of the road, m
@@ -23,9 +25,11 @@ const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi 
 interface Junction { i: number; other: number; j: number; end: boolean; otherEnd: boolean } // point i of this road meets point j of the other
 /** A place where a driver waits until nobody comes. `ways`: directions of travel on `road` that matter; 0 = both. */
 interface Give { at: number; x: number; y: number; road: number; ways: number; waited: number; go: boolean }
-interface Thing { x: number; y: number; vx: number; vy: number; hx: number; hy: number; car?: Driver; player?: boolean; id: number }
+export interface Thing { x: number; y: number; vx: number; vy: number; hx: number; hy: number; car?: Driver; player?: boolean; id: number }
 
-class Driver {
+let born = 0;
+export class Driver {
+  readonly id = born++;
   // The way ahead: points of the lane, about 2 m apart.
   x: number[] = []; y: number[] = []; d: number[] = []; limit: number[] = []; on: number[] = []; way: number[] = [];
   gives: Give[] = []; tracks: { road: number; until: number }[] = [];
@@ -41,6 +45,7 @@ class Driver {
   hurt = false; bad = false; mood: 'on' | 'stop' = 'on'; daze = 0; since = 99; stood = 0; pause = 0; panic = false; // after a hit
   slide = 0;                                      // rad, between where the car points and where it goes
   gas = 0; acc = 0; was = 0; foot = { gas: 0, brake: 0 };
+  cop?: Cop; gone = false; fixed = false;          // police; to be taken away once nobody is near; parked across the road
 }
 
 type Key = Driver | number;
@@ -48,12 +53,13 @@ const keyOf = (t: Thing): Key => t.car ?? t.id;
 
 export class Traffic {
   readonly cars: Driver[] = [];
+  readonly police: Police;
   private junctions: Junction[][];
   private locks: { dir: number; n: number }[]; // tracks are too narrow to pass: one direction at a time
   private taken: (Driver | undefined)[] = Array(SLOTS).fill(undefined);
   private want = 0; private seed = 1; private tick = 0; private clock = 0;
   private me = { x: 1e9, y: 1e9 };
-  private care = 1; private grip = 0.85;       // on slippery roads everybody drives more slowly; g
+  care = 1; private grip = 0.85;       // on slippery roads everybody drives more slowly; g
   private land: Land; private settled: Float32Array; private frame: number;
 
   /** `settled`: xyz per node of the car standing on level ground, its middle at 0, 0. */
@@ -61,25 +67,46 @@ export class Traffic {
     this.land = land; this.settled = settled; this.seed = seed;
     this.frame = car.nodes.findIndex(n => n.id === car.frame.front) * 3;
     this.junctions = known.get(land) ?? findJunctions(land); known.set(land, this.junctions); this.locks = land.roads.map(() => ({ dir: 0, n: 0 }));
+    this.police = new Police(land, this, this.junctions);
   }
   /** Drivers adapt to the weather. `kind`: a place in GROUNDS. */
   weather(kind: number) { this.grip = GRIP[kind] ?? 0.85; this.care = Math.min(1, Math.sqrt(0.5 * this.grip * 9.81 / BEND)); }
   /** How long a driver needs before the foot moves: mostly about a second, now and then somebody is looking elsewhere. */
   private reaction() { const u = this.dice(), w = this.dice(); return u < 0.6 ? 0.6 + 0.5 * w : u < 0.9 ? 1.1 + 0.7 * w : 1.8 + 1.4 * w; }
-  private dice() { this.seed = (Math.imul(this.seed, 1103515245) + 12345) >>> 0; return (this.seed >>> 4) % 1e6 / 1e6; }
+  dice() { this.seed = (Math.imul(this.seed, 1103515245) + 12345) >>> 0; return (this.seed >>> 4) % 1e6 / 1e6; }
 
   /** How many cars there should be. New ones appear, and spare ones vanish, far from the player. */
   setCount(n: number, sim?: Sim, away = 250) {
     this.want = clamp(Math.round(n), 0, MOST);
-    while (this.cars.length > this.want) {
-      let k = 0; for (let i = 1; i < this.cars.length; i++) if (this.gap(this.cars[i]) > this.gap(this.cars[k])) k = i;
-      this.free(this.cars[k], sim); this.cars.splice(k, 1);
+    this.fit(false, this.want, sim, away);
+  }
+  /** How many police cars there should be, besides those called to a chase. */
+  setPolice(n: number, sim?: Sim) { this.patrols = n; if (!n) for (const c of this.cars) if (c.cop && c.cop.job !== 'patrol') c.cop.job = 'patrol'; this.fit(true, n, sim, 250); }
+  private patrols = 0;
+  private fit(police: boolean, want: number, sim: Sim | undefined, away: number) {
+    for (let mine = this.cars.filter(c => !!c.cop === police); mine.length > want;) {
+      const c = mine.reduce((a, b) => (this.gap(b) > this.gap(a) ? b : a)); mine = mine.filter(o => o !== c); this.remove(c, sim);
     }
-    while (this.cars.length < this.want) { const c = new Driver(); this.cars.push(c); this.send(c, away); }
+    for (let n = this.cars.filter(c => !!c.cop === police).length; n < want; n++) { const c = new Driver(); if (police) c.cop = newCop(); this.cars.push(c); this.send(c, away); }
+  }
+  private remove(c: Driver, sim?: Sim) { this.letGo(c); this.free(c, sim); this.cars.splice(this.cars.indexOf(c), 1); }
+  /** Another police car, wherever the caller puts it. */
+  hire() { const c = new Driver(); c.cop = newCop(); c.replaced = 1; c.paint = WHITE; c.brakes = 7; c.pace = 1.05; this.cars.push(c); return c; }
+  /** Leaves the lanes, or takes them up again from where the car is. */
+  leave(c: Driver) { this.letGo(c); }
+  rejoin(c: Driver) {
+    const roads = this.land.roads; let best = 1e9, road = 0, at = 0;
+    roads.forEach((r, k) => { if (r.kind === TRACK) return; const n = r.points.length / 3; for (let i = 12; i < n - 12; i++) { const d = (r.points[i * 3] - c.px) ** 2 + (r.points[i * 3 + 1] - c.py) ** 2; if (d < best) { best = d; road = k; at = i; } } });
+    let dir = 1; const [, , tx, ty] = this.lane(road, at, 1, false); if (tx * c.hx + ty * c.hy < 0) dir = -1;
+    if (c.slot < 0 && best > 400) { c.gone = true; return; }
+    Object.assign(c, { x: [], y: [], d: [], limit: [], on: [], way: [], gives: [], tracks: [], at: 0, a: 0, near: 0, aside: 0, goal: 0, blocked: undefined, stuck: 0, calm: 0, seen: undefined, passing: undefined, eager: 0, hurt: false, bad: false, mood: 'on', hit: -1, fixed: false });
+    c.cop!.job = 'patrol'; c.end = { road, i: at - dir * 4, dir, fast: false }; this.plan(c); c.at = Math.min(8, c.d[c.d.length - 2]); c.steer = clamp(c.steer, -0.5, 0.5);
+    if (c.slot < 0) this.pose(c);
   }
   /** A new drive: all cars are whole again, and those too close to the start go elsewhere. */
   restart(x: number, y: number) {
-    this.me = { x, y }; this.taken.fill(undefined);
+    this.me = { x, y }; this.taken.fill(undefined); for (const c of this.cars) c.slot = -1; this.police.reset(x, y);
+    if (this.patrols) this.fit(true, this.patrols, undefined, 250);
     for (const c of this.cars) { c.slot = -1; if (c.wreck || c.hurt || Math.hypot(c.px - x, c.py - y) < 110) this.send(c, 250); }
   }
   private gap(c: Driver) { return Math.hypot(c.px - this.me.x, c.py - this.me.y); }
@@ -92,11 +119,11 @@ export class Traffic {
     for (let tries = 0; ; tries++) {
       let pick = this.dice() * total, road = 0; while ((pick -= weight(road)) > 0 && road < roads.length - 1) road++;
       const p = roads[road].points, n = p.length / 3, i = 12 + Math.floor(this.dice() * (n - 24)), dir = this.dice() < 0.5 ? -1 : 1, x = p[i * 3], y = p[i * 3 + 1];
-      if (tries < 200 && (this.dead(road) || !this.open(road, dir) || Math.hypot(x - this.me.x, y - this.me.y) < away || this.cars.some(o => o !== c && Math.hypot(o.px - x, o.py - y) < 40))) continue;
+      if (tries < 200 && (this.dead(road) || !this.open(road, dir) || Math.hypot(x - this.me.x, y - this.me.y) < away || (c.cop && Math.hypot(x - this.me.x, y - this.me.y) > PATROL_AREA) || this.cars.some(o => o !== c && Math.hypot(o.px - x, o.py - y) < 40))) continue;
       Object.assign(c, { x: [], y: [], d: [], limit: [], on: [], way: [], gives: [], tracks: [], at: 0, a: 0, near: 0, aside: 0, goal: 0, until: 0, slot: -1, blocked: undefined, stuck: 0, calm: 0, hit: -1, wreck: false, seen: undefined, seenFor: 0, passing: undefined, eager: 0, hurt: false, bad: false, since: 99, gas: 0 });
       c.brakes = 4.5 + 2.5 * this.dice(); c.patience = 0.3 + 3 * this.dice() ** 2;
       c.end = { road, i, dir, fast: roads[road].kind === HIGHWAY && this.dice() < 0.4 };
-      c.replaced++; c.paint = Math.floor(this.dice() * PAINTS.length); c.pace = 0.86 + 0.26 * this.dice();
+      c.replaced++; c.paint = c.cop ? WHITE : Math.floor(this.dice() * PAINTS.length); c.gone = false; c.fixed = false; if (c.cop) c.cop.job = 'patrol'; c.pace = 0.86 + 0.26 * this.dice();
       if (roads[road].kind === TRACK) this.enter(c, road, dir);
       this.plan(c); c.at = 3; c.v = Math.min(c.limit[1] * c.pace, this.slowest(c)); this.pose(c);
       return;
@@ -179,7 +206,7 @@ export class Traffic {
     return v;
   }
   /** The nearest thing in the way when driving `aside` metres left of the lane, up to `far` metres on. */
-  private look(c: Driver, things: Thing[], aside: number, far: number, but?: Key) {
+  look(c: Driver, things: Thing[], aside: number, far: number, but?: Key) {
     let gap = far, what: Thing | undefined, speed = 0;
     for (const t of things) {
       if (t.car === c || (but !== undefined && keyOf(t) === but) || (t.car && t.car.blocked?.car === c && t.car.v < 0.3 && c.v < 0.3 && this.cars.indexOf(c) < this.cars.indexOf(t.car))) continue; // two that wait for each other: one goes
@@ -302,6 +329,10 @@ export class Traffic {
       c.eager += dt;
       if (c.eager > (standing ? 0.3 : c.patience)) this.pass(c, things, what, gap, standing ? 0 : c.theirs, slowest);
     } else c.eager = Math.max(0, c.eager - dt);
+    // A siren behind: over to the right, and slowly.
+    if (!c.cop && c.passing === undefined && this.land.roads[c.on[c.near]].kind !== TRACK) {
+      if (this.police.siren(c)) { c.goal = -1.2; c.rush = 9; } else if (c.goal === -1.2) c.goal = 0;
+    }
     // After a hit: some drive on, others pull up, look at the damage and drive on later.
     if (c.hurt && c.mood === 'stop') {
       a = Math.min(a, -2.5 - (c.brakes - 4.5) * 0.6);
@@ -320,15 +351,20 @@ export class Traffic {
       const w = sim.of(k), l = Math.hypot(w.hx, w.hy) || 1, t = { x: w.x, y: w.y, vx: w.vx, vy: w.vy, hx: w.hx / l, hy: w.hy / l, player: !k, id: k };
       things.push(t); if (!k) { me = t; this.me = t; }
     }
+    this.police.step(dt, me, sim);
+    for (const c of this.cars.filter(c => c.gone && this.gap(c) > 170)) this.remove(c, sim);
+    if (this.patrols && !this.police.chasing && this.tick % 100 === 0) this.fit2(sim);
     const cars = this.cars.slice(), loose = things.slice(); // loose: what others must be real for
     for (const c of cars) {
       if (c.slot >= 0 && sim) this.sense(c, sim, dt);
       const t = { x: c.px, y: c.py, vx: c.hx * c.v, vy: c.hy * c.v, hx: c.hx, hy: c.hy, car: c, id: -1 };
-      if (c.slot >= 0 && sim) { const w = sim.where(c.slot); t.vx = w.vx; t.vy = w.vy; if (c.wreck || c.hurt) loose.push(t); }
+      if (c.slot >= 0 && sim) { const w = sim.where(c.slot); t.vx = w.vx; t.vy = w.vy; if (c.wreck || c.hurt || c.cop?.job === 'chase') loose.push(t); }
       things.push(t);
     }
     cars.forEach((c, k) => {
       const away = this.gap(c);
+      if (c.cop && c.cop.job !== 'patrol') { this.police.drive(c, dt, things, sim); return; }
+      if (c.cop && !this.police.chasing && away > PATROL_AREA + 250) { this.free(c, sim); this.send(c, 300); return; }
       if ((c.wreck || c.stuck > 60) && away > 300) { this.free(c, sim); this.send(c, 300); return; }
       if (!c.wreck && (this.tick + k) % (away < 80 ? 3 : 12) === 0) this.think(c, things, dt * (away < 80 ? 3 : 12));
       if (c.slot >= 0 && sim) this.pedals(c, sim, dt, loose);
@@ -341,6 +377,8 @@ export class Traffic {
       this.keep(c);
     });
   }
+  /** After a chase there are more police cars than usual: the far ones leave. */
+  private fit2(sim?: Sim) { const all = this.cars.filter(c => c.cop); if (all.length > this.patrols) { const c = all.reduce((a, b) => (this.gap(b) > this.gap(a) ? b : a)); if (this.gap(c) > 250) this.remove(c, sim); } else if (all.length < this.patrols) this.fit(true, this.patrols, sim, 300); }
   /** Forgets what lies behind and plans on. */
   private keep(c: Driver) {
     if (c.tracks.length && c.tracks[0].until < c.at) this.locks[c.tracks.shift()!.road].n--;
@@ -348,13 +386,13 @@ export class Traffic {
     if (c.near > 60) { for (const l of [c.x, c.y, c.d, c.limit, c.on, c.way]) l.splice(0, 40); c.near -= 40; }
     if (c.d[c.d.length - 1] < c.at + REACH - 60) this.plan(c);
   }
-  private spot(c: Driver, d: number) {
+  spot(c: Driver, d: number) {
     let k = c.near; while (k < c.d.length - 2 && c.d[k + 1] <= d) k++; while (k > 0 && c.d[k] > d) k--;
     const l = c.d[k + 1] - c.d[k], u = (d - c.d[k]) / l, ex = (c.x[k + 1] - c.x[k]) / l, ey = (c.y[k + 1] - c.y[k]) / l;
     return { k, x: c.x[k] + (d - c.d[k]) * ex - c.aside * ey, y: c.y[k] + u * l * ey + c.aside * ex };
   }
   /** Puts a gliding car where its plan says: both axles on the lane. */
-  private pose(c: Driver) {
+  pose(c: Driver) {
     c.near = this.spot(c, c.at).k;
     const f = this.spot(c, c.at + 1.35), b = this.spot(c, c.at - 1.35), g = this.spot(c, c.at + 3.5), l = Math.hypot(f.x - b.x, f.y - b.y) || 1, hx = (f.x - b.x) / l, hy = (f.y - b.y) / l;
     c.px = (f.x + b.x) / 2; c.py = (f.y + b.y) / 2;
@@ -371,11 +409,12 @@ export class Traffic {
   }
 
   // --- Real cars -------------------------------------------------------------------------------------------------------
-  private makeReal(c: Driver, sim: Sim) {
+  /** `first`: police in a chase come before anybody else. */
+  makeReal(c: Driver, sim: Sim, first = false) {
     let slot = this.taken.indexOf(undefined);
     if (slot < 0) { // take the place of the one that matters least
-      let far = Math.max(70, this.gap(c) + 20);
-      this.taken.forEach((o, k) => { if (this.gap(o!) > far) { far = this.gap(o!); slot = k; } });
+      let far = first ? 25 : Math.max(70, this.gap(c) + 20);
+      this.taken.forEach((o, k) => { if (o!.cop?.job !== 'chase' && o!.cop?.job !== 'block' && this.gap(o!) > far) { far = this.gap(o!); slot = k; } });
       if (slot < 0) return;
       const o = this.taken[slot]!; this.free(o, sim);
       if (o.wreck || o.hurt) this.send(o, 250);
@@ -383,16 +422,22 @@ export class Traffic {
     const { X, Z, z } = this.stand(c), Y = [Z[1] * X[2] - Z[2] * X[1], Z[2] * X[0] - Z[0] * X[2], Z[0] * X[1] - Z[1] * X[0]], s = this.settled, at = new Float32Array(s.length);
     for (let i = 0; i < s.length; i += 3) for (let k = 0; k < 3; k++) at[i + k] = [c.px, c.py, z][k] + X[k] * s[i] + Y[k] * s[i + 1] + Z[k] * s[i + 2];
     const on = s[this.frame]; // `put` turns the car around the front of its frame
-    sim.put(slot, at, [X[0] * c.v - c.hy * c.turn * on, X[1] * c.v + c.hx * c.turn * on, X[2] * c.v], c.turn);
+    sim.put(slot, at, [X[0] * c.v - c.hy * c.turn * on, X[1] * c.v + c.hx * c.turn * on, X[2] * c.v], c.turn, !!c.cop);
     c.slot = slot; c.real++; c.calm = 0; c.hit = -1; c.gas = 0; c.acc = c.a; c.was = c.v; this.taken[slot] = c;
   }
-  private free(c: Driver, sim?: Sim) { if (c.slot < 0) return; sim?.away(c.slot); this.taken[c.slot] = undefined; c.slot = -1; }
+  free(c: Driver, sim?: Sim) { if (c.slot < 0) return; sim?.away(c.slot); this.taken[c.slot] = undefined; c.slot = -1; }
 
   /** Learns from the physics where a real car is and what has happened to it. */
   private sense(c: Driver, sim: Sim, dt: number) {
     const w = sim.where(c.slot), l = Math.hypot(w.hx, w.hy) || 1, on = this.settled[this.frame] - 0.6, left = this.settled[this.frame + 1]; // the frame's middle is not quite the car's
     c.hx = w.hx / l; c.hy = w.hy / l; c.px = w.x - on * c.hx + left * c.hy; c.py = w.y - on * c.hy - left * c.hx; c.v = w.vx * c.hx + w.vy * c.hy;
     c.acc += ((c.v - c.was) / dt - c.acc) * Math.min(1, dt * 6); c.was = c.v;
+    if (c.cop && c.cop.job !== 'patrol') { // on a mission: nothing startles them
+      c.since = w.g > 0.15 ? 0 : c.since + dt; if (c.since === 0) c.hurt = true;
+      if (w.up < 0.4) c.wreck = true;
+      c.slide = Math.hypot(w.vx, w.vy) > 4 ? Math.atan2(c.hx * w.vy - c.hy * w.vx, c.v) : 0;
+      return;
+    }
     if (w.g > 0.15) {
       if (c.since > 1.2) { // a new blow. A driver who is startled keeps the foot and the hands where they are
         c.hit = 0; c.hurt = true; c.daze = this.reaction() * 0.8; c.stood = 0; c.pause = 2 + 5 * this.dice(); c.panic = this.dice() < 0.35;
@@ -439,7 +484,7 @@ export class Traffic {
   /** Everything the picture needs, `PACK` numbers per car. */
   pack(): Float32Array {
     const out = new Float32Array(this.cars.length * PACK);
-    this.cars.forEach((c, k) => { const { X, Z, z } = this.stand(c); out.set([c.px, c.py, z, ...X, ...Z, c.spin % (Math.PI * 2), c.steer, c.slot, c.replaced, c.real, c.paint], k * PACK); });
+    this.cars.forEach((c, k) => { const { X, Z, z } = this.stand(c); out.set([c.px, c.py, z, ...X, ...Z, c.spin % (Math.PI * 2), c.steer, c.slot, c.replaced, c.real, c.paint, !c.cop ? 0 : c.gone || c.wreck || (!this.police.chasing && this.police.state !== 'busted') || (c.cop.job === 'patrol' && this.police.state !== 'busted') ? 1 : 2], k * PACK); });
     return out;
   }
 }

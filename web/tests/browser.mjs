@@ -133,8 +133,9 @@ async function realTest() {
   await page.keyboard.down('w'); await page.waitForFunction(() => Number(document.getElementById('v').textContent) > 20, null, { timeout: 40000 });
   await page.keyboard.press('e'); await page.waitForFunction(() => document.getElementById('gear').textContent === '2', null, { timeout: 20000 });
   await page.screenshot({ path: `${out}/forces.png` }); await page.keyboard.up('w');
-  await page.selectOption('[data-pick=ground]', '8'); await page.keyboard.down('s'); await page.waitForTimeout(1500);
-  assert.ok(await num(page, 'v') > 5, 'ice: the brakes hardly work'); await page.screenshot({ path: `${out}/ice.png` }); await page.keyboard.up('s');
+  await page.selectOption('[data-pick=ground]', '8'); const clock = () => page.evaluate(() => [Number(document.body.dataset.time), Number(document.getElementById('v').textContent)]);
+  await page.keyboard.down('s'); await page.waitForTimeout(200); const [t0, v0] = await clock(); await page.waitForTimeout(700); const [t1, v1] = await clock(); // by the car's own clock: a busy machine waits longer than asked
+  assert.ok(v0 - v1 < (t1 - t0) * 0.3 * 9.81 * 3.6 + 2, `ice: the brakes hardly work, ${v0} to ${v1} km/h in ${(t1 - t0).toFixed(1)} s`); await page.screenshot({ path: `${out}/ice.png` }); await page.keyboard.up('s');
   await page.selectOption('[data-pick=ground]', '0'); await page.locator('[data-pick=ground]').blur(); await page.keyboard.press('r');
   await page.keyboard.press('g'); await page.click('#driven [data-v=rwd]'); await page.locator('#lock').fill('50');
   assert.equal(await page.locator('#lockOut').textContent(), '50°'); assert.ok(!await page.locator('#sharing').isVisible());
@@ -159,8 +160,11 @@ async function parkTest() {
   assert.ok(await page.evaluate(() => { const c = document.getElementById('map'); return new Set(c.getContext('2d').getImageData(0, 0, c.width, c.height).data).size > 50; }), 'the map is drawn');
   await page.screenshot({ path: `${out}/park.png` });
   assert.equal(await page.evaluate(() => document.body.dataset.traffic), '60', 'traffic drives in the park');
+  assert.equal(await page.evaluate(() => document.body.dataset.police), 'calm', 'police are on patrol'); assert.match(await page.locator('#limit').textContent(), /^(130|80|60|40)$/);
+  await page.locator('section .cops').uncheck(); await page.waitForFunction(() => document.body.dataset.police === 'off'); // the rest of this test drives as it likes
+  assert.equal(await page.evaluate(() => localStorage.getItem('police')), 'off');
   for (const [n, says] of [[150, '150 cars'], [0, 'None'], [30, '30 cars']]) {
-    await page.locator('.traffic.park input').fill(String(n));
+    await page.locator('.traffic.park input[type=range]').fill(String(n));
     await page.waitForFunction(n => document.body.dataset.traffic === String(n), n, { timeout: 20000 });
     assert.equal(await page.locator('.traffic.park output').textContent(), says);
   }

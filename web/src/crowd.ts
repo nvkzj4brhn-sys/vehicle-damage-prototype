@@ -1,6 +1,6 @@
 // Draws the traffic that is only gliding along: all cars of a kind in one go. Near ones have the full body, far ones a coarse copy.
 import * as THREE from 'three';
-import { PACK, PAINTS, MOST } from './traffic.ts';
+import { PACK, PAINTS, MOST, WHITE } from './traffic.ts';
 
 const NEAR = 48, NEAR_MOST = 16, CELL = 0.12; // m, cars, m
 export interface Piece { kind: string; geometry: THREE.BufferGeometry; material: THREE.Material; order: number; shadow: boolean }
@@ -15,7 +15,7 @@ export class Crowd {
   private near: THREE.InstancedMesh[] = []; private wheels: THREE.InstancedMesh[] = []; private wheelPieces: WheelPiece[];
   private far: THREE.InstancedMesh;
   private places: number[][]; // of the wheels
-  private colors = PAINTS.map(c => new THREE.Color(c));
+  private colors = [...PAINTS, '#e9ebec'].map(c => new THREE.Color(c));
   private at = new Float32Array(0); private count = 0;
   /** Smaller on slow devices. */
   reach = NEAR;
@@ -28,13 +28,13 @@ export class Crowd {
       this.near.push(this.add(g, p.material, NEAR_MOST, p.order, p.shadow));
     }
     for (const w of wheels) this.wheels.push(this.add(w.geometry, w.material, NEAR_MOST * 4, 1, false));
-    const coarse = simplify(pieces.filter(p => FLAT[p.kind]), places); coarse.setAttribute('tint', tints(MOST));
+    const coarse = simplify(pieces.filter(p => FLAT[p.kind]), places); coarse.setAttribute('tint', tints(MOST + 20));
     const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     m.onBeforeCompile = s => {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 tint; attribute vec4 look; varying vec3 vLook;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLook = mix(look.rgb, look.rgb * tint, look.a);');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLook;').replace('#include <map_fragment>', 'diffuseColor.rgb *= vLook;');
     };
-    this.far = this.add(coarse, m, MOST, 1, false);
+    this.far = this.add(coarse, m, MOST + 20, 1, false);
   }
   private add(g: THREE.BufferGeometry, m: THREE.Material, most: number, order: number, shadow: boolean) {
     const mesh = new THREE.InstancedMesh(g, m, most);
@@ -55,8 +55,10 @@ export class Crowd {
       const turn = b[o + 9] - a[o + 9]; this.at[o + 9] = a[o + 9] + (turn < -Math.PI ? turn + Math.PI * 2 : turn) * u;
     }
   }
-  /** x, y of every car. */
-  *spots() { for (let k = 0; k < this.count; k++) yield [this.at[k * PACK], this.at[k * PACK + 1], this.at[k * PACK + 3], this.at[k * PACK + 4]]; }
+  /** x, y of every car, and 1 for police on patrol, 2 in a chase. */
+  *spots() { for (let k = 0; k < this.count; k++) yield [this.at[k * PACK], this.at[k * PACK + 1], this.at[k * PACK + 15]]; }
+  /** Police cars: place, way ahead, way up, slot or -1, and whether the lights are on. */
+  *police() { for (let o = 0; o < this.count * PACK; o += PACK) if (this.at[o + 15] > 0) yield { p: this.at.subarray(o, o + 9), slot: this.at[o + 11], on: this.at[o + 15] > 1 }; }
 
   /** Picks what can be seen from the camera (x, y, z in physics axes) looking along (dx, dy). */
   draw(x: number, y: number, dx: number, dy: number) {
@@ -72,7 +74,7 @@ export class Crowd {
       const c = this.colors[p[o + 14]] ?? this.colors[0];
       if (d < this.reach && near < NEAR_MOST) {
         for (const m of this.near) m.setMatrixAt(near, M);
-        tintNear.setXYZ(near, c.r, c.g, c.b);
+        tintNear.setXYZ(near, p[o + 14] === WHITE ? -1 : c.r, c.g, c.b); // below 0: police, see `livery` in scene.ts
         this.places.forEach((w, i) => {
           const s = i < 2 ? p[o + 10] : 0, a = p[o + 9]; // front wheels steer
           W.makeRotationZ(s).multiply(T.makeRotationY(a)).setPosition(w[0], w[1], w[2]).premultiply(M);

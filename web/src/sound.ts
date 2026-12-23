@@ -35,7 +35,14 @@ export class Sound {
   /** A new run: forget the old one. */
   reset() { this.last = undefined; this.glass = 0; this.hush(); }
 
-  hush() { const n = this.nodes; if (n) for (const g of [n.engine, n.road, n.skid, n.crunch, n.scrape]) g.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.04); }
+  hush() { const n = this.nodes; if (n) for (const g of [n.engine, n.road, n.skid, n.crunch, n.scrape, n.siren]) g.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.04); }
+
+  /** How close the nearest siren is: 0 out of hearing, 1 right here. */
+  siren(near: number, rate: number) {
+    const n = this.nodes; if (!n || !this.on) return;
+    const t = this.ctx!.currentTime, s = Math.max(0.4, rate ** 0.4), f = 760 + 330 * Math.sin(t * 2.2) + (near > 0.75 ? 90 * Math.sin(t * 19) : 0); // up and down, trembling when close
+    n.siren.gain.setTargetAtTime(near * near * 0.075, t, 0.08); n.wail.setTargetAtTime(f * s, t, 0.03); n.wail2.setTargetAtTime(f * 1.006 * s, t, 0.03);
+  }
 
   /** `rate` is the playback speed: slow motion also lowers the pitch. `glass` counts cracks and breaks so far. */
   update(s: Stats, driving: boolean, gas: number, rate: number, glass: number) {
@@ -93,6 +100,8 @@ function build(ctx: AudioContext) {
   const crunch = gain(0, out), grind = filter('bandpass', 400, 0.7, crunch); noise.connect(grind);
   const scrape = gain(0, out); noise.connect(filter('highpass', 2600, 0.7, scrape));
 
+  const siren = gain(0, out), horn = filter('bandpass', 1500, 0.8, siren), wail = osc('square', 760, gain(0.5, horn)), wail2 = osc('sawtooth', 765, gain(0.5, horn));
+
   /** A tone that starts at once and dies away. */
   const ping = (f: number, loud: number, length: number, after = 0, end = f) => {
     const t = ctx.currentTime + after, g = gain(0, out), o = ctx.createOscillator();
@@ -101,7 +110,7 @@ function build(ctx: AudioContext) {
     o.connect(g); o.start(t); o.stop(t + length); o.onended = () => g.disconnect();
   };
   return {
-    noise, engine, road, skid, crunch, scrape,
+    noise, engine, road, skid, crunch, scrape, siren, wail: wail.frequency, wail2: wail2.frequency,
     pitch: pitch.frequency, half: half.frequency, tone: low.frequency, squeal: squeal.frequency, grind: grind.frequency,
     thud: (loud: number, slow: number) => ping(95 * slow, 0.9 * loud, 0.35 / slow, 0, 32 * slow),
     clank: (loud: number, slow: number) => { const f = (260 + Math.random() * 380) * slow; [1, 1.51, 2.37, 3.13].forEach((k, i) => ping(f * k, 0.13 * loud / (i + 1), (0.3 - i * 0.05) / slow)); },

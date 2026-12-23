@@ -4,6 +4,7 @@ import basicJson from '../../cars/sedan-basic.json';
 import { PRESETS, type Preset } from './presets.ts';
 import { nearestRoad, type Land } from './land.ts';
 import { MOST, settle, SLOTS, Traffic } from './traffic.ts';
+import { PATROLS, type Chase } from './police.ts';
 import { Pace } from './pace.ts';
 import { DT, NO_INPUT, parkLand, Sim, TRAFFIC, type CarReport, type Place, type CarFile, type Controls, type Forces, type Stats } from './sim.ts';
 import type { Setup } from './vehicles.ts';
@@ -17,6 +18,7 @@ export type ToWorker =
   | { type: 'aids' } & Omit<Setup, 'vehicle'>
   | { type: 'ground'; kind: number }     // see GROUNDS
   | { type: 'shift'; up: number }        // 1 or -1
+  | { type: 'police'; on: boolean }
   | { type: 'traffic'; count: number }; // cars driving in the park
 /** A traffic car that is real at the moment. `use` changes when the slot gets another car. */
 export interface SlotState { slot: number; use: string; paint: number; pos: Float32Array; strain: Float32Array; spin: number[]; asleep: boolean }
@@ -25,7 +27,7 @@ export type Detail = 'auto' | 'fine' | 'basic';
 export interface Snapshot {
   type: 'snapshot'; run: number; at: number; // wall-clock ms the positions belong to
   pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[][]; asleep: boolean[]; spin: number[]; cars?: CarReport[]; pieces?: Float32Array; rate: number; load: number; behind: boolean; fine: boolean;
-  forces?: Forces; traffic?: Float32Array; slots: SlotState[]; // see `pack` in traffic.ts
+  forces?: Forces; traffic?: Float32Array; slots: SlotState[]; police?: Chase; // see `pack` in traffic.ts
 }
 export type FromWorker = Snapshot | { type: 'land'; land: Land; settled: Float32Array } | { type: 'error'; message: string };
 
@@ -35,7 +37,7 @@ const FINE_LOAD: Record<number, number> = { 1: 0.4, 2: 0.25 };  // most of real 
 const BEHIND = 12;                   // rounds in one run that came too late before the basic car is used next time
 const wall = () => performance.timeOrigin + performance.now();
 
-let sim: Sim | undefined, preset: Preset | undefined, run = 0, rate = 1, autoSlow = true, last = 0, pace = new Pace(DT, 0.06), sinceImpact = -1, controls = NO_INPUT, stamp = 0, fine = true, late = 0, cost: number | undefined, landSent = false, smooth: boolean | 'mouse' = false, traffic: Traffic | undefined, settled: Float32Array | undefined, crowd = 0;
+let sim: Sim | undefined, preset: Preset | undefined, run = 0, rate = 1, autoSlow = true, last = 0, pace = new Pace(DT, 0.06), sinceImpact = -1, controls = NO_INPUT, stamp = 0, fine = true, late = 0, cost: number | undefined, landSent = false, smooth: boolean | 'mouse' = false, traffic: Traffic | undefined, settled: Float32Array | undefined, crowd = 0, police = true;
 const tooSlow = new Set<number>(); // numbers of cars this device could not keep up with
 
 /** Share of real time one fine car takes on this device. */
@@ -53,8 +55,8 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   if (reports) { const last = Math.max(...reports.map(c => c.hitAt)); sinceImpact = last < 0 ? -1 : stats.time - last; } // each car's first hit counts
   const slots: SlotState[] = [], moving: ArrayBufferLike[] = [], cars = preset?.park ? traffic?.pack() : undefined;
   if (cars) moving.push(cars.buffer);
-  if (cars) for (let i = 0; i < SLOTS; i++) { const c = traffic!.slotOf(i); if (!c) continue; const s = sim!.slot(i); moving.push(s.pos.buffer, s.strain.buffer); slots.push({ slot: i, use: `${traffic!.cars.indexOf(c)}-${c.replaced}-${c.real}`, paint: c.paint, ...s }); }
-  const msg: Snapshot = { forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, fine };
+  if (cars) for (let i = 0; i < SLOTS; i++) { const c = traffic!.slotOf(i); if (!c) continue; const s = sim!.slot(i); moving.push(s.pos.buffer, s.strain.buffer); slots.push({ slot: i, use: `${c.id}-${c.replaced}-${c.real}`, paint: c.paint, ...s }); }
+  const msg: Snapshot = { police: cars && police ? traffic!.police.report : undefined, forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, fine };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 
@@ -63,6 +65,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   else if (data.type === 'autoSlow') autoSlow = data.on;
   else if (data.type === 'smooth') { smooth = data.how; sim?.smooth(smooth); } // remembered for a car that is still being built
   else if (data.type === 'traffic') { crowd = Math.min(MOST, data.count); if (preset?.park) traffic?.setCount(crowd, sim); }
+  else if (data.type === 'police') { police = data.on; if (preset?.park) traffic?.setPolice(police ? PATROLS : 0, sim); }
   else if (data.type === 'aids') sim?.aids(data);
   else if (data.type === 'ground') { sim?.ground(data.kind); traffic?.weather(data.kind); }
   else if (data.type === 'shift') sim?.shift(data.up);
@@ -87,7 +90,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       if (chosen.park) {
         const land = parkLand()!, at = place ?? land.start;
         traffic ??= new Traffic(land, basicJson as CarFile, settled!, Date.now() >>> 0);
-        traffic.weather(data.ground ?? 0); traffic.restart(at.x, at.y); traffic.setCount(crowd, undefined, 60);
+        traffic.weather(data.ground ?? 0); traffic.restart(at.x, at.y); traffic.setCount(crowd, undefined, 60); traffic.setPolice(police ? PATROLS : 0);
       }
       if (chosen.park && !landSent) { // the page draws it. Lists that only the picture needs are handed over instead of copied.
         landSent = true;
@@ -119,6 +122,7 @@ setInterval(() => {
     else sim.step(n);
     pace.took(n, performance.now() - t);
   }
+  if (traffic) traffic.police.tired = pace.behind || pace.stepMs / (DT * 1000) > 0.75;
   stamp = Math.max(stamp, now - pace.owed * DT * 1000 / current); // the moment these positions belong to, not the moment they were ready
   post(stamp, current, pace.stepMs / (DT * 1000), pace.behind);
 }, TICK);
