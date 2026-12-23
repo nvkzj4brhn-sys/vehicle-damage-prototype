@@ -4,6 +4,7 @@ import basicJson from '../../cars/sedan-basic.json';
 import { PRESETS, type Preset } from './presets.ts';
 import { nearestRoad, type Land } from './land.ts';
 import { MOST, settle, SLOTS, Traffic } from './traffic.ts';
+import { Pace } from './pace.ts';
 import { DT, NO_INPUT, parkLand, Sim, type CarReport, type Place, type CarFile, type Controls, type Stats } from './sim.ts';
 
 export type ToWorker =
@@ -24,13 +25,13 @@ export interface Snapshot {
 }
 export type FromWorker = Snapshot | { type: 'land'; land: Land; settled: Float32Array } | { type: 'error'; message: string };
 
-const TICK = 8, CHUNK = 8, MAX_BUSY = 24; // ms: pause between rounds, longest round (so that positions keep arriving evenly), most work put off before time is let go
+const TICK = 8; // ms: pause between rounds
 const SLOW = 0.1, SLOW_FOR = 0.18;   // speed and length (simulated s) of automatic slow motion
 const FINE_LOAD: Record<number, number> = { 1: 0.4, 2: 0.25 };  // most of real time one fine car may take while it only rolls, by the number of cars: crashes take several times more
 const BEHIND = 12;                   // rounds in one run that came too late before the basic car is used next time
 const wall = () => performance.timeOrigin + performance.now();
 
-let sim: Sim | undefined, preset: Preset | undefined, run = 0, rate = 1, autoSlow = true, last = 0, owed = 0, stepMs = 0.06, sinceImpact = -1, controls = NO_INPUT, before = 1, stamp = 0, fine = true, late = 0, cost: number | undefined, landSent = false, smooth = false, traffic: Traffic | undefined, settled: Float32Array | undefined, crowd = 0;
+let sim: Sim | undefined, preset: Preset | undefined, run = 0, rate = 1, autoSlow = true, last = 0, pace = new Pace(DT, 0.06), sinceImpact = -1, controls = NO_INPUT, stamp = 0, fine = true, late = 0, cost: number | undefined, landSent = false, smooth = false, traffic: Traffic | undefined, settled: Float32Array | undefined, crowd = 0;
 const tooSlow = new Set<number>(); // numbers of cars this device could not keep up with
 
 /** Share of real time one fine car takes on this device. */
@@ -86,8 +87,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
         self.postMessage({ type: 'land', land, settled }, { transfer: [land.trees.buffer, land.treeKind.buffer, land.treeHeight.buffer, land.woods.buffer, ...all] as Transferable[] });
       }
       preset = chosen;
-      if (good !== fine) stepMs = good ? 0.12 : 0.06;
-      fine = good; late = 0; sim = next; sim.smooth(smooth); sim.controls(controls); owed = 0; sinceImpact = -1; last = wall();
+      fine = good; late = 0; sim = next; sim.smooth(smooth); sim.controls(controls); pace = new Pace(DT, (good ? 0.12 : 0.06) * count); sinceImpact = -1; last = wall(); // what the last crash cost says nothing about this run
       post(stamp = last, rate, 0, false);
     } catch (e) {
       self.postMessage({ type: 'error', message: String((e as Error).message ?? e) });
@@ -102,21 +102,15 @@ setInterval(() => {
   if (rate === 0) return;
   const slowed = autoSlow && sinceImpact >= 0 && sinceImpact < SLOW_FOR;
   const current = slowed ? Math.min(rate, SLOW) : rate;
-  if (current !== before) owed = Math.min(owed, 1); // what is still owed belongs to the old speed
-  before = current;
-  owed += (elapsed / 1000) * current / DT;
   // Never skip steps: if this machine is too slow, the crash plays slower instead.
-  const most = Math.max(1, Math.floor(MAX_BUSY / stepMs)), behind = owed > most + 1;
-  if (behind) { owed = most; if (fine && ++late === BEHIND) tooSlow.add(sim.carCount); }
-  const n = Math.min(Math.floor(owed), Math.max(1, Math.floor(CHUNK / stepMs)));
+  const n = pace.steps(elapsed, current);
+  if (pace.dropped && fine && ++late === BEHIND) tooSlow.add(sim.carCount);
   if (n > 0) {
     const t = performance.now();
     if (traffic && preset?.park) for (let k = n; k > 0; k -= 20) { const some = Math.min(k, 20); sim.step(some); traffic.step(some * DT, sim); } // at most 10 ms between two looks of the drivers
     else sim.step(n);
-    const took = performance.now() - t;
-    if (n >= 4) stepMs += (took / n - stepMs) * 0.1;
-    owed -= n;
+    pace.took(n, performance.now() - t);
   }
-  stamp = Math.max(stamp, now - owed * DT * 1000 / current); // the moment these positions belong to, not the moment they were ready
-  post(stamp, current, stepMs / (DT * 1000), behind);
+  stamp = Math.max(stamp, now - pace.owed * DT * 1000 / current); // the moment these positions belong to, not the moment they were ready
+  post(stamp, current, pace.stepMs / (DT * 1000), pace.behind);
 }, TICK);
