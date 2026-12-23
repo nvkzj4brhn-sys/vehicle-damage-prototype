@@ -19,6 +19,8 @@ constexpr double kLockedGrip = 0.78;  // what a rear tire keeps once its wheel i
 constexpr double kLeverRate = 8, kHandbrakeTorque = 2500;  // the lever takes a moment to pull
 constexpr double kPadStiffness = 3e4, kPadDamping = 40;      // brake pads, N m/rad and N m s/rad
 constexpr double kRollingResistance = 0.012;
+constexpr double kSoftGrip = 0.62, kSoftDrag = 5;  // grip kept, and extra rolling resistance, on the softest ground
+constexpr double kDrowned = 0.35;       // m of water above the car's floor that stop the engine
 constexpr double kGears[] = {3.6, 2.1, 1.4, 1.05, 0.85};
 constexpr double kReverse = 3.5, kFinalDrive = 3.9, kEfficiency = 0.9, kUpshiftTime = 0.09, kDownshiftTime = 0.04;
 constexpr double kTorqueCurve[][2] = {{0, 180}, {1000, 225}, {2500, 330}, {4000, 365}, {6000, 345}, {6800, 300}, {7300, 0}};  // rpm, N m
@@ -159,10 +161,11 @@ void World::vehicleForces(Car& car, double dt) {
   }
   double rpm = std::max(wheelRpm, 900 + 1600 * throttle);  // the clutch slips below this
   drive.rpm += (rpm - drive.rpm) * std::min(1.0, dt * 25);
+  if (terrain && pos[car.frameFront].z < terrain->water - kDrowned) car.drowned = true;
   if (!car.engineBeams.empty() && ++car.healthTick % 40 == 1) {  // crushing around the engine costs power
     double strain = 0;
     for (int i : car.engineBeams) strain += beams[i].alive ? std::min(strainOf(i), 0.5) : 0.5;
-    drive.health = std::clamp(1 - (strain / car.engineBeams.size() - 0.03) / 0.17, 0.0, 1.0);
+    drive.health = car.drowned ? 0 : std::clamp(1 - (strain / car.engineBeams.size() - 0.03) / 0.17, 0.0, 1.0);
   }
   // Full gas in a bend would only push the car wide, so the engine is held back there, but not in a drift.
   double pull = 1 - kCornerCut * std::fabs(c.steer) * (1 - car.drift) * std::clamp((car.forwardSpeed - 5) / 5, 0.0, 1.0);
@@ -215,7 +218,12 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     if (obstacle) car.hit = car.hit + n * f;
     if (f > best) { best = load = f; normal = n; reach = std::max(dist, 0.1); }
   };
-  touch({0, 0, 1}, hub.z, false);
+  double firm = 1;  // 1 asphalt, about 0.6 gravel, 0.16 grass
+  if (terrain) {
+    Terrain::Spot s = terrain->at(hub.x, hub.y);
+    touch(s.up, (hub.z - s.height) * s.up.z, false);
+    firm = s.firm;
+  } else touch({0, 0, 1}, hub.z, false);
   for (const Solid& o : solids) {  // out through the face the wheel is least deep in, so rounding a corner is smooth
     double least = 1e9, dist = 0; Vec3 n{};
     for (const Face& f : o.faces) {
@@ -237,6 +245,8 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   double grip = ice || (coasting && impactTime < 0) ? 0 : w.steered ? tires.front : tires.rear;
   // Only a wheel that has stopped turning loses grip, and it gets it back as it rolls again.
   if (w.handbrake && !coasting) grip *= 1 - (1 - kLockedGrip) * std::clamp((std::fabs(w.slip) - 0.3) / 0.5, 0.0, 1.0);
+  grip *= kSoftGrip + (1 - kSoftGrip) * firm;
+  const double rolling = kRollingResistance * (1 + kSoftDrag * (1 - firm));
   Vec3 forward = unit(cross(axis, normal));
   if (load > 0 && grip > 0 && dot(forward, forward) > 0.5) {
     Vec3 side = cross(normal, forward);
@@ -265,8 +275,8 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     Vec3 ft = forward * fLong + side * fLat;
     push(w.right, ft * 0.5); push(w.left, ft * 0.5);
     e_.tires -= (fLong * sLong + fLat * sLat) * dt;
-    tireTorque = -fLong * reach - kRollingResistance * load * reach * std::clamp(w.spin, -1.0, 1.0);
-    e_.tires += kRollingResistance * load * reach * std::clamp(w.spin, -1.0, 1.0) * w.spin * dt;
+    tireTorque = -fLong * reach - rolling * load * reach * std::clamp(w.spin, -1.0, 1.0);
+    e_.tires += rolling * load * reach * std::clamp(w.spin, -1.0, 1.0) * w.spin * dt;
     // The force acts at the ground, so it also tilts the upright (its part about the axle spins the wheel instead).
     Vec3 m = cross(normal * (-reach * tires.tipping), ft);
     m = m - axis * dot(m, axis);
@@ -274,7 +284,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     couple(w.right, w.left, m);
     e_.work = before;
     double vRoll = dot(v, forward);
-    w.skid = sliding * std::min(1.0, load / 3000);
+    w.skid = sliding * std::min(1.0, load / 3000) * std::clamp((firm - 0.6) / 0.3, 0.12, 1.0);  // tires only squeal on asphalt
     w.slip = std::fabs(vRoll) > 1 || roll > 1 ? sLong / std::max({std::fabs(vRoll), roll, 2.0}) : 0;
   } else {
     w.slipLong = w.slipLat = w.slip = w.skid = 0;

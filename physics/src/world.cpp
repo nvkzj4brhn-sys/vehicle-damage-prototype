@@ -30,6 +30,9 @@ constexpr double kFacing = 0.2;         // cosine of the angle between a surface
 constexpr double kEdgeRadius = 0.05;      // rounding of a block's upright edges
 constexpr double kPoleDeepest = 0.6;
 constexpr double kStillEnergy = 0.05, kStillTime = 0.3;  // a car this quiet (J) for this long (s) may sleep
+constexpr int kTreePlaces = 32;            // trees that can be near the cars at once
+constexpr double kTreeSide = 2.5;         // a tree gets a place when this close to a part, m, trunk included
+constexpr double kWaterDrag = 2.5, kFloat = 0.45;  // 1/s, and the share of its weight a car loses under water
 constexpr double kFilterHz = 60;          // low-pass for the deceleration reading
 
 // A light node cannot take the full push: it would swing faster than the time step can follow.
@@ -84,6 +87,22 @@ Closest closest(Vec3 p, Vec3 a, Vec3 b, Vec3 c) {
 }
 const Box kNowhere{{1e9, 1e9, 1e9}, {-1e9, -1e9, -1e9}};
 }  // namespace
+
+Terrain::Spot Terrain::at(double x, double y) const {
+  double gx = std::clamp((x + half) / cell, 0.0, side - 1.001), gy = std::clamp((y + half) / cell, 0.0, side - 1.001);
+  int i = int(gx), j = int(gy), o = j * side + i;
+  double u = gx - i, v = gy - j, b = height[o + 1], c = height[o + side], h, sx, sy;
+  if (u + v < 1) { double a = height[o]; sx = b - a; sy = c - a; h = a + sx * u + sy * v; }
+  else { double d = height[o + side + 1]; sx = d - c; sy = d - b; h = d - sx * (1 - u) - sy * (1 - v); }
+  double f = (1 - v) * ((1 - u) * firm[o] + u * firm[o + 1]) + v * ((1 - u) * firm[o + side] + u * firm[o + side + 1]);
+  return {h, unit({-sx / cell, -sy / cell, 1}), f / 255};
+}
+double Terrain::highest(double x0, double y0, double x1, double y1) const {
+  auto to = [&](double v, int up) { return std::clamp(int(std::floor((v + half) / cell)) + up, 0, side - 1); };
+  double top = -1e9;
+  for (int j = to(y0, 0); j <= to(y1, 1); j++) for (int i = to(x0, 0); i <= to(x1, 1); i++) top = std::max(top, double(height[j * side + i]));
+  return top;
+}
 
 int World::addCar() {
   Car c;
@@ -176,6 +195,11 @@ void World::start() {
     reach_[slot_[i] * nodes.size() + j] = float(std::min(kPartReach, 0.95 * length(pos[i] - pos[j])));
   }
   for (size_t i = 0; i < triangles.size(); i++) parts[partOf_[triangles[i].a]].surface.push_back(int(i));
+  if (terrain) {  // empty places, filled by findTrees
+    treePosts_ = int(posts_.size()); treePoles_ = int(poles.size());
+    nearTrees_.assign(kTreePlaces, -1);
+    for (int i = 0; i < kTreePlaces; i++) addPole(1e9, 1e9, 0);
+  }
   pressed_.assign(nodes.size() * parts.size(), {});
   sides_.assign(posts_.size() * beams.size(), {});
   packBeams();
@@ -240,6 +264,40 @@ void World::updateParts() {
   }
 }
 
+// A forest has far too many trees to check. Those near a part get a place among the poles, and keep it until they are far away again.
+void World::findTrees() {
+  const Terrain& t = *terrain;
+  auto gap = [&](const Part& p, const float* tree) {
+    return std::max({p.bounds.lo.x - tree[0], tree[0] - p.bounds.hi.x, p.bounds.lo.y - tree[1], tree[1] - p.bounds.hi.y});
+  };
+  auto put = [&](int place, const float* tree) {
+    Pole o = tree ? Pole{tree[0], tree[1], tree[2]} : Pole{1e9, 1e9, 0};
+    poles[treePoles_ + place] = posts_[treePosts_ + place] = o;
+    auto from = sides_.begin() + (treePosts_ + place) * beams.size();
+    std::fill(from, from + beams.size(), Side{});
+  };
+  for (int k = 0; k < kTreePlaces; k++) if (nearTrees_[k] >= 0) {
+    const float* tree = &t.trees[nearTrees_[k] * 3];
+    bool wanted = false;
+    for (const Part& p : parts) if (gap(p, tree) < kTreeSide + 0.5) { wanted = true; break; }
+    if (!wanted) { nearTrees_[k] = -1; put(k, nullptr); }
+  }
+  for (const Part& p : parts) {
+    if (cars[p.car].asleep) continue;
+    auto to = [&](double v) { return std::clamp(int(std::floor((v + t.half) / t.treeCell)), 0, t.treeSide - 1); };
+    for (int j = to(p.bounds.lo.y - kTreeSide); j <= to(p.bounds.hi.y + kTreeSide); j++)
+      for (int i = to(p.bounds.lo.x - kTreeSide); i <= to(p.bounds.hi.x + kTreeSide); i++) {
+        int id = j * t.treeSide + i;
+        const float* tree = &t.trees[id * 3];
+        if (tree[2] <= 0 || gap(p, tree) > kTreeSide || std::find(nearTrees_.begin(), nearTrees_.end(), id) != nearTrees_.end()) continue;
+        auto place = std::find(nearTrees_.begin(), nearTrees_.end(), -1);
+        if (place == nearTrees_.end()) return;
+        *place = id;
+        put(int(place - nearTrees_.begin()), tree);
+      }
+  }
+}
+
 // How far two parts can close in before the next search: at their present speeds, with a reserve for being pushed faster.
 double World::reachBefore(const Part& a, const Part& b) const {
   return 0.04 + 1.3 * kPairSteps * stepDt_ * (length(a.speed - b.speed) + a.spread + b.spread);
@@ -258,7 +316,9 @@ void World::findPairs() {
     for (int i : p.nodes) { Vec3 v = vel[i] - p.speed; p.spread = std::max(p.spread, dot(v, v)); }
     p.spread = std::sqrt(p.spread);
     grow(c.bounds, p.bounds.lo); grow(c.bounds, p.bounds.hi);
+    if (terrain) p.groundTop = terrain->highest(p.bounds.lo.x - 0.5, p.bounds.lo.y - 0.5, p.bounds.hi.x + 0.5, p.bounds.hi.y + 0.5);
   }
+  if (terrain) findTrees();
   sleepOrWake();
   pairs_.clear();
   static thread_local std::vector<Near> before;
@@ -662,6 +722,23 @@ void World::contactAt(int i, Vec3 n, double depth, double k, double mu, double d
 void World::groundForces(Car& c, double dt) {
   for (int i = c.firstNode; i < c.endNode; i++) {
     force[i].z -= nodes[i].mass * kGravity;
+    if (terrain) {
+      const Terrain& t = *terrain;
+      if (pos[i].z < t.water) {  // the water carries part of the weight and slows everything down
+        double lift = kFloat * nodes[i].mass * kGravity, k = kWaterDrag * nodes[i].mass;
+        force[i] = force[i] - vel[i] * k; force[i].z += lift;
+        e_.drag += k * dot(vel[i], vel[i]) * dt; e_.work += lift * vel[i].z * dt;
+      }
+      if (pos[i].z - nodes[i].radius > parts[partOf_[i]].groundTop + 0.02) continue;
+      Terrain::Spot s = t.at(pos[i].x, pos[i].y);
+      double depth = nodes[i].radius - (pos[i].z - s.height) * s.up.z;
+      if (depth <= 0) continue;
+      contactAt(i, s.up, depth, groundStiffness(nodes[i].mass), ice ? 0 : kGroundFriction, dt);
+      double damping = groundDamping(nodes[i].mass), rate = dot(vel[i], s.up);
+      force[i] = force[i] - s.up * (damping * rate);
+      e_.damping += damping * rate * rate * dt;
+      continue;
+    }
     double depth = nodes[i].radius - pos[i].z;
     if (depth <= 0) continue;
     Vec3 was = force[i];

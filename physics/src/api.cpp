@@ -4,12 +4,22 @@
 #include "world.h"
 
 static std::unique_ptr<World> w;
+static Terrain land;  // kept between worlds: it is large and never changes
 static std::vector<float> outPos, outStrain;
 static std::vector<int> engineNodes, outParts;
 static double stats[64];
 
 #define API extern "C" EMSCRIPTEN_KEEPALIVE
 API void sim_create() { w = std::make_unique<World>(); engineNodes.clear(); }
+// Room for the hilly ground; the caller fills it in once, then every world can use it.
+API void land_size(int side, double cell, double half, int treeSide, double treeCell, double water) {
+  land.side = side; land.cell = cell; land.half = half; land.treeSide = treeSide; land.treeCell = treeCell; land.water = water;
+  land.height.resize(size_t(side) * side); land.firm.resize(size_t(side) * side); land.trees.resize(size_t(treeSide) * treeSide * 3);
+}
+API float* land_height() { return land.height.data(); }
+API unsigned char* land_firm() { return land.firm.data(); }
+API float* land_trees() { return land.trees.data(); }
+API void sim_land() { w->terrain = &land; }
 API int sim_car() { engineNodes.clear(); return w->addCar(); }
 API int sim_node(double x, double y, double z, double mass, double radius) { return w->addNode({x, y, z}, mass, radius); }
 API void sim_shell(int node, double shell, double cover) { w->nodes[node].shell = shell; w->nodes[node].cover = cover; }

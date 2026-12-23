@@ -2,6 +2,7 @@ import fineJson from '../../cars/sedan.json';
 import basicJson from '../../cars/sedan-basic.json';
 import bodyJson from '../../cars/sedan.body.json';
 import look from '../../cars/look.json';
+import { ASPHALT, HALF, HIGHWAY, SIDE, SIZE, WATER, type Land } from './land.ts';
 import { DamageMap } from './damage.ts';
 import { PRESETS } from './presets.ts';
 import { Scene, type View, type Quality } from './scene.ts';
@@ -26,6 +27,7 @@ function start() {
   const worker = new PhysicsWorker();
   const send = (m: ToWorker) => worker.postMessage(m);
   let preset = PRESETS[0], run = 0, rate = 1, paused = false, view: View = 'body', maxDent = 0, otherDent = 0;
+  let land: Land | undefined, chart: HTMLCanvasElement | undefined;
   let snaps: Snapshot[] = [];
   const ages: number[] = []; // how old the latest snapshots were on arrival. The physics has its own clock, which can drift from the page's.
   const sound = new Sound(), menu = $<HTMLDialogElement>('menu');
@@ -40,6 +42,7 @@ function start() {
   worker.onerror = () => fail('The physics could not start in this browser.');
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
     if (data.type === 'error') return fail(data.message);
+    if (data.type === 'land') { land = data.land; scene.setLand(land); chart = drawChart(land); return; }
     if (data.run !== run) return;
     if (data.fine !== fine) { fine = data.fine; car = (fine ? fineJson : basicJson) as CarFile; scene.setCar(car); learn(); }
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
@@ -50,11 +53,13 @@ function start() {
 
   const speed = $<HTMLInputElement>('speed');
   const auto = $<HTMLInputElement>('auto');
-  const crash = () => {
+  // For trying out places: `#at=x,y,degrees` in the address starts the park there.
+  const spot = /^#at=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec(location.hash), asked = spot ? { x: +spot[1], y: +spot[2], heading: +spot[3] * Math.PI / 180 } : undefined;
+  const crash = (here = true) => {
     scene.repair(); sound.reset();
     snaps = []; maxDent = otherDent = 0; paused = false; run++;
     send({ type: 'rate', rate });
-    send({ type: 'start', preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail });
+    send({ type: 'start', preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, here: here && !!preset.park, at: here ? undefined : asked });
     sync();
   };
   const choose = (i: number) => {
@@ -63,8 +68,10 @@ function start() {
     if (!preset.drive) speed.value = String(preset.speed);
     document.body.classList.toggle('drive', !!preset.drive);
     send({ type: 'autoSlow', on: auto.checked && !preset.drive });
+    document.body.classList.toggle('park', !!preset.park);
+    if (preset.park && !land) $('status').textContent = 'Building the nature park';
     scene.setPreset(preset);
-    crash();
+    crash(false);
   };
   const setRate = (r: number) => { rate = r; send({ type: 'rate', rate: paused ? 0 : rate }); sync(); };
   const pause = () => { paused = !paused; if (paused) sound.hush(); send({ type: 'rate', rate: paused ? 0 : rate }); sync(); };
@@ -99,17 +106,18 @@ function start() {
       $('result').textContent = `${why} One picture takes ${ms(t.now)} to draw (60 a second need less than 16), ${ms(t.quarter)} with a quarter of the pixels, ${ms(t.simple)} with simple graphics. Physics ${(load * 100).toFixed(0)}%. ${innerWidth} × ${innerHeight} at ${devicePixelRatio}.`;
     }, 100);
   };
-  $('crash').onclick = crash;
+  $('crash').onclick = () => crash();
   $('pause').onclick = pause;
   $('camera').onclick = () => scene.switchCamera();
   auto.onchange = () => send({ type: 'autoSlow', on: auto.checked && !preset.drive });
   speed.oninput = sync;
-  speed.onchange = crash;
+  speed.onchange = () => crash();
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase(), i = Number(k); // 0 is free drive
     if (/^\d$/.test(k) && PRESETS[i]) choose(i);
     else if (k === 'r') crash();
+    else if (k === 'n') choose(PRESETS.findIndex(p => p.park));
     else if (k === 'p') pause();
     else if (k === 't') setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length]);
     else if (k === 'b') setView(view === 'body' ? 'both' : view === 'both' ? 'beams' : 'body');
@@ -183,15 +191,29 @@ function start() {
       const { stats, rate } = snaps.at(-1)!;
       if (paused || menu.open) sound.hush();
       else sound.update(stats, !!preset.drive, Math.max(+held.gas, +(held.brake && stats.gear < 0)), rate, scene.glassDamage);
+      if (chart && preset.park) place(pos);
       if (now - shown > 90) { shown = now; readout(b); }
     }
     scene.render(now);
   }
 
+  /** The small map: north up, with the car as an arrow. */
+  function place(pos: Float32Array) {
+    const c = $<HTMLCanvasElement>('map'), size = Math.round(c.clientWidth * Math.min(devicePixelRatio, 2)); if (!size) return;
+    if (c.width !== size) c.width = c.height = size;
+    const g = c.getContext('2d')!, across = 1500, scale = size / across, f = car.nodes.findIndex(n => n.id === car.frame.front) * 3, b = car.nodes.findIndex(n => n.id === car.frame.back) * 3;
+    const edge = HALF - across / 2, x = pos[f], y = pos[f + 1], cx = Math.max(-edge, Math.min(edge, x)), cy = Math.max(-edge, Math.min(edge, y));
+    const k = chart!.width / SIZE;
+    g.drawImage(chart!, (cx - across / 2 + HALF) * k, (HALF - cy - across / 2) * k, across * k, across * k, 0, 0, size, size);
+    g.save(); g.translate((x - cx) * scale + size / 2, (cy - y) * scale + size / 2); g.rotate(-Math.atan2(pos[f + 1] - pos[b + 1], pos[f] - pos[b]));
+    const u = size / 22; g.beginPath(); g.moveTo(u * 1.1, 0); g.lineTo(-u * 0.8, u * 0.75); g.lineTo(-u * 0.4, 0); g.lineTo(-u * 0.8, -u * 0.75); g.closePath();
+    g.fillStyle = '#d8261c'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = size / 110; g.stroke(); g.restore();
+  }
+
   function readout(s: Snapshot) {
     const t = s.stats, e = t.startEnergy || 1;
     $('v').textContent = (Math.hypot(t.vx, t.vy) * 3.6).toFixed(0);
-    $('dent').textContent = (maxDent * 100).toFixed(0);
+    $('dent').textContent = dentCm(maxDent);
     $('g').textContent = t.peakG.toFixed(0);
     $('broken').textContent = String(t.brokenBeams);
     $('gear').textContent = t.gear < 0 ? 'R' : String(t.gear);
@@ -206,11 +228,12 @@ function start() {
     const beams = s.strain.length / s.parts.length;
     s.parts.forEach((p, c) => maps[c].update(s.strain.subarray(c * beams, (c + 1) * beams), p));
     $('other').hidden = s.parts.length < 2;
-    if (s.parts.length > 1) $('otherCar').textContent = `Dent ${(otherDent * 100).toFixed(0)} cm. ${partsLine(1)}`;
+    if (s.parts.length > 1) $('otherCar').textContent = `Dent ${dentCm(otherDent)} cm. ${partsLine(1)}`;
     const front = car.parts.flatMap((p, i) => (/^wheelF/.test(p.id) ? [s.parts[0][i]] : []));
     const over = s.pos[roof] - s.pos[floor] < 0.3;
-    $('stuck').hidden = !preset.drive || !(over || t.engine < 0.05 || front.every(v => v === 2));
-    $('stuck').textContent = `${over ? 'The car is on its side or roof.' : 'The car cannot drive any more.'} Repair it to go on.`;
+    const wet = !!preset.park && s.pos[floor] < WATER - 0.2;
+    $('stuck').hidden = !preset.drive || !(over || wet || t.engine < 0.05 || front.every(v => v === 2));
+    $('stuck').textContent = `${wet ? 'The car is in the lake.' : over ? 'The car is on its side or roof.' : 'The car cannot drive any more.'} ${preset.park ? 'Press R to go on from the nearest road.' : 'Repair it to go on.'}`;
     const energy = { moving: t.kinetic, bent: t.plastic + t.fracture, heat: t.damping + t.friction + Math.max(t.stored, 0) };
     for (const [id, v] of Object.entries(energy)) {
       const pct = Math.min(100, Math.max(0, v / e * 100));
@@ -228,6 +251,28 @@ function start() {
   requestAnimationFrame(frame);
   setTimeout(() => sound.prepare(), 300);
 }
+
+/** The whole park from above. */
+function drawChart(land: Land) {
+  const N = 1024, step = (SIDE - 1) / N, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d')!, img = g.createImageData(N, N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const o = Math.min(SIDE - 2, (N - 1 - y) * step + 1) * SIDE + x * step, h = land.height[o], light = Math.max(0.7, Math.min(1.25, 1 - (land.height[o + 1] - h - land.height[o + SIDE] + h) * 0.3)), wood = land.woods[o] / 255, q = (y * N + x) * 4;
+    const [r, v, b] = h < WATER ? [120, 170, 196] : [(214 - 74 * wood) * light, (219 - 42 * wood) * light, (180 - 64 * wood) * light];
+    img.data[q] = r; img.data[q + 1] = v; img.data[q + 2] = b; img.data[q + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  g.lineJoin = g.lineCap = 'round';
+  for (const casing of [true, false]) for (const r of [...land.roads].reverse()) {
+    g.beginPath(); for (let i = 0; i < r.points.length; i += 9) g.lineTo((r.points[i] + HALF) / SIZE * N, (HALF - r.points[i + 1]) / SIZE * N);
+    const wide = r.kind === HIGHWAY ? 7 : r.kind === ASPHALT ? 4.4 : 3;
+    g.lineWidth = wide + (casing ? 2 : 0); g.strokeStyle = casing ? '#4b4a45' : r.kind === HIGHWAY ? '#f7c600' : r.kind === ASPHALT ? '#ffffff' : '#c79a62'; g.stroke();
+  }
+  return c;
+}
+
+/** Whole centimetres. Settling on its springs and full gas also move a car's structure by up to 2 cm: that is no dent. */
+const dentCm = (m: number) => (m < 0.02 ? '0' : (m * 100).toFixed(0));
 
 function blendAngle(a: number, b: number, u: number) {
   const d = ((b - a + 3 * Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;

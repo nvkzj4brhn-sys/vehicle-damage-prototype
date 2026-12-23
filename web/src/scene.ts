@@ -11,6 +11,8 @@ import clothNormal from './textures/cloth-normal.webp';
 import grainNormal from './textures/grain-normal.webp';
 import tireColor from './textures/tire-color.webp';
 import tireNormal from './textures/tire-normal.webp';
+import { WATER, type Land } from './land.ts';
+import { HAZE, Nature } from './nature.ts';
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
@@ -220,6 +222,11 @@ export class Scene {
   private frame: [number, number] = [0, 0];
   private preset?: Preset;
   private driving = false;
+  private land?: Land;
+  private nature?: Nature;
+  private park = false;       // driving in the nature park
+  private climb = 0;          // how steeply the car goes up, smoothed, for the chase camera
+  private lab!: { floor: THREE.Mesh; environment: THREE.Texture; fog: THREE.Fog; sky: THREE.Color };
   private trails = false;     // a crash test that wanders off: the camera moves along
   private spread = 1;         // how much farther back it stands because the cars have moved apart
   private snap = false;       // jump to the chase position instead of gliding there
@@ -230,8 +237,10 @@ export class Scene {
   private carDir = new THREE.Vector3(1, 0, 0);
   private going = new THREE.Vector3();  // the way the car moves, m/s: in a slide not the way it points
   private angle = 0;                    // the way the chase camera looks, rad
+  private rise = 0;                     // how much the car points up, per metre ahead
   private back = 0;                     // extra distance of the chase camera
   private lastFrame = performance.now();
+  private lookedFrom = new THREE.Vector3(1e9, 0, 0);
 
   constructor(canvas: HTMLCanvasElement, car: CarFile, body: BodyMesh[], look: Look, quality: Quality) {
     this.bodyParts = body; this.look = look;
@@ -260,6 +269,7 @@ export class Scene {
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshLambertMaterial({ color: '#b9b5ac' })); // fills most of the screen: keep it simple
     floor.receiveShadow = true; floor.renderOrder = ORDER.ground;
     this.world.add(floor);
+    this.lab = { floor, environment: this.scene.environment, fog: this.scene.fog as THREE.Fog, sky: this.scene.background as THREE.Color };
     const marks = new THREE.MeshBasicMaterial({ color: '#f4f2ec', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }); // 1 m distance marks beside the lane
     const lines = new Map<THREE.Group, THREE.BufferGeometry[]>(); // drawn in one go per group
     const mark = (x: number, y: number, w: number, l: number, to: THREE.Group) => {
@@ -299,7 +309,7 @@ export class Scene {
     }
     this.cars = [];
     this.buildCars(car);
-    if (this.preset) for (const c of this.cars) c.skin.setObstacles(this.preset);
+    if (this.preset) for (const c of this.cars) c.skin.setObstacles(this.preset, this.park ? this.land : undefined);
     this.setView(this.view);
   }
   private buildCars(car: CarFile) {
@@ -351,7 +361,7 @@ export class Scene {
   }
   private setSimple(on: boolean) {
     if (on === this.plain) return;
-    this.plain = on; this.sun.castShadow = !on;
+    this.plain = on; this.sun.castShadow = !on; this.nature?.setRich(!on);
     const swap = (m: THREE.Material) => {
       if (!this.twins.has(m)) {
         if (!(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) return m;
@@ -412,13 +422,38 @@ export class Scene {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(o.radius, o.radius, 3, 40), new THREE.MeshStandardMaterial({ map, roughness: 0.7 }));
       add(m, o.x, o.y, 1.5); m.rotation.set(Math.PI / 2, 0, 0);
     }
-    for (const c of this.cars) c.skin.setObstacles(p);
+    this.setPark(!!p.park);
+    for (const c of this.cars) c.skin.setObstacles(p, this.park ? this.land : undefined);
     this.count = p.other ? 2 : 1;
     this.setView(this.view);
     this.eye = p.camera;
     this.driving = !!p.drive; this.trails = !p.drive && (!!p.other || !!p.tumble);
-    this.labMarks.visible = !p.drive; this.driveMarks.visible = !!p.drive;
+    this.labMarks.visible = !p.drive; this.driveMarks.visible = !!p.drive && !p.park;
     this.resetCamera();
+  }
+
+  /** The park has been built; from now on it can be shown. */
+  setLand(land: Land) {
+    this.land = land;
+    this.nature = new Nature(land, this.renderer);
+    this.world.add(this.nature.group);
+    this.setPark(this.park);
+    for (const c of this.cars) if (this.preset) c.skin.setObstacles(this.preset, this.park ? land : undefined);
+    this.nature.setRich(!this.plain);
+    this.warm = Math.max(this.warm, 1);
+  }
+  private setPark(on: boolean) {
+    this.park = on;
+    const { nature, lab, sun } = this, half = on ? 46 : 22;
+    if (nature) nature.group.visible = on;
+    lab.floor.visible = !on;
+    this.scene.environment = on && nature ? nature.environment : lab.environment;
+    this.scene.environmentIntensity = on ? 0.55 : 0.38;
+    this.scene.fog = on ? new THREE.Fog(HAZE, 120, 3400) : lab.fog;
+    this.scene.background = on ? new THREE.Color(HAZE) : lab.sky;
+    Object.assign(this.camera, { near: on ? 0.3 : 0.2, far: on ? 7000 : 800 }); this.camera.updateProjectionMatrix();
+    Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: on ? -90 : -20, far: on ? 110 : 50 }); sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.normalBias = on ? 0.05 : 0.03;
   }
 
   resetCamera() {
@@ -462,8 +497,14 @@ export class Scene {
     this.last = pos;
     const [f, b] = this.frame, before = this.carAt.clone();
     this.carAt.set((pos[f] + pos[b]) / 2, 0.6 + Math.max(0, (pos[f + 2] + pos[b + 2]) / 2 - 0.2), -(pos[f + 1] + pos[b + 1]) / 2);
-    this.carDir.set(pos[f] - pos[b], 0, -(pos[f + 1] - pos[b + 1])).normalize();
+    this.carDir.set(pos[f] - pos[b], 0, -(pos[f + 1] - pos[b + 1]));
+    this.rise = (pos[f + 2] - pos[b + 2]) / Math.max(this.carDir.length(), 0.3); this.carDir.normalize();
     this.sun.target.position.set(this.driving || this.trails ? this.carAt.x : -1, 0, this.driving || this.trails ? this.carAt.z : 0);
+    if (this.park) { // moves in whole shadow pixels, or the shadows of the trees would flicker
+      const step = 92 / 2048, t = this.sun.target.position, z = SUN.clone().normalize(), x = new THREE.Vector3(0, 1, 0).cross(z).normalize(), y = z.clone().cross(x);
+      t.y = this.carAt.y; const a = Math.round(t.dot(x) / step) * step, b = Math.round(t.dot(y) / step) * step, c = Math.round(t.dot(z));
+      t.copy(x).multiplyScalar(a).addScaledVector(y, b).addScaledVector(z, c);
+    } else this.sun.target.position.y = 0;
     this.sun.position.copy(this.sun.target.position).add(SUN);
     let apart = 0;
     if (this.trails && this.count > 1) { // keep both cars of a crash test in view
@@ -585,7 +626,8 @@ export class Scene {
     this.lastFrame = now;
     if (this.hood) {
       this.camera.position.copy(this.carAt).addScaledVector(this.carDir, 0.8); this.camera.position.y += 0.62;
-      this.controls.target.copy(this.camera.position).addScaledVector(this.carDir, 10); this.controls.target.y -= 0.7;
+      this.controls.target.copy(this.camera.position).addScaledVector(this.carDir, 10); this.controls.target.y += (this.park ? this.climb * 10 : 0) - 0.7;
+      this.climb += (Math.max(-0.5, Math.min(0.5, this.rise)) - this.climb) * ease;
       this.camera.lookAt(this.controls.target);
       return;
     }
@@ -601,6 +643,10 @@ export class Scene {
     const dir = new THREE.Vector3(Math.cos(this.angle), 0, Math.sin(this.angle)), far = (this.camera.aspect < 1 ? 8.6 : 6.6) + this.back;
     this.camera.position.copy(this.carAt).addScaledVector(dir, -far); this.camera.position.y += 2.1;
     this.controls.target.copy(this.carAt).addScaledVector(dir, 1.5);
+    if (this.park) { // on a slope the camera goes along with the hill
+      this.climb += (Math.max(-0.4, Math.min(0.4, this.rise * Math.max(0, dir.dot(this.carDir)))) - this.climb) * ease * 0.6;
+      this.camera.position.y -= this.climb * far * 0.75; this.controls.target.addScaledVector(dir, 6.5); this.controls.target.y += this.climb * 8 - 0.45; // look ahead, at the landscape and the next bend
+    }
   }
 
   /** Draw everything once, seen or not, while the menu covers the view. Otherwise the first crash waits for the graphics card. */
@@ -614,8 +660,8 @@ export class Scene {
   }
 
   render(now: number) {
-    if (this.warm === 2 || (this.warm === 1 && pictures.every(t => t.image))) { this.warm--; this.getReady(); } // again once the pictures have loaded
     const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, r = this.renderer.getPixelRatio();
+    if (this.warm === 2 || (this.warm === 1 && pictures.every(t => t.image))) { this.warm--; this.getReady(); } // again once the pictures have loaded
     if (w && h && (el.width !== Math.floor(w * r) || el.height !== Math.floor(h * r))) {
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
@@ -624,6 +670,13 @@ export class Scene {
     this.chaseCar();
     this.grid.position.set(Math.round(this.camera.position.x / 10) * 10, Math.round(-this.camera.position.z / 10) * 10, 0);
     if (!this.hood) this.controls.update(); // orbit limits would push the hood camera away
+    if (this.park && this.nature) {
+      const at = this.camera.position;
+      at.y = Math.max(at.y, this.nature.heightAt(at.x, -at.z) + 0.7, WATER + 0.5);
+      if (!this.hood) this.camera.lookAt(this.controls.target);
+      this.nature.update(at.x, -at.z, at.y, now / 1000, this.warm > 0 || this.lookedFrom.distanceTo(at) > 60); // after a jump: everything at once
+      this.lookedFrom.copy(at);
+    }
     this.renderer.render(this.scene, this.camera);
   }
 }

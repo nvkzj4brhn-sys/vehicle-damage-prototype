@@ -2,10 +2,11 @@
 import fineJson from '../../cars/sedan.json';
 import basicJson from '../../cars/sedan-basic.json';
 import { PRESETS } from './presets.ts';
-import { DT, NO_INPUT, Sim, type CarFile, type Controls, type Stats } from './sim.ts';
+import { nearestRoad, type Land } from './land.ts';
+import { DT, NO_INPUT, parkLand, Sim, type Place, type CarFile, type Controls, type Stats } from './sim.ts';
 
 export type ToWorker =
-  | { type: 'start'; preset: string; speed: number; run: number; detail: Detail }
+  | { type: 'start'; preset: string; speed: number; run: number; detail: Detail; at?: Place; here?: boolean } // here: repair the car on the nearest road instead of going back to the start
   | { type: 'rate'; rate: number }       // 1 = real time, 0 = paused
   | { type: 'autoSlow'; on: boolean }
   | { type: 'controls'; controls: Controls };
@@ -15,7 +16,7 @@ export interface Snapshot {
   type: 'snapshot'; run: number; at: number; // wall-clock ms the positions belong to
   pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[][]; asleep: boolean; rate: number; load: number; behind: boolean; fine: boolean;
 }
-export type FromWorker = Snapshot | { type: 'error'; message: string };
+export type FromWorker = Snapshot | { type: 'land'; land: Land } | { type: 'error'; message: string };
 
 const TICK = 8, CHUNK = 8, MAX_BUSY = 24; // ms: pause between rounds, longest round (so that positions keep arriving evenly), most work put off before time is let go
 const SLOW = 0.1, SLOW_FOR = 0.18;   // speed and length (simulated s) of automatic slow motion
@@ -23,7 +24,7 @@ const FINE_LOAD = { 1: 0.4, 2: 0.25 };  // most of real time one fine car may ta
 const BEHIND = 12;                   // rounds in one run that came too late before the basic car is used next time
 const wall = () => performance.timeOrigin + performance.now();
 
-let sim: Sim | undefined, run = 0, rate = 1, autoSlow = true, last = 0, owed = 0, stepMs = 0.06, sinceImpact = -1, controls = NO_INPUT, before = 1, stamp = 0, fine = true, late = 0, cost: number | undefined;
+let sim: Sim | undefined, run = 0, rate = 1, autoSlow = true, last = 0, owed = 0, stepMs = 0.06, sinceImpact = -1, controls = NO_INPUT, before = 1, stamp = 0, fine = true, late = 0, cost: number | undefined, landSent = false;
 const tooSlow = new Set<number>(); // numbers of cars this device could not keep up with
 
 /** Share of real time one fine car takes on this device. */
@@ -46,13 +47,24 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   else if (data.type === 'autoSlow') autoSlow = data.on;
   else if (data.type === 'controls') sim?.controls((controls = data.controls));
   else {
+    const old = data.here ? sim : undefined;
     sim = undefined;
     const mine = (run = data.run);
     try {
       const preset = PRESETS.find(p => p.id === data.preset)!, count = preset.other ? 2 : 1;
       if (data.detail === 'auto') cost ??= await measure();
       const good = data.detail === 'fine' || (data.detail === 'auto' && !tooSlow.has(count) && cost! < FINE_LOAD[count]);
-      const next = await Sim.create((good ? fineJson : basicJson) as CarFile, preset, data.speed);
+      let place = data.at;
+      if (old && preset.park && parkLand()) {
+        const p = old.positions(), n = (fine ? fineJson : basicJson) as CarFile, at = (id: string) => n.nodes.findIndex(q => q.id === id) * 3, f = at(n.frame.front), b = at(n.frame.back);
+        place = nearestRoad(parkLand()!, p[f], p[f + 1], Math.atan2(p[f + 1] - p[b + 1], p[f] - p[b]));
+      }
+      const next = await Sim.create((good ? fineJson : basicJson) as CarFile, preset, data.speed, DT, false, place);
+      if (preset.park && !landSent) { // the page draws it. Lists that only the picture needs are handed over instead of copied.
+        landSent = true;
+        const land = parkLand()!, all = [...land.tiles.values()].flatMap(t => [t.side.buffer, t.along.buffer]);
+        self.postMessage({ type: 'land', land }, { transfer: [land.trees.buffer, land.treeKind.buffer, land.treeHeight.buffer, land.woods.buffer, ...all] as Transferable[] });
+      }
       if (mine !== run) return;
       if (good !== fine) stepMs = good ? 0.12 : 0.06;
       fine = good; late = 0; sim = next; sim.controls(controls); owed = 0; sinceImpact = -1; last = wall();

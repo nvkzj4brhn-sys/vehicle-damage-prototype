@@ -2,6 +2,7 @@
 import createFast from './generated/physics.mjs';
 import createPlain from './generated/physics-plain.mjs';
 import { FAST } from './generated/skin.ts';
+import { buildLand, CELL, groundAt, HALF, SIDE, TREE_CELL, TREE_SIDE, WATER, type Land } from './land.ts';
 import type { Preset } from './presets.ts';
 
 /** Whether this browser knows vector instructions (all since 2023 do). The skin's small module is a ready example. */
@@ -36,6 +37,9 @@ export type Stats = Record<(typeof STATS)[number], number> & { dent: number; oth
 export interface Controls { gas: number; brake: number; steer: number; handbrake: number }
 export const NO_INPUT: Controls = { gas: 0, brake: 0, steer: 0, handbrake: 0 };
 
+/** Where to put the player's car in the park. */
+export interface Place { x: number; y: number; heading: number }
+
 /** All per-node, per-beam and per-part lists hold the player's car first, then the other car if the preset has one. */
 export class Sim {
   readonly carCount: number;
@@ -45,7 +49,7 @@ export class Sim {
   private p: any;
   private measureDent: (pos: Float32Array, strain: Float32Array) => number;
 
-  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean) {
+  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place) {
     this.p = p;
     this.nodeCount = car.nodes.length;
     this.beamCount = car.beams.length + car.struts.length; // struts follow the beams
@@ -54,7 +58,14 @@ export class Sim {
     p._sim_create();
     const v = speedKmh / 3.6;
     const own = turn(car, preset.heading, preset.tumble);
-    if (preset.other) {
+    if (land) {
+      p._sim_land();
+      const at = place ?? land.start;
+      load(p, car, stand(car, land, at), 0, 0); load(p, car, stand(car, land, land.parked), 0, 0);
+      p._sim_velocity(0, v * Math.cos(at.heading), v * Math.sin(at.heading));
+      p._sim_controls(1, 0, 0, 0, 1);
+      for (const b of land.buildings) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.base + b.height, b.yaw);
+    } else if (preset.other) {
       const o = preset.other, there = turn(car, o.heading);
       // In a crash test the other car's nearest point is at x = 0. In free drive its position is given directly.
       const x = preset.drive ? o.x : -Math.min(...there.map(n => n[0]));
@@ -79,9 +90,10 @@ export class Sim {
     this.measureDent = dentMeter(car);
   }
 
-  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false) {
+  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place) {
     physics ??= createPhysics();
-    return new Sim(await physics, car, preset, speedKmh, dt, ice);
+    const p = await physics;
+    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place);
   }
 
   /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
@@ -108,7 +120,30 @@ export class Sim {
   maxFrequency(): number { return this.p._sim_max_frequency(); }
   private copy(ptr: number, n: number) { return this.p.HEAPF32.slice(ptr >> 2, (ptr >> 2) + n) as Float32Array; }
 }
-let physics: Promise<any> | undefined;
+let physics: Promise<any> | undefined, made: Land | undefined;
+
+/** The park, built on first use and then handed to the physics. */
+function theLand(p: any): Land {
+  if (made) return made;
+  made = buildLand();
+  p._land_size(SIDE, CELL, HALF, TREE_SIDE, TREE_CELL, WATER);
+  p.HEAPF32.set(made.height, p._land_height() >> 2); p.HEAPU8.set(made.firm, p._land_firm()); p.HEAPF32.set(made.trees, p._land_trees() >> 2);
+  return made;
+}
+/** The park once a drive there has started. */
+export const parkLand = () => made;
+
+/** Node positions of the car standing somewhere in the park, tilted like the ground there. */
+function stand(car: CarFile, land: Land, at: Place): number[][] {
+  const c = Math.cos(at.heading), s = Math.sin(at.heading), h = (x: number, y: number) => groundAt(land.height, at.x + c * x - s * y, at.y + s * x + c * y)[0];
+  const corners = [[1.4, 0.8], [1.4, -0.8], [-1.4, 0.8], [-1.4, -0.8]].map(([x, y]) => h(x, y)), base = corners.reduce((a, b) => a + b) / 4;
+  const px = (corners[0] + corners[1] - corners[2] - corners[3]) / 5.6, py = (corners[0] + corners[2] - corners[1] - corners[3]) / 3.2;
+  const X = [1, 0, px].map(v => v / Math.hypot(1, px)), l = Math.hypot(px, py, 1), Z = [-px / l, -py / l, 1 / l], Y = [Z[1] * X[2] - Z[2] * X[1], Z[2] * X[0] - Z[0] * X[2], Z[0] * X[1] - Z[1] * X[0]];
+  return car.nodes.map(({ pos: [x, y, z] }) => {
+    const [a, b, up] = [0, 1, 2].map(k => X[k] * x + Y[k] * y + Z[k] * (z + 0.02));
+    return [at.x + c * a - s * b, at.y + s * a + c * b, base + up];
+  });
+}
 
 /** Node positions of the car turned to face `heading`, and rolled over if `tumble` says so. */
 function turn(car: CarFile, heading: number, tumble?: Preset['tumble']): number[][] {

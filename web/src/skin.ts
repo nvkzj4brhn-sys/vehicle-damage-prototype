@@ -2,6 +2,7 @@
 //
 // Every structure node carries a rotation, estimated from how its neighbours have moved. Each skin point follows its
 // nearest nodes of the same part, blended smoothly, so nearby points always move alike: no cracks and no spikes.
+import { groundAt, HALF, TREE_CELL, TREE_SIDE, type Land } from './land.ts';
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { FAST, PLAIN } from './generated/skin.ts';
@@ -61,6 +62,9 @@ export class Skin {
   private smooth2: Float32Array;
   private nodeBeams: number[][];
   private partBeams: Map<number[], number[]>;
+  private land?: Land;
+  private fixed = 0;           // how many of the solids are not trees
+  private treesAt = [1e9, 0];
   private solids: { x: number; y: number; reach: number; close: (x: number, y: number) => boolean; push: (p: Float32Array, i: number, nodeX: number, nodeY: number) => void }[] = [];
 
   constructor(car: CarFile, body: BodyMesh[]) {
@@ -143,8 +147,9 @@ export class Skin {
   }
 
   /** Obstacles the skin must not poke into: the physics stops the nodes, but the skin sits a little outside them. */
-  setObstacles(p: Preset) {
-    this.solids = [];
+  setObstacles(p: Preset, land?: Land) {
+    this.solids = []; this.land = land; this.treesAt = [1e9, 0];
+    if (land) p = { ...p, boxes: land.buildings.map(b => ({ ...b, height: b.base + b.height })) };
     for (const b of p.boxes) {
       const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
       this.solids.push({ x: b.x, y: b.y, reach: Math.hypot(b.halfX, b.halfY), close: (px, py) => Math.abs(c * (px - b.x) + s * (py - b.y)) < b.halfX + NEAR && Math.abs(c * (py - b.y) - s * (px - b.x)) < b.halfY + NEAR, push: (q, i) => {
@@ -156,14 +161,7 @@ export class Skin {
         else { const m = y > 0 ? py : -py; q[i] -= s * m; q[i + 1] += c * m; }
       } });
     }
-    for (const o of p.poles) this.solids.push({ x: o.x, y: o.y, reach: o.radius, close: (px, py) => Math.hypot(px - o.x, py - o.y) < o.radius + NEAR, push: (q, i, nodeX, nodeY) => {
-      const dx = q[i] - o.x, dy = q[i + 1] - o.y;
-      if (dx * dx + dy * dy >= o.radius * o.radius) return;
-      // Out on the side of the structure behind it, or a deep dent would show metal behind the pole.
-      const nx = nodeX - o.x, ny = nodeY - o.y, l = Math.hypot(nx, ny) || 1, along = (dx * nx + dy * ny) / l, side = (dy * nx - dx * ny) / l;
-      const move = Math.sqrt(o.radius * o.radius - side * side) - along;
-      q[i] += nx / l * move; q[i + 1] += ny / l * move;
-    } });
+    for (const o of p.poles) this.addPole(o);
     for (const r of p.ramps ?? []) {
       const c = Math.cos(r.yaw), s = Math.sin(r.yaw);
       this.solids.push({ x: r.x, y: r.y, reach: Math.hypot(r.length, r.halfWidth), close: (px, py) => { const x = c * (px - r.x) + s * (py - r.y); return x > -NEAR && x < r.length + NEAR && Math.abs(c * (py - r.y) - s * (px - r.x)) < r.halfWidth + NEAR; }, push: (q, i) => {
@@ -171,10 +169,29 @@ export class Skin {
         if (x > 0 && x < r.length && Math.abs(y) < r.halfWidth) q[i + 2] = Math.max(q[i + 2], x / r.length * r.height);
       } });
     }
+    this.fixed = this.solids.length;
+  }
+  private addPole(o: { x: number; y: number; radius: number }) {
+    this.solids.push({ x: o.x, y: o.y, reach: o.radius, close: (px, py) => Math.hypot(px - o.x, py - o.y) < o.radius + NEAR, push: (q, i, nodeX, nodeY) => {
+      const dx = q[i] - o.x, dy = q[i + 1] - o.y;
+      if (dx * dx + dy * dy >= o.radius * o.radius) return;
+      // Out on the side of the structure behind it, or a deep dent would show metal behind the pole.
+      const nx = nodeX - o.x, ny = nodeY - o.y, l = Math.hypot(nx, ny) || 1, along = (dx * nx + dy * ny) / l, side = (dy * nx - dx * ny) / l;
+      const move = Math.sqrt(o.radius * o.radius - side * side) - along;
+      q[i] += nx / l * move; q[i + 1] += ny / l * move;
+    } });
+  }
+  /** In the park: the trees around the car are what it could touch. */
+  private findTrees(x: number, y: number) {
+    if (!this.land || Math.hypot(x - this.treesAt[0], y - this.treesAt[1]) < 3) return;
+    this.treesAt = [x, y]; this.solids.length = this.fixed;
+    const { trees } = this.land, cell = (v: number) => Math.min(TREE_SIDE - 1, Math.max(0, Math.floor((v + HALF) / TREE_CELL)));
+    for (let j = cell(y - 11); j <= cell(y + 11); j++) for (let i = cell(x - 11); i <= cell(x + 11); i++) { const q = (j * TREE_SIDE + i) * 3; if (trees[q + 2] > 0) this.addPole({ x: trees[q], y: trees[q + 1], radius: trees[q + 2] }); }
   }
 
   /** `lazy`: parts that only moved, without changing shape, get a new `matrix` instead of new points. Saves most of the work. */
   update(nodes: Float32Array, beamStrain: Float32Array, lazy = false) {
+    this.findTrees(nodes[0], nodes[1]);
     const moved = new Map<number[], boolean>();
     for (const m of this.meshes) {
       if (!moved.has(m.nodes)) moved.set(m.nodes, lazy && !this.fresh && this.carry(m, nodes, beamStrain));
@@ -293,6 +310,12 @@ export class Skin {
       const x = pos[o], y = pos[o + 1], z = pos[o + 2];
       for (let k = 0; k < near.length; k++) near[k].push(pos, o, p[bindNode[o / 3 * FOLLOW] * 3], p[bindNode[o / 3 * FOLLOW] * 3 + 1]);
       m.pushed = Math.max(m.pushed, Math.abs(pos[o] - x), Math.abs(pos[o + 1] - y), Math.abs(pos[o + 2] - z));
+    }
+    if (this.land) { // nor below hilly ground
+      const height = this.land.height, g = [0, 0, 0]; let top = -Infinity;
+      for (const i of m.nodes) { groundAt(height, p[i * 3], p[i * 3 + 1], g); if (g[0] > top) top = g[0]; }
+      top += 0.15;
+      for (let o = 0; o < pos.length; o += 3) if (pos[o + 2] < top) { groundAt(height, pos[o], pos[o + 1], g); if (pos[o + 2] < g[0] + 0.01) pos[o + 2] = g[0] + 0.01; }
     }
     this.native.normals(count, corners, ptr(pos), ptr(m.idx), ptr(m.twin), ptr(this.sums), ptr(m.normal));
     if (glass) {

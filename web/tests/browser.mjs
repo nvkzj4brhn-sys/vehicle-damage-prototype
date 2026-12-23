@@ -97,6 +97,34 @@ async function driveTest() {
   await page.keyboard.press('c'); await page.waitForTimeout(700); await page.screenshot({ path: `${out}/car.png` });
   await page.close();
 }
+// The nature park: starts, drives, shows its map, and repairs on the nearest road.
+async function parkTest() {
+  const page = await open({ width: 1000, height: 660 });
+  page.on('console', m => { if (/useProgram|Shader Error/.test(m.text())) errors.push(m.text()); });
+  await page.waitForFunction(() => document.body.dataset.time);
+  await page.click('[data-v=park]');
+  await page.waitForFunction(() => /^park-/.test(document.body.dataset.run) && Number(document.body.dataset.time) > 0.3, null, { timeout: 90000 });
+  assert.equal(await page.locator('#dent').textContent(), '0');
+  assert.ok(await page.locator('#map').isVisible(), 'the map is shown');
+  assert.ok(await page.evaluate(() => { const c = document.getElementById('map'); return new Set(c.getContext('2d').getImageData(0, 0, c.width, c.height).data).size > 50; }), 'the map is drawn');
+  await page.screenshot({ path: `${out}/park.png` });
+  await page.keyboard.down('w');
+  await page.waitForFunction(() => Number(document.getElementById('v').textContent) > 25, null, { timeout: 60000 });
+  await page.screenshot({ path: `${out}/park-drive.png` });
+  await page.keyboard.up('w');
+  const run = await page.evaluate(() => document.body.dataset.run);
+  await page.keyboard.press('r');
+  await page.waitForFunction(r => document.body.dataset.run !== r && Number(document.body.dataset.time) > 0.2, run, { timeout: 60000 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${out}/park-repaired.png` });
+  await page.keyboard.press('0'); // and back to the test area
+  await page.waitForFunction(() => /^drive-/.test(document.body.dataset.run), null, { timeout: 60000 });
+  assert.ok(!await page.locator('#map').isVisible());
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${out}/park-left.png` });
+  console.log('park: drove, repaired and left');
+  await page.close();
+}
 // Three pages at a time: without a graphics card every page is drawn by the processor.
 const crashTest = async ([key, id, t]) => {
   const page = await open({ width: 1000, height: 660 });
@@ -126,13 +154,13 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drive') ? [driveTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('park') ? [parkTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });
 await settle(phone, 0.3);
 await phone.screenshot({ path: `${out}/phone-menu.png` });
-await phone.locator('#go button').tap();
+await phone.locator('#go [data-v=drive]').tap();
 const gas = await phone.locator('[data-k=gas]').boundingBox();
 const touch = await phone.context().newCDPSession(phone);
 await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: gas.x + 30, y: gas.y + 30 }] });

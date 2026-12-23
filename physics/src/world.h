@@ -46,6 +46,19 @@ struct Quad {
 struct Face { Vec3 n; double d; };
 struct Solid { std::vector<Face> faces; bool isRamp; };
 struct Pole { double x, y, radius, height = 1e9; };
+
+// Hilly ground: heights on a square grid with flat triangles in between, exactly as drawn (see groundAt in web/src/land.ts).
+struct Terrain {
+  int side = 0; double cell = 1, half = 0;   // corners per side, their distance, and half the whole width
+  std::vector<float> height;
+  std::vector<unsigned char> firm;           // 255 asphalt ... 40 grass
+  int treeSide = 0; double treeCell = 1;
+  std::vector<float> trees;                  // at most one per square: x, y, trunk radius; 0 = none
+  double water = -1e9;
+  struct Spot { double height; Vec3 up; double firm; };
+  Spot at(double x, double y) const;
+  double highest(double x0, double y0, double x1, double y1) const;
+};
 struct Triangle { int a, b, c; f4 lo{}, hi{}; Vec3 facing{}; double size = 0; };  // piece of a car's outer surface, front side out
 
 struct Energy {  // joules
@@ -85,6 +98,7 @@ struct Part {
   std::vector<int> nodes, links;  // links = beams to other parts
   std::vector<int> surface;       // triangles
   Box bounds{};
+  double groundTop = 1e9;         // highest ground below it: nodes above that need no check
   Vec3 speed{}; double spread = 0;  // average velocity, and the most any node differs from it
 };
 
@@ -114,7 +128,7 @@ struct Car {
   Vec3 hit, filtered;      // force from obstacles and other cars, now and smoothed; ramps don't count
   double peakG = 0;        // peak of the smoothed force / weight
   double contact = 0;      // energy held in its contacts, kept while asleep
-  bool tumbles = false;
+  bool tumbles = false, drowned = false;
   bool asleep = false;     // standing still with nothing near: skipped until something comes close
   double stillFor = 0;
   Box bounds{};
@@ -150,6 +164,7 @@ class World {
 
   std::vector<Car> cars;
   std::vector<Part> parts;
+  const Terrain* terrain = nullptr;   // flat ground at 0 without one
   bool ice = false;                   // no friction with the ground and no air drag, to test that momentum is conserved
   bool coasting = false;              // crash test: no driver; tires glide until impact, then the brakes lock
 
@@ -178,6 +193,7 @@ class World {
   void partForces(double dt);
   void updateParts();
   void findPairs();
+  void findTrees();
   void sleepOrWake();
   double fitReach(int i, int j) const;
   void breakBeam(Beam& b);
@@ -185,6 +201,8 @@ class World {
 
   std::vector<Pole> posts_;       // the poles, then the upright edges of the blocks: beams could slip past those between two nodes
   std::vector<Side> sides_;       // post x beam
+  int treePosts_ = -1, treePoles_ = -1;  // where the places for trees near a car start in those lists
+  std::vector<int> nearTrees_;    // the tree square in each place, or -1
   struct Near { int node, part, first, count; double step; int wait = 0; Vec3 toward{}; };  // a node and the triangles of one part of the other car it could touch soon
   std::vector<Near> near_;
   struct Pressed { double depth = 0, energy = 0, damp = 0, rub = 0, k = 0; unsigned seen = 0; int last = -1; };  // how far a node is pressed into a part, and what that contact stores
