@@ -51,12 +51,15 @@ constexpr double kCalm = 0.12;     // s, how hard the front wheels stop the turn
 constexpr double kOwnWay = 0.35;   // share of the automatic countersteering held back while the player steers into a slide
 // Drifting. Holding the steering into a slide with the gas on keeps the car sideways at about this angle: the front wheels
 // steer against the slide just enough, and the traction control lets the rear wheels spin.
-constexpr double kDriftAngle = 0.52, kHandbrakeAngle = 0.55, kSpinAngle = 0.9;  // rad; holding the handbrake for more than a second turns the car right across
-constexpr double kDriftHold = 0.9, kDriftCalm = 0.45;        // front wheel angle per angle off, and per rad/s
-constexpr double kDriftBase = 0.2;                          // rad, what a steady drift needs
-constexpr double kDriftLead = 0.15;                          // s, looks this far ahead
-constexpr double kDriftReach = 0.45, kDriftStart = 0.15;      // rad, most the front wheels turn away from their path, and the angle where it starts
-constexpr double kDriftSpin = 1.5, kDriftGrip = 0.4;         // extra wheelspin allowed, and the sideways grip the spinning rear tires keep
+constexpr double kDriftAngle = 0.46, kHandbrakeAngle = 0.55, kSpinAngle = 0.9;  // rad; holding the handbrake for more than a second turns the car right across
+// The help asks the front tires for a share of their grip, as they reach all of it within a few degrees: steering by angle
+// alone would throw the car from full grip one way to full grip the other way, twice a second.
+constexpr double kDriftBase = 0.64;                         // share of the front grip a steady drift needs
+constexpr double kDriftHold = 1, kDriftCalm = 0.15;         // and more or less of it per rad off, and per rad/s
+constexpr double kDriftFull = 0.25;                         // rad between where the front tires roll and where they grip fully
+constexpr double kDriftFar = 1.2, kDriftStart = 0.15;       // rad, furthest the grip may point from the nose, and the slide where the help starts
+constexpr double kDriftLead = 0.2;                          // s, looks this far ahead
+constexpr double kDriftSpin = 1.2, kDriftGrip = 0.33;       // extra wheelspin allowed, and the sideways grip the spinning rear tires keep
 // The handbrake at speed and off the gas is for slowing down: it holds the rear wheels just short of locking, so the tail
 // stays behind the car. With gas, or pulled at low speed, it locks them and swings the tail round.
 constexpr double kTurnSpeed = 13.5;                          // m/s
@@ -187,11 +190,12 @@ void World::vehicleForces(Car& car, double dt) {
     car.drift = std::clamp(car.drift + (held ? 25 : -4) * dt, 0.0, 1.0);
     if (held) {
       double off = (c.handbrake > 0 ? kHandbrakeAngle + kSpinAngle * std::clamp((car.pulled - 1) / 0.6, 0.0, 1.0) : kDriftAngle) * (0.35 + 0.65 * turned) - car.slide;
-      double into = std::clamp(kDriftBase + kDriftHold * off - kDriftCalm * car.slideRate, -kDriftReach, kDriftReach);
-      double hold = std::clamp(heading + (c.steer > 0 ? into : -into), -feel.steerMax, feel.steerMax);
+      const double share = std::clamp(kDriftBase + kDriftHold * off - kDriftCalm * car.slideRate, -1.0, 1.0);
+      const double into = std::copysign(kDriftFull * (1 - std::cbrt(1 - std::fabs(share))), share);  // a tire's grip against its angle, the other way round
+      const double hold = std::clamp(heading + (c.steer > 0 ? into : -into), -kDriftFar, kDriftFar);
       const double help = car.drift * (1 - car.trip);  // none any more once the car is right across the road
       target += (hold - target) * help;
-      car.loose = help * std::clamp(1.4 + 2.5 * (off - kDriftLead * car.slideRate), 0.0, 1.0);
+      car.loose = help * std::clamp(1.1 + 2.4 * (off - kDriftLead * car.slideRate), 0.0, 1.0);
       spinRoom = kDriftSpin * car.loose;
     }
   }

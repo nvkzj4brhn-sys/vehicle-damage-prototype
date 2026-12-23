@@ -39,10 +39,10 @@ test('driving hard keeps every part attached', async () => {
 test('wild driving on a flat road never turns a wheel over, breaks anything or bends the frame, unless the car rolls over', async t => {
   const at = new Map(car.nodes.map((n, i) => [n.id, i]));
   let worst = 0, rolled = 0;
-  for (const smooth of [false, true]) for (let seed = 0; seed < 5; seed++) {
+  for (const smooth of [false, true]) for (let seed = 0; seed < 10; seed++) {
     let r = seed * 7919 + 13;
     const random = () => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648;
-    const sim = await Sim.create(car, { ...PRESETS[0], boxes: [], poles: [], ramps: [] }, 40 + random() * 100);
+    const sim = await Sim.create(car, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: undefined }, 40 + random() * 100);
     sim.smooth(smooth);
     sim.step(200);
     let over = false;
@@ -64,8 +64,8 @@ test('wild driving on a flat road never turns a wheel over, breaks anything or b
       }
     }
   }
-  t.diagnostic(`wheels turned at most ${(worst * 57.3).toFixed(0)} degrees; rolled over in ${rolled} of 10 drives`);
-  assert.ok(rolled < 4);
+  t.diagnostic(`wheels turned at most ${(worst * 57.3).toFixed(0)} degrees; rolled over in ${rolled} of 20 drives`);
+  assert.ok(rolled <= 5);
   assert.ok(worst < 1.1); // 40 degrees by steering, the rest is give under load
 });
 

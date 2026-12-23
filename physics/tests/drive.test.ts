@@ -263,3 +263,16 @@ test('the front wheels stay turned the way the key is held, all through a drift'
     assert.ok(least > 10 && most - least < 10);
   }
 });
+
+test('a held drift is smooth: the car turns evenly instead of in jerks', async t => {
+  for (const [kmh, steer, smooth, most] of [[50, 1, false, 5], [80, -1, false, 3], [120, 1, false, 3], [150, 1, false, 3], [80, 1, true, 3]] as const) {
+    const { s } = await toSpeed(kmh), rates: number[] = [];
+    s.smooth(smooth);
+    drive(s, { steer, gas: 1 }, 0.4); drive(s, { steer, handbrake: 1 }, 0.5); drive(s, { steer, gas: 1 }, 1);
+    let was = heading(s.positions());
+    for (let i = 0; i < 75; i++) { drive(s, { steer, gas: 1 }, 0.04); const now = heading(s.positions()); rates.push(Math.atan2(Math.sin(now - was), Math.cos(now - was)) * 57.3 / 0.04 * steer); was = now; }
+    const mean = rates.reduce((a, b) => a + b) / rates.length, off = Math.sqrt(rates.reduce((a, b) => a + (b - mean) ** 2, 0) / rates.length);
+    t.diagnostic(`${kmh} km/h, ${smooth ? 'smooth' : 'direct'}: turns ${mean.toFixed(0)} degrees a second, give or take ${off.toFixed(1)}`);
+    assert.ok(mean > 10 && off < most);
+  }
+});
