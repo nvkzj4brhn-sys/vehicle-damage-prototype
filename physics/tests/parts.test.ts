@@ -35,6 +35,44 @@ test('driving hard keeps every part attached', async () => {
   }
 });
 
+test('wild driving on a flat road never turns a wheel over, breaks anything or bends the frame', async t => {
+  const at = new Map(car.nodes.map((n, i) => [n.id, i]));
+  let worst = 0;
+  for (let seed = 0; seed < 5; seed++) {
+    let r = seed * 7919 + 13;
+    const random = () => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const sim = await Sim.create(car, { ...PRESETS[0], boxes: [], poles: [], ramps: [] }, 40 + random() * 100);
+    sim.step(200);
+    for (let i = 0; i < 16; i++) {
+      const brake = random() < 0.2 ? 1 : 0;
+      sim.controls({ gas: !brake && random() < 0.6 ? 1 : 0, brake, steer: Math.floor(random() * 3) - 1, handbrake: random() < 0.45 ? 1 : 0 });
+      for (let j = 0; j < 8; j++) {
+        sim.step(200);
+        const p = sim.positions(), way = (a: string, b: string) => [0, 1].map(k => p[at.get(a)! * 3 + k] - p[at.get(b)! * 3 + k]);
+        const [ax, ay] = way(car.frame.front, car.frame.back);
+        for (const w of car.wheels) { const [wx, wy] = way(w.left, w.right); worst = Math.max(worst, Math.abs(Math.atan2(wx * ax + wy * ay, wy * ax - wx * ay))); }
+      }
+    }
+    assert.equal(sim.stats().brokenBeams, 0);
+    assert.ok(sim.stats().plastic < 60);
+  }
+  t.diagnostic(`wheels turned at most ${(worst * 57.3).toFixed(0)} degrees`);
+  assert.ok(worst < 1.1); // 40 degrees by steering, the rest is give under load
+});
+
+test('a hit door springs its latch and swings on its hinges', async t => {
+  const count = { hinge: 0, latch: 0 };
+  for (const id of ['side', 'tbone', 'rear', 'offset', 'wall']) for (const k of [1, 1.5]) {
+    const p = PRESETS.find(q => q.id === id)!, sim = await Sim.create(car, p, p.speed * k);
+    sim.step(4000);
+    const strain = sim.strain(), torn = new Set<string>();
+    for (let c = 0; c < sim.carCount; c++) car.beams.forEach((b, i) => { if (b.joint?.startsWith('door') && strain[c * sim.beamCount + i] < 0) torn.add(c + b.joint); });
+    for (const j of torn) count[j.includes('hinge') ? 'hinge' : 'latch']++;
+  }
+  t.diagnostic(`latches sprung ${count.latch}, hinges torn ${count.hinge}`);
+  assert.ok(count.latch >= 2 && count.hinge <= count.latch);
+});
+
 test('a loose part lands on the car instead of falling through it', async t => {
   // Cut the hood free and drop it on the roof.
   const cut = structuredClone(car);

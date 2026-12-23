@@ -2,7 +2,7 @@
 
 A browser-based car crash simulator. Damage comes from a node-beam (soft-body) physics simulation written in C++ and compiled to WebAssembly.
 
-**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a front-wheel-drive sedan with a smooth body that dents, crumples and cracks its windows around walls, poles, a ramp and a parked second car, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
+**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a rear-wheel-drive sedan with a smooth body that dents, crumples and cracks its windows around walls, poles, a ramp and a parked second car, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
 
 Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, M switches the sound.
 
@@ -68,6 +68,6 @@ npm run build:car && python tools/textures.py
 - The pole and walls never bend or break.
 - Doors and lids only open through damage; there is no control to open them.
 - Tires are rigid discs with a slip-based grip model; they cannot burst or deform.
-- Handling is tuned to be quick and forgiving, not to match a real car: sideways tire forces tip the body only 25% as much as they really would, and a stability aid steers against spins. The handbrake locks the rear wheels; the steering aid then holds back, so a slide lasts as long as you keep steering into it.
+- Handling is tuned to be quick and forgiving, not to match a real car: sideways tire forces tip the body only 10% as much as they really would, the engine holds back in bends, and a stability aid steers against spins. Drifting is assisted: after a pull on the handbrake, holding steering and gas keeps the car sideways, and the program does the countersteering. Letting go straightens the car.
 - Sounds are synthesized from noise and tones, not recorded, so they are recognizable rather than lifelike.
 - In crash tests the tires have no grip until impact, so the car arrives straight; then the brakes lock.

@@ -102,7 +102,11 @@ struct Car {
   Controls controls;
   Drivetrain drive;
   int frameFront = 0, frameBack = 0;  // cabin nodes that define "forward"
-  double forwardSpeed = 0, mass = 0, steer = 0, lever = 0;  // lever: how far the handbrake is pulled, 0..1
+  double forwardSpeed = 0, mass = 0, steer = 0;
+  double lever = 0;                 // how far the handbrake is pulled, 0..1
+  double slide = 0, slideRate = 0;  // angle between nose and path, rad, and its smoothed change
+  double yaw = 0;                   // smoothed turning speed, rad/s
+  double drift = 0, loose = 0;      // 0..1: how much the driver is holding a slide, and how far the rear tires give way for it
   int firstQuad = 0, endQuad = 0;
   std::vector<int> special;  // beams with extras: suspension struts and steering rods
   std::vector<int> engineBeams;

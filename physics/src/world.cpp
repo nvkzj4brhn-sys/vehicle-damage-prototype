@@ -622,7 +622,8 @@ void World::specialForces(const Car& c, double dt) {
       f = sign * fy;
       e_.plastic += fy * slip;
     }
-    if (len > b.originalLength * (1 + b.maxStretch) || b.strain > b.wear) {
+    // Steering lengthens the rod on purpose; only stretch beyond that is damage.
+    if (len - b.actuation > b.originalLength * (1 + b.maxStretch) || b.strain > b.wear) {
       breakBeam(b);
       if (b.joint >= 0) for (Beam& o : beams) if (o.alive && o.joint == b.joint) breakBeam(o);
       continue;

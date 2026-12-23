@@ -36,9 +36,10 @@ const materials: Record<string, { k: number; damping: number; yield: number; bre
   subframe: { k: 8e5, damping: 60, yield: 16000, break: 0.35 }, // carries the suspension
   arm: { k: 1.5e6, damping: 2000, yield: FINE ? 60000 : 30000, break: FINE ? 0.039 : 0.035, wear: FINE ? 0.039 : 0.035 },
   upright: { k: 1.5e6, damping: 150, yield: 120000, break: 0.5 },
-  steering: { k: 1.5e6, damping: 2000, yield: 30000, break: 0.2 },
+  steering: { k: 1.5e6, damping: 2000, yield: 16000, break: 0.2 },
   lidHinge: { k: 2e5, damping: 30, yield: 4000, break: FINE ? 0.1 : 0.25, wear: FINE ? 0.1 : 0.3 }, // hood and trunk: they fold up before the hinges tear, finer sheet more easily so that less pull gets there
-  hinge: { k: 2e5, damping: 30, yield: 2200, break: 0.1, wear: 0.12 },
+  hinge: { k: 2e5, damping: 30, yield: 6000, break: 0.35, wear: 0.4 }, // doors: the latch pops first and the door swings open
+  doorLatch: { k: 2e5, damping: 30, yield: 2600, break: 0.14 },
   latch: { k: 2e5, damping: 30, yield: 2600, break: 0.18 },
   mount: { k: 2e5, damping: 30, yield: 1800, break: 0.08 },
 };
@@ -180,7 +181,7 @@ for (const [side, sy] of [['L', 1], ['R', -1]] as const) for (const [end, xs, gl
     return z.map((v, i) => [x, sy * y[i], v] as P3);
   });
   const door = panel(`door${end}${side}`, `${end === 'F' ? 'front' : 'rear'} ${side === 'L' ? 'left' : 'right'} door`, rows, [0, -sy * 0.045, 0], PANEL_KG.door, 'panel', glass.map(x => [x, sy * 0.6, 1.3] as P3), PANEL);
-  door.pin(door.outer[0][0], 'lower hinge', 'hinge'); door.pin(door.outer[0][door.side], 'upper hinge', 'hinge'); door.pin(door.outer[door.last][door.side / 2], 'latch', 'latch');
+  door.pin(door.outer[0][0], 'lower hinge', 'hinge'); door.pin(door.outer[0][door.side], 'upper hinge', 'hinge'); door.pin(door.outer[door.last][door.side / 2], 'latch', 'doorLatch');
 }
 for (const [id, label, s] of [['frontBumper', 'front bumper', 1], ['rearBumper', 'rear bumper', -1]] as const) {
   const rows = (FINE ? [-0.79, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.79] : [-0.79, -0.6, -0.3, 0, 0.3, 0.6, 0.79]).map(y => (FINE ? [0.24, 0.36, 0.48] : [0.24, 0.48]).map(z => [s * (lengthAt(y) - 0.02), y, z] as P3));
@@ -202,7 +203,7 @@ for (const [name, ex, sy] of [['FL', 1, 1], ['FR', 1, -1], ['RL', -1, 1], ['RR',
     nodes.push({ id: 'n' + nodes.length, pos: [r3(px), r3(sy * y), z], mass: HUB_MASS, part: 'wheel' + name, zone: 'suspension', radius: 0.02 });
     return 'n' + (nodes.length - 1);
   };
-  const inner = hub(x, 0.6, WHEEL_R), outer = hub(x, 0.8, WHEEL_R), top = hub(x, 0.58, 0.48), bottom = hub(x, 0.58, 0.18), steerArm = hub(x - 0.15, 0.58, 0.2); // level with the lower arm, so a diving nose does not steer the wheels
+  const inner = hub(x, 0.6, WHEEL_R), outer = hub(x, 0.8, WHEEL_R), top = hub(x, 0.58, 0.48), bottom = hub(x, 0.58, 0.18), steerArm = hub(x - 0.3, 0.58, 0.2); // level with the lower arm, so a diving nose does not steer the wheels
   for (let i = first; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) beams.push({ a: nodes[i].id, b: nodes[j].id, material: 'upright' });
   const body = (px: number, y: number, z: number) => 'n' + find(px, sy * y, z)!;
   const links: number[] = [];
@@ -213,11 +214,11 @@ for (const [name, ex, sy] of [['FL', 1, 1], ['FR', 1, -1], ['RL', -1, 1], ['RR',
   const load = sprung * G * (0.5 + ex * cgX / (2 * AXLE)) / 2;
   struts.push({ a: top, b: body(x, 0.48, 0.8), k: SPRING, damping: 4500, preload: Math.round(load * 1.04), travel: 0.09, break: 0.6 });
   // Steering stop: slack until the wheel turns about 40 degrees. Without it a hard knock can flip a wheel through to a mirrored position.
-  struts.push({ a: steerArm, b: body(x, 0.16, 0.2), k: 1000, damping: 0, preload: 0, travel: 0.1, break: 0.6 });
+  struts.push({ a: steerArm, b: body(x, 0.16, 0.2), k: 1000, damping: 0, preload: 0, travel: 0.2, break: 0.6 });
   wheels.push({
     name, right: sy > 0 ? inner : outer, left: sy > 0 ? outer : inner, top, bottom,
     torqueMounts: [body(x - 0.3, 0.16, 0.2), body(x + 0.3, 0.16, 0.2)],
-    radius: WHEEL_R, width: 0.2, inertia: 0.9, brake: ex > 0 ? 2200 : 1500, driven: ex > 0, handbrake: ex < 0,
+    radius: WHEEL_R, width: 0.2, inertia: 0.9, brake: ex > 0 ? 2200 : 1500, driven: ex < 0, handbrake: ex < 0,
     steerRod: ex > 0 ? links[4] : -1, steerSign: -sy, links,
   });
 }

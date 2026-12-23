@@ -35,13 +35,13 @@ test('a parked car stays still for 60 seconds', async t => {
   assert.ok(moved < 0.03 && s.stats().kinetic < 0.1);
 });
 
-test('0-100 km/h in 5.5-7 s, 100-0 in 28-36 m, energy balanced within 1%', async t => {
+test('0-100 km/h in 3-4.5 s, 100-0 in 26-34 m, energy balanced within 1%', async t => {
   const { s, t: up } = await toSpeed(100);
   const x = s.positions()[0];
   while (s.stats().forward > 0.3) drive(s, { brake: 1 }, 0.02);
   const stop = s.positions()[0] - x, e = s.stats();
   t.diagnostic(`0-100 ${up.toFixed(1)} s, 100-0 ${stop.toFixed(1)} m, energy error ${(100 * e.error / e.startEnergy).toFixed(2)}%`);
-  assert.ok(up > 5.5 && up < 7); assert.ok(stop > 28 && stop < 36);
+  assert.ok(up > 3 && up < 4.5); assert.ok(stop > 26 && stop < 34);
   assert.ok(Math.abs(e.error) < 0.01 * e.startEnergy);
   assert.equal(e.brokenBeams, 0);
 });
@@ -104,6 +104,19 @@ test('the handbrake alone keeps the car straight, and a slide can be caught', as
   for (let i = 0; i < 15; i++) { drive(c, { gas: 1 }, 0.1); most = Math.max(most, drift()); }
   t.diagnostic(`slid at up to ${most.toFixed(0)} degrees, ${drift().toFixed(0)} degrees after 1.5 s`);
   assert.ok(most > 25 && most < 90 && drift() < 5 && c.stats().forward > 5);
+});
+
+test('holding steering and gas after a pull on the handbrake holds a drift; letting go ends it', async t => {
+  for (const [kmh, pull] of [[50, 0.8], [80, 0.4], [110, 0.4]]) {
+    const { s } = await toSpeed(kmh);
+    const drift = () => { const q = s.stats(), d = heading(s.positions()) - Math.atan2(q.vy, q.vx); return Math.atan2(Math.sin(d), Math.cos(d)) * 57.3; };
+    drive(s, { steer: 1, gas: 1 }, 0.4); drive(s, { steer: 1, handbrake: 1 }, pull); drive(s, { steer: 1, gas: 1 }, 0.5);
+    let least = 180, most = 0;
+    for (let i = 0; i < 45; i++) { drive(s, { steer: 1, gas: 1 }, 0.1); least = Math.min(least, drift()); most = Math.max(most, drift()); }
+    drive(s, { gas: 1 }, 1);
+    t.diagnostic(`${kmh} km/h: ${least.toFixed(0)} to ${most.toFixed(0)} degrees sideways for 4.5 s, ${drift().toFixed(0)} after letting go`);
+    assert.ok(least > 12 && most < 65 && Math.abs(drift()) < 8 && upright(s.positions()) > 0.95);
+  }
 });
 
 test('answers the pedals and the steering at once', async t => {
