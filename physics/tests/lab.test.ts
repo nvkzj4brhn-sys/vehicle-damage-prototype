@@ -40,6 +40,12 @@ test('a 56 km/h wall crash follows the measured one', async t => {
   assert.ok(r.jolt > r.peak * 1.2 && r.pushedIn < 0.06);
 });
 
+test('crushed metal does not throw the car back like rubber', async t => {
+  const r = []; for (const v of [25, 40, 50, 64, 90]) r.push((await lab(v)).rebound);
+  t.diagnostic(`bounces back at ${r.map(v => `${(v * 100).toFixed(0)}%`).join(', ')} of its speed at 25, 40, 50, 64 and 90 km/h`);
+  assert.ok(r[0] < 0.4 && r[1] < 0.3 && r[2] < 0.25 && r[3] < 0.2 && r[4] < 0.22);
+});
+
 test('crush grows with speed', async t => {
   const r = []; for (const v of [25, 40, 56, 64, 90]) r.push((await lab(v)).crush);
   t.diagnostic(r.map(v => `${(v * 100).toFixed(0)} cm`).join(' < '));
@@ -51,4 +57,21 @@ test('the engine is pushed back and tears off its mounts in a very hard crash, n
   const [light, hard] = [await engineState(20), await engineState(120)];
   t.diagnostic(`20 km/h: state ${light[0]}, power ${(light[1] * 100).toFixed(0)}%; 120 km/h: state ${hard[0]}, power ${(hard[1] * 100).toFixed(0)}%`);
   assert.ok(light[0] === 0 && light[1] > 0.6 && hard[0] > 0 && hard[1] < 0.1);
+});
+
+test('the engine never passes through the car, however fast it hits', async t => {
+  const engine = car.engine.map(e => car.nodes.findIndex(n => n.id === e)), seat = pick(p => p[2] < 0.6 && p[0] < -0.8 && p[0] > -1.7), tail = pick(p => p[2] < 0.6 && p[0] < -1.7);
+  const mean = (p: Float32Array, l: number[]) => [0, 1, 2].map(k => l.reduce((s, i) => s + p[i * 3 + k], 0) / l.length);
+  for (const [id, speed] of [['wall', 90], ['wall', 120], ['wall', 160], ['wall', 200], ['pole', 120], ['offset', 120], ['overlap', 120], ['angled', 120], ['headon', 120]] as const) {
+    const s = await Sim.create(car, PRESETS.find(p => p.id === id)!, speed);
+    let engineAt = 9, wallAt = 9; // how far ahead of the rear seats the engine and the firewall get to at worst
+    for (let i = 0; i < 80; i++) {
+      s.step(50);
+      const p = s.positions(), a = mean(p, seat), b = mean(p, tail), d = a.map((v, k) => v - b[k]), l = Math.hypot(...d);
+      const ahead = (l: number[], len: number) => mean(p, l).reduce((sum, v, k) => sum + (v - a[k]) * d[k] / len, 0);
+      engineAt = Math.min(engineAt, ahead(engine, l)); wallAt = Math.min(wallAt, ahead(firewall, l));
+    }
+    t.diagnostic(`${id} ${speed}: engine ${engineAt.toFixed(2)} m, firewall ${wallAt.toFixed(2)} m ahead of the rear seats`);
+    assert.ok(engineAt > wallAt - 0.15 && engineAt > 0.2, `${id} at ${speed}`);
+  }
 });

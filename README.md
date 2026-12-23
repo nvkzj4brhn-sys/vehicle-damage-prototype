@@ -92,9 +92,9 @@ npm run build:car && python tools/textures.py
 
 ## Known limits
 
-- The front is matched to one real test: a Toyota Camry into a full-width wall at 56 km/h (NHTSA test 8545, from the validation report of George Mason University's CCSA), with its forces scaled to this lighter car. Crush (64 to 68 cm against 65), stopping time and peak deceleration agree. The engine's jolt is only 53 to 86 g against about 175, the force when the engine meets the wall is 15 to 40% too low, and the car bounces back a little more. `physics/tests/lab.test.ts` checks this.
+- The front is matched to one real test: a Toyota Camry into a full-width wall at 56 km/h (NHTSA test 8545, from the validation report of George Mason University's CCSA), with its forces scaled to this lighter car. Crush (64 to 65 cm against 65), stopping time and peak deceleration agree. The engine's jolt is only 53 to 73 g against about 175, the force when the engine meets the wall is 7 to 16% too low, and the car bounces back at 12 to 16% of its speed against 11%. In slow crashes, around 25 km/h, it bounces back at 29 to 39%. `physics/tests/lab.test.ts` checks this.
 - Other speeds, offset, side, rear and roof crashes are not matched to measurements; their strengths are set by eye. The same goes for how much more the metal resists fast hits.
-- The engine and gearbox are one rigid block on three mounts. It does not leak, burn or break apart.
+- The engine and gearbox are one rigid block on three mounts. Its front and back push the metal around it, so it cannot pass through the firewall. It does not leak, burn or break apart.
 - The fine and the basic car crush about equally far, but not identically: parts can come off in one and stay on in the other.
 - Panels lose their wobble through an added settling force, set by eye, because the beam dampers alone let them shake for seconds.
 - Folded panels in one car can pass through each other.

@@ -19,6 +19,9 @@ constexpr double kBumpStop = 2.5e5;       // stiffness of the suspension's end s
 // meet at 0.2 m leave no gap a part could fall through.
 constexpr double kFrictionShare = 0.06;  // less for the light nodes of a fine mesh, which have more neighbours
 constexpr double kPartReach = 0.2, kPartStiffness = 1e5, kPartDamping = 60, kPartFriction = 0.4;
+constexpr double kBlockWide = 0.52, kBlockTall = 0.34;  // half the width and height of the engine with all that is bolted to it, which pushes the firewall
+constexpr double kRestForce = 2500;       // N: metal pressed against the engine gives way until only this push is left
+constexpr double kBlockSlip = 0.08;        // a node that turns up deeper than this came in from the side
 constexpr double kBlockFirmness = 3;       // the engine against sheet metal, compared with sheet against sheet
 constexpr double kPairMargin = 0.3;       // with a new list every 10 steps, enough for 60 m/s closing speed; the most that is ever needed
 constexpr unsigned kPairSteps = 10;
@@ -26,6 +29,7 @@ constexpr unsigned kPairSteps = 10;
 // crushed into each other can slide apart again. Wheels reach further, for their tires.
 constexpr double kWheelReach = 0.28, kCarStiffness = 6e5, kCarPerKg = 2e5, kMostCover = 0.25, kCarDeepest = 0.45, kSheetDeepest = 0.2;
 constexpr double kTireSide = 0.02;        // how far a tire stands out beyond the end of its axle, sideways
+constexpr double kSettleRate = 60;        // per second: how fast the pressure between crushed metal and the engine fades
 constexpr int kSettleSteps = 5;
 constexpr double kPanelSettle = 120, kHingeSettle = 5;  // share of the wobble lost per second: within a panel, and swinging on what still holds it
 constexpr double kFacing = 0.2;         // cosine of the angle between a surface and the direction of the other car
@@ -206,6 +210,7 @@ void World::start() {
   pressed_.assign(nodes.size() * parts.size(), {});
   sides_.assign(posts_.size() * beams.size(), {});
   tireHeld_.assign(solids.size() * nodes.size(), 0);
+  behind_.assign(nodes.size(), {}); nearBlock_.assign(parts.size(), {}); blockHalf_.assign(parts.size(), {});
   packBeams();
   startPieces();
   e_ = {};
@@ -394,8 +399,9 @@ void World::findPairs() {
   findPieces();
   static thread_local std::vector<Pair> tires;  // those that were touching
   tires.clear();
-  for (const Pair& c : pairs_) if (c.held > 0) tires.push_back(c);
+  for (const Pair& c : pairs_) if (c.held > 0) tires.push_back(c);  // and the engine's
   pairs_.clear();
+  findBlocks();
   static thread_local std::vector<Near> before;
   before.swap(near_);
   near_.clear(); nearTriangles_.clear();
@@ -476,12 +482,12 @@ void World::findPairs() {
           int j = near[k + n];
           double reach = two ? most : fitReach(i, j);
           if (reach > 0) pairs_.push_back({i, j, reach, two, 0, a.isBlock || b.isBlock});
-          if (two) for (Pair& c : tires) if (c.a == i && c.b == j) { pairs_.back().held = c.held; c.held = 0; }
+          if (two || pairs_.back().firm) for (Pair& c : tires) if (c.a == i && c.b == j) { pairs_.back().held = c.held; c.held = 0; }
         }
       }
     }
   }
-  for (const Pair& c : tires) if (c.held > 0) { double light = std::min(nodes[c.a].mass, nodes[c.b].mass), k = std::clamp(kCarPerKg * light, partStiffness(light), kCarStiffness); e_.damping += 0.5 * k * c.held * c.held; }
+  for (const Pair& c : tires) if (c.held > 0) { double light = std::min(nodes[c.a].mass, nodes[c.b].mass), k = c.cars ? std::clamp(kCarPerKg * light, partStiffness(light), kCarStiffness) : partStiffness(light) * kBlockFirmness; e_.damping += 0.5 * k * c.held * c.held; }
 }
 
 // The first car is the player's and never sleeps.
@@ -518,7 +524,11 @@ void World::partForces(double dt) {
     if (depth <= 0 && c.held <= 0) continue;
     Vec3 v = vel[c.a] - vel[c.b];
     double vn = dot(v, n), normal = k * depth;
-    if (c.cars) { normal = press(c.held, depth, k, vn, dt); if (normal <= 0) continue; }
+    if (c.cars || c.firm) {
+      normal = press(c.held, depth, k, vn, dt);
+      if (!c.cars) settle(c.held, k, dt);
+      if (normal <= 0) continue;
+    }
     else e_.contact += 0.5 * k * depth * depth - normal * vn * dt;
     double damp = vn < 0 ? -partDamping(light) * vn : 0;  // only while closing, so parts never stick
     e_.damping -= damp * vn * dt;
@@ -530,6 +540,84 @@ void World::partForces(double dt) {
     Vec3 f = n * (normal + damp) - t * (speed > 1e-9 ? fr / speed : 0);
     push(c.a, f); push(c.b, f * -1);
     if (c.cars) { Car &p = cars[carOf_[c.a]], &q = cars[carOf_[c.b]]; p.hit = p.hit + f; q.hit = q.hit - f; }
+  }
+}
+
+namespace {
+struct Frame { Vec3 mid, x, y, z; };
+}
+// The block's eight nodes come in the order back/front, right/left, low/high.
+static Frame blockFrame(const std::vector<int>& n, const std::vector<Vec3>& pos) {
+  Vec3 mid{}, x{}, y{};
+  for (int k = 0; k < 8; k++) { Vec3 p = pos[n[k]]; mid = mid + p * 0.125; x = x + p * (k & 4 ? 1 : -1); y = y + p * (k & 2 ? 1 : -1); }
+  x = unit(x);
+  Vec3 z = unit(cross(x, y));
+  return {mid, x, cross(z, x), z};
+}
+
+void World::findBlocks() {
+  for (size_t q = 0; q < parts.size(); q++) {
+    const Part& b = parts[q];
+    if (!b.isBlock || b.nodes.size() != 8 || cars[b.car].asleep) continue;
+    const Frame f = blockFrame(b.nodes, pos);
+    if (blockHalf_[q].x == 0) for (int n : b.nodes) { Vec3 d = pos[n] - f.mid; blockHalf_[q] = blockHalf_[q] + Vec3{std::fabs(dot(d, f.x)), std::fabs(dot(d, f.y)), std::fabs(dot(d, f.z))} * 0.125; }
+    auto& near = nearBlock_[q];
+    near.clear();
+    const Part& body = parts[cars[b.car].body];
+    const double far = 0.05 + 1.3 * kPairSteps * stepDt_ * (length(b.speed - body.speed) + b.spread + body.spread);
+    for (int i : body.nodes) {
+      Vec3 d = pos[i] - f.mid;
+      if (behind_[i].side || (std::fabs(dot(d, f.x)) < blockHalf_[q].x + far && std::fabs(dot(d, f.y)) < kBlockWide + far && std::fabs(dot(d, f.z)) < kBlockTall + far)) near.push_back(i);
+    }
+  }
+}
+
+// Lets the pressure of a contact fade, as crushed metal does, instead of throwing both sides apart again.
+void World::settle(double& held, double k, double dt) {
+  const double over = held - kRestForce / k;
+  if (over <= 0) return;
+  const double less = held - over * std::min(1.0, kSettleRate * dt);
+  e_.damping += 0.5 * k * (held * held - less * less);
+  held = less;
+}
+
+// The engine only has nodes at its corners, so sheet metal would slip between them. Its front and back push whatever lies before them.
+void World::blockForces(double dt) {
+  for (size_t q = 0; q < parts.size(); q++) {
+    const Part& b = parts[q];
+    if (nearBlock_[q].empty() || cars[b.car].asleep) continue;
+    const Frame f = blockFrame(b.nodes, pos);
+    const Vec3 half = blockHalf_[q];
+    for (int i : nearBlock_[q]) {
+      Behind& c = behind_[i];
+      const Vec3 d = pos[i] - f.mid;
+      const double x = dot(d, f.x);
+      if (!c.side && std::fabs(x) >= half.x) continue;  // most of them
+      const double y = dot(d, f.y), z = dot(d, f.z);
+      const bool beside = std::fabs(y) > kBlockWide || std::fabs(z) > kBlockTall;
+      double depth = c.side == 1 || c.side == -1 ? half.x - c.side * x : half.x - std::fabs(x);
+      if (beside || (depth <= 0 && c.held <= 0)) {
+        if (c.held > 0) e_.damping += 0.5 * c.k * c.held * c.held;
+        c = {};
+        continue;
+      }
+      if (!c.side) {
+        c.side = depth > kBlockSlip ? 2 : x > 0 ? 1 : -1;
+        c.k = partStiffness(nodes[i].mass) * kBlockFirmness;
+      }
+      if (c.side == 2) continue;
+      double part[8];  // how much of the push each corner takes
+      const double u = std::clamp(0.5 + 0.5 * x / half.x, 0.0, 1.0), v = std::clamp(0.5 + 0.5 * y / half.y, 0.0, 1.0), w = std::clamp(0.5 + 0.5 * z / half.z, 0.0, 1.0);
+      Vec3 speed = vel[i];
+      for (int k = 0; k < 8; k++) { part[k] = (k & 4 ? u : 1 - u) * (k & 2 ? v : 1 - v) * (k & 1 ? w : 1 - w); speed = speed - vel[b.nodes[k]] * part[k]; }
+      const Vec3 n = f.x * c.side;
+      const double vn = dot(speed, n), normal = press(c.held, depth, c.k, vn, dt), damp = vn < 0 && depth > 0 ? -partDamping(nodes[i].mass) * vn : 0;
+      settle(c.held, c.k, dt);
+      e_.damping -= damp * vn * dt;
+      const Vec3 push1 = n * (normal + damp);
+      push(i, push1);
+      for (int k = 0; k < 8; k++) push(b.nodes[k], push1 * -part[k]);
+    }
   }
 }
 
@@ -926,6 +1014,7 @@ void World::step(double dt) {
     c.contact = e_.contact - before;
   }
   partForces(dt);
+  blockForces(dt);
   surfaceForces(dt);
   pieceForces(dt);
   if (partTick_ % kSettleSteps == 0) settleParts(dt * kSettleSteps);

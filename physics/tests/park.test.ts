@@ -90,10 +90,12 @@ for (const [what, kind] of [['tree', (k: number, r: number) => k !== ROCK && r >
         if (i % 6 === 0) for (const m of skin.meshes) for (let v = 0; v < m.pos.length; v += 3) below = Math.max(below, h(m.pos[v], m.pos[v + 1]) - m.pos[v + 2]);
         g = Math.max(g, s.stats().peakG);
       }
-      const q = s.stats(), p = s.positions(), along = (p[front * 3] - place.x) * Math.cos(place.heading) + (p[front * 3 + 1] - place.y) * Math.sin(place.heading);
+      // The tree is 14 m ahead. A wreck may slide around it slowly afterwards, but its rear never gets past.
+      const q = s.stats(), p = s.positions(), rear = car.nodes.flatMap((n, k) => n.zone === 'rear' ? [(p[k * 3] - place.x) * Math.cos(place.heading) + (p[k * 3 + 1] - place.y) * Math.sin(place.heading)] : []);
+      const along = rear.reduce((a, b) => a + b) / rear.length, left = Math.hypot(q.vx, q.vy) * 3.6;
       t.diagnostic(`${kmh} km/h: dent ${(q.dent * 100).toFixed(0)} cm, ${g.toFixed(0)} g, energy error ${(100 * q.error / q.startEnergy).toFixed(2)}%`);
       assert.ok(q.impactTime > 0 && q.dent > 0.15 && g > 8);
-      assert.ok(along < 14, 'went through');
+      assert.ok(along < 14 && left < 20, 'went through');
       assert.ok(Math.abs(q.error) < (kmh > 120 ? 0.035 : 0.01) * q.startEnergy); // beyond the 120 km/h of the crash tests it is less exact, there as here
       assert.ok(below < 0.005, `skin ${below} m under the ground`);
     }

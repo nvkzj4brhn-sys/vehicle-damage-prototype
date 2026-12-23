@@ -26,23 +26,23 @@ function shape(x: number, y: number, z: number): number[] {
 type Zone = 'front' | 'cabin' | 'rear' | 'panel' | 'suspension';
 // The strengths of the front were fitted by search so that a 56 km/h wall crash follows a real one: see physics/tests/lab.test.ts.
 const materials: Record<string, { k: number; damping: number; yield: number; break: number; wear?: number }> = {
-  front: { k: 5e5, damping: 60, yield: FINE ? 3240 : 3600, break: 0.35 },
-  cabin: { k: 1.4e6, damping: 60, yield: FINE ? 6050 : 6700, break: 0.45 }, // holds at 56 km/h and gives way at high speed
+  front: { k: 5e5, damping: 60, yield: FINE ? 3465 : 3450, break: 0.35 },
+  cabin: { k: 1.4e6, damping: 60, yield: FINE ? 5700 : 6500, break: 0.45 }, // holds at 56 km/h and gives way at high speed
   roof: { k: 6e5, damping: 40, yield: 1000, break: 0.6 }, // pillars and roof: thin, and they bend a long way before they tear
   engine: { k: 2.5e6, damping: 300, yield: 1e6, break: 0.5 }, // engine and gearbox: a solid block
-  engineMount: { k: 3e5, damping: 300, yield: FINE ? 28700 : 13500, break: 0.16, wear: 0.16 }, // rubber and brackets: they tear after some 5 cm
+  engineMount: { k: 3e5, damping: 300, yield: FINE ? 11200 : 11200, break: 0.16, wear: 0.16 }, // rubber and brackets: they tear after some 5 cm
   // What carries the load in a frontal crash, from the nose back: each stage is stronger than the one before.
   bumperBeam: { k: 1.2e6, damping: 60, yield: 30000, break: 0.4 },
-  crashBox: { k: 8e5, damping: 60, yield: FINE ? 5300 : 4450, break: 0.6 },
-  rail: { k: 1.1e6, damping: 60, yield: FINE ? 42000 : 20800, break: 0.5 },
-  firewall: { k: 1.4e6, damping: 60, yield: FINE ? 19000 : 13200, break: 0.5 },
+  crashBox: { k: 8e5, damping: 60, yield: FINE ? 4500 : 1600, break: 0.6 },
+  rail: { k: 1.1e6, damping: 60, yield: FINE ? 8500 : 9000, break: 0.5 },
+  firewall: { k: 1.4e6, damping: 60, yield: FINE ? 11000 : 30000, break: 0.5 },
   sill: { k: 1.4e6, damping: 60, yield: 14000, break: 0.45 }, // sills and the pillar between the doors
   pillar: { k: 8e5, damping: 40, yield: 2000, break: 0.6 },
   side: { k: 8e5, damping: 60, yield: 4500, break: 0.35 },
   rear: { k: 8e5, damping: 60, yield: 7000, break: 0.35 },
   panel: { k: 1.5e5, damping: 40, yield: 500, break: 0.6 }, // sheet metal hardly springs back
   bumper: { k: 1.5e5, damping: 40, yield: FINE ? 2200 : 700, break: 0.6 },
-  subframe: { k: 8e5, damping: 60, yield: FINE ? 51000 : 18000, break: 0.35 }, // carries the suspension
+  subframe: { k: 8e5, damping: 60, yield: FINE ? 8000 : 8800, break: 0.35 }, // carries the suspension
   arm: { k: 1.5e6, damping: 2000, yield: FINE ? 60000 : 30000, break: FINE ? 0.039 : 0.035, wear: FINE ? 0.039 : 0.035 },
   upright: { k: 1.5e6, damping: 150, yield: 120000, break: 0.5 },
   steering: { k: 1.5e6, damping: 2000, yield: 16000, break: 0.2 },

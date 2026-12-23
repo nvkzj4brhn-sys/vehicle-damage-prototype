@@ -237,6 +237,9 @@ class World {
   PoleHit poleHit(const Pole& o, const Beam& b, Side& side) const;
   void surfaceForces(double dt);
   void partForces(double dt);
+  void findBlocks();
+  void settle(double& held, double k, double dt);
+  void blockForces(double dt);
   void updateParts();
   void findPairs();
   void findTrees();
@@ -278,6 +281,11 @@ class World {
   Pressed& pressed(const Near& c);
   unsigned listTick_ = 0;
   std::vector<int> nearTriangles_;
+  // The engine's front and back faces against the body around it.
+  struct Behind { double held = 0, k = 0; int side = 0; };  // side: 1 in front of the block, -1 behind it, 2 came in from the side and does not count
+  std::vector<Behind> behind_;       // by node
+  std::vector<std::vector<int>> nearBlock_;  // by part: nodes that could reach the block before the next search
+  std::vector<Vec3> blockHalf_;      // by part: half its size
   std::vector<double> tireHeld_;  // solid x node: how far a tire is pressed into it
   struct Pair { int a, b; double reach; bool cars; double held = 0; bool firm = false; };  // held: for two tires, how far they are pressed together
   std::vector<Pair> pairs_;       // nodes of different parts that are close enough to touch soon

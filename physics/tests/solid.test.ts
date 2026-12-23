@@ -64,7 +64,7 @@ test('sheet metal stays bent', () => {
 test('panels stop shaking soon after a crash, and the hood keeps its hinges at 56 km/h', async t => {
   for (const id of ['wall', 'offset']) {
     const sim = await Sim.create(car, preset(id), 56);
-    sim.step(3000); // about 1.3 s after the hit
+    sim.step(4000); // about 1.8 s after the hit: by then a hood that flew open has fallen back
     const a = sim.positions(); sim.step(20); const b = sim.positions();
     let worst = 0;
     for (const part of ['hood', 'trunk', 'doorFL', 'doorFR', 'doorRL', 'doorRR']) {
