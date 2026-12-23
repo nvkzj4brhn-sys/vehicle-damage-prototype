@@ -68,6 +68,6 @@ npm run build:car && python tools/textures.py
 - The pole and walls never bend or break.
 - Doors and lids only open through damage; there is no control to open them.
 - Tires are rigid discs with a slip-based grip model; they cannot burst or deform.
-- Handling is tuned to be quick and forgiving, not to match a real car: sideways tire forces tip the body only 40% as much as they really would, a stability aid steers against spins, and the handbrake loosens the rear tires.
+- Handling is tuned to be quick and forgiving, not to match a real car: sideways tire forces tip the body only 25% as much as they really would, and a stability aid steers against spins. The handbrake locks the rear wheels; the steering aid then holds back, so a slide lasts as long as you keep steering into it.
 - Sounds are synthesized from noise and tones, not recorded, so they are recognizable rather than lifelike.
 - In crash tests the tires have no grip until impact, so the car arrives straight; then the brakes lock.

@@ -228,6 +228,9 @@ export class Scene {
   private follow = false;     // camera moves with the car but the viewer picks the angle
   private carAt = new THREE.Vector3();
   private carDir = new THREE.Vector3(1, 0, 0);
+  private going = new THREE.Vector3();  // the way the car moves, m/s: in a slide not the way it points
+  private angle = 0;                    // the way the chase camera looks, rad
+  private back = 0;                     // extra distance of the chase camera
   private lastFrame = performance.now();
 
   constructor(canvas: HTMLCanvasElement, car: CarFile, body: BodyMesh[], look: Look, quality: Quality) {
@@ -453,7 +456,8 @@ export class Scene {
   }
 
   /** Per car, the player's first: `pos` holds xyz per node; `strain` one value per beam, -1 when broken; `spin` one angle per wheel. */
-  update(pos: Float32Array, strain: Float32Array, spin: number[], otherAsleep: boolean) {
+  update(pos: Float32Array, strain: Float32Array, spin: number[], otherAsleep: boolean, vx = 0, vy = 0) {
+    this.going.set(vx, 0, -vy);
     if (pos === this.last) return; // paused
     this.last = pos;
     const [f, b] = this.frame, before = this.carAt.clone();
@@ -577,7 +581,7 @@ export class Scene {
   }
 
   private chaseCar() {
-    const now = performance.now(), ease = this.snap ? 1 : 1 - Math.exp(-(now - this.lastFrame) / 220);
+    const now = performance.now(), ease = this.snap ? 1 : 1 - Math.exp(-(now - this.lastFrame) / 170);
     this.lastFrame = now;
     if (this.hood) {
       this.camera.position.copy(this.carAt).addScaledVector(this.carDir, 0.8); this.camera.position.y += 0.62;
@@ -587,10 +591,16 @@ export class Scene {
     }
     if (!this.chase) return;
     this.snap = false;
-    const far = this.camera.aspect < 1 ? 8.6 : 7;
-    const want = this.carAt.clone().addScaledVector(this.carDir, -far); want.y = this.carAt.y + 2.1;
-    this.camera.position.lerp(want, ease);
-    this.controls.target.lerp(this.carAt.clone().addScaledVector(this.carDir, 1.5), this.snap ? 1 : Math.min(1, ease * 2.5));
+    // Look between where the car points and where it is going, so that a slide shows as a slide.
+    const speed = this.going.length(), along = speed > 0.1 ? this.going.dot(this.carDir) / speed : 1;
+    const drift = 1.2 * Math.max(0, (along + 0.4) / 1.4) * Math.min(1, speed / 8);
+    const way = this.carDir.clone().addScaledVector(this.going, drift / Math.max(speed, 0.1)), turn = Math.atan2(way.z, way.x) - this.angle;
+    this.angle += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
+    // Only the angle and a little of the distance trail behind. The car itself stays put in the picture and answers at once.
+    this.back += (Math.min(speed, 45) * 0.045 - this.back) * ease;
+    const dir = new THREE.Vector3(Math.cos(this.angle), 0, Math.sin(this.angle)), far = (this.camera.aspect < 1 ? 8.6 : 6.6) + this.back;
+    this.camera.position.copy(this.carAt).addScaledVector(dir, -far); this.camera.position.y += 2.1;
+    this.controls.target.copy(this.carAt).addScaledVector(dir, 1.5);
   }
 
   /** Draw everything once, seen or not, while the menu covers the view. Otherwise the first crash waits for the graphics card. */

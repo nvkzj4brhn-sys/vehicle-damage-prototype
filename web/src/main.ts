@@ -178,7 +178,7 @@ function start() {
         pos = a.pos.map((v, i) => v + (b.pos[i] - v) * u);
       }
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
-      scene.update(pos, b.strain, SPINS.map(k => blendAngle(was[k], t[k], u)), b.asleep);
+      scene.update(pos, b.strain, SPINS.map(k => blendAngle(was[k], t[k], u)), b.asleep, t.vx, t.vy);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
       if (paused || menu.open) sound.hush();
