@@ -9,7 +9,8 @@ export type ToWorker =
   | { type: 'start'; preset: string; speed: number; run: number; detail: Detail; at?: Place; here?: boolean } // here: repair the car on the nearest road instead of going back to the start
   | { type: 'rate'; rate: number }       // 1 = real time, 0 = paused
   | { type: 'autoSlow'; on: boolean }
-  | { type: 'controls'; controls: Controls };
+  | { type: 'controls'; controls: Controls }
+  | { type: 'smooth'; on: boolean };
 /** The fine car or the lighter basic one; `auto` picks the fine one when this device can keep up with it. */
 export type Detail = 'auto' | 'fine' | 'basic';
 export interface Snapshot {
@@ -24,7 +25,7 @@ const FINE_LOAD = { 1: 0.4, 2: 0.25 };  // most of real time one fine car may ta
 const BEHIND = 12;                   // rounds in one run that came too late before the basic car is used next time
 const wall = () => performance.timeOrigin + performance.now();
 
-let sim: Sim | undefined, run = 0, rate = 1, autoSlow = true, last = 0, owed = 0, stepMs = 0.06, sinceImpact = -1, controls = NO_INPUT, before = 1, stamp = 0, fine = true, late = 0, cost: number | undefined, landSent = false;
+let sim: Sim | undefined, run = 0, rate = 1, autoSlow = true, last = 0, owed = 0, stepMs = 0.06, sinceImpact = -1, controls = NO_INPUT, before = 1, stamp = 0, fine = true, late = 0, cost: number | undefined, landSent = false, smooth = false;
 const tooSlow = new Set<number>(); // numbers of cars this device could not keep up with
 
 /** Share of real time one fine car takes on this device. */
@@ -45,7 +46,8 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
 self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   if (data.type === 'rate') rate = data.rate;
   else if (data.type === 'autoSlow') autoSlow = data.on;
-  else if (data.type === 'controls') sim?.controls((controls = data.controls));
+  else if (data.type === 'smooth') { smooth = data.on; sim?.smooth(smooth); } // remembered for a car that is still being built
+  else if (data.type === 'controls') { controls = data.controls; sim?.controls(controls); }
   else {
     const old = data.here ? sim : undefined;
     sim = undefined;
@@ -67,7 +69,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       }
       if (mine !== run) return;
       if (good !== fine) stepMs = good ? 0.12 : 0.06;
-      fine = good; late = 0; sim = next; sim.controls(controls); owed = 0; sinceImpact = -1; last = wall();
+      fine = good; late = 0; sim = next; sim.smooth(smooth); sim.controls(controls); owed = 0; sinceImpact = -1; last = wall();
       post(stamp = last, rate, 0, false);
     } catch (e) {
       self.postMessage({ type: 'error', message: String((e as Error).message ?? e) });

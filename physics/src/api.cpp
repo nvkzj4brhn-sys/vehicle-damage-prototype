@@ -48,6 +48,7 @@ API void sim_engine_node(int node) { engineNodes.push_back(node); w->setEngine(e
 API void sim_coast() { w->coasting = true; }
 API void sim_ice() { w->ice = true; }
 API void sim_controls(int car, double gas, double brake, double steer, double hand) { w->cars[car].controls = {gas, brake, steer, hand}; }
+API void sim_smooth(int car, int on) { w->cars[car].smooth = on; }
 API void sim_pole(double x, double y, double r) { w->addPole(x, y, r); }
 API void sim_velocity(int car, double vx, double vy) { w->setVelocity(car, {vx, vy, 0}); }
 API void sim_tumble(int car, double wx, double wy) { w->setTumble(car, {wx, wy, 0}); }
@@ -92,7 +93,7 @@ API double* sim_stats() {
   for (const Car& c : w->cars) for (const Wheel& q : c.wheels) skid = std::max(skid, q.skid);
   double s[] = {w->time, w->impactTime, car.peakG, double(w->brokenBeams), mine.x, mine.y, e.start + e.work, e.kinetic,
                 e.elastic + e.contact + e.gravity, e.plastic, e.damping + e.tires + e.brakes + e.drag, e.fracture, e.friction,
-                e.error(), car.forwardSpeed, car.drive.rpm, double(car.drive.gear), car.drive.health, total.x, total.y, skid};
+                e.error(), car.forwardSpeed, car.drive.rpm, double(car.drive.gear), car.drive.health, total.x, total.y, skid, car.wheel};
   int n = 0;
   for (double v : s) stats[n++] = v;
   for (int k = 0; k < 8; k++) stats[n++] = k / 4 < int(w->cars.size()) && k % 4 < int(w->cars[k / 4].wheels.size()) ? w->cars[k / 4].wheels[k % 4].angle : 0;

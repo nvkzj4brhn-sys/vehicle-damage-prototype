@@ -20,6 +20,8 @@ function start() {
   let scene: Scene;
   let quality: Quality = 'auto', detail: Detail = 'auto', fine = true, car = fineJson as CarFile;
   try { const d = localStorage.getItem('detail'); if (d === 'fine' || d === 'basic') detail = d; } catch { /* private window */ }
+  let smooth = false;
+  try { smooth = localStorage.getItem('steering') === 'smooth'; } catch { /* private window */ }
   try { const q = localStorage.getItem('graphics'); if (q === 'full' || q === 'simple') quality = q; } catch { /* private window */ }
   try { scene = new Scene($<HTMLCanvasElement>('view'), car, bodyJson, look, quality); }
   catch { return fail('This browser could not start 3D graphics. Turn on hardware acceleration or try another browser.'); }
@@ -78,7 +80,7 @@ function start() {
   const setView = (v: View) => { view = v; scene.setView(v); sync(); };
 
   for (const [id, wanted] of [['go', PRESETS.filter(p => p.drive)], ['walls', PRESETS.filter(p => !p.drive && !p.other)], ['others', PRESETS.filter(p => !p.drive && p.other)]] as const)
-    $(id).append(...wanted.map(p => { const b = button(p.name, () => choose(PRESETS.indexOf(p)), p.id), s = document.createElement('small'); s.textContent = p.about; b.append(s); return b; }));
+    $(id).append(...wanted.map(p => button(p.name, () => choose(PRESETS.indexOf(p)), p.id, p.about)));
   // The menu holds the car still while it is open, except at the very start, when nothing moves yet.
   const openMenu = (hold = true) => { if (menu.open) return; if (hold) { sound.hush(); send({ type: 'rate', rate: 0 }); } menu.showModal(); $('go').querySelector('button')!.focus(); };
   menu.onclose = () => send({ type: 'rate', rate: paused ? 0 : rate });
@@ -92,6 +94,9 @@ function start() {
   $('views').append(...(['body', 'both', 'beams'] as View[]).map(v => button({ body: 'Body', both: 'X-ray', beams: 'Beams' }[v], () => setView(v), v)));
   const setQuality = (q: Quality) => { quality = q; scene.setQuality(q); try { localStorage.setItem('graphics', q); } catch { /* private window */ } sync(); };
   $('quality').append(...(['auto', 'full', 'simple'] as Quality[]).map(q => button({ auto: 'Auto', full: 'Full', simple: 'Simple' }[q], () => setQuality(q), q)));
+  const setSmooth = (on: boolean) => { smooth = on; send({ type: 'smooth', on }); try { localStorage.setItem('steering', on ? 'smooth' : 'direct'); } catch { /* private window */ } sync(); };
+  for (const id of ['steering', 'steeringMenu']) $(id).append(button('Direct', () => setSmooth(false), 'direct', id === 'steering' ? '' : 'The wheels turn at once'), button('Smooth', () => setSmooth(true), 'smooth', id === 'steering' ? '' : 'The keys turn a steering wheel'));
+  send({ type: 'smooth', on: smooth });
   const setDetail = (d: Detail) => { detail = d; try { localStorage.setItem('detail', d); } catch { /* private window */ } crash(); };
   $('detail').append(...(['auto', 'fine', 'basic'] as Detail[]).map(d => button({ auto: 'Auto', fine: 'Fine', basic: 'Basic' }[d], () => setDetail(d), d)));
   $('test').onclick = () => {
@@ -123,6 +128,7 @@ function start() {
     else if (k === 'b') setView(view === 'body' ? 'both' : view === 'both' ? 'beams' : 'body');
     else if (k === 'c') scene.switchCamera();
     else if (k === 'm') mute();
+    else if (k === 'v') setSmooth(!smooth);
     else if (k === 'escape' && !menu.open && !e.repeat) { e.preventDefault(); openMenu(); }
   });
 
@@ -157,6 +163,8 @@ function start() {
   function sync() {
     const press = (id: string, on: string) => { for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === on)); };
     for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(rate)); press('views', view); press('quality', quality); press('detail', detail);
+    for (const id of ['steering', 'steeringMenu']) press(id, smooth ? 'smooth' : 'direct');
+    document.body.classList.toggle('smooth', smooth);
     $('speedOut').textContent = `${speed.value} km/h`;
     $('now').textContent = preset.name; $('crash').textContent = preset.drive ? 'Repair car' : 'Crash again';
     for (const b of document.querySelectorAll('.mute')) b.textContent = sound.on ? 'Sound on' : 'Sound off';
@@ -191,6 +199,7 @@ function start() {
       const { stats, rate } = snaps.at(-1)!;
       if (paused || menu.open) sound.hush();
       else sound.update(stats, !!preset.drive, Math.max(+held.gas, +(held.brake && stats.gear < 0)), rate, scene.glassDamage);
+      if (smooth && preset.drive) $('rim').style.transform = `rotate(${(-120 * (was.wheel + (t.wheel - was.wheel) * u)).toFixed(1)}deg)`;
       if (chart && preset.park) place(pos);
       if (now - shown > 90) { shown = now; readout(b); }
     }
@@ -278,9 +287,10 @@ function blendAngle(a: number, b: number, u: number) {
   const d = ((b - a + 3 * Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
   return a + d * u;
 }
-function button(label: string, act: () => void, v: string) {
+function button(label: string, act: () => void, v: string, about = '') {
   const b = document.createElement('button');
   b.type = 'button'; b.textContent = label; b.dataset.v = v; b.onclick = act;
+  if (about) { const s = document.createElement('small'); s.textContent = about; b.append(s); }
   return b;
 }
 function fail(message: string) { $('fail').textContent = message; $('fail').hidden = false; }

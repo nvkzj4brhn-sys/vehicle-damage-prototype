@@ -95,15 +95,56 @@ test('the handbrake alone keeps the car straight, and a slide can be caught', as
   while (s.stats().forward > 1) { drive(s, { handbrake: 1 }, 0.1); far = Math.max(far, Math.abs(heading(s.positions()) * 57.3)); assert.ok(s.positions()[0] < x + 100); }
   const slid = s.positions()[0] - x;
   t.diagnostic(`80-0 on the handbrake in ${slid.toFixed(0)} m, ${far.toFixed(0)} degrees off line`);
-  assert.ok(slid > 38 && slid < 65 && far < 10); // the foot brake needs about 20 m
+  assert.ok(slid > 26 && slid < 45 && far < 10); // the foot brake needs about 20 m
 
   const { s: c } = await toSpeed(60);
   const drift = () => { const q = c.stats(), d = heading(c.positions()) - Math.atan2(q.vy, q.vx); return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 57.3; };
-  drive(c, { steer: 1 }, 0.4); drive(c, { steer: 1, handbrake: 1 }, 0.5);
+  drive(c, { steer: 1 }, 0.4); drive(c, { steer: 1, gas: 1, handbrake: 1 }, 0.5);
   let most = 0;
   for (let i = 0; i < 15; i++) { drive(c, { gas: 1 }, 0.1); most = Math.max(most, drift()); }
   t.diagnostic(`slid at up to ${most.toFixed(0)} degrees, ${drift().toFixed(0)} degrees after 1.5 s`);
   assert.ok(most > 25 && most < 90 && drift() < 5 && c.stats().forward > 5);
+});
+
+/** Brakes with the handbrake into a bend, steering like someone at a keyboard: left, right or nothing, 0.15 s late. */
+async function brakeInBend(kmh: number, radius: number, smooth: boolean) {
+  const { s } = await toSpeed(kmh); s.smooth(smooth); drive(s, {}, 0.1);
+  const middle = (p: Float32Array) => [(p[front] + p[back]) / 2, (p[front + 1] + p[back + 1]) / 2], [x0, y0] = middle(s.positions());
+  const inside = (x: number, y: number) => (x < 10 ? y : radius - Math.hypot(x - 10, y - radius)), keys = [0, 0, 0];
+  let off = 0, slid = 0;
+  for (let i = 0; i < 160; i++) {
+    const p = s.positions(), [x, y] = [middle(p)[0] - x0, middle(p)[1] - y0], q = s.stats(), v = Math.hypot(q.vx, q.vy), way = Math.atan2(q.vy, q.vx);
+    if (v < 1.5) return { off, slid };
+    off = Math.max(off, Math.abs(inside(x, y)));
+    if (v > 4) slid = Math.max(slid, Math.abs(Math.atan2(Math.sin(heading(p) - way), Math.cos(heading(p) - way))) * 57.3);
+    const e = inside(x + Math.cos(way) * 0.45 * v, y + Math.sin(way) * 0.45 * v);
+    keys.push(e < -0.45 ? 1 : e > 0.45 ? -1 : 0);
+    drive(s, { steer: keys.shift()!, handbrake: x > 4 ? 1 : 0 }, 0.05);
+  }
+  throw new Error('did not stop');
+}
+test('braking with the handbrake in a bend slows the car without throwing it off the road', async t => {
+  for (const [kmh, radius] of [[60, 25], [80, 50], [110, 110]]) for (const smooth of [false, true]) {
+    const { off, slid } = await brakeInBend(kmh, radius, smooth);
+    t.diagnostic(`${kmh} km/h, ${radius} m bend, ${smooth ? 'smooth' : 'direct'} steering: ${off.toFixed(1)} m off the line, ${slid.toFixed(0)} degrees sideways`);
+    assert.ok(off < (smooth ? 4 : 2) && slid < 45);
+  }
+});
+
+test('smooth steering turns in and out gradually, bends as tightly as direct steering, and can drift', async t => {
+  for (const kmh of [30, 60, 100]) {
+    const turn = async (smooth: boolean) => { const { s } = await toSpeed(kmh); s.smooth(smooth); const a = []; for (const [steer, n] of [[1, 12], [0, 8]]) for (let i = 0; i < n; i++) { const h = heading(s.positions()); drive(s, { gas: 0.4, steer }, 0.1); a.push((heading(s.positions()) - h) * 573); } return a; };
+    const a = await turn(false), b = await turn(true);
+    t.diagnostic(`${kmh} km/h, degrees a second after 0.2 s: direct ${a[1].toFixed(0)}, smooth ${b[1].toFixed(0)}; after 1.2 s: ${a[11].toFixed(0)} and ${b[11].toFixed(0)}`);
+    assert.ok(b[1] < a[1] * 0.6 && b[11] > a[11] * 0.85 && Math.abs(b[19]) < 3);
+    for (let i = 1; i < 6; i++) assert.ok(b[i] > b[i - 1] - 1, 'builds up steadily');
+  }
+  const { s } = await toSpeed(60); s.smooth(true);
+  drive(s, { steer: 1, gas: 1 }, 0.6); drive(s, { steer: 1, gas: 1, handbrake: 1 }, 0.6); drive(s, { steer: 1, gas: 1 }, 1.5);
+  const slip = () => { const q = s.stats(), d = heading(s.positions()) - Math.atan2(q.vy, q.vx); return Math.atan2(Math.sin(d), Math.cos(d)) * 57.3; }, held = slip();
+  drive(s, { gas: 1 }, 1.2);
+  t.diagnostic(`drift at ${held.toFixed(0)} degrees, ${slip().toFixed(0)} after letting go`);
+  assert.ok(held > 12 && held < 65 && Math.abs(slip()) < 8);
 });
 
 test('holding steering and gas after a pull on the handbrake holds a drift; letting go ends it', async t => {

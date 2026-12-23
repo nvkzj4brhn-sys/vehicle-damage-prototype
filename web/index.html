@@ -58,11 +58,12 @@ dialog [aria-pressed=true] small{color:#dedad0}#menuClose{width:100%}
 body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.drive) #pedals,#pedals{display:none}
 #hint{position:absolute;left:16px;top:14px;margin:0;font-size:17px}body.park #hint{max-width:calc(100% - 246px)}body.park :is(#hint,#status){background:#f4f2ecd9;padding:3px 10px;border-radius:4px}
 #map{display:none;position:absolute;right:14px;top:14px;width:200px;height:200px;border:2px solid var(--ink);border-radius:4px;background:#d6dbb4}body.park #map{display:block}body.park #stuck{top:max(16%,228px)}
+#wheel{display:none;position:absolute;right:14px;bottom:14px;width:104px;height:104px;pointer-events:none}body.drive.smooth #wheel{display:block}#rim{fill:none;stroke:var(--ink);stroke-width:9;transform-origin:0 0}#rim .back{stroke:#f4f2ecb3;stroke-width:15}#rim path{stroke:inherit;stroke-width:inherit;transition:none}#rim .top{stroke:var(--hi)}
 #pedals{position:absolute;inset:auto 14px 44px;justify-content:space-between;pointer-events:none}
 #pedals div{display:flex;gap:10px}
 #pedals button{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;width:74px;height:74px;background:#f4f2ecd9;border-color:var(--ink);font-weight:700}
 #pedals button:active{background:var(--hi)}#pedals svg{width:34px;fill:none;stroke:currentColor;stroke-width:3;display:block;margin:auto}
-@media(pointer:coarse){#hint{display:none}body.drive #pedals{display:flex}}
+@media(pointer:coarse){#hint{display:none}body.drive #pedals{display:flex}#wheel{right:50%;margin-right:-36px;bottom:130px;width:72px;height:72px}}
 @media(max-width:640px){#map{width:104px;height:104px}#go{grid-template-columns:1fr}body{grid-template:minmax(240px,46%) minmax(0,1fr)/minmax(0,1fr)}aside{padding:14px 16px}aside .keys{display:none}dialog{padding:16px}dialog h1{font-size:32px}}
 </style>
 </head>
@@ -72,6 +73,7 @@ body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.d
   <p id="status" role="status">Loading</p>
   <p id="hint">Drive with W A S D or the arrow keys. Space is the handbrake.</p>
   <canvas id="map" role="img" aria-label="Map of the nature park, with your car as a red arrow"></canvas>
+  <svg id="wheel" viewBox="-60 -60 120 120" aria-hidden="true"><g id="rim"><g class="back"><circle r="48"/><path d="M-48 0H48M0 0V48"/></g><circle r="48"/><path d="M-48 0H48M0 0V48"/><path class="top" d="M-12.4 -46.4A48 48 0 0 1 12.4 -46.4"/></g></svg>
   <div id="pedals">
     <div><button type="button" data-k="left" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8"/></svg></button><button type="button" data-k="right" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8"/></svg></button></div>
     <div><button type="button" data-k="brake">Brake</button><button type="button" data-k="gas">Gas</button></div>
@@ -107,17 +109,19 @@ body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.d
     <div class="bar">Bent metal<i><b id="bent"></b></i><output id="bentOut">0%</output></div>
     <div class="bar">Heat, friction<i><b id="heat"></b></i><output id="heatOut">0%</output></div></section>
   <div class="set"><button id="camera" type="button">Switch camera</button><button class="mute" type="button">Sound on</button></div>
+  <section class="driving"><h2>Steering</h2><div class="set" id="steering"></div></section>
   <section><h2>Crash detail</h2><div class="set" id="detail"></div></section>
   <section><h2>Graphics</h2><div class="set" id="quality"></div></section>
   <section><h2>Speed check</h2><p id="noCard" role="alert" hidden><b>This browser is not using your graphics card, so it shows simple graphics and may stutter.</b> Turn on hardware (or graphics) acceleration in the browser's settings, then restart the browser.</p><p id="pace">Measuring</p><button id="test" type="button">Run speed test</button><p id="result" role="status"></p></section>
-  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, 1–9 crash tests, R repair, P pause, T playback speed, B show, C camera, M sound.</p>
+  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, 1–9 crash tests, R repair, P pause, T playback speed, B show, C camera, V steering, M sound.</p>
 </aside>
 <dialog id="menu" aria-labelledby="title">
   <header><h1 id="title">Crash test lab</h1><button class="mute" type="button">Sound on</button></header>
   <div id="go" class="set"></div>
+  <h2>Steering</h2><div class="set" id="steeringMenu"></div>
   <h2>One car</h2><div class="set" id="walls"></div>
   <h2>Two cars</h2><div class="set" id="others"></div>
-  <p class="keys">Drive with W A S D or the arrow keys. Space is the handbrake, R repairs the car (in the park on the nearest road), Esc opens this menu.</p>
+  <p class="keys">Drive with W A S D or the arrow keys. Space is the handbrake: off the gas it slows the car, with gas and steering it starts a drift. V switches the steering, R repairs the car (in the park on the nearest road), Esc opens this menu.</p>
   <button id="menuClose" type="button">Close menu</button>
 </dialog>
 <script type="module" src="./src/main.ts"></script>

@@ -38,10 +38,11 @@ test('driving hard keeps every part attached', async () => {
 test('wild driving on a flat road never turns a wheel over, breaks anything or bends the frame', async t => {
   const at = new Map(car.nodes.map((n, i) => [n.id, i]));
   let worst = 0;
-  for (let seed = 0; seed < 5; seed++) {
+  for (const smooth of [false, true]) for (let seed = 0; seed < 5; seed++) {
     let r = seed * 7919 + 13;
     const random = () => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648;
     const sim = await Sim.create(car, { ...PRESETS[0], boxes: [], poles: [], ramps: [] }, 40 + random() * 100);
+    sim.smooth(smooth);
     sim.step(200);
     for (let i = 0; i < 16; i++) {
       const brake = random() < 0.2 ? 1 : 0;

@@ -118,6 +118,9 @@ struct Car {
   int frameFront = 0, frameBack = 0;  // cabin nodes that define "forward"
   double forwardSpeed = 0, mass = 0, steer = 0;
   double lever = 0;                 // how far the handbrake is pulled, 0..1
+  double pulledAt = 0;              // speed when it was pulled, m/s
+  bool smooth = false;              // steer through a simulated steering wheel that takes time to turn
+  double wheel = 0, wheelRate = 0;  // its position, -1..1, and how fast it turns
   double slide = 0, slideRate = 0;  // angle between nose and path, rad, and its smoothed change
   double yaw = 0;                   // smoothed turning speed, rad/s
   double drift = 0, loose = 0;      // 0..1: how much the driver is holding a slide, and how far the rear tires give way for it

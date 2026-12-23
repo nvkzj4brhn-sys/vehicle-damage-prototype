@@ -28,6 +28,7 @@ constexpr double kPower = 1.45;        // times the curve above: about 430 hp
 constexpr double kCornerCut = 0.6;
 constexpr double kEngineBraking = 28;  // N m at the crankshaft
 constexpr double kSteerArm = 0.3;
+constexpr double kRackForce = 11500, kRackGive = 0.012;  // N, m
 constexpr double kYawAid = 0.6;    // s
 constexpr double kYawSmooth = 25;   // 1/s
 constexpr double kCalm = 0.12;     // s, how hard the front wheels stop the turning when no steering key is held
@@ -40,6 +41,12 @@ constexpr double kDriftBase = 0.2;                          // rad, what a stead
 constexpr double kDriftLead = 0.15;                          // s, looks this far ahead
 constexpr double kDriftReach = 0.45, kDriftStart = 0.15;      // rad, most the front wheels turn away from their path, and the angle where it starts
 constexpr double kDriftSpin = 1.5, kDriftGrip = 0.4;         // extra wheelspin allowed, and the sideways grip the spinning rear tires keep
+// The handbrake at speed and off the gas is for slowing down: it holds the rear wheels just short of locking, so the tail
+// stays behind the car. With gas, or pulled at low speed, it locks them and swings the tail round.
+constexpr double kTurnSpeed = 13.5;                          // m/s
+constexpr double kHandbrakeSlip = 0.12, kHandbrakeFront = 0.3;  // slip it allows then, and its share of the front brakes
+// The simulated steering wheel: full lock takes about 0.6 s, a little longer at speed. It springs back faster.
+constexpr double kWheelRate = 2.2, kWheelBack = 5, kWheelEase = 18, kWheelLet = 45, kWheelCalm = 60;  // 1/s, 1/s, 1/s2, 1/s2, m/s
 constexpr double kDragArea = 0.4;  // half air density x drag coefficient x frontal area
 
 double engineTorque(double rpm) {
@@ -90,6 +97,21 @@ void World::vehicleForces(Car& car, double dt) {
   double throttle = drive.gear > 0 ? c.gas : c.brake, braking = drive.gear > 0 ? c.brake : c.gas;
   if (!coasting && throttle == 0 && braking == 0 && speed < 0.4) braking = 0.6;  // hold still when parked
 
+  if (car.lever == 0) car.pulledAt = speed;
+  const bool slowing = c.handbrake > 0 && c.gas == 0 && car.pulledAt > kTurnSpeed;
+
+  if (car.smooth && !coasting) {  // the keys turn a steering wheel; the wheel steers
+    double goal = std::clamp(c.steer, -1.0, 1.0);
+    const bool back = goal == 0 || goal * car.wheel < 0;
+    double most = (back ? kWheelBack : kWheelRate) / (1 + speed / kWheelCalm), ease = (back ? kWheelLet : kWheelEase) * dt;
+    double rate = std::clamp((goal - car.wheel) * 10, -most, most);
+    car.wheelRate += std::clamp(rate - car.wheelRate, -ease, ease);
+    car.wheel = std::clamp(car.wheel + car.wheelRate * dt, -1.0, 1.0);
+    if (goal == 0 && std::fabs(car.wheel) < 0.004) car.wheel = 0;
+    c.steer = car.wheel;
+  } else car.wheel = car.wheelRate = 0;
+  const double turned = std::fabs(c.steer);
+
   // Steering: a key is either up or fully down, so stop turning the wheels where the front tires grip best. Past that
   // angle, measured from where the front axle is actually heading, they only slide. In a skid this also steers into it.
   const Handling& feel = coasting ? kTesting : kDriving;
@@ -106,9 +128,12 @@ void World::vehicleForces(Car& car, double dt) {
     double slide = c.steer * heading < 0 ? std::clamp((std::fabs(heading) - 0.25) / 0.25, 0.0, 1.0) : 0;
     // With no key held the front wheels work against whatever turning is left, so the car straightens out at once. In a
     // slide, or with locked rear wheels that let the tail wander, they also follow the road.
-    if (c.steer == 0 && !coasting) target = heading * std::max(car.lever, std::clamp((std::fabs(heading) - 0.2) / 0.3, 0.0, 1.0)) - kCalm * car.yaw;
-    if (extra > 0 && c.handbrake == 0) target -= std::copysign(extra * kYawAid * (1 - slide), yaw);
     double most = feel.steerSlip + (feel.steerMax - feel.steerSlip) * std::clamp((8 - car.forwardSpeed) / 5, 0.0, 1.0);
+    // The steering wheel's whole travel covers just what the front tires can use, so half a turn is half a bend.
+    if (car.smooth && !coasting) target = c.steer * most + heading * turned
+        + (1 - turned) * heading * std::max(car.lever, std::clamp((std::fabs(heading) - 0.2) / 0.3, 0.0, 1.0)) - std::max(0.0, 1 - 4 * turned) * kCalm * car.yaw;
+    else if (c.steer == 0 && !coasting) target = heading * std::max(car.lever, std::clamp((std::fabs(heading) - 0.2) / 0.3, 0.0, 1.0)) - kCalm * car.yaw;
+    if (extra > 0 && (c.handbrake == 0 || slowing)) target -= std::copysign(extra * kYawAid * (1 - slide), yaw);
     double best = std::clamp(target, heading - most, heading + most);
     target = std::clamp(best * (1 - kOwnWay * slide), -feel.steerMax, feel.steerMax);
     double was = car.slide;
@@ -117,10 +142,10 @@ void World::vehicleForces(Car& car, double dt) {
     // A slide counts as a drift from a clear angle on, and until the driver ends it or the car has straightened out.
     car.loose = 0;
     if (c.steer * heading > 0) car.drift = 0;  // swinging over to the other side: that slide has to build up first
-    bool held = !coasting && c.steer * heading < 0 && (throttle > 0 || c.handbrake > 0) && car.slide > (car.drift > 0 || c.handbrake > 0 ? 0.03 : kDriftStart);
+    bool held = !coasting && !slowing && (!car.smooth || turned > 0.1) && c.steer * heading < 0 && (throttle > 0 || c.handbrake > 0) && car.slide > (car.drift > 0 || c.handbrake > 0 ? 0.03 : kDriftStart);
     car.drift = std::clamp(car.drift + (held ? 25 : -4) * dt, 0.0, 1.0);
     if (held) {
-      double off = (c.handbrake > 0 ? kHandbrakeAngle : kDriftAngle) - car.slide;
+      double off = (c.handbrake > 0 ? kHandbrakeAngle : kDriftAngle) * (0.35 + 0.65 * turned) - car.slide;
       double into = std::clamp(kDriftBase + kDriftHold * off - kDriftCalm * car.slideRate, -kDriftReach, kDriftReach);
       double hold = std::clamp(heading + (c.steer > 0 ? into : -into), -feel.steerMax, feel.steerMax);
       target += (hold - target) * car.drift;
@@ -133,6 +158,10 @@ void World::vehicleForces(Car& car, double dt) {
     Beam& rod = beams[w.steerRod];
     // The change of length that turns the wheel by exactly this angle. The rod starts out square to its arm.
     double next = std::hypot(kSteerArm * (1 - std::cos(car.steer)), rod.originalLength + w.steerSign * kSteerArm * std::sin(car.steer)) - rod.originalLength, len = length(pos[rod.b] - pos[rod.a]);
+    if (!coasting) {  // the power steering gives way a little before the rod would bend; a crash pushes it further than that
+      double over = len - rod.restLength - next, most = kRackForce / rod.stiffness;
+      next += std::clamp(over - std::clamp(over, -most, most), -kRackGive, kRackGive);
+    }
     if (rod.alive) {  // moving the rod's rest length stores or releases energy: count it as work
       double a = len - rod.restLength - rod.actuation, b = len - rod.restLength - next;
       e_.work += 0.5 * rod.stiffness * (b * b - a * a);
@@ -160,7 +189,7 @@ void World::vehicleForces(Car& car, double dt) {
     wheelRpm = std::fabs(spin * ratio()) * 9.5493;
   }
   double rpm = std::max(wheelRpm, 900 + 1600 * throttle);  // the clutch slips below this
-  drive.rpm += (rpm - drive.rpm) * std::min(1.0, dt * 25);
+  drive.rpm += (std::min(rpm, 7400.0) - drive.rpm) * std::min(1.0, dt * 25);
   if (terrain && pos[car.frameFront].z < terrain->water - kDrowned) car.drowned = true;
   if (!car.engineBeams.empty() && ++car.healthTick % 40 == 1) {  // crushing around the engine costs power
     double strain = 0;
@@ -175,13 +204,17 @@ void World::vehicleForces(Car& car, double dt) {
   double direction = throttle > 0 ? (drive.gear > 0 ? 1 : -1) : (spin >= 0 ? 1 : -1);
 
   car.lever += std::clamp(c.handbrake - car.lever, -kLeverRate * dt, kLeverRate * dt);
+  const double steady = slowing && speed > 3 ? std::clamp((0.3 - car.slide) / 0.2, 0.0, 1.0) : 1;  // the rear brakes let go as the tail steps out
   for (Wheel& w : wheels) {
     bool attached = isOn(w);
     double torque = w.driven && attached ? axle * direction : 0;
     if (throttle > 0) torque *= std::clamp(1 - (std::fabs(w.slip) - 0.17 - spinRoom) / 0.12, 0.0, 1.0);  // traction control
     double brake = braking * w.brakeTorque;
     if (speed > 2 && !coasting) brake *= std::clamp(1 - (std::fabs(w.slip) - 0.14) / 0.12, 0.0, 1.0);  // ABS
-    if (w.handbrake) brake = std::max(brake, car.lever * kHandbrakeTorque);
+    // Far turned wheels, as when countersteering, brake less: the pulsing of the ABS would shake them and bend the steering.
+    if (w.steered && !coasting) brake *= 1 - 0.65 * std::clamp((std::fabs(car.steer) - 0.18) / 0.2, 0.0, 1.0);
+    if (w.handbrake) brake = std::max(brake, car.lever * steady * kHandbrakeTorque * (slowing ? std::clamp(1 - (std::fabs(w.slip) - kHandbrakeSlip) / 0.1, 0.0, 1.0) : 1));
+    else if (slowing) brake = std::max(brake, car.lever * kHandbrakeFront * w.brakeTorque);
     if (!attached) brake = 0;
     tireForces(car, w, torque, brake, dt);
   }

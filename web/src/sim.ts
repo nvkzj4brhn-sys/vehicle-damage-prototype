@@ -31,7 +31,7 @@ export interface CarFile {
 
 const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 'startEnergy', 'kinetic', 'stored',
   'plastic', 'damping', 'fracture', 'friction', 'error',
-  'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'skid', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7'] as const;
+  'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'skid', 'wheel', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7'] as const;
 export type Stats = Record<(typeof STATS)[number], number> & { dent: number; otherDent: number };
 
 export interface Controls { gas: number; brake: number; steer: number; handbrake: number }
@@ -96,6 +96,8 @@ export class Sim {
     return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place);
   }
 
+  /** Steer through a steering wheel that takes time to turn, instead of at once. */
+  smooth(on: boolean) { this.p._sim_smooth(0, +on); }
   /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
   controls(c: Controls) { this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); }
   step(n: number, dt = DT) { this.p._sim_step(dt, n); }

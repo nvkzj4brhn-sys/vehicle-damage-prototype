@@ -69,6 +69,19 @@ async function driveTest() {
   assert.equal(await page.evaluate(() => localStorage.getItem('sound')), 'off');
   await page.keyboard.press('m'); await page.keyboard.press('Escape');
   await page.waitForFunction(t => document.body.dataset.time !== t, held);
+  // Smooth steering: chosen in the menu, remembered, and the wheel on the screen turns with the key and springs back.
+  await page.keyboard.press('Escape'); await page.click('#steeringMenu [data-v=smooth]'); await page.screenshot({ path: `${out}/menu-steering.png` }); await page.keyboard.press('Escape');
+  const angle = () => page.evaluate(() => Number(/-?[\d.]+/.exec(document.getElementById('rim').style.transform)?.[0] ?? 0));
+  assert.ok(await page.locator('#wheel').isVisible() && await page.evaluate(() => localStorage.getItem('steering')) === 'smooth');
+  await page.keyboard.down('a'); await page.waitForFunction(() => /\(-1[01]\d|\(-120/.test(document.getElementById('rim').style.transform), null, { timeout: 15000 });
+  await page.screenshot({ path: `${out}/wheel.png` });
+  await page.keyboard.up('a'); await page.waitForTimeout(1500); assert.ok(Math.abs(await angle()) < 2, 'the wheel springs back');
+  const next = await open({ width: 1000, height: 660 }); // a later visit remembers it
+  await next.addInitScript(() => localStorage.setItem('steering', 'smooth')); await next.reload();
+  await next.waitForFunction(() => document.body.dataset.time); await next.click('[data-v=drive]');
+  await next.keyboard.down('d'); await next.waitForFunction(() => /\(1[01]\d/.test(document.getElementById('rim').style.transform), null, { timeout: 20000 });
+  await next.close();
+  await page.keyboard.press('v'); assert.ok(!await page.locator('#wheel').isVisible(), 'V switches back to direct steering');
   await page.keyboard.press('r'); // back to the start, then straight into the wall
   await page.waitForFunction(() => document.body.dataset.run === 'drive-2');
   await page.keyboard.down('w');
