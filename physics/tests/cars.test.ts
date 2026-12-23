@@ -124,6 +124,7 @@ test('one car stops at the visible side of the other, not inside it', async t =>
     const pos = sim.positions(), strain = sim.strain(), n = pos.length / 2, m = strain.length / 2;
     skins.forEach((s, c) => s.update(pos.subarray(c * n, (c + 1) * n), strain.subarray(c * m, (c + 1) * m)));
     for (const c of [0, 1]) {
+      const depths: number[] = [];
       const cells = new Map<string, V[][]>();
       for (const q of shown(skins[1 - c])) for (let i = 0; i < q.idx.length; i += 3) {
         const tri = [0, 1, 2].map(k => [...q.pos.subarray(q.idx[i + k] * 3, q.idx[i + k] * 3 + 3)]);
@@ -134,8 +135,10 @@ test('one car stops at the visible side of the other, not inside it', async t =>
         const v = [...q.pos.subarray(i, i + 3)];
         let nearest = CELL, depth = 0;
         for (const tri of cells.get(v.map(a => Math.floor(a / CELL)).join()) ?? []) { const d = behind(v, tri); if (d !== null && Math.abs(d) < nearest) { nearest = Math.abs(d); depth = d; } }
-        deepest = Math.max(deepest, depth);
+        depths.push(depth);
       }
+      // At least three points must agree: a crumpled triangle that has folded over faces backward, and then counts a point in front of it as behind.
+      deepest = Math.max(deepest, depths.sort((a, b) => b - a)[2]);
     }
   }
   t.diagnostic(`paint overlaps by at most ${(deepest * 100).toFixed(1)} cm`);

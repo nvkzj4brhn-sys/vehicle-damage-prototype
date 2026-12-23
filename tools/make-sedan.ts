@@ -24,16 +24,25 @@ function shape(x: number, y: number, z: number): number[] {
 }
 
 type Zone = 'front' | 'cabin' | 'rear' | 'panel' | 'suspension';
+// The strengths of the front were fitted by search so that a 56 km/h wall crash follows a real one: see physics/tests/lab.test.ts.
 const materials: Record<string, { k: number; damping: number; yield: number; break: number; wear?: number }> = {
-  front: { k: 8e5, damping: 60, yield: 6000, break: 0.35 },
-  cabin: { k: 1.4e6, damping: 60, yield: FINE ? 6300 : 9000, break: 0.45 }, // the fine nose shields it better, so it needs less to give way at the same speed
+  front: { k: 5e5, damping: 60, yield: FINE ? 3240 : 3600, break: 0.35 },
+  cabin: { k: 1.4e6, damping: 60, yield: FINE ? 6050 : 6700, break: 0.45 }, // holds at 56 km/h and gives way at high speed
   roof: { k: 6e5, damping: 40, yield: 1000, break: 0.6 }, // pillars and roof: thin, and they bend a long way before they tear
-  engine: { k: 1.4e6, damping: 100, yield: 2e5, break: 0.5 }, // a solid block
+  engine: { k: 2.5e6, damping: 300, yield: 1e6, break: 0.5 }, // engine and gearbox: a solid block
+  engineMount: { k: 3e5, damping: 300, yield: FINE ? 28700 : 13500, break: 0.16, wear: 0.16 }, // rubber and brackets: they tear after some 5 cm
+  // What carries the load in a frontal crash, from the nose back: each stage is stronger than the one before.
+  bumperBeam: { k: 1.2e6, damping: 60, yield: 30000, break: 0.4 },
+  crashBox: { k: 8e5, damping: 60, yield: FINE ? 5300 : 4450, break: 0.6 },
+  rail: { k: 1.1e6, damping: 60, yield: FINE ? 42000 : 20800, break: 0.5 },
+  firewall: { k: 1.4e6, damping: 60, yield: FINE ? 19000 : 13200, break: 0.5 },
+  sill: { k: 1.4e6, damping: 60, yield: 14000, break: 0.45 }, // sills and the pillar between the doors
+  pillar: { k: 8e5, damping: 40, yield: 2000, break: 0.6 },
   side: { k: 8e5, damping: 60, yield: 4500, break: 0.35 },
   rear: { k: 8e5, damping: 60, yield: 7000, break: 0.35 },
   panel: { k: 1.5e5, damping: 40, yield: 500, break: 0.6 }, // sheet metal hardly springs back
-  bumper: { k: 1.5e5, damping: 40, yield: 900, break: 0.6 },
-  subframe: { k: 8e5, damping: 60, yield: 16000, break: 0.35 }, // carries the suspension
+  bumper: { k: 1.5e5, damping: 40, yield: FINE ? 2200 : 700, break: 0.6 },
+  subframe: { k: 8e5, damping: 60, yield: FINE ? 51000 : 18000, break: 0.35 }, // carries the suspension
   arm: { k: 1.5e6, damping: 2000, yield: FINE ? 60000 : 30000, break: FINE ? 0.039 : 0.035, wear: FINE ? 0.039 : 0.035 },
   upright: { k: 1.5e6, damping: 150, yield: 120000, break: 0.5 },
   steering: { k: 1.5e6, damping: 2000, yield: 16000, break: 0.2 },
@@ -57,21 +66,35 @@ function add(x: number, y: number, z: number, part: string, zone: Zone, weight: 
   nodes.push({ id: 'n' + nodes.length, pos: shape(x, y, z).map(r3), mass: weight, part, zone, radius: 0.02 });
 }
 
-const engineIds: string[] = [];
+const hollow: number[][] = []; // where the engine sits, the lattice is empty
 for (const x of XS) for (const y of YS) for (const z of ZS) {
   if (z > 0.85 && !(x > -1.6 && x < 0.7)) continue;
   if (Math.abs(Math.abs(x) - 1.35) < 0.29 && Math.abs(y) > 0.7 && z < 0.75) continue; // wheel wells
-  const engine = x > 1 && x < 1.4 && Math.abs(y) < 0.45 && z < 0.75;
+  if (x > 1.1 && x < 1.6 && Math.abs(y) < 0.45 && z > 0.45 && z < 0.75) { hollow.push([column(x), Math.round((y + 0.8) / 0.32), 1]); continue; }
+  const mount = x > 1 && x < 1.7 && Math.abs(y) < 0.2 && z < 0.75 ? 2 : 1; // the subframe that carries the front suspension
   const tower = z > 0.7 && z < 0.9 && Math.abs(Math.abs(x) - 1.35) < 0.01 && Math.abs(Math.abs(y) - 0.48) < 0.01; // where the suspension struts push
-  add(x, y, z, 'body', x > 0.751 ? 'front' : x < -1.3 ? 'rear' : 'cabin', (engine ? 5 : z < 0.3 ? 1.7 : z > 0.85 ? 0.6 : 1) * (tower ? 1 : thick(x))); // heavy floor, light roof
-  if (engine) engineIds.push('n' + (nodes.length - 1));
+  add(x, y, z, 'body', x > 0.751 ? 'front' : x < -1.3 ? 'rear' : 'cabin', mount * (z < 0.3 ? 1.7 : z > 0.85 ? 0.6 : 1) * (tower ? (x > 0 ? 2.4 : 1) : thick(x))); // heavy floor, light roof
 }
 const PANEL = FINE ? 2 : 1, PANEL_K = 0.7, PANEL_DAMPING = 0.45; // how much finer the panels are, and what that leaves for each beam: their nodes are lighter
 const PLATE = 0.25, PLATE_YIELD = 2; // reach of the reinforcement around hinges, latches and mounts, metres, and its strength
+// The bumper beam, a hand's width behind the bumper's skin. Crash boxes carry it.
+const BEAM_X = 2.1, beamIds: number[] = [];
+for (const y of [-0.5, -0.17, 0.17, 0.5]) for (const z of [0.38, 0.52]) {
+  cell.push([99, nodes.length, 0]); beamIds.push(nodes.length);
+  nodes.push({ id: 'n' + nodes.length, pos: [BEAM_X - (Math.abs(y) > 0.3 ? 0.03 : 0), y, z], mass: 0.9, part: 'body', zone: 'front', radius: 0.02 });
+}
+const ENGINE_KG = 190; // with the gearbox
 const PANEL_KG = { hood: 18, trunk: 14, door: 26, bumper: 9 };
 const panelMass = PANEL_KG.hood + PANEL_KG.trunk + 4 * PANEL_KG.door + 2 * PANEL_KG.bumper;
+// The rest of the body is a little heavier toward the rear, so that both axles carry about the same, which the handling is tuned for.
+const BALANCE = 0.03, ENGINE_X = 1.51, rest = MASS - 20 * HUB_MASS - panelMass - ENGINE_KG;
+{
+  const sum = (f: (n: (typeof nodes)[0]) => number) => nodes.reduce((s, n) => s + n.mass * f(n), 0), m = sum(() => 1), x = sum(n => n.pos[0]), xx = sum(n => n.pos[0] ** 2);
+  const aim = (BALANCE * MASS - ENGINE_X * ENGINE_KG) / rest, tilt = (aim * m - x) / (xx - aim * x);
+  for (const n of nodes) n.mass *= 1 + tilt * n.pos[0];
+}
 const total = nodes.reduce((s, n) => s + n.mass, 0);
-for (const n of nodes) n.mass = Math.round(n.mass * (MASS - 20 * HUB_MASS - panelMass) / total * 1e4) / 1e4;
+for (const n of nodes) n.mass = Math.round(n.mass * rest / total * 1e4) / 1e4;
 
 const beams: { a: string; b: string; material: string; joint?: string; k?: number; yield?: number; damping?: number }[] = [];
 for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
@@ -79,15 +102,29 @@ for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++
   const step = cell[i].map((v, k) => Math.abs(v - cell[j][k])); // join neighbours along edges and face diagonals
   if (Math.max(...step) > 1 || step[0] + step[1] + step[2] > 2) continue;
   const zones = [a.zone, b.zone];
-  const nearAxle = [a, b].every(n => Math.abs(Math.abs(n.pos[0]) - 1.35) < 0.31 && Math.abs(n.pos[1]) < 0.5);
+  const underFirewall = [a, b].every(n => n.pos[0] > 0.74 && n.pos[0] < 1.06 && n.pos[2] < 0.3 && Math.abs(n.pos[1]) < 0.5); // carries the suspension's loads into the floor
+  const nearAxle = underFirewall || [a, b].every(n => Math.abs(Math.abs(n.pos[0]) - 1.35) < 0.31 && Math.abs(n.pos[1]) < 0.5);
   const zone = (['front', 'rear', 'cabin'] as const).find(z => zones.includes(z))!;
+  const [rail, wide, up] = [step[1] + step[2] === 0, step[1], step[2]], at0 = a.pos, outerSide = [a, b].every(n => Math.abs(n.pos[1]) > 0.6);
+  const middle = (a.pos[0] + b.pos[0]) / 2, level = cell[i][2];
+  const stage = zone === 'front' && rail && level === 1 && Math.abs(Math.abs(at0[1]) - 0.48) < 0.01 ? (middle > 1.65 ? 'crashBox' : 'rail')
+    : cell[i][0] === cell[j][0] && Math.abs(XS[cell[i][0]] - 0.75) < 0.01 && Math.max(at0[2], b.pos[2]) < 1 ? 'firewall'
+    : zone === 'cabin' && up === 1 && !wide && !step[0] && Math.max(cell[i][2], cell[j][2]) === 3 ? 'pillar'
+    : zone === 'cabin' && outerSide && ((rail && level === 0) || (up === 1 && !wide && !step[0] && Math.max(cell[i][2], cell[j][2]) < 3 && Math.abs(middle + 0.15) < 0.01)) ? 'sill' : undefined;
   // The cabin's outer side gives way behind the doors. The sill below and the core stay strong.
-  const block = [a, b].every(n => engineIds.includes(n.id));
-  const material = block ? 'engine' : nearAxle ? 'subframe' : zone === 'cabin' && [a, b].some(n => n.pos[2] > 1.2) ? 'roof' : zone === 'cabin' && [a, b].some(n => Math.abs(n.pos[1]) > 0.6) && [a, b].every(n => n.pos[2] < 0.86) && [a, b].some(n => n.pos[2] > 0.3) ? 'side' : zone;
+  const material = stage ?? (nearAxle ? 'subframe' : zone === 'cabin' && [a, b].some(n => n.pos[2] > 1.2) ? 'roof' : zone === 'cabin' && [a, b].some(n => Math.abs(n.pos[1]) > 0.6) && [a, b].every(n => n.pos[2] < 0.86) && [a, b].some(n => n.pos[2] > 0.3) ? 'side' : zone);
   // Between close layers the same metal is shared out differently: beams along the car are shorter and so stiffer, those across it thinner.
   const xs = [XS[cell[i][0]], XS[cell[j][0]]], along = (xs[1] - xs[0]) / DX, share = xs.reduce((s, x) => s + thick(x), 0) / 2;
   const fold = along > 0 ? { k: Math.min(1.5, 1 / along), yield: FOLD } : { k: share, yield: share };
-  beams.push({ a: a.id, b: b.id, material, ...(share < 0.99 && !block ? { k: r3(fold.k), yield: r3(fold.yield), damping: r3(share) } : {}) });
+  beams.push({ a: a.id, b: b.id, material, ...(share < 0.99 ? { k: r3(fold.k), yield: r3(fold.yield), damping: r3(share) } : {}) });
+}
+
+for (const i of beamIds) {
+  for (const j of beamIds) if (j > i && Math.abs(nodes[i].pos[1] - nodes[j].pos[1]) < 0.4) beams.push({ a: nodes[i].id, b: nodes[j].id, material: 'bumperBeam' });
+  for (let j = 0; j < beamIds[0]; j++) {
+    const p = nodes[i].pos, q = nodes[j].pos;
+    if (q[0] > 1.6 && q[2] < 0.7 && Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 0.42) beams.push({ a: nodes[i].id, b: nodes[j].id, material: 'crashBox', k: 0.6, ...(Math.abs(p[1]) < 0.3 ? { yield: 0.4 } : {}) });
+  }
 }
 
 // Outer surface: every lattice square with a filled cell on only one side.
@@ -100,7 +137,7 @@ function square(q: number[], out: number[]) {
   surface.push([n[0], n[1], n[2]], [n[0], n[2], n[3]]);
 }
 {
-  const grid = new Map(cell.map((c, i) => [c.join(), i]));
+  const grid = new Map([...cell.map((c, i) => [c.join(), i] as [string, number]), ...hollow.map(c => [c.join(), -1] as [string, number])]);
   const corners = (c: number[], axis: number) => { // the square at the low end of `axis`
     const [p, q] = [0, 1, 2].filter(k => k !== axis);
     return [[0, 0], [1, 0], [1, 1], [0, 1]].map(([s, t]) => { const v = [...c]; v[p] += s; v[q] += t; return grid.get(v.join()); });
@@ -115,9 +152,12 @@ function square(q: number[], out: number[]) {
     for (const z of [0, 1]) square([at(0, out, z), at(span, out, z), at(span, out, z + 1), at(0, out, z + 1)], [0, sy, 0]);
     square([at(0, inner, 0), at(span, inner, 0), at(span, out, 0), at(0, out, 0)], [0, 0, -1]);
   }
-  for (const c of cell) if (filled(c)) for (const axis of [0, 1, 2]) for (const by of [-1, 1])
+  for (const c of [...cell, ...hollow]) if (filled(c)) for (const axis of [0, 1, 2]) for (const by of [-1, 1])
     if (!filled(next(c, axis, by)) && !well(next(c, axis, by))) square(corners(by < 0 ? c : next(c, axis, 1), axis) as number[], [0, 1, 2].map(k => (k === axis ? by : 0)));
 }
+
+// The front of the bumper beam, or another car's door would slip in between its nodes.
+for (let i = 0; i < 6; i += 2) square([0, 2, 3, 1].map(k => beamIds[i + k]), [1, 0, 0]);
 
 // Detachable panels. Each is a thin truss: an outer sheet of nodes, an inner node behind every square, all joined up.
 type P3 = [number, number, number];
@@ -190,6 +230,26 @@ for (const [id, label, s] of [['frontBumper', 'front bumper', 1], ['rearBumper',
 }
 /** How far forward the nose reaches at a distance `y` from the middle. */
 function lengthAt(y: number) { let x = 1.5; while (halfWidthAt(x) > Math.abs(y)) x += 0.005; return x; }
+
+// Engine and gearbox: one heavy block that hangs in three mounts between the rails. It is a part of its own, so it can be pushed back and tear loose.
+const engineIds: string[] = [];
+{
+  parts.push({ id: 'engine', label: 'engine' });
+  const first = nodes.length, all: number[] = [];
+  for (const x of [1.24, 1.78]) for (const y of [-0.3, 0.3]) for (const z of [0.32, 0.64]) {
+    all.push(nodes.length); engineIds.push('n' + nodes.length);
+    nodes.push({ id: 'n' + nodes.length, pos: [x, y, z], mass: ENGINE_KG / 8, part: 'engine', zone: 'panel', radius: 0.02 });
+  }
+  for (const i of all) for (const j of all) if (j > i) beams.push({ a: nodes[i].id, b: nodes[j].id, material: 'engine' });
+  const [a, b, c, d, e, f, g, h] = all; // back right low, high, back left low, high, front right low, high, front left low, high
+  square([a, b, d, c], [-1, 0, 0]); square([e, f, h, g], [1, 0, 0]); square([a, b, f, e], [0, -1, 0]);
+  square([c, d, h, g], [0, 1, 0]); square([a, c, g, e], [0, 0, -1]); square([b, d, h, f], [0, 0, 1]);
+  const hang = (n: number, name: string, to: [number, number, number][]) => { for (const p of to) beams.push({ a: nodes[n].id, b: nodes[find(...p)!].id, material: 'engineMount', joint: `engine ${name}` }); };
+  for (const [s, back, front] of [[-1, [a, b], [e, f]], [1, [c, d], [g, h]]] as const) {
+    for (const [n, x] of [[back[0], 1.05], [back[1], 1.05], [front[0], 1.65], [front[1], 1.65]] as const) hang(n, s < 0 ? 'right mount' : 'left mount', [[x, s * 0.48, 0.5], [1.35, s * 0.48, 0.8]]);
+    hang(back[0], 'rear mount', [[1.05, s * 0.16, 0.2], [0.75, s * 0.16, 0.2]]);
+  }
+}
 
 // Suspension: an upright on two A-arms, a spring strut and a steering (or toe) rod at each corner.
 // Struts are preloaded with the weight they carry, so the car starts at ride height.

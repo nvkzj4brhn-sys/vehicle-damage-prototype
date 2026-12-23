@@ -95,7 +95,7 @@ struct Box { Vec3 lo, hi; };  // axis-aligned bounds
 enum class PartState { fixed, loose, off };
 struct Part {
   int car = 0;
-  bool isBody = false, isWheel = false;
+  bool isBody = false, isWheel = false, isBlock = false;  // a block: the engine, solid metal
   PartState state = PartState::fixed;
   std::vector<int> nodes, links;  // links = beams to other parts
   std::vector<int> surface;       // triangles
@@ -279,7 +279,7 @@ class World {
   unsigned listTick_ = 0;
   std::vector<int> nearTriangles_;
   std::vector<double> tireHeld_;  // solid x node: how far a tire is pressed into it
-  struct Pair { int a, b; double reach; bool cars; double held = 0; };  // held: for two tires, how far they are pressed together
+  struct Pair { int a, b; double reach; bool cars; double held = 0; bool firm = false; };  // held: for two tires, how far they are pressed together
   std::vector<Pair> pairs_;       // nodes of different parts that are close enough to touch soon
   std::vector<int> partOf_, carOf_, slot_;  // slot_ = row of a part's node in reach_, or -1 for body nodes
   std::vector<float> reach_;      // contact distance within one car, for every part node x node; 0 = never touch

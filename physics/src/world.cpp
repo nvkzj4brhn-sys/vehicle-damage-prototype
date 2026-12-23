@@ -19,6 +19,7 @@ constexpr double kBumpStop = 2.5e5;       // stiffness of the suspension's end s
 // meet at 0.2 m leave no gap a part could fall through.
 constexpr double kFrictionShare = 0.06;  // less for the light nodes of a fine mesh, which have more neighbours
 constexpr double kPartReach = 0.2, kPartStiffness = 1e5, kPartDamping = 60, kPartFriction = 0.4;
+constexpr double kBlockFirmness = 3;       // the engine against sheet metal, compared with sheet against sheet
 constexpr double kPairMargin = 0.3;       // with a new list every 10 steps, enough for 60 m/s closing speed; the most that is ever needed
 constexpr unsigned kPairSteps = 10;
 // Two cars touch where a node of one meets the surface of the other. The surface only ever pushes outward, so cars that have
@@ -474,7 +475,7 @@ void World::findPairs() {
         if (__builtin_reduce_or(close)) for (int n = 0; n < 4; n++) if (close[n]) {
           int j = near[k + n];
           double reach = two ? most : fitReach(i, j);
-          if (reach > 0) pairs_.push_back({i, j, reach, two});
+          if (reach > 0) pairs_.push_back({i, j, reach, two, 0, a.isBlock || b.isBlock});
           if (two) for (Pair& c : tires) if (c.a == i && c.b == j) { pairs_.back().held = c.held; c.held = 0; }
         }
       }
@@ -509,7 +510,7 @@ void World::partForces(double dt) {
     double r2 = dot(d, d);
     if ((r2 >= c.reach * c.reach && c.held <= 0) || r2 < 1e-10) continue;
     double light = std::min(nodes[c.a].mass, nodes[c.b].mass);
-    double k = c.cars ? std::clamp(kCarPerKg * light, partStiffness(light), kCarStiffness) : partStiffness(light);
+    double k = c.cars ? std::clamp(kCarPerKg * light, partStiffness(light), kCarStiffness) : partStiffness(light) * (c.firm ? kBlockFirmness : 1);
     double r = std::sqrt(r2), reach = c.reach;
     Vec3 n = d * (1 / r);
     if (c.cars) reach = std::min(reach, tireReach(c.a, n, reach / 2) + tireReach(c.b, n, reach / 2));  // two tires

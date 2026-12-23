@@ -88,8 +88,10 @@ void World::addWheel(const Wheel& w) { cars.back().wheels.push_back(w); }
 void World::setEngine(const std::vector<int>& ids) {
   Car& c = cars.back();
   c.engineBeams.clear();
+  if (!ids.empty() && partOf_[ids[0]] != c.body) parts[partOf_[ids[0]]].isBlock = true;
   for (int i = c.firstBeam; i < c.endBeam; i++)
-    for (int id : ids) if (beams[i].a == id || beams[i].b == id) { c.engineBeams.push_back(i); break; }
+    if (partOf_[beams[i].a] != partOf_[beams[i].b])  // its mounts: the block itself does not give way
+      for (int id : ids) if (beams[i].a == id || beams[i].b == id) { c.engineBeams.push_back(i); break; }
 }
 
 // Two opposite forces at a and b that together apply `moment` (its part along a-b cannot be applied).
@@ -228,10 +230,10 @@ void World::vehicleForces(Car& car, double dt) {
   double rpm = std::max(wheelRpm, 900 + 1600 * throttle);  // the clutch slips below this
   drive.rpm += (std::min(rpm, 7400.0) - drive.rpm) * std::min(1.0, dt * 25);
   if (terrain && pos[car.frameFront].z < terrain->water - kDrowned) car.drowned = true;
-  if (!car.engineBeams.empty() && ++car.healthTick % 40 == 1) {  // crushing around the engine costs power
+  if (!car.engineBeams.empty() && ++car.healthTick % 40 == 1) {  // it runs worse with each torn mount, and not at all without any
     double strain = 0;
-    for (int i : car.engineBeams) strain += beams[i].alive ? std::min(strainOf(i), 0.5) : 0.5;
-    drive.health = car.drowned ? 0 : std::clamp(1 - (strain / car.engineBeams.size() - 0.03) / 0.17, 0.0, 1.0);
+    for (int i : car.engineBeams) strain += beams[i].alive ? std::min(strainOf(i), 0.5) : 1;
+    drive.health = car.drowned ? 0 : std::clamp(1 - (strain / car.engineBeams.size() - 0.03) / 0.9, 0.0, 1.0);
   }
   // Full gas in a bend would only push the car wide, so the engine is held back there, but not in a drift.
   double pull = 1 - kCornerCut * std::fabs(c.steer) * (1 - car.drift) * std::clamp((car.forwardSpeed - 5) / 5, 0.0, 1.0);

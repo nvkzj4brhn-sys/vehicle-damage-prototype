@@ -199,9 +199,9 @@ for (const s of [1, -1]) {
 grid(range(-2.08, 1.9, 40).map(x => range(0, 1, 8).map(u => [x, u * Math.min(0.79, outline(atX(x), 0.1)[1]), SILL + 0.012] as P)),
   (_i, _j, m) => (Math.abs(m[1]) > 0.46 && Math.abs(Math.abs(m[0]) - AXLE) < ARCH ? null : { kind: 'liner' }));
 grid(range(0, 0.76, 8).map(y => range(SILL, 0.68, 6).map(z => [1.88, y, z] as P)), () => ({ kind: 'liner' }));
-function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, lean = 0, kind = 'interior') {
+function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, lean = 0, kind = 'interior', part?: string) {
   const c = (x: number, y: number, z: number): P => [x + (z - z0) * lean, y, z];
-  const f = (a: P, b: P, d: P, e: P) => grid([[a, b], [e, d]], () => ({ kind }));
+  const f = (a: P, b: P, d: P, e: P) => grid([[a, b], [e, d]], () => ({ kind, part }));
   f(c(x0, y0, z0), c(x0, y1, z0), c(x0, y1, z1), c(x0, y0, z1)); f(c(x1, y0, z0), c(x1, y1, z0), c(x1, y1, z1), c(x1, y0, z1));
   f(c(x0, y0, z0), c(x1, y0, z0), c(x1, y0, z1), c(x0, y0, z1)); f(c(x0, y1, z0), c(x1, y1, z0), c(x1, y1, z1), c(x0, y1, z1));
   f(c(x0, y0, z1), c(x1, y0, z1), c(x1, y1, z1), c(x0, y1, z1));
@@ -216,7 +216,7 @@ box(0.5, 0.74, 0, 0.7, 0.62, belt(0.6));                                        
 const wall = (x: number, y: number, z0: number, z1: number, kind = 'liner') =>
   grid(range(0, y, 6).map(v => range(z0, z1, 6).map(z => [x, v, z] as P)), () => ({ kind }));
 wall(0.8, 0.74, FLOOR, belt(0.8) - 0.01); wall(-1.2, 0.74, FLOOR, belt(-1.2) - 0.01); wall(-1.88, 0.7, FLOOR, 0.62);
-box(1.02, 1.62, 0, 0.32, 0.3, 0.66, 0, 'metal'); box(1.1, 1.55, 0.06, 0.2, 0.66, 0.71, 0, 'plastic'); box(1.72, 1.78, 0, 0.42, 0.28, 0.64, 0, 'plastic'); // engine, its cover, radiator
+box(1.22, 1.8, 0, 0.32, 0.3, 0.66, 0, 'metal', 'engine'); box(1.28, 1.74, 0.06, 0.2, 0.66, 0.71, 0, 'plastic', 'engine'); box(1.82, 1.87, 0, 0.42, 0.28, 0.64, 0, 'plastic'); // engine, its cover, radiator
 grid(range(-1.86, -1.2, 5).map(x => range(0, 0.7, 6).map(y => [x, y, 0.5] as P)), () => ({ kind: 'interior' }));                                 // trunk floor
 box(1.89, 1.97, 0, 0.55, 0.34, 0.46, 0, 'metal'); box(-1.97, -1.89, 0, 0.55, 0.34, 0.46, 0, 'metal');                                           // crash bars
 

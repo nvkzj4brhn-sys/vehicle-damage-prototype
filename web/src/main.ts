@@ -288,9 +288,9 @@ function start() {
     $('rpm').textContent = String(Math.round(t.rpm / 50) * 50);
     $('engine').textContent = `${Math.round(t.engine * 100)}%`;
     const partsLine = (which: number) => {
-      const named = (state: number) => car.parts.filter((_, i) => s.parts[which][i] === state).map(p => p.label).join(', ');
+      const named = (state: number) => car.parts.filter((p, i) => s.parts[which][i] === state && p.id !== 'engine').map(p => p.label).join(', ');
       const loose = named(1), off = named(2);
-      return [off && `Came off: ${off}.`, loose && `Hanging loose: ${loose}.`].filter(Boolean).join(' ') || 'All parts attached.';
+      return [off && `Came off: ${off}.`, loose && `Hanging loose: ${loose}.`, ['', 'Engine partly torn from its mounts.', 'Engine torn from its mounts.'][s.parts[which][car.parts.findIndex(p => p.id === 'engine')]]].filter(Boolean).join(' ') || 'All parts attached.';
     };
     $('parts').textContent = partsLine(mine ? focus : 0);
     const beams = s.strain.length / s.parts.length;
