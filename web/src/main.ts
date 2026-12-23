@@ -11,6 +11,8 @@ import { Scene, type View, type Quality } from './scene.ts';
 import { NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
 import { MOST, PACK } from './traffic.ts';
+import { writeForces } from './forces.ts';
+import { GROUNDS, VEHICLES, WEATHER, type Aids, type Setup } from './vehicles.ts';
 import type { Detail, FromWorker, Snapshot, ToWorker } from './worker.ts';
 import PhysicsWorker from './worker.ts?worker&inline';
 
@@ -42,6 +44,10 @@ function start() {
     floor = car.nodes.findIndex(n => n.id === car.frame.front) * 3 + 2;
   };
   learn();
+  const picks = { handling: 'realistic', vehicle: 'sedan', aids: 'all', gears: 'automatic', ground: '0', weather: '0' };
+  const setup = (): Setup => ({ vehicle: picks.vehicle, aids: picks.aids as Aids, manual: picks.gears === 'manual' });
+  const ground = () => Number(preset.park ? picks.weather : picks.ground), showGround = () => scene.setGround(Number(picks.ground), Number(picks.weather));
+  let forces = false, felt: { f: Float64Array; time: number } | undefined;
   const planner = new Planner(scene, PRESETS.find(p => p.center)!, () => car);
   let focus = 0; // the car whose values are shown
 
@@ -73,7 +79,7 @@ function start() {
     scene.repair(); sound.reset();
     snaps = []; maxDent = otherDent = 0; paused = false; run++;
     tell();
-    send({ type: 'start', layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, here: here && !!preset.park, at: here ? undefined : asked });
+    send({ type: 'start', layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, setup: preset.drive && picks.handling === 'realistic' ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: here ? undefined : asked });
     sync();
   };
   /** How fast the physics should run. */
@@ -129,6 +135,41 @@ function start() {
   const setSmooth = (on: boolean) => { smooth = on; send({ type: 'smooth', on }); try { localStorage.setItem('steering', on ? 'smooth' : 'direct'); } catch { /* private window */ } sync(); };
   for (const id of ['steering', 'steeringMenu']) $(id).append(button('Direct', () => setSmooth(false), 'direct', id === 'steering' ? '' : 'The wheels turn at once'), button('Smooth', () => setSmooth(true), 'smooth', id === 'steering' ? '' : 'The keys turn a steering wheel'));
   send({ type: 'smooth', on: smooth });
+  // What the player drives, and on what. Remembered from visit to visit, except the ground.
+  const LISTS: Record<keyof typeof picks, [string, string, string?][]> = {
+    handling: [['realistic', 'Realistic', 'Real grip, weight and suspension'], ['easy', 'Easy', 'Extra grip and power, and help with drifting']],
+    vehicle: VEHICLES.map(v => [v.id, v.name, v.about]),
+    aids: [['all', 'All on'], ['abs', 'Only ABS'], ['none', 'None']], gears: [['automatic', 'Automatic'], ['manual', 'Manual (E, Q)']],
+    ground: GROUNDS.map((n, i) => [String(i), n]), weather: WEATHER.map(([n, i]) => [String(i), n]),
+  };
+  const pick = (id: keyof typeof picks, v: string) => {
+    if (!LISTS[id].some(o => o[0] === v) || picks[id] === v) return;
+    picks[id] = v;
+    if (id !== 'ground' && id !== 'weather') try { localStorage.setItem(id, v); } catch { /* private window */ }
+    if (id === 'ground' || id === 'weather') { send({ type: 'ground', kind: ground() }); showGround(); }
+    else if (id === 'aids' || id === 'gears') send({ type: 'aids', aids: setup().aids, manual: setup().manual });
+    else if (preset.drive) return crash();
+    sync();
+  };
+  const selects = [...document.querySelectorAll<HTMLSelectElement>('[data-pick]')];
+  for (const s of selects) {
+    const id = s.dataset.pick as keyof typeof picks;
+    s.append(...LISTS[id].map(([v, n]) => new Option(n, v)));
+    s.onchange = () => { pick(id, s.value); s.blur(); }; // or the driving keys would keep choosing in the list
+  }
+  for (const [box, id] of [['handlingMenu', 'handling'], ['vehicleMenu', 'vehicle']] as const) $(box).append(...LISTS[id].map(([v, n, about]) => button(n, () => pick(id, v), v, about)));
+  for (const id of ['handling', 'vehicle', 'aids', 'gears'] as const) try { const v = localStorage.getItem(id); if (LISTS[id].some(o => o[0] === v)) picks[id] = v!; } catch { /* private window */ }
+  // The forces on the car.
+  const cells = new Map<string, HTMLElement>();
+  for (const [id, name] of [['load', 'Load, kN'], ['grip', 'Grip force, kN'], ['slip', 'Slip, %'], ['angle', 'Slip angle, °'], ['speed', 'Wheel speed, km/h'], ['travel', 'Spring pressed in, mm'], ['heat', 'Brake disc, °C']]) {
+    const row = $('forces').querySelector('tbody')!.insertRow(), th = document.createElement('th'); th.textContent = name; row.append(th);
+    for (let k = 0; k < 4; k++) cells.set(id + k, row.insertCell());
+  }
+  for (const [id, name] of [['gLong', 'Speeding up, g'], ['gSide', 'Sideways, g'], ['roll', 'Roll, °'], ['pitch', 'Pitch, °'], ['yaw', 'Turning, °/s'], ['drift', 'Sliding, °']]) {
+    const d = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = name; dd.textContent = '0'; d.append(dt, dd); $('forces').querySelector('dl')!.append(d); cells.set(id, dd);
+  }
+  const showForces = (on: boolean) => { forces = on; sync(); };
+  $('forcesOn').onclick = () => showForces(!forces);
   let traffic = 60;
   try { const n = Number(localStorage.getItem('traffic') ?? NaN); if (n >= 0 && n <= MOST) traffic = n; } catch { /* private window */ }
   const sliders = document.querySelectorAll<HTMLInputElement>('.traffic input');
@@ -179,6 +220,9 @@ function start() {
     else if (k === 'c') { if (planner.editing) planner.tilt(); else scene.switchCamera(); }
     else if (k === 'm') mute();
     else if (k === 'v') setSmooth(!smooth);
+    else if (k === 'h' && preset.drive) pick('handling', picks.handling === 'easy' ? 'realistic' : 'easy');
+    else if (k === 'f' && preset.drive) showForces(!forces);
+    else if ((k === 'e' || k === 'q') && preset.drive && !e.repeat) send({ type: 'shift', up: k === 'e' ? 1 : -1 });
     else if (k === 'escape' && !menu.open && !e.repeat) { e.preventDefault(); openMenu(); }
   });
 
@@ -214,7 +258,10 @@ function start() {
     const press = (id: string, on: string) => { for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === on)); };
     for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(rate)); press('views', view); press('quality', quality); press('detail', detail);
     for (const id of ['steering', 'steeringMenu']) press(id, smooth ? 'smooth' : 'direct');
-    document.body.classList.toggle('smooth', smooth);
+    document.body.classList.toggle('smooth', smooth); document.body.classList.toggle('realistic', picks.handling === 'realistic');
+    for (const s of document.querySelectorAll<HTMLSelectElement>('[data-pick]')) s.value = picks[s.dataset.pick as keyof typeof picks];
+    press('handlingMenu', picks.handling); press('vehicleMenu', picks.vehicle);
+    const seen = forces && !!preset.drive; $('forces').hidden = !seen; scene.showForces(seen); $('forcesOn').setAttribute('aria-pressed', String(forces));
     $('speedOut').textContent = `${speed.value} km/h`;
     $('now').textContent = preset.name; $('crash').textContent = planner.editing ? 'Start the crash' : preset.drive ? 'Repair car' : 'Crash again';
     for (const b of document.querySelectorAll('.mute')) b.textContent = sound.on ? 'Sound on' : 'Sound off';
@@ -248,6 +295,7 @@ function start() {
       scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy);
       if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u);
       if (b.cars) scene.setHits(b.cars.flatMap((c, k) => (c.hitAt >= 0 ? [k] : [])));
+      if (b.forces) scene.setForces(b.forces, a?.forces, u);
       if (preset.park) scene.updateTraffic(a, b, u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
@@ -284,7 +332,8 @@ function start() {
     const rows = $('results').querySelectorAll('tbody tr');
     s.cars?.forEach((c, k) => { const hit = c.hitAt >= 0; [hit ? (c.hitSpeed * 3.6).toFixed(0) : '–', hit ? (c.change * 3.6).toFixed(0) : '–', hit ? c.peakG.toFixed(0) : '–', dentCm(c.dent)].forEach((v, i) => { const d = rows[k]?.children[i + 1]; if (d) d.textContent = v; }); });
     $('mine').textContent = `${mine ? COLORS[preset.cars![focus].paint][0] : 'Red'} car`;
-    $('gear').textContent = t.gear < 0 ? 'R' : String(t.gear);
+    $('gear').textContent = t.gear < 0 ? 'R' : t.gear === 0 ? 'N' : String(t.gear);
+    if (forces && s.forces) { writeForces(s.forces, felt, t.time, cells); felt = { f: s.forces, time: t.time }; }
     $('rpm').textContent = String(Math.round(t.rpm / 50) * 50);
     $('engine').textContent = `${Math.round(t.engine * 100)}%`;
     const partsLine = (which: number) => {

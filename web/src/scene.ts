@@ -13,6 +13,8 @@ import tireColor from './textures/tire-color.webp';
 import tireNormal from './textures/tire-normal.webp';
 import { WATER, type Land } from './land.ts';
 import { HAZE, Nature } from './nature.ts';
+import { ForceView } from './forces.ts';
+import type { Forces } from './sim.ts';
 import { build, type PieceDef, type Stuff } from './breakable.ts';
 import { COLORS } from './center.ts';
 import type { Preset } from './presets.ts';
@@ -37,6 +39,8 @@ function chevrons() {
 }
 
 /** What lies in front is drawn first, so that no work goes into what it hides. */
+/** Colors of the flat ground, in the order of GROUNDS. */
+const FLOORS = ['#b9b5ac', '#7f8388', '#a8a29a', '#a98a63', '#6b5338', '#86955c', '#dcc594', '#d3dae0', '#a9c6d4'];
 const ORDER = { body: 0, wheels: 1, obstacles: 2, inside: 3, ground: 4, marks: 5, glass: 6 };
 const INSIDE = new Set(['interior', 'liner', 'plastic', 'metal', 'seam']);
 const SUN = new THREE.Vector3(-5, 11, 7);
@@ -202,6 +206,8 @@ function cracks() {
 }
 
 export class Scene {
+  private arrows = new ForceView();
+  private surface: [number, number] = [0, 0];
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private world = new THREE.Group(); // z-up physics space inside three's y-up space
@@ -303,7 +309,7 @@ export class Scene {
 
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshLambertMaterial({ color: '#b9b5ac' })); // fills most of the screen: keep it simple
     floor.receiveShadow = true; floor.renderOrder = ORDER.ground;
-    this.world.add(floor);
+    this.world.add(floor, this.arrows.group);
     this.lab = { floor, environment: this.scene.environment, fog: this.scene.fog as THREE.Fog, sky: this.scene.background as THREE.Color };
     const marks = new THREE.MeshBasicMaterial({ color: '#f4f2ec', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }); // 1 m distance marks beside the lane
     const lines = new Map<THREE.Group, THREE.BufferGeometry[]>(); // drawn in one go per group
@@ -424,6 +430,16 @@ export class Scene {
     this.styled = undefined; this.setView(this.view);
     this.warm = Math.max(this.warm, 1); // get the new materials ready in one go
   }
+
+  /** What the ground is made of on the flat map and what the weather does in the park, both counted as in GROUNDS. */
+  setGround(flat: number, park: number) {
+    this.surface = [flat, park];
+    (this.lab.floor.material as THREE.MeshLambertMaterial).color.set(FLOORS[this.driving && !this.park ? flat : 0]);
+    this.nature?.setWeather([0, 1, 0, 0, 0, 0, 0, 2, 3][park]);
+    this.sun.intensity = this.park && (park === 1 || park === 7) ? 1.7 : 2.6;
+  }
+  showForces(on: boolean) { this.arrows.group.visible = on; }
+  setForces(f: Forces, was: Forces | undefined, u: number) { if (this.arrows.group.visible) this.arrows.update(f, was, u); }
 
   setView(v: View) {
     this.view = v;
@@ -586,7 +602,7 @@ export class Scene {
     this.world.add(this.nature.group);
     this.setPark(this.park);
     for (const c of [...this.cars, ...this.real]) if (this.preset) c.skin.setObstacles(this.preset, this.park ? land : undefined);
-    this.nature.setRich(!this.plain);
+    this.nature.setRich(!this.plain); this.setGround(...this.surface);
     this.warm = Math.max(this.warm, 1);
   }
   private setPark(on: boolean) {
@@ -603,6 +619,7 @@ export class Scene {
     Object.assign(this.camera, { near: on ? 0.3 : 0.2, far: on ? 7000 : 800 }); this.camera.updateProjectionMatrix();
     Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: wide ? -90 : -20, far: wide ? 110 : 50 }); sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.normalBias = wide ? 0.05 : 0.03;
+    this.setGround(...this.surface);
   }
 
   resetCamera() {

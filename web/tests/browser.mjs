@@ -111,6 +111,25 @@ async function driveTest() {
   await page.close();
 }
 // The nature park: starts, drives, shows its map, and repairs on the nearest road.
+// Realistic driving: another car, the forces, manual gears, slippery ground; all but the ground is remembered.
+async function realTest() {
+  const page = await open({ width: 1280, height: 800 });
+  await settle(page, 0.3);
+  assert.equal(await page.locator('#handlingMenu [aria-pressed=true]').textContent().then(t => t.slice(0, 9)), 'Realistic');
+  await page.click('#vehicleMenu [data-v=suv]'); await page.click('#menuClose');
+  await page.selectOption('[data-pick=gears]', 'manual'); await page.keyboard.press('f');
+  assert.ok(await page.locator('#forces').isVisible());
+  await page.waitForFunction(() => Number(document.querySelector('#forces td').textContent) > 4.5, null, { timeout: 20000 }); // a heavy car
+  await page.keyboard.down('w'); await page.waitForFunction(() => Number(document.getElementById('v').textContent) > 20, null, { timeout: 40000 });
+  await page.keyboard.press('e'); await page.waitForFunction(() => document.getElementById('gear').textContent === '2', null, { timeout: 20000 });
+  await page.screenshot({ path: `${out}/forces.png` }); await page.keyboard.up('w');
+  await page.selectOption('[data-pick=ground]', '8'); await page.keyboard.down('s'); await page.waitForTimeout(1500);
+  assert.ok(await num(page, 'v') > 5, 'ice: the brakes hardly work'); await page.screenshot({ path: `${out}/ice.png` }); await page.keyboard.up('s');
+  await page.reload(); await settle(page, 0.3);
+  assert.equal(await page.locator('[data-pick=vehicle]').inputValue(), 'suv'); assert.equal(await page.locator('[data-pick=ground]').inputValue(), '0');
+  await page.click('#handlingMenu [data-v=easy]'); assert.ok(!await page.locator('#vehicleMenu').isVisible(), 'easy handling has one car');
+  await page.close();
+}
 async function parkTest() {
   const page = await open({ width: 1000, height: 660 });
   page.on('console', m => { if (/useProgram|Shader Error/.test(m.text())) errors.push(m.text()); });
@@ -232,7 +251,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });

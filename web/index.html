@@ -77,6 +77,11 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
 #results{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}#results th{font-size:14px;line-height:1.15;font-weight:500;color:var(--soft);text-align:right;vertical-align:bottom;padding:0 0 4px 4px}#results th small{display:block;font-size:13px}#results th:first-child{text-align:left;padding-left:0}#results td{border-top:1px solid var(--line);text-align:right;padding:0 2px 0 4px;font-weight:700}#results td:first-child{padding:0}
 #results button{width:100%;border:0;border-radius:0;background:none;text-align:left;display:flex;align-items:center;gap:6px;min-height:38px;padding:2px 4px}#results button[aria-pressed=true]{background:var(--ink)}#results [aria-pressed=true] i{border-color:#fff}
 #go button:nth-child(3){grid-column:1/-1}
+.picks{display:grid;gap:6px}.picks label{gap:10px}.picks select{width:178px;flex:none;min-height:38px}body:not(.realistic) .real,body.park #groundPick,body:not(.park) #weatherPick{display:none}
+#forces{position:absolute;left:14px;top:52px;background:#f4f2ecea;padding:8px 12px;border-radius:4px;font-size:14px;pointer-events:none;font-variant-numeric:tabular-nums}#forces[hidden]{display:none}
+#forces th{font-weight:500;color:var(--soft);text-align:right;padding:0 0 2px 10px}#forces tbody th{text-align:left;padding-left:0}#forces td{text-align:right;font-weight:700;padding-left:10px}#forces dl{grid-template-columns:repeat(7,auto);margin-top:6px;gap:2px 14px}#forces dd{font-size:18px}
+#forces p{margin:6px 0 0;display:flex;align-items:center;gap:5px;flex-wrap:wrap}#forces i{width:12px;height:12px;border-radius:50%;margin-left:8px}#forces i:first-child{margin-left:0}
+@media(max-width:640px){#forces{left:6px;right:6px;top:6px;font-size:12px;overflow:hidden}body.park #forces{top:116px}#forces p{display:none}#forces dl{grid-template-columns:repeat(4,auto)}}
 </style>
 </head>
 <body>
@@ -92,6 +97,11 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
     <div><button type="button" data-k="left" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8"/></svg></button><button type="button" data-k="right" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8"/></svg></button></div>
     <div><button type="button" data-k="brake">Brake</button><button type="button" data-k="gas">Gas</button></div>
   </div>
+  <section id="forces" hidden aria-label="Forces on the car">
+    <table><thead><tr><th></th><th>Front left</th><th>Front right</th><th>Rear left</th><th>Rear right</th></tr></thead><tbody></tbody></table>
+    <dl></dl>
+    <p><i style="background:#0b63ce"></i>Load <i style="background:#1d8a4e"></i>Grip <i style="background:#d8261c"></i>Sliding <i style="background:#f7c600"></i>Spring <i style="background:#ff7a00"></i>Centre of mass <i style="background:#1b1b1b"></i>Direction</p>
+  </section>
   <p id="stuck" role="status" hidden></p>
   <p id="fail" role="alert" hidden></p>
 </main>
@@ -126,6 +136,11 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
     <form id="saveSetup"><input id="setupName" type="text" maxlength="40" placeholder="Name" aria-label="Name for this setup" autocomplete="off"><button type="submit">Save</button></form>
     <button id="forget" type="button" hidden>Delete this saved setup</button><p id="savedNote" role="status"></p></section>
   <section class="traffic park"><label>Traffic<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"></section>
+  <section class="driving picks"><h2>Car and road</h2>
+    <label>Handling<select data-pick="handling"></select></label><label class="real">Car<select data-pick="vehicle"></select></label>
+    <label class="real">Driver aids<select data-pick="aids"></select></label><label class="real">Gears<select data-pick="gears"></select></label>
+    <label id="groundPick">Ground<select data-pick="ground"></select></label><label id="weatherPick">Weather<select data-pick="weather"></select></label>
+    <button id="forcesOn" type="button">Show forces</button></section>
   <section class="running"><h2>Playback</h2><div class="set" id="rates"></div>
     <label class="check testing"><input id="auto" type="checkbox" checked> Slow down at impact</label></section>
   <section class="running"><h2>Show</h2><div class="set" id="views"></div></section>
@@ -139,16 +154,18 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
   <section><h2>Graphics</h2><div class="set" id="quality"></div></section>
   <section><h2>Speed check</h2><p id="noCard" role="alert" hidden><b>This browser is not using your graphics card, so it shows simple graphics and may stutter.</b> Turn on hardware (or graphics) acceleration in the browser's settings, then restart the browser.</p><p id="pace">Measuring</p><button id="test" type="button">Run speed test</button><p id="result" role="status"></p></section>
   <p class="keys planning">Keys: arrows move (with Shift 1 m), Q and E turn, Delete removes, Ctrl+Z undoes, Enter starts.</p>
-  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, X crash test center, 1–9 crash tests, R repair, P pause, T playback speed, B show, C camera, V steering, M sound.</p>
+  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, X crash test center, 1–9 crash tests, R repair, P pause, T playback speed, B show, C camera, V steering, H handling, F forces, E and Q gear up and down (manual gears), M sound.</p>
 </aside>
 <dialog id="menu" aria-labelledby="title">
   <header><h1 id="title">Crash test lab</h1><button class="mute" type="button">Sound on</button></header>
   <div id="go" class="set"></div>
+  <h2>Handling</h2><div class="set" id="handlingMenu"></div>
+  <div class="real"><h2>Car</h2><div class="set" id="vehicleMenu"></div></div>
   <h2>Steering</h2><div class="set" id="steeringMenu"></div>
   <div class="traffic"><label>Traffic in the nature park<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"></div>
   <h2>One car</h2><div class="set" id="walls"></div>
   <h2>Two cars</h2><div class="set" id="others"></div>
-  <p class="keys">Drive with W A S D or the arrow keys. Space is the handbrake: off the gas it slows the car, with gas and steering it starts a drift. V switches the steering, R repairs the car (in the park on the nearest road), Esc opens this menu.</p>
+  <p class="keys">Drive with W A S D or the arrow keys. Space is the handbrake: off the gas it slows the car, with gas and steering it swings the tail out. H switches the handling, F shows the forces, V switches the steering, R repairs the car (in the park on the nearest road), Esc opens this menu.</p>
   <button id="menuClose" type="button">Close menu</button>
 </dialog>
 <script type="module" src="./src/main.ts"></script>

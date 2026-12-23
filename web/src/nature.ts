@@ -33,16 +33,18 @@ function mottles() {
 }
 
 /** Colours the ground from what lies there. `roads`: with lanes and markings, computed from the distance to the road's middle, so they stay sharp. */
+/** 0 dry, 1 rain, 2 snow, 3 frost. */
+const weather = { value: 0 };
 function groundMaterial(spots: THREE.Texture, roads: boolean) {
   const m = new THREE.MeshLambertMaterial();
   m.onBeforeCompile = s => {
-    s.uniforms.spots = { value: spots };
+    s.uniforms.spots = { value: spots }; s.uniforms.weather = weather;
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       attribute float woods; varying float vWoods; varying vec3 vPlace; varying float vUp; ${roads ? 'attribute vec4 side; attribute vec2 along; varying vec4 vSide; varying vec2 vAlong;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
       vWoods = woods; vPlace = (modelMatrix * vec4(position, 1.0)).xyz; vUp = normal.z; ${roads ? 'vSide = side; vAlong = along;' : ''}`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D spots; varying float vWoods; varying vec3 vPlace; varying float vUp; ${roads ? `varying vec4 vSide; varying vec2 vAlong;
+      uniform sampler2D spots; uniform float weather; varying float vWoods; varying vec3 vPlace; varying float vUp; ${roads ? `varying vec4 vSide; varying vec2 vAlong;
       float stripe(float at, float wide, float blur) { return clamp((wide * 0.5 - abs(at)) / blur + 0.5, 0.0, 1.0) * min(1.0, wide / blur); }` : ''}`)
       .replace('#include <map_fragment>', `
       vec2 q = vPlace.xz;
@@ -74,6 +76,10 @@ function groundMaterial(spots: THREE.Texture, roads: boolean) {
       float joined = max(tar, dirt), middle = smoothstep(1.7 + blur.x, 1.7, far.x) * (1.0 - joined);
       float wayLines = max(max(stripe(far.x - 2.25, 0.16, blur.x), stripe(far.x - 9.65, 0.16, blur.x)) * (1.0 - joined), stripe(far.x - 5.95, 0.14, blur.x) * smoothstep(0.0, 0.03, 0.34 - fract(vAlong.x / 12.0)));
       ground = mix(ground, mix(mix(asphalt, chalk, wayLines), grass, middle), way);` : ''}
+      float sealed = ${roads ? 'max(tar, way)' : '0.0'};
+      if (weather > 2.5) ground = mix(ground, vec3(0.62, 0.68, 0.72), 0.28 + 0.2 * grain);
+      else if (weather > 1.5) ground = mix(ground, vec3(0.80, 0.83, 0.87) * (0.86 + 0.2 * grain), mix(0.95, 0.72 + 0.4 * (wide.g - 0.5), sealed) * smoothstep(0.55, 0.75, vUp));
+      else if (weather > 0.5) ground *= mix(0.72, 0.5, sealed);
       diffuseColor.rgb = ground;`);
   };
   m.customProgramCacheKey = () => `ground${roads}`;
@@ -254,7 +260,8 @@ export class Nature {
   private rim: number[];
 
   /** Fewer trees with full shape, and coarser ground, for slow devices. */
-  setRich(on: boolean) { if (on !== this.rich) { this.rich = on; this.around.treesNear.value = on ? 110 : 45; this.around.treesAt.value.x = 1e9; this.grass.visible = on; } }
+  setRich(on: boolean) { if (on !== this.rich) { this.rich = on; this.around.treesNear.value = on ? 110 : 45; this.around.treesAt.value.x = 1e9; this.grass.visible = on && weather.value < 1.5; } }
+  setWeather(kind: number) { weather.value = kind; this.grass.visible = this.rich && kind < 1.5; }
 
   heightAt(x: number, y: number) { return groundAt(this.land.height, x, y)[0]; }
 

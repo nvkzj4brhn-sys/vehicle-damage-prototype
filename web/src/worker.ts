@@ -5,14 +5,18 @@ import { PRESETS, type Preset } from './presets.ts';
 import { nearestRoad, type Land } from './land.ts';
 import { MOST, settle, SLOTS, Traffic } from './traffic.ts';
 import { Pace } from './pace.ts';
-import { DT, NO_INPUT, parkLand, Sim, type CarReport, type Place, type CarFile, type Controls, type Stats } from './sim.ts';
+import { DT, NO_INPUT, parkLand, Sim, type CarReport, type Place, type CarFile, type Controls, type Forces, type Stats } from './sim.ts';
+import type { Setup } from './vehicles.ts';
 
 export type ToWorker =
-  | { type: 'start'; preset: string; speed: number; run: number; detail: Detail; at?: Place; here?: boolean; layout?: Pick<Preset, 'cars' | 'boxes' | 'poles' | 'ramps' | 'breakables'> } // here: repair the car on the nearest road instead of going back to the start
+  | { type: 'start'; preset: string; speed: number; run: number; detail: Detail; setup?: Setup; ground?: number; at?: Place; here?: boolean; layout?: Pick<Preset, 'cars' | 'boxes' | 'poles' | 'ramps' | 'breakables'> } // here: repair the car on the nearest road instead of going back to the start
   | { type: 'rate'; rate: number }       // 1 = real time, 0 = paused
   | { type: 'autoSlow'; on: boolean }
   | { type: 'controls'; controls: Controls }
   | { type: 'smooth'; on: boolean }
+  | { type: 'aids'; aids: Setup['aids']; manual: boolean }
+  | { type: 'ground'; kind: number }     // see GROUNDS
+  | { type: 'shift'; up: number }        // 1 or -1
   | { type: 'traffic'; count: number }; // cars driving in the park
 /** A traffic car that is real at the moment. `use` changes when the slot gets another car. */
 export interface SlotState { slot: number; use: string; paint: number; pos: Float32Array; strain: Float32Array; spin: number[]; asleep: boolean }
@@ -21,7 +25,7 @@ export type Detail = 'auto' | 'fine' | 'basic';
 export interface Snapshot {
   type: 'snapshot'; run: number; at: number; // wall-clock ms the positions belong to
   pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[][]; asleep: boolean[]; spin: number[]; cars?: CarReport[]; pieces?: Float32Array; rate: number; load: number; behind: boolean; fine: boolean;
-  traffic?: Float32Array; slots: SlotState[]; // see `pack` in traffic.ts
+  forces?: Forces; traffic?: Float32Array; slots: SlotState[]; // see `pack` in traffic.ts
 }
 export type FromWorker = Snapshot | { type: 'land'; land: Land; settled: Float32Array } | { type: 'error'; message: string };
 
@@ -50,7 +54,7 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   const slots: SlotState[] = [], moving: ArrayBufferLike[] = [], cars = preset?.park ? traffic?.pack() : undefined;
   if (cars) moving.push(cars.buffer);
   if (cars) for (let i = 0; i < SLOTS; i++) { const c = traffic!.slotOf(i); if (!c) continue; const s = sim!.slot(i); moving.push(s.pos.buffer, s.strain.buffer); slots.push({ slot: i, use: `${traffic!.cars.indexOf(c)}-${c.replaced}-${c.real}`, paint: c.paint, ...s }); }
-  const msg: Snapshot = { traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, fine };
+  const msg: Snapshot = { forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, fine };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 
@@ -59,6 +63,9 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   else if (data.type === 'autoSlow') autoSlow = data.on;
   else if (data.type === 'smooth') { smooth = data.on; sim?.smooth(smooth); } // remembered for a car that is still being built
   else if (data.type === 'traffic') { crowd = Math.min(MOST, data.count); if (preset?.park) traffic?.setCount(crowd, sim); }
+  else if (data.type === 'aids') sim?.aids(data);
+  else if (data.type === 'ground') sim?.ground(data.kind);
+  else if (data.type === 'shift') sim?.shift(data.up);
   else if (data.type === 'controls') { controls = data.controls; sim?.controls(controls); }
   else {
     const old = data.here ? sim : undefined;
@@ -74,7 +81,8 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
         place = nearestRoad(parkLand()!, p[f], p[f + 1], Math.atan2(p[f + 1] - p[b + 1], p[f] - p[b]));
       }
       if (chosen.park) settled ??= await settle(basicJson as CarFile, c => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: undefined }, 0));
-      const next = await Sim.create((good ? fineJson : basicJson) as CarFile, chosen, data.speed, DT, false, place, basicJson as CarFile, chosen.park ? SLOTS : 0);
+      const next = await Sim.create((good ? fineJson : basicJson) as CarFile, chosen, data.speed, DT, false, place, basicJson as CarFile, chosen.park ? SLOTS : 0, chosen.drive ? data.setup : undefined);
+      if (chosen.drive) next.ground(data.ground ?? 0);
       if (mine !== run) return;
       if (chosen.park) {
         const land = parkLand()!, at = place ?? land.start;
