@@ -16,6 +16,9 @@ import { HAZE, Nature } from './nature.ts';
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
+import { Crowd, type Piece, type WheelPiece } from './crowd.ts';
+import { PAINTS, SLOTS } from './traffic.ts';
+import type { SlotState } from './worker.ts';
 
 export type View = 'body' | 'both' | 'beams';
 const RAMP = ['#4a5157', '#f2b705', '#e8590c', '#c2126b'].map(c => new THREE.Color(c)); // beam strain 0 → 40%+
@@ -96,6 +99,7 @@ interface CarView {
   skin: Skin; body: THREE.Group; meshes: THREE.Mesh[]; paint: THREE.Material;
   wheels: { group: THREE.Group; right: number; left: number; top: number; bottom: number }[];
   beamGeo: THREE.BufferGeometry; beamLines: THREE.LineSegments;
+  use?: string;   // which traffic car it shows
   still: boolean; // drawn since it fell asleep, so there is nothing to redo
 }
 
@@ -103,10 +107,10 @@ interface CarView {
 function chipped(s: { vertexShader: string; fragmentShader: string }) {
   const full = s.fragmentShader.includes('#include <roughnessmap_fragment>');
   const swap = (what: string, by: string) => { if (!s.fragmentShader.includes(what)) throw new Error(`three.js changed: ${what}`); s.fragmentShader = s.fragmentShader.replace(what, by); };
-  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float crush; varying float vCrush;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrush = crush;');
-  swap('#include <common>', '#include <common>\nvarying float vCrush;');
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float crush; varying float vCrush; varying vec3 vTint;\n#ifdef USE_INSTANCING\nattribute vec3 tint;\n#endif').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrush = crush; vTint = vec3(1.0);\n#ifdef USE_INSTANCING\nvTint = tint;\n#endif');
+  swap('#include <common>', '#include <common>\nvarying float vCrush; varying vec3 vTint;');
   // Folded metal loses its paint along the scratches: first a light primer edge, then bare steel.
-  swap('#include <map_fragment>', `vec4 look = texture2D(map, vMapUv);
+  swap('#include <map_fragment>', `diffuseColor.rgb *= vTint; vec4 look = texture2D(map, vMapUv);
     diffuseColor.rgb = look.rgb * mix(vec3(1.0), diffuseColor.rgb, smoothstep(0.65, 0.95, look.a)); // handles and lamps keep their own colour
     float scratch = texture2D(aoMap, vAoMapUv).b, worn = clamp(vCrush * 1.3, 0.0, 0.8);
     float primer = smoothstep(1.0 - worn, 1.05 - worn, scratch), bare = smoothstep(1.05 - worn, 1.12 - worn, scratch);
@@ -149,6 +153,12 @@ export type Quality = 'auto' | 'full' | 'simple';
 
 /** Body materials by kind. The outside shares one set of pictures; fabrics and plastics repeat a small one. */
 function makeMaterials() {
+  const all = baseMaterials(), out = { ...all };
+  for (const k in all) if (!k.startsWith('paint') && k !== 'cracked') { out[k + 'T'] = all[k].clone(); } // traffic is drawn in another way, so it has its own
+  for (const k of ['paintT', ...Array.from({ length: SLOTS }, (_, i) => 'slot' + i)]) { const m = out[k] = all.paint.clone(); m.color.set('#ffffff'); m.onBeforeCompile = chipped; }
+  return out;
+}
+function baseMaterials() {
   const color = picture(bodyColor, true), surface = picture(bodySurface), relief = picture(bodyNormal); // surface: soft shadow, roughness, scratches
   const cloth = picture(clothColor, true, true), weave = picture(clothNormal, false, true), grain = picture(grainNormal, false, true);
   const std = (color: string, roughness: number, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, side: THREE.DoubleSide, ...more });
@@ -224,6 +234,8 @@ export class Scene {
   private driving = false;
   private land?: Land;
   private nature?: Nature;
+  private crowd?: Crowd;      // traffic gliding along
+  private real: CarView[] = []; // traffic cars that are real at the moment, one per slot
   private park = false;       // driving in the nature park
   private climb = 0;          // how steeply the car goes up, smoothed, for the chase camera
   private lab!: { floor: THREE.Mesh; environment: THREE.Texture; fog: THREE.Fog; sky: THREE.Color };
@@ -319,7 +331,7 @@ export class Scene {
     ['paint', 'paint2'].forEach((paint, i) => this.cars.push(this.makeCar(car, index, this.materials[paint], this.wheels[i])));
   }
 
-  private makeCar(car: CarFile, index: Map<string, number>, paint: THREE.Material, groups: THREE.Group[]): CarView {
+  private makeCar(car: CarFile, index: Map<string, number>, paint: THREE.Material, groups: THREE.Group[], beams = this.beams): CarView {
     const { bodyParts: body, look } = this;
     const wheels = car.wheels.map((w, i) => {
       return { group: groups[i], right: index.get(w.right)! * 3, left: index.get(w.left)! * 3, top: index.get(w.top)! * 3, bottom: index.get(w.bottom)! * 3 };
@@ -342,8 +354,8 @@ export class Scene {
       return mesh;
     });
     const beamGeo = new THREE.BufferGeometry(), buf = (n: number) => new THREE.BufferAttribute(new Float32Array(n), 3).setUsage(THREE.DynamicDrawUsage);
-    beamGeo.setAttribute('position', buf(this.beams.length * 6));
-    beamGeo.setAttribute('color', buf(this.beams.length * 6));
+    beamGeo.setAttribute('position', buf(beams.length * 6));
+    beamGeo.setAttribute('color', buf(beams.length * 6));
     const beamLines = new THREE.LineSegments(beamGeo, new THREE.LineBasicMaterial({ vertexColors: true }));
     beamLines.frustumCulled = false;
     this.world.add(group, beamLines);
@@ -351,7 +363,7 @@ export class Scene {
   }
 
   /** Cracks and breaks in all windows so far. */
-  get glassDamage() { let n = 0; for (const c of this.cars.slice(0, this.count)) for (const m of c.skin.meshes) n += m.damage; return n; }
+  get glassDamage() { let n = 0; for (const c of [...this.cars.slice(0, this.count), ...this.real]) for (const m of c.skin.meshes) n += m.damage; return n; }
 
   /** `auto` starts with everything and gives up what this device cannot keep up with. */
   setQuality(q: Quality) {
@@ -359,17 +371,20 @@ export class Scene {
     this.setSimple(q === 'simple' || (q === 'auto' && this.noCard));
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * (this.plain ? 0.75 : 1));
   }
+  /** The simple version of a full material, and the other way round. */
+  private twin(m: THREE.Material) {
+    if (!this.twins.has(m)) {
+      if (!(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) return m;
+      const t = simple(m as THREE.MeshStandardMaterial);
+      this.twins.set(m, t); this.twins.set(t, m);
+    }
+    return this.twins.get(m)!;
+  }
   private setSimple(on: boolean) {
     if (on === this.plain) return;
     this.plain = on; this.sun.castShadow = !on; this.nature?.setRich(!on);
-    const swap = (m: THREE.Material) => {
-      if (!this.twins.has(m)) {
-        if (!(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) return m;
-        const t = simple(m as THREE.MeshStandardMaterial);
-        this.twins.set(m, t); this.twins.set(t, m);
-      }
-      return this.twins.get(m)!;
-    };
+    if (this.crowd) this.crowd.reach = on ? 28 : 48;
+    const swap = (m: THREE.Material) => this.twin(m);
     for (const k in this.materials) this.materials[k] = swap(this.materials[k]) as THREE.MeshStandardMaterial;
     this.scene.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); });
     this.styled = undefined; this.setView(this.view);
@@ -384,10 +399,11 @@ export class Scene {
       for (const w of c.wheels) w.group.visible = i < this.count;
       c.still = false;
     });
+    for (const c of this.real) this.showReal(c, !!c.use);
     if (v !== this.styled) for (const [kind, m] of Object.entries(this.materials)) {
-      const glass = kind === 'glass' || kind === 'cracked';
+      const glass = kind.startsWith('glass') || kind === 'cracked';
       m.transparent = v === 'both' || glass;
-      m.opacity = v === 'both' ? 0.22 : kind === 'glass' ? 0.62 : 1;
+      m.opacity = v === 'both' ? 0.22 : kind.startsWith('glass') ? 0.62 : 1;
       m.depthWrite = v !== 'both' && !glass;
       m.needsUpdate = true;
     }
@@ -423,7 +439,7 @@ export class Scene {
       add(m, o.x, o.y, 1.5); m.rotation.set(Math.PI / 2, 0, 0);
     }
     this.setPark(!!p.park);
-    for (const c of this.cars) c.skin.setObstacles(p, this.park ? this.land : undefined);
+    for (const c of [...this.cars, ...this.real]) c.skin.setObstacles(p, this.park ? this.land : undefined);
     this.count = p.other ? 2 : 1;
     this.setView(this.view);
     this.eye = p.camera;
@@ -433,12 +449,68 @@ export class Scene {
   }
 
   /** The park has been built; from now on it can be shown. */
+  /** Gets the traffic ready to be drawn. `settled`: node places of an undamaged car on level ground. */
+  setTraffic(car: CarFile, settled: Float32Array) {
+    const index = new Map(car.nodes.map((n, i) => [n.id, i])), at = (id: string) => index.get(id)! * 3, strain = new Float32Array(car.beams.length + car.struts.length);
+    this.trafficBeams = [...car.beams, ...car.struts].map(b => [index.get(b.a)!, index.get(b.b)!]);
+    const makeWheel = wheelMaker(this.look, car.wheels[0].radius, car.wheels[0].width), swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
+    for (let i = 0; i < SLOTS; i++) {
+      const groups = car.wheels.map(w => { const g = makeWheel(w.name.endsWith('R')); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; });
+      const c = this.makeCar(car, index, this.materials['slot' + i], groups, this.trafficBeams);
+      this.real.push(c); this.showReal(c, false);
+    }
+    // The skin of one of them, standing still, is the shape of all gliding ones: nothing jumps when one becomes real.
+    const c = this.real[0]; c.skin.update(settled, strain);
+    const kinds = new Map<string, THREE.BufferGeometry[]>();
+    c.skin.meshes.forEach((m, i) => {
+      const from = c.meshes[i].geometry, g = new THREE.BufferGeometry();
+      for (const k of ['position', 'normal', 'uv', 'color']) if (from.attributes[k]) g.setAttribute(k, from.attributes[k].clone());
+      g.setIndex([...m.idx]); (kinds.get(m.kind) ?? kinds.set(m.kind, []).get(m.kind)!).push(g);
+    });
+    const pieces: Piece[] = [...kinds].map(([kind, list]) => ({ kind, geometry: mergeGeometries(list), material: this.materials[kind + 'T'], order: kind === 'glass' ? ORDER.glass : INSIDE.has(kind) ? ORDER.inside : ORDER.body, shadow: kind === 'paint' }));
+    const sides = [makeWheel(false), makeWheel(true)].map(g => { g.updateMatrixWorld(true); const l: THREE.Mesh[] = []; g.traverse(o => { if (o instanceof THREE.Mesh) l.push(o); }); return l; });
+    const twins = new Map<THREE.Material, THREE.Material>();
+    const wheels: WheelPiece[] = sides[0].map((m, i) => ({ geometry: m.geometry, material: twins.get(m.material as THREE.Material) ?? twins.set(m.material as THREE.Material, swap((m.material as THREE.Material).clone())).get(m.material as THREE.Material)!, left: m.matrixWorld.clone(), right: sides[1][i].matrixWorld.clone() }));
+    this.crowd = new Crowd(pieces, wheels, car.wheels.map(w => [0, 1, 2].map(k => (settled[at(w.right) + k] + settled[at(w.left) + k]) / 2)));
+    this.world.add(this.crowd.group); this.crowd.group.visible = this.park;
+    c.skin.reset();
+    if (this.preset) for (const r of this.real) r.skin.setObstacles(this.preset, this.park ? this.land : undefined);
+    this.styled = undefined; this.setView(this.view); this.warm = Math.max(this.warm, 1);
+  }
+  private trafficBeams: [number, number][] = [];
+  private showReal(c: CarView, on: boolean) {
+    c.body.visible = on && this.view !== 'beams'; c.beamLines.visible = on && this.view !== 'body';
+    for (const w of c.wheels) w.group.visible = on;
+    c.still = false;
+  }
+  /** Traffic between two states of the physics, `u` of the way from `a` to `b`. */
+  updateTraffic(a: { traffic?: Float32Array; slots: SlotState[] } | undefined, b: { traffic?: Float32Array; slots: SlotState[] }, u: number) {
+    if (!this.crowd) return;
+    this.crowd.set(a?.traffic, b.traffic ?? new Float32Array(0), u);
+    this.real.forEach((c, i) => {
+      const s = b.slots.find(s => s.slot === i);
+      if (!s) { if (c.use) { c.use = undefined; this.showReal(c, false); } return; }
+      if (c.use !== s.use) { // another car: whole again, in its own paint
+        c.use = s.use; c.skin.reset();
+        c.skin.meshes.forEach((m, k) => { if (m.kind === 'glass') c.meshes[k].material = this.materials.glass; });
+        const m = this.materials['slot' + i]; m.color.set(PAINTS[s.paint]); (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(PAINTS[s.paint]);
+        this.showReal(c, true);
+      }
+      if (s.asleep && c.still) return;
+      c.still = s.asleep;
+      const was = a?.slots.find(o => o.slot === i && o.use === s.use), pos = was && u < 1 ? was.pos.map((v, k) => v + (s.pos[k] - v) * u) : s.pos;
+      this.draw(c, pos, s.strain, s.spin.map((v, k) => (was ? was.spin[k] + (v - was.spin[k]) * u : v)), this.trafficBeams);
+    });
+  }
+  /** Place and way of every traffic car, for the map. */
+  *trafficSpots() { if (!this.crowd || !this.park) return; yield* this.crowd.spots(); }
+
   setLand(land: Land) {
     this.land = land;
     this.nature = new Nature(land, this.renderer);
     this.world.add(this.nature.group);
     this.setPark(this.park);
-    for (const c of this.cars) if (this.preset) c.skin.setObstacles(this.preset, this.park ? land : undefined);
+    for (const c of [...this.cars, ...this.real]) if (this.preset) c.skin.setObstacles(this.preset, this.park ? land : undefined);
     this.nature.setRich(!this.plain);
     this.warm = Math.max(this.warm, 1);
   }
@@ -446,6 +518,8 @@ export class Scene {
     this.park = on;
     const { nature, lab, sun } = this, half = on ? 46 : 22;
     if (nature) nature.group.visible = on;
+    if (this.crowd) this.crowd.group.visible = on;
+    if (!on) for (const c of this.real) { c.use = undefined; this.showReal(c, false); }
     lab.floor.visible = !on;
     this.scene.environment = on && nature ? nature.environment : lab.environment;
     this.scene.environmentIntensity = on ? 0.55 : 0.38;
@@ -538,7 +612,7 @@ export class Scene {
     });
   }
 
-  private draw(c: CarView, pos: Float32Array, strain: Float32Array, spin: number[]) {
+  private draw(c: CarView, pos: Float32Array, strain: Float32Array, spin: number[], beams = this.beams) {
     this.placeWheels(c, pos, spin);
     if (c.body.visible) {
       c.skin.update(pos, strain, true);
@@ -555,7 +629,7 @@ export class Scene {
     if (!c.beamLines.visible) return;
     const bp = c.beamGeo.attributes.position.array as Float32Array, bc = c.beamGeo.attributes.color.array as Float32Array;
     const col = new THREE.Color();
-    this.beams.forEach(([a, b], i) => {
+    beams.forEach(([a, b], i) => {
       const end = strain[i] < 0 ? a : b, o = i * 6; // broken beams vanish
       for (let k = 0; k < 3; k++) { bp[o + k] = pos[a * 3 + k]; bp[o + 3 + k] = pos[end * 3 + k]; }
       const s = Math.min(Math.max(strain[i], 0) / FULL_STRAIN, 1) * (RAMP.length - 1), j = Math.min(Math.floor(s), RAMP.length - 2);
@@ -676,6 +750,7 @@ export class Scene {
       if (!this.hood) this.camera.lookAt(this.controls.target);
       this.nature.update(at.x, -at.z, at.y, now / 1000, this.warm > 0 || this.lookedFrom.distanceTo(at) > 60); // after a jump: everything at once
       this.lookedFrom.copy(at);
+      if (this.crowd) { const d = this.camera.getWorldDirection(new THREE.Vector3()), l = Math.hypot(d.x, d.z) || 1; this.crowd.draw(at.x, -at.z, d.x / l, -d.z / l); }
     }
     this.renderer.render(this.scene, this.camera);
   }

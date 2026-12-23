@@ -41,6 +41,8 @@ const WRINKLE = 0.085, WRINKLE_FULL = 0.4;
 const NEAR = 0.2; // the skin lies at most this far outside its nodes
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
+const bound = new WeakMap<CarFile, Map<BodyMesh, { node: Uint16Array; weight: Float32Array }>>(); // which nodes each point follows: slow to find, and the same for every car of one structure
+
 export class Skin {
   private native: any;                   // the compiled code, with its own memory: the lists it works on live there
   private free: number;                  // first unused byte of that memory
@@ -95,7 +97,8 @@ export class Skin {
     this.smooth = new Float32Array(n * 4); this.smooth2 = new Float32Array(n * 4);
     const byPart = new Map<string, number[]>();
     car.nodes.forEach((v, i) => byPart.set(v.part, [...(byPart.get(v.part) ?? []), i]));
-    this.meshes = body.map(m => this.bind(m, byPart.get(m.part) ?? []));
+    const known = bound.get(car) ?? bound.set(car, new Map()).get(car)!;
+    this.meshes = body.map(m => this.bind(m, byPart.get(m.part) ?? [], known));
     this.partBeams = new Map([...byPart.values()].map(l => [l, [...new Set(l.flatMap(i => this.nodeBeams[i]))]]));
   }
 
@@ -107,11 +110,13 @@ export class Skin {
     return l;
   }
 
-  private bind(m: BodyMesh, nodes: number[]): SkinMesh {
+  private bind(m: BodyMesh, nodes: number[], known: Map<BodyMesh, { node: Uint16Array; weight: Float32Array }>): SkinMesh {
     if (nodes.length <= FOLLOW) throw new Error(`Body file: part "${m.part}" has too few structure nodes`);
     const F = Float32Array, count = m.pos.length / 3, rest = this.list(F, m.pos), allIdx = this.list(Uint32Array, m.idx);
     const bindNode = this.list(Uint16Array, count * FOLLOW), bindWeight = this.list(F, count * FOLLOW);
-    for (let v = 0; v < count; v++) {
+    const old = known.get(m);
+    if (old) { bindNode.set(old.node); bindWeight.set(old.weight); }
+    else for (let v = 0; v < count; v++) {
       const near = nodes.map(i => ({ i, d: Math.hypot(rest[v * 3] - this.rest[i * 3], rest[v * 3 + 1] - this.rest[i * 3 + 1], rest[v * 3 + 2] - this.rest[i * 3 + 2]) }))
         .sort((a, b) => a.d - b.d);
       const reach = near[FOLLOW].d; // weights fade to zero here, so swapping one node for the next is seamless
@@ -122,6 +127,7 @@ export class Skin {
         bindNode[s] = i; bindWeight[s] = w[k] / sum;
       }
     }
+    if (!old) known.set(m, { node: bindNode.slice(), weight: bindWeight.slice() });
     const first = new Map<string, number>(), twin = this.list(Uint32Array, Array.from({ length: count }, (_, v) => { const k = m.pos.slice(v * 3, v * 3 + 3).join(); if (!first.has(k)) first.set(k, v); return first.get(k)!; }));
     const restEdge = this.list(F, allIdx.length);
     for (let t = 0; t < allIdx.length; t++) restEdge[t] = dist(rest, allIdx[t], allIdx[t % 3 === 2 ? t - 2 : t + 1]);

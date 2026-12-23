@@ -67,6 +67,14 @@ double engineTorque(double rpm) {
 }
 }  // namespace
 
+// The gear a car would be in when it cruises at its present speed.
+void World::matchGear(Car& c) {
+  auto rpm = [&](int gear) { return c.forwardSpeed / c.wheels[0].radius * kGears[gear - 1] * kFinalDrive * 9.5493; };
+  c.drive.gear = 1;
+  while (c.drive.gear < 5 && rpm(c.drive.gear) > 4000) c.drive.gear++;
+  c.drive.rpm = std::max(900.0, rpm(c.drive.gear));
+}
+
 void World::addWheel(const Wheel& w) { cars.back().wheels.push_back(w); }
 
 void World::setEngine(const std::vector<int>& ids) {

@@ -47,11 +47,29 @@ API void sim_frame(int front, int back) { w->cars.back().frameFront = front; w->
 API void sim_engine_node(int node) { engineNodes.push_back(node); w->setEngine(engineNodes); }
 API void sim_coast() { w->coasting = true; }
 API void sim_ice() { w->ice = true; }
-API void sim_controls(int car, double gas, double brake, double steer, double hand) { w->cars[car].controls = {gas, brake, steer, hand}; }
+API void sim_controls(int car, double gas, double brake, double steer, double hand) {
+  w->cars[car].controls = {gas, brake, steer, hand};
+  if (gas > 0 && w->cars[car].asleep) { w->cars[car].asleep = false; w->cars[car].stillFor = 0; }
+}
 API void sim_smooth(int car, int on) { w->cars[car].smooth = on; }
 API void sim_pole(double x, double y, double r) { w->addPole(x, y, r); }
 API void sim_velocity(int car, double vx, double vy) { w->setVelocity(car, {vx, vy, 0}); }
 API void sim_tumble(int car, double wx, double wy) { w->setTumble(car, {wx, wy, 0}); }
+// Traffic: fill in xyz per node, then place the car there.
+API float* sim_spot(int car) { static std::vector<float> at; at.resize((w->cars[car].endNode - w->cars[car].firstNode) * 3); return at.data(); }
+API void sim_place(int car, double vx, double vy, double vz, double yaw) { w->place(car, sim_spot(car), {vx, vy, vz}, yaw); }
+API void sim_away(int car) { w->putAway(car); }
+// front and back of the frame, velocity, how upright, touched, peak g, broken beams, asleep, wheel angles
+API double* sim_where(int car) {
+  const Car& c = w->cars[car];
+  Vec3 f = w->pos[c.frameFront], b = w->pos[c.frameBack], v = (w->vel[c.frameFront] + w->vel[c.frameBack]) * 0.5;
+  Vec3 left = w->pos[c.wheels[0].left] - w->pos[c.wheels[0].right], up = cross(f - b, left);
+  static double out[17];
+  double s[] = {f.x, f.y, f.z, b.x, b.y, b.z, v.x, v.y, v.z, up.z / std::max(length(up), 1e-9), double(c.touched), c.peakG, double(c.broken), double(c.asleep)};
+  std::copy(std::begin(s), std::end(s), out);
+  return out;
+}
+API float* sim_angles(int car) { static float a[4]; for (int k = 0; k < 4; k++) a[k] = float(w->cars[car].wheels[k].angle); return a; }
 API void sim_start() { w->start(); }
 API void sim_step(double dt, int n) { while (n-- > 0) w->step(dt); }
 API double sim_max_frequency() { return w->maxFrequency(); }
@@ -90,8 +108,9 @@ API double* sim_stats() {
   Vec3 total{}, mine = momentum(car) * (1 / car.mass);
   for (const Car& c : w->cars) total = total + momentum(c);
   double skid = 0;  // how hard the worst tire slides, m/s
-  for (const Car& c : w->cars) for (const Wheel& q : c.wheels) skid = std::max(skid, q.skid);
-  double s[] = {w->time, w->impactTime, car.peakG, double(w->brokenBeams), mine.x, mine.y, e.start + e.work, e.kinetic,
+  for (const Car& c : w->cars) if (Vec3 d = w->pos[c.frameFront] - w->pos[car.frameFront]; dot(d, d) < 3600) for (const Wheel& q : c.wheels) skid = std::max(skid, q.skid);
+  const int broken = car.broken + (w->cars.size() > 1 ? w->cars[1].broken : 0);  // not traffic
+  double s[] = {w->time, w->impactTime, car.peakG, double(broken), mine.x, mine.y, e.start + e.work, e.kinetic,
                 e.elastic + e.contact + e.gravity, e.plastic, e.damping + e.tires + e.brakes + e.drag, e.fracture, e.friction,
                 e.error(), car.forwardSpeed, car.drive.rpm, double(car.drive.gear), car.drive.health, total.x, total.y, skid, car.wheel};
   int n = 0;

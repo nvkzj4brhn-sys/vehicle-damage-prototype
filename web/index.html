@@ -57,7 +57,7 @@ dialog [aria-pressed=true] small{color:#dedad0}#menuClose{width:100%}
 .keys{margin:0;font-size:14px;color:var(--soft)}
 body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.drive) #pedals,#pedals{display:none}
 #hint{position:absolute;left:16px;top:14px;margin:0;font-size:17px}body.park #hint{max-width:calc(100% - 246px)}body.park :is(#hint,#status){background:#f4f2ecd9;padding:3px 10px;border-radius:4px}
-#map{display:none;position:absolute;right:14px;top:14px;width:200px;height:200px;border:2px solid var(--ink);border-radius:4px;background:#d6dbb4}body.park #map{display:block}body.park #stuck{top:max(16%,228px)}
+#map{display:none;position:absolute;right:14px;top:14px;width:200px;height:200px;border:2px solid var(--ink);border-radius:4px;background:#d6dbb4}body.park #map{display:block}body:not(.park) .traffic.park{display:none}dialog .traffic{margin-top:18px}dialog .traffic label{font-size:18px}body.park #stuck{top:max(16%,228px)}
 #wheel{display:none;position:absolute;right:14px;bottom:14px;width:104px;height:104px;pointer-events:none}body.drive.smooth #wheel{display:block}#rim{fill:none;stroke:var(--ink);stroke-width:9;transform-origin:0 0}#rim .back{stroke:#f4f2ecb3;stroke-width:15}#rim path{stroke:inherit;stroke-width:inherit;transition:none}#rim .top{stroke:var(--hi)}
 #pedals{position:absolute;inset:auto 14px 44px;justify-content:space-between;pointer-events:none}
 #pedals div{display:flex;gap:10px}
@@ -72,7 +72,7 @@ body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.d
   <canvas id="view" aria-label="3D view of the crash. Drag to look around, scroll to zoom." tabindex="0"></canvas>
   <p id="status" role="status">Loading</p>
   <p id="hint">Drive with W A S D or the arrow keys. Space is the handbrake.</p>
-  <canvas id="map" role="img" aria-label="Map of the nature park, with your car as a red arrow"></canvas>
+  <canvas id="map" role="img" aria-label="Map of the nature park, with your car as a red arrow and traffic as blue dots"></canvas>
   <svg id="wheel" viewBox="-60 -60 120 120" aria-hidden="true"><g id="rim"><g class="back"><circle r="48"/><path d="M-48 0H48M0 0V48"/></g><circle r="48"/><path d="M-48 0H48M0 0V48"/><path class="top" d="M-12.4 -46.4A48 48 0 0 1 12.4 -46.4"/></g></svg>
   <div id="pedals">
     <div><button type="button" data-k="left" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8"/></svg></button><button type="button" data-k="right" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8"/></svg></button></div>
@@ -101,6 +101,7 @@ body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.d
   <section class="testing"><label for="speed">Impact speed <output id="speedOut"></output></label>
     <input id="speed" type="range" min="10" max="120" step="1" value="56"></section>
   <div class="set"><button id="crash" type="button">Crash again</button><button id="pause" type="button">Pause</button></div>
+  <section class="traffic park"><label>Traffic<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"></section>
   <section><h2>Playback</h2><div class="set" id="rates"></div>
     <label class="check testing"><input id="auto" type="checkbox" checked> Slow down at impact</label></section>
   <section><h2>Show</h2><div class="set" id="views"></div></section>
@@ -119,6 +120,7 @@ body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.d
   <header><h1 id="title">Crash test lab</h1><button class="mute" type="button">Sound on</button></header>
   <div id="go" class="set"></div>
   <h2>Steering</h2><div class="set" id="steeringMenu"></div>
+  <div class="traffic"><label>Traffic in the nature park<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"></div>
   <h2>One car</h2><div class="set" id="walls"></div>
   <h2>Two cars</h2><div class="set" id="others"></div>
   <p class="keys">Drive with W A S D or the arrow keys. Space is the handbrake: off the gas it slows the car, with gas and steering it starts a drift. V switches the steering, R repairs the car (in the park on the nearest road), Esc opens this menu.</p>

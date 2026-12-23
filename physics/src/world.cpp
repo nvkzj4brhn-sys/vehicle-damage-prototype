@@ -30,7 +30,7 @@ constexpr double kFacing = 0.2;         // cosine of the angle between a surface
 constexpr double kEdgeRadius = 0.05;      // rounding of a block's upright edges
 constexpr double kPoleDeepest = 0.6;
 constexpr double kStillEnergy = 0.05, kStillTime = 0.3;  // a car this quiet (J) for this long (s) may sleep
-constexpr int kTreePlaces = 32;            // trees that can be near the cars at once
+constexpr int kTreePlaces = 48;            // trees that can be near the cars at once
 constexpr double kTreeSide = 2.5;         // a tree gets a place when this close to a part, m, trunk included
 constexpr double kWaterDrag = 2.5, kFloat = 0.45;  // 1/s, and the share of its weight a car loses under water
 constexpr double kFilterHz = 60;          // low-pass for the deceleration reading
@@ -206,6 +206,52 @@ void World::start() {
   e_ = {};
   Energy now = energy();
   e_.start = now.kinetic + now.elastic;
+  newCars_ = cars; newBeams_ = beams; newQuads_ = quads_;
+}
+
+void World::place(int k, const float* at, Vec3 v, double yaw) {
+  auto held = [&] { Energy e = energy(); return e.kinetic + e.elastic + e.gravity; };
+  Car& c = cars[k];
+  const double before = held() + c.contact;
+  c = newCars_[k];
+  auto mine = [&](int node) { return node >= c.firstNode && node < c.endNode; };
+  for (int i = c.firstBeam; i < c.endBeam; i++) beams[i] = newBeams_[i];
+  std::copy(newQuads_.begin() + c.firstQuad, newQuads_.begin() + c.endQuad, quads_.begin() + c.firstQuad);
+  for (size_t p = 0; p < posts_.size(); p++) for (int i = c.firstBeam; i < c.endBeam; i++) { Side& s = sides_[p * beams.size() + i]; e_.damping += s.energy; s = {}; }
+  for (size_t p = 0; p < parts.size(); p++) {
+    const bool own = parts[p].car == k;
+    if (own) parts[p].state = PartState::fixed;
+    for (int i = own ? 0 : c.firstNode, end = own ? int(nodes.size()) : c.endNode; i < end; i++) { Pressed& o = pressed_[i * parts.size() + p]; e_.damping += o.energy; o = {}; }
+    if (own && parts[p].isWheel) for (int a : parts[p].nodes) for (int b = c.firstNode; b < c.endNode; b++) {  // fitted wheels touch nothing of their own car
+      reach_[slot_[a] * nodes.size() + b] = 0;
+      if (slot_[b] >= 0) reach_[slot_[b] * nodes.size() + a] = 0;
+    }
+  }
+  Vec3 middle = Vec3{at[(c.frameFront - c.firstNode) * 3], at[(c.frameFront - c.firstNode) * 3 + 1], 0};
+  c.bounds = kNowhere;
+  for (int i = c.firstNode; i < c.endNode; i++) {
+    const float* p = at + (i - c.firstNode) * 3;
+    pos[i] = {p[0], p[1], p[2]};
+    vel[i] = v + cross({0, 0, yaw}, {p[0] - middle.x, p[1] - middle.y, 0});
+    light_[i].force = {};
+    grow(c.bounds, pos[i]);
+  }
+  for (Part& p : parts) if (p.car == k) { p.bounds = kNowhere; for (int i : p.nodes) if (mine(i)) grow(p.bounds, pos[i]); }
+  Vec3 ahead = unit(pos[c.frameFront] - pos[c.frameBack]);
+  c.forwardSpeed = dot(v, ahead);
+  for (Wheel& w : c.wheels) w.spin = c.forwardSpeed / w.radius;
+  matchGear(c);
+  e_.work += held() - before;
+  near_.clear(); pairs_.clear();
+  partTick_ = 0;  // look for contacts at once
+}
+
+void World::putAway(int k) {
+  static thread_local std::vector<float> at;
+  at.clear();
+  for (int i = newCars_[k].firstNode; i < newCars_[k].endNode; i++) { at.push_back(float(pos0[i].x)); at.push_back(float(pos0[i].y)); at.push_back(float(pos0[i].z)); }
+  place(k, at.data(), {}, 0);
+  cars[k].asleep = true;
 }
 
 void World::setPart(int node, int part) {
@@ -227,6 +273,7 @@ void World::breakBeam(Beam& b) {
   double over = std::fabs(len - b.originalLength) - b.travel, q = kDensifyAt * b.originalLength - len;
   b.alive = false;
   brokenBeams++;
+  cars[carOf_[b.a]].broken++;
   e_.fracture += 0.5 * b.stiffness * x * x;
   if (b.travel > 0 && over > 0) e_.fracture += 0.5 * kBumpStop * over * over;
   if (q > 0) e_.fracture += 0.5 * densifyStiffness(nodes[b.a].mass, nodes[b.b].mass) * q * q;
@@ -424,7 +471,7 @@ void World::sleepOrWake() {
     double kinetic = 0;
     for (int i = c.firstNode; i < c.endNode; i++) kinetic += 0.5 * nodes[i].mass * dot(vel[i], vel[i]);
     for (const Wheel& w : c.wheels) kinetic += 0.5 * w.inertia * w.spin * w.spin;
-    c.stillFor = kinetic < kStillEnergy ? c.stillFor + kPairSteps * stepDt_ : 0;
+    c.stillFor = kinetic < kStillEnergy && c.controls.gas == 0 ? c.stillFor + kPairSteps * stepDt_ : 0;
     if (c.stillFor < kStillTime) continue;
     c.asleep = true;
     for (int i = c.firstNode; i < c.endNode; i++) vel[i] = {};
@@ -845,7 +892,7 @@ void World::step(double dt) {
     c.filtered.x += (c.hit.x - c.filtered.x) * blend;
     c.filtered.y += (c.hit.y - c.filtered.y) * blend;
     c.peakG = std::max(c.peakG, length(c.filtered) / (c.mass * kGravity));
-    if (impactTime < 0 && dot(c.hit, c.hit) > 1) impactTime = time;
+    if (dot(c.hit, c.hit) > 1) { c.touched = true; if (impactTime < 0) impactTime = time; }
     for (int i = c.firstNode; i < c.endNode; i++) {
       double h = dt / nodes[i].mass;
       Vec3 &v = vel[i], &p = pos[i];

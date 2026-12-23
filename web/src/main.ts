@@ -8,6 +8,7 @@ import { PRESETS } from './presets.ts';
 import { Scene, type View, type Quality } from './scene.ts';
 import { NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
+import { MOST, PACK } from './traffic.ts';
 import type { Detail, FromWorker, Snapshot, ToWorker } from './worker.ts';
 import PhysicsWorker from './worker.ts?worker&inline';
 
@@ -44,7 +45,7 @@ function start() {
   worker.onerror = () => fail('The physics could not start in this browser.');
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
     if (data.type === 'error') return fail(data.message);
-    if (data.type === 'land') { land = data.land; scene.setLand(land); chart = drawChart(land); return; }
+    if (data.type === 'land') { land = data.land; scene.setLand(land); scene.setTraffic(basicJson as CarFile, data.settled); chart = drawChart(land); return; }
     if (data.run !== run) return;
     if (data.fine !== fine) { fine = data.fine; car = (fine ? fineJson : basicJson) as CarFile; scene.setCar(car); learn(); }
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
@@ -97,6 +98,18 @@ function start() {
   const setSmooth = (on: boolean) => { smooth = on; send({ type: 'smooth', on }); try { localStorage.setItem('steering', on ? 'smooth' : 'direct'); } catch { /* private window */ } sync(); };
   for (const id of ['steering', 'steeringMenu']) $(id).append(button('Direct', () => setSmooth(false), 'direct', id === 'steering' ? '' : 'The wheels turn at once'), button('Smooth', () => setSmooth(true), 'smooth', id === 'steering' ? '' : 'The keys turn a steering wheel'));
   send({ type: 'smooth', on: smooth });
+  let traffic = 60;
+  try { const n = Number(localStorage.getItem('traffic') ?? NaN); if (n >= 0 && n <= MOST) traffic = n; } catch { /* private window */ }
+  const sliders = document.querySelectorAll<HTMLInputElement>('.traffic input');
+  const setTraffic = (n: number, tell = true) => {
+    traffic = n;
+    for (const s of sliders) { s.value = String(n); s.setAttribute('aria-valuetext', cars(n)); s.closest('.traffic')!.querySelector('output')!.textContent = cars(n); }
+    if (!tell) return;
+    send({ type: 'traffic', count: n }); try { localStorage.setItem('traffic', String(n)); } catch { /* private window */ }
+  };
+  const cars = (n: number) => (n ? `${n} cars` : 'None');
+  for (const s of sliders) { s.oninput = () => setTraffic(Number(s.value), false); s.onchange = () => setTraffic(Number(s.value)); }
+  setTraffic(traffic);
   const setDetail = (d: Detail) => { detail = d; try { localStorage.setItem('detail', d); } catch { /* private window */ } crash(); };
   $('detail').append(...(['auto', 'fine', 'basic'] as Detail[]).map(d => button({ auto: 'Auto', fine: 'Fine', basic: 'Basic' }[d], () => setDetail(d), d)));
   $('test').onclick = () => {
@@ -195,6 +208,7 @@ function start() {
       }
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
       scene.update(pos, b.strain, SPINS.map(k => blendAngle(was[k], t[k], u)), b.asleep, t.vx, t.vy);
+      if (preset.park) scene.updateTraffic(a, b, u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
       if (paused || menu.open) sound.hush();
@@ -214,6 +228,8 @@ function start() {
     const edge = HALF - across / 2, x = pos[f], y = pos[f + 1], cx = Math.max(-edge, Math.min(edge, x)), cy = Math.max(-edge, Math.min(edge, y));
     const k = chart!.width / SIZE;
     g.drawImage(chart!, (cx - across / 2 + HALF) * k, (HALF - cy - across / 2) * k, across * k, across * k, 0, 0, size, size);
+    g.fillStyle = '#1f5fa8'; g.strokeStyle = '#fff'; g.lineWidth = size / 160;
+    for (const [tx, ty] of scene.trafficSpots()) { const u = (tx - cx) * scale + size / 2, v = (cy - ty) * scale + size / 2; if (u < -4 || v < -4 || u > size + 4 || v > size + 4) continue; g.beginPath(); g.arc(u, v, size / 62, 0, 7); g.fill(); g.stroke(); }
     g.save(); g.translate((x - cx) * scale + size / 2, (cy - y) * scale + size / 2); g.rotate(-Math.atan2(pos[f + 1] - pos[b + 1], pos[f] - pos[b]));
     const u = size / 22; g.beginPath(); g.moveTo(u * 1.1, 0); g.lineTo(-u * 0.8, u * 0.75); g.lineTo(-u * 0.4, 0); g.lineTo(-u * 0.8, -u * 0.75); g.closePath();
     g.fillStyle = '#d8261c'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = size / 110; g.stroke(); g.restore();
@@ -251,6 +267,7 @@ function start() {
     $('status').textContent = paused ? 'Paused'
       : s.behind ? 'Playing slower than real time: this device is at its limit'
       : `${s.rate === 1 ? 'Real time' : `Slow motion, 1/${Math.round(1 / s.rate)}`}. Physics uses ${(s.load * 100).toFixed(0)}% of real time`;
+    document.body.dataset.traffic = String((s.traffic?.length ?? 0) / PACK);
     document.body.dataset.time = t.time.toFixed(3);
     document.body.dataset.run = `${preset.id}-${s.run}`; // lets the browser test tell runs apart
   }

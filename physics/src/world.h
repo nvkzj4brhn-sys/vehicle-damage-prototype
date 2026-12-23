@@ -135,6 +135,8 @@ struct Car {
   Vec3 hit, filtered;      // force from obstacles and other cars, now and smoothed; ramps don't count
   double peakG = 0;        // peak of the smoothed force / weight
   double contact = 0;      // energy held in its contacts, kept while asleep
+  bool touched = false;    // by an obstacle or another car
+  int broken = 0;          // beams
   bool tumbles = false, drowned = false;
   bool asleep = false;     // standing still with nothing near: skipped until something comes close
   double stillFor = 0;
@@ -157,6 +159,9 @@ class World {
   void addTriangle(int a, int b, int c);  // outer surface of the newest car, counterclockwise seen from outside
   void setTumble(int car, Vec3 spin);  // also turning, rad/s; contact with the ground then counts as an impact
   void start();  // call once everything is added
+  // For traffic: puts a car somewhere as good as new, `at` = xyz per node, moving at v and turning at `yaw` rad/s; or takes it out of the world.
+  void place(int car, const float* at, Vec3 v, double yaw);
+  void putAway(int car);
   void step(double dt);
   Energy energy();
   double strainOf(int beam) const { int l = lane_[beam]; return l < 0 ? beams[beam].strain : quads_[l / 4].strain[l % 4]; }
@@ -183,6 +188,7 @@ class World {
   void beamForces(const Car& c, double dt);
   void specialForces(const Car& c, double dt);
   void packBeams();
+  void matchGear(Car& c);
   double reachBefore(const Part& a, const Part& b) const;
   void settleParts(double dt);
   void groundForces(Car& c, double dt);
@@ -227,6 +233,7 @@ class World {
   std::vector<int> lane_;         // place of each beam in quads_, or -1
   struct Light { f4 at, speed, force; };  // per node, for the quads: place relative to the car
   std::vector<Light> light_;
+  std::vector<Car> newCars_; std::vector<Beam> newBeams_; std::vector<Quad> newQuads_;  // as they were at the start, for place()
   Energy e_;
   double stepDt_ = 0;
 };

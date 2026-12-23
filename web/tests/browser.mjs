@@ -121,6 +121,13 @@ async function parkTest() {
   assert.ok(await page.locator('#map').isVisible(), 'the map is shown');
   assert.ok(await page.evaluate(() => { const c = document.getElementById('map'); return new Set(c.getContext('2d').getImageData(0, 0, c.width, c.height).data).size > 50; }), 'the map is drawn');
   await page.screenshot({ path: `${out}/park.png` });
+  assert.equal(await page.evaluate(() => document.body.dataset.traffic), '60', 'traffic drives in the park');
+  for (const [n, says] of [[150, '150 cars'], [0, 'None'], [30, '30 cars']]) {
+    await page.locator('.traffic.park input').fill(String(n));
+    await page.waitForFunction(n => document.body.dataset.traffic === String(n), n, { timeout: 20000 });
+    assert.equal(await page.locator('.traffic.park output').textContent(), says);
+  }
+  assert.equal(await page.evaluate(() => localStorage.getItem('traffic')), '30');
   await page.keyboard.down('w');
   await page.waitForFunction(() => Number(document.getElementById('v').textContent) > 25, null, { timeout: 60000 });
   await page.screenshot({ path: `${out}/park-drive.png` });

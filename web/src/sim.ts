@@ -46,11 +46,14 @@ export class Sim {
   readonly nodeCount: number; // per car
   readonly beamCount: number;
   readonly partCount: number;
+  /** Traffic cars, listed after the others: always there, but out of the world until `put` somewhere. */
+  readonly slots: number;
+  private extra?: CarFile;
   private p: any;
   private measureDent: (pos: Float32Array, strain: Float32Array) => number;
 
-  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place) {
-    this.p = p;
+  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, extra?: CarFile, slots = 0) {
+    this.p = p; this.extra = extra; this.slots = slots;
     this.nodeCount = car.nodes.length;
     this.beamCount = car.beams.length + car.struts.length; // struts follow the beams
     this.partCount = car.parts.length;
@@ -64,6 +67,7 @@ export class Sim {
       load(p, car, stand(car, land, at), 0, 0); load(p, car, stand(car, land, land.parked), 0, 0);
       p._sim_velocity(0, v * Math.cos(at.heading), v * Math.sin(at.heading));
       p._sim_controls(1, 0, 0, 0, 1);
+      for (let i = 0; i < slots; i++) load(p, extra!, extra!.nodes.map(n => n.pos), 1e5 + i * 1000, 0);
       for (const b of land.buildings) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.base + b.height, b.yaw);
     } else if (preset.other) {
       const o = preset.other, there = turn(car, o.heading);
@@ -87,13 +91,14 @@ export class Sim {
     for (const r of preset.ramps ?? []) p._sim_ramp(r.x, r.y, r.length, r.halfWidth, r.height, r.yaw);
     for (const o of preset.poles) p._sim_pole(o.x, o.y, o.radius);
     p._sim_start();
+    for (let i = 0; i < slots; i++) p._sim_away(this.carCount + i);
     this.measureDent = dentMeter(car);
   }
 
-  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place) {
+  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, extra?: CarFile, slots = 0) {
     physics ??= createPhysics();
     const p = await physics;
-    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place);
+    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place, extra, slots);
   }
 
   /** Throws the player's car: all of it moves at this velocity, m/s. For tests. */
@@ -103,6 +108,28 @@ export class Sim {
   /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
   controls(c: Controls) { this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); }
   step(n: number, dt = DT) { this.p._sim_step(dt, n); }
+  /** Puts traffic car `slot` into the world as good as new. `at`: xyz per node. */
+  put(slot: number, at: Float32Array, v: number[], yaw: number) {
+    const k = this.carCount + slot;
+    this.p.HEAPF32.set(at, this.p._sim_spot(k) >> 2);
+    this.p._sim_place(k, v[0], v[1], v[2], yaw);
+  }
+  away(slot: number) { this.p._sim_away(this.carCount + slot); }
+  drive(slot: number, c: Controls) { this.p._sim_controls(this.carCount + slot, c.gas, c.brake, c.steer, c.handbrake); }
+  where(slot: number) { return this.of(this.carCount + slot); }
+  /** Where one of the cars is, by its place in the list, how it moves, and what has happened to it. */
+  of(car: number) {
+    const o = this.p._sim_where(car) >> 3, w = this.p.HEAPF64;
+    return { x: (w[o] + w[o + 3]) / 2, y: (w[o + 1] + w[o + 4]) / 2, hx: w[o] - w[o + 3], hy: w[o + 1] - w[o + 4], vx: w[o + 6], vy: w[o + 7], up: w[o + 9], touched: w[o + 10] > 0, peakG: w[o + 11], broken: w[o + 12], asleep: w[o + 13] > 0 };
+  }
+  /** What the picture needs of a traffic car. */
+  slot(i: number) {
+    const n = this.extra!.nodes.length * 3, b = this.extra!.beams.length + this.extra!.struts.length, all = this.carCount;
+    const at = (this.p._sim_positions() >> 2) + this.nodeCount * 3 * all + n * i, pos: Float32Array = this.p.HEAPF32.slice(at, at + n);
+    const from = (this.p._sim_strain() >> 2) + this.beamCount * all + b * i, strain: Float32Array = this.p.HEAPF32.slice(from, from + b);
+    const a = this.p._sim_angles(all + i) >> 2;
+    return { pos, strain, spin: [...this.p.HEAPF32.slice(a, a + 4)] as number[], asleep: this.asleep(all + i) };
+  }
   positions(): Float32Array { return this.copy(this.p._sim_positions(), this.nodeCount * 3 * this.carCount); }
   /** Permanent strain per beam; -1 means broken. */
   strain(): Float32Array { return this.copy(this.p._sim_strain(), this.beamCount * this.carCount); }
