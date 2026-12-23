@@ -276,3 +276,17 @@ test('a held drift is smooth: the car turns evenly instead of in jerks', async t
     assert.ok(mean > 10 && off < most);
   }
 });
+
+test('the braking power slider: weaker and stronger, straight and in a bend, with both kinds of handling', async t => {
+  for (const vehicle of ['easy', 'sedan', 'hatch', 'suv']) for (const steer of [0, 0.5]) {
+    const metres: number[] = [];
+    for (const power of [0.25, 0.5, 1, 1.5, 2]) {
+      const s = await Sim.create(car, flat, 100, undefined, false, undefined, undefined, 0, vehicle === 'easy' ? undefined : { vehicle, aids: 'all', manual: false });
+      s.brakes(power); drive(s, { gas: 0.3 }, 0.5); const a = s.of(0); let most = 0;
+      for (let k = 0; k < 800 && s.stats().forward > 0.5; k++) { drive(s, { brake: 1, steer }, 0.02); const w = s.of(0); if (Math.hypot(w.vx, w.vy) > 4) most = Math.max(most, Math.abs(Math.atan2(w.hx * w.vy - w.hy * w.vx, w.hx * w.vx + w.hy * w.vy)) * 57.3); assert.ok(w.up > 0.95, 'stays level'); }
+      const b = s.of(0); metres.push(Math.hypot(b.x - a.x, b.y - a.y)); assert.ok(most < 25, `${power}: ${most} degrees sideways`); assert.equal(s.stats().brokenBeams, 0);
+    }
+    t.diagnostic(`${vehicle}${steer ? ' in a bend' : ''}: ${metres.map(m => m.toFixed(0)).join(', ')} m`);
+    for (let k = 1; k < metres.length; k++) assert.ok(metres[k] < metres[k - 1] * 0.95); assert.ok(metres[4] < metres[2] * 0.75);
+  }
+});

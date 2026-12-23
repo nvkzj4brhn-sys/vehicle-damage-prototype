@@ -6,7 +6,7 @@ A browser-based car crash simulator. Damage comes from a node-beam (soft-body) p
 
 Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, C changes the camera, Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
 
-H switches between two kinds of handling, F shows the forces on the car, G opens the window for the driven wheels (FWD, RWD, AWD with adjustable share) and the largest steering angle (15 to 55 degrees). It is remembered for each car and works with realistic handling.
+H switches between two kinds of handling, F shows the forces on the car, G opens the window for the driven wheels (FWD, RWD, AWD with adjustable share) and the largest steering angle (15 to 55 degrees). It is remembered for each car and works with realistic handling. The "Braking power" slider in the side panel and the menu goes from 25 to 200% and works with both kinds of handling, also while driving.
 
 | Handling | What it is |
 | --- | --- |
@@ -116,6 +116,7 @@ npm run build:car && python tools/textures.py
 - Two cars, and loose parts, press against each other's outer surfaces. In a side crash at 50 km/h the paint overlaps by up to about 10 cm for a moment. In a head-on, crumpled sheets reach deeper into each other. Attached wheels pass through loose parts.
 - The pole, walls, trees and rocks never bend, break or fall.
 - In the park, grass, ferns and branches are only drawn; the car drives through them. There are no bridges or signs. Bumps on dirt roads are gentle, and wheels leave no tracks.
+- Braking power above 100% is more than tires can really hold: the extra force slows the whole car evenly, so it doesn't make the nose dive further. Only the player's foot brake changes, not the handbrake.
 - Police cars are the same sedan with 2.5 times the engine power and up to 20% more grip. They are not faster in bends than a good driver. Support cars appear on a road 110 to 320 m away, out of view if possible, and cars that are out of sight take bends faster than they really could, to catch up. On a slow device at most two chase you and there are no road blocks. While a police car pushes your tail, your rear tires have less grip than they really would, or modern tires would mostly shrug a PIT off. Below about 50 km/h a PIT may still fail. A chase has been tested with simulated drivers only.
 - All traffic cars are the same sedan in other colors, with the basic structure. They drive with realistic handling, without stability control. A car that ends up facing the wrong way or far off the road stays there. Now and then one runs into something by itself. If more than 6 cars pile up near you, further ones wait or pass through.
 - In the crash test center all cars are the same sedan of 1.4 tonnes, the ground is always flat dry asphalt, and walls, barriers, poles and ramps never move. Breakable obstacles use typical strengths, and a brick or plank cannot itself bend or split. So results show what kind of damage to expect, not evidence for a real case. With more than two cars, Auto usually picks the basic car. Many cars crashing at once can play slower than real time.

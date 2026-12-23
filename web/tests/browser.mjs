@@ -137,6 +137,8 @@ async function realTest() {
   await page.keyboard.down('s'); await page.waitForTimeout(200); const [t0, v0] = await clock(); await page.waitForTimeout(700); const [t1, v1] = await clock(); // by the car's own clock: a busy machine waits longer than asked
   assert.ok(v0 - v1 < (t1 - t0) * 0.3 * 9.81 * 3.6 + 2, `ice: the brakes hardly work, ${v0} to ${v1} km/h in ${(t1 - t0).toFixed(1)} s`); await page.screenshot({ path: `${out}/ice.png` }); await page.keyboard.up('s');
   await page.selectOption('[data-pick=ground]', '0'); await page.locator('[data-pick=ground]').blur(); await page.keyboard.press('r');
+  await page.locator('section.brakes input').fill('150'); assert.equal(await page.locator('dialog .brakes output').textContent(), '150%'); assert.equal(await page.evaluate(() => localStorage.getItem('brakes')), '150');
+  await page.locator('section.brakes input').fill('100'); assert.equal(await page.locator('section.brakes output').textContent(), '100%, standard');
   await page.keyboard.press('g'); await page.click('#driven [data-v=rwd]'); await page.locator('#lock').fill('50');
   assert.equal(await page.locator('#lockOut').textContent(), '50°'); assert.ok(!await page.locator('#sharing').isVisible());
   await page.keyboard.down('a'); await page.keyboard.down('w'); await page.waitForFunction(() => parseInt(document.getElementById('turned').textContent) > 42, null, { timeout: 20000 });

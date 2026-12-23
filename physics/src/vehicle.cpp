@@ -297,6 +297,7 @@ void World::vehicleForces(Car& car, double dt) {
       brake *= std::clamp(1 - (std::fabs(w.slip) - (kBrakeSlip + (kBendSlip - kBrakeSlip) * bend)) / 0.1, 0.0, 1.0);
       if (!w.steered) brake *= 1 - tail;
     }
+    if (!coasting && car.brakePower < 1) brake = std::min(brake, car.brakePower * braking * w.most);
     // Far turned wheels, as when countersteering, brake less: the pulsing of the ABS would shake them and bend the steering.
     if (w.steered && !coasting) brake *= 1 - 0.65 * std::clamp((std::max(std::fabs(car.steer), std::fabs(car.aim)) - 0.18) / 0.2, 0.0, 1.0);
     if (w.handbrake) brake = std::max(brake, car.lever * steady * kHandbrakeTorque * (slowing ? std::clamp(1 - (std::fabs(w.slip) - kHandbrakeSlip) / 0.1, 0.0, 1.0) : 1));
@@ -307,6 +308,7 @@ void World::vehicleForces(Car& car, double dt) {
     if (slowing && attached) w.braked = std::max(w.braked, car.lever);  // in a bend only the rear tires get it, which keeps the tail in line
     tireForces(car, w, torque, brake, dt);
   }
+  if (!coasting) moreBraking(car, braking, dt);
 
   double k = ice || (each && !hit) ? 0 : kDragArea * length(v) / car.mass;
   for (int i = car.firstNode; i < car.endNode; i++) {
@@ -314,6 +316,18 @@ void World::vehicleForces(Car& car, double dt) {
     push(i, f);
     e_.drag -= dot(f, vel[i]) * dt;
   }
+}
+
+// Brakes set stronger than standard. The tires already hold all they can, so what is more than that slows the whole car evenly:
+// it can't turn the car, tip it over or tear the suspension off. As it follows what the tires do, there is less of it on ice and none in the air.
+void World::moreBraking(Car& car, double pedal, double dt) {
+  double held = 0;
+  if (car.brakePower > 1 && pedal > 0) for (const Wheel& w : car.wheels) held += std::max(0.0, car.forwardSpeed > 0 ? -w.along : w.along);
+  car.extra += (held * std::max(0.0, car.brakePower - 1) - car.extra) * std::min(1.0, dt * 30);
+  if (car.extra < 1 || pedal <= 0) { car.extra = 0; return; }
+  Vec3 v = (vel[car.frameFront] + vel[car.frameBack]) * 0.5; v.z = 0;
+  const double k = car.extra / (car.mass * std::max(length(v), 1.0));
+  for (int i = car.firstNode; i < car.endNode; i++) { Vec3 f = vel[i] * (-k * nodes[i].mass); f.z = 0; push(i, f); e_.brakes -= dot(f, vel[i]) * dt; }
 }
 
 void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorque, double dt) {
@@ -399,6 +413,8 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   // The tail that is pushed lets go. The easy tires hold on much harder, and would trip the car over once it is across the road: there all four slide.
   if (car.shoved > 0 && (!w.steered || (!kReal && car.slide > 0.6))) grip *= 1 - car.shoved * (kReal ? 1 : 1.2);
   if (terrain && firm < 0.5) grip *= std::clamp((normal.z - 0.78) / 0.1, 0.25, 1.0);
+  const double inBody = kBodyBrake * w.braked;
+  w.most = tires.peak * grip * (kReal ? 1 + kLongGrip * std::min(1.0, on.grip / 0.3) : 1) * load * reach;
   const double rolling = kRollingResistance * (kReal ? on.roll : 1 + kSoftDrag * (1 - firm));
   Vec3 forward = unit(cross(axis, normal));
   if (const double off = car.aim - car.steer; w.steered && off != 0 && beams[w.steerRod].alive) forward = forward * std::cos(off) + cross(normal, forward) * std::sin(off);
@@ -437,7 +453,6 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     if (!w.steered) fLat *= 1 - (1 - kDriftGrip) * car.loose;
     if (!coasting) fLat *= 1 + dig * std::clamp((std::fabs(sLat) - kDigSpeed) / 5, 0.0, 1.0);
     Vec3 ft = forward * fLong + side * fLat;
-    const double inBody = kBodyBrake * w.braked;
     const Vec3 direct = forward * (fLong * inBody), hubs = ft - direct;
     push(w.right, hubs * 0.5); push(w.left, hubs * 0.5);
     push(w.mountA, direct * 0.5); push(w.mountB, direct * 0.5);
@@ -478,7 +493,6 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   w.angle = std::fmod(w.angle + w.spin * dt, 2 * M_PI);
 
   if (used != 0) {
-    const double inBody = kBodyBrake * w.braked;
     couple(w.bottom, w.top, axis * (used * (1 - inBody)));
     if (inBody > 0) {
       couple(w.mountA, w.mountB, axis * (used * inBody));

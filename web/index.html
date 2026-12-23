@@ -57,7 +57,7 @@ dialog [aria-pressed=true] small{color:#dedad0}#menuClose{width:100%}
 .keys{margin:0;font-size:14px;color:var(--soft)}
 body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.drive) #pedals,#pedals{display:none}
 #hint{position:absolute;left:16px;top:14px;margin:0;font-size:17px}body.park #hint{max-width:calc(100% - 246px)}body.park :is(#hint,#status){background:#f4f2ecd9;padding:3px 10px;border-radius:4px}
-#map{display:none;position:absolute;right:14px;top:14px;width:200px;height:200px;border:2px solid var(--ink);border-radius:4px;background:#d6dbb4}body.park #map{display:block}body:not(.park) :is(.traffic.park,#fly){display:none}dialog .traffic{margin-top:18px}dialog .traffic label{font-size:18px}body.park #stuck{top:max(16%,228px)}
+#map{display:none;position:absolute;right:14px;top:14px;width:200px;height:200px;border:2px solid var(--ink);border-radius:4px;background:#d6dbb4}body.park #map{display:block}body:not(.park) :is(.traffic.park,#fly){display:none}dialog :is(.traffic,.slide){margin-top:18px}dialog :is(.traffic,.slide) label{font-size:18px}body.park #stuck{top:max(16%,228px)}
 #wheel{display:none;position:absolute;right:14px;bottom:14px;width:104px;height:104px;pointer-events:none}body.drive.smooth #wheel{display:block}#rim{fill:none;stroke:var(--ink);stroke-width:9;transform-origin:0 0}#rim .back{stroke:#f4f2ecb3;stroke-width:15}#rim path{stroke:inherit;stroke-width:inherit;transition:none}#rim .top{stroke:var(--hi)}
 body.drive.mouse #wheel{pointer-events:auto;touch-action:none;cursor:grab;width:min(230px,34vh);height:min(230px,34vh);right:50%;bottom:10px;transform:translateX(50%);border-radius:50%}body.mouse.turning #wheel{cursor:grabbing}body.mouse #rim{stroke-width:7}body.mouse #rim .back{stroke-width:11}
 #steering,#steeringMenu{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -148,6 +148,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
     <form id="saveSetup"><input id="setupName" type="text" maxlength="40" placeholder="Name" aria-label="Name for this setup" autocomplete="off"><button type="submit">Save</button></form>
     <button id="forget" type="button" hidden>Delete this saved setup</button><p id="savedNote" role="status"></p></section>
   <section class="traffic park"><label>Traffic<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></section>
+  <section class="slide brakes driving"><label>Braking power<output>100%, standard</output></label><input type="range" min="25" max="200" step="5" value="100" aria-label="Braking power"></section>
   <section class="driving picks"><h2>Car and road</h2>
     <label>Handling<select data-pick="handling"></select></label><label class="real">Car<select data-pick="vehicle"></select></label>
     <label class="real">Driver aids<select data-pick="aids"></select></label><label class="real">Gears<select data-pick="gears"></select></label>
@@ -187,6 +188,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <div class="real"><h2>Car</h2><div class="set" id="vehicleMenu"></div></div>
   <button class="tuneOpen" type="button">Drive and steering: driven wheels, steering angle</button>
   <h2>Steering</h2><div class="set" id="steeringMenu"></div>
+  <div class="slide brakes"><label>Braking power<output>100%, standard</output></label><input type="range" min="25" max="200" step="5" value="100" aria-label="Braking power"></div>
   <div class="traffic"><label>Traffic in the nature park<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></div>
   <h2>One car</h2><div class="set" id="walls"></div>
   <h2>Two cars</h2><div class="set" id="others"></div>

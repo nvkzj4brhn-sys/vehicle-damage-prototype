@@ -64,6 +64,7 @@ API void sim_travel(int beam, double travel) { w->beams[beam].travel = travel; }
 API void sim_ground(int kind) { w->ground = kind; }
 // A tire shoved sideways past its limit lets go: police use it for a PIT, for as long as they push.
 API void sim_shove(int car, double share) { w->cars[car].shoved = share; }
+API void sim_brakes(int car, double power) { w->cars[car].brakePower = power; }
 API void sim_push(int car, int on) { w->cars[car].pushing = on; }
 API void sim_shift(int car, int up) { w->cars[car].shifts = up; }
 // 0: the keys turn the front wheels, 1: they turn a steering wheel, 2: the steering is the position of that wheel.

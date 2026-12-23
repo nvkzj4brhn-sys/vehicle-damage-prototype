@@ -216,6 +216,16 @@ function start() {
   const cars = (n: number) => (n ? `${n} cars` : 'None');
   for (const s of sliders) { s.oninput = () => setTraffic(Number(s.value), false); s.onchange = () => setTraffic(Number(s.value)); }
   setTraffic(traffic);
+  // How hard the foot brake slows the car, in percent of standard.
+  let brakes = 100; try { const n = Number(localStorage.getItem('brakes') ?? NaN); if (n >= 25 && n <= 200) brakes = n; } catch { /* private window */ }
+  const stops = document.querySelectorAll<HTMLInputElement>('.brakes input');
+  const setBrakes = (n: number) => {
+    brakes = n; const says = n === 100 ? '100%, standard' : `${n}%`;
+    for (const s of stops) { s.value = String(n); s.setAttribute('aria-valuetext', says); s.closest('.brakes')!.querySelector('output')!.textContent = says; }
+    send({ type: 'brakes', power: n / 100 }); try { localStorage.setItem('brakes', String(n)); } catch { /* private window */ }
+  };
+  for (const s of stops) s.oninput = () => setBrakes(Number(s.value));
+  setBrakes(brakes);
   let cops = true; try { cops = localStorage.getItem('police') !== 'off'; } catch { /* private window */ }
   const switches = document.querySelectorAll<HTMLInputElement>('.cops');
   const setCops = (on: boolean) => { cops = on; for (const s of switches) s.checked = on; send({ type: 'police', on }); try { localStorage.setItem('police', on ? 'on' : 'off'); } catch { /* private window */ } };

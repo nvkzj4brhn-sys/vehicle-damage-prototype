@@ -161,6 +161,8 @@ export class Sim {
   shove(share: number) { this.p._sim_shove(0, share); }
   /** Whether this car is pushing another one's tail round; its stability control stays out of it then. */
   pushing(car: number, on: boolean) { this.p._sim_push(car, on ? 1 : 0); }
+  /** How hard the player's foot brake slows the car: 1 is standard. */
+  brakes(power: number) { this.p._sim_brakes(0, power); }
   /** One gear up (1) or down (-1), with manual shifting. */
   shift(up: number) { this.p._sim_shift(0, up); }
   /** Forces on the player's car. */

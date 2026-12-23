@@ -15,6 +15,7 @@ export type ToWorker =
   | { type: 'autoSlow'; on: boolean }
   | { type: 'controls'; controls: Controls }
   | { type: 'smooth'; how: boolean | 'mouse' }
+  | { type: 'brakes'; power: number } // of the player's foot brake, 1 is standard
   | { type: 'aids' } & Omit<Setup, 'vehicle'>
   | { type: 'ground'; kind: number }     // see GROUNDS
   | { type: 'shift'; up: number }        // 1 or -1
@@ -60,12 +61,14 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 
+let brakes = 1;
 self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   if (data.type === 'rate') rate = data.rate;
   else if (data.type === 'autoSlow') autoSlow = data.on;
   else if (data.type === 'smooth') { smooth = data.how; sim?.smooth(smooth); } // remembered for a car that is still being built
   else if (data.type === 'traffic') { crowd = Math.min(MOST, data.count); if (preset?.park) traffic?.setCount(crowd, sim); }
   else if (data.type === 'police') { police = data.on; if (preset?.park) traffic?.setPolice(police ? PATROLS : 0, sim); }
+  else if (data.type === 'brakes') { brakes = data.power; if (preset?.drive) sim?.brakes(brakes); }
   else if (data.type === 'aids') sim?.aids(data);
   else if (data.type === 'ground') { sim?.ground(data.kind); traffic?.weather(data.kind); }
   else if (data.type === 'shift') sim?.shift(data.up);
@@ -85,7 +88,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       }
       if (chosen.park) settled ??= await settle(basicJson as CarFile, c => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: undefined }, 0, DT, false, undefined, undefined, 0, TRAFFIC));
       const next = await Sim.create((good ? fineJson : basicJson) as CarFile, chosen, data.speed, DT, false, place, basicJson as CarFile, chosen.park ? SLOTS : 0, chosen.drive ? data.setup : undefined);
-      if (chosen.drive) next.ground(data.ground ?? 0);
+      if (chosen.drive) { next.ground(data.ground ?? 0); next.brakes(brakes); }
       if (mine !== run) return;
       if (chosen.park) {
         const land = parkLand()!, at = place ?? land.start;

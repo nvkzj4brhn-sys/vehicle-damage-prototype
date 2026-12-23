@@ -197,6 +197,7 @@ void World::realForces(Car& car, double dt) {
     Wheel& w = car.wheels[k];
     const bool front = k < 2;
     double part = t.brakes * 0.5 * (front ? t.brakeF : 1 - t.brakeF), press = part * car.brake;
+    if (car.brakePower < 1) press = std::min(press, car.brakePower * car.brake * w.most);
     if (t.abs > 0 && speed > 1.5) {
       // Holds each wheel near the slip with the most grip: as much brake as the tire is passing on now, and more or less by how far it is off.
       const double calm = std::min(1.0, dt / kValveCalm);
@@ -221,6 +222,7 @@ void World::realForces(Car& car, double dt) {
     w.heat += (e_.brakes - before) / kDiscHeat - (w.heat - 20) * (0.012 + 0.0012 * speed) * dt;
     if (front) { ground.grip += w.ground.grip * (w.load + 1); ground.stiff += w.ground.stiff * (w.load + 1); loads += w.load + 1; }
   }
+  moreBraking(car, car.brake, dt);
   const double blend = std::min(1.0, dt * 20);
   car.ground.grip += (ground.grip / loads - car.ground.grip) * blend; car.ground.stiff += (ground.stiff / loads - car.ground.stiff) * blend;
 

@@ -87,6 +87,7 @@ struct Wheel {
   double spin = 0, angle = 0;
   double slipLong = 0, slipLat = 0;  // tread deflection, m
   double padTwist = 0;                // brake pad spring, rad
+  double most = 0;                   // N m, brake torque that uses all the grip it has without `brakePower`
   double braked = 0, bite = 0;       // how far the foot brake is pressed while driving, 0..1, and the share of the extra grip that brings
   double load = 0, slip = 0;         // last normal force (N) and slip ratio, for ABS and traction control
   int strut = -1;                     // its spring
@@ -130,6 +131,7 @@ struct Car {
   Drivetrain drive;
   Tune tune;
   double gas = 0, brake = 0, held = 1;  // realistic driving: the pedals as they move, and what traction control leaves of the gas
+  double brakePower = 1, extra = 0;     // how hard the foot brake slows the car, 1 is standard; and the force above that, N
   double shoved = 0;                    // share of the rear tires' grip that is gone because another car pushes the tail sideways, see `sim_shove`
   bool pushing = false;                 // it is the one that pushes: its own stability control would brake it out of the PIT
   int shifts = 0;                       // gears asked for by hand
@@ -260,6 +262,7 @@ class World {
   Surface surfaceIn(int ground, double firm) const;
   Surface surfaceAt(double firm) const { return surfaceIn(ground, firm); }
   double bumpAt(double x, double y, double rough, Vec3& up) const;
+  void moreBraking(Car& c, double pedal, double dt);
   void tireForces(Car& c, Wheel& w, double driveTorque, double brakeTorque, double dt);
   void push(int node, Vec3 f) { force[node] = force[node] + f; }
   void couple(int a, int b, Vec3 moment);
