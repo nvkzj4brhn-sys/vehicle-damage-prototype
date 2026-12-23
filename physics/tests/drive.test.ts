@@ -35,15 +35,30 @@ test('a parked car stays still for 60 seconds', async t => {
   assert.ok(moved < 0.03 && s.stats().kinetic < 0.1);
 });
 
-test('0-100 km/h in 3-4.5 s, 100-0 in 26-34 m, energy balanced within 1%', async t => {
+test('0-100 km/h in 3-4.5 s, 100-0 in 19-24 m, energy balanced within 1%', async t => {
   const { s, t: up } = await toSpeed(100);
   const x = s.positions()[0];
   while (s.stats().forward > 0.3) drive(s, { brake: 1 }, 0.02);
   const stop = s.positions()[0] - x, e = s.stats();
   t.diagnostic(`0-100 ${up.toFixed(1)} s, 100-0 ${stop.toFixed(1)} m, energy error ${(100 * e.error / e.startEnergy).toFixed(2)}%`);
-  assert.ok(up > 3 && up < 4.5); assert.ok(stop > 26 && stop < 34);
+  assert.ok(up > 3 && up < 4.5); assert.ok(stop > 19 && stop < 24);
   assert.ok(Math.abs(e.error) < 0.01 * e.startEnergy);
   assert.equal(e.brokenBeams, 0);
+});
+
+test('braking hard while steering slows the car without spinning, rolling or losing a wheel', async t => {
+  for (const kmh of [60, 100, 150, 200]) for (const turnIn of [0, 0.8]) {
+    const s = await Sim.create(car, flat, kmh);
+    drive(s, { steer: 1 }, turnIn);
+    let least = 1, off = 0, metres = 0, v = 99;
+    for (let k = 0; k < 400 && v > 4; k++) {
+      drive(s, { steer: 1, brake: 1 }, 0.02);
+      const p = s.positions(), q = s.stats(p); v = Math.hypot(q.vx, q.vy); metres += v * 0.02;
+      const a = heading(p) - Math.atan2(q.vy, q.vx); off = Math.max(off, Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) * 57.3); least = Math.min(least, upright(p));
+    }
+    t.diagnostic(`${kmh} km/h, brakes ${turnIn} s into the turn: ${metres.toFixed(0)} m, ${off.toFixed(0)} degrees sideways`);
+    assert.ok(off < 35 && least > 0.9 && v <= 4); assert.equal(s.stats().brokenBeams, 0); assert.ok(s.parts().every(p => p === 0));
+  }
 });
 
 test('runs straight, steers both ways and reverses', async t => {
@@ -95,7 +110,7 @@ test('the handbrake alone keeps the car straight, and a slide can be caught', as
   while (s.stats().forward > 1) { drive(s, { handbrake: 1 }, 0.1); far = Math.max(far, Math.abs(heading(s.positions()) * 57.3)); assert.ok(s.positions()[0] < x + 100); }
   const slid = s.positions()[0] - x;
   t.diagnostic(`80-0 on the handbrake in ${slid.toFixed(0)} m, ${far.toFixed(0)} degrees off line`);
-  assert.ok(slid > 26 && slid < 45 && far < 10); // the foot brake needs about 20 m
+  assert.ok(slid > 26 && slid < 45 && far < 10); // the foot brake needs about 14 m
 
   const { s: c } = await toSpeed(60);
   const drift = () => { const q = c.stats(), d = heading(c.positions()) - Math.atan2(q.vy, q.vx); return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 57.3; };

@@ -24,6 +24,14 @@ constexpr double kTripBite = 1.35;  // over 1: broadside, the tires fold under a
 constexpr double kDig = 0.5, kDigSpeed = 4;  // sideways tires dig into soft ground: extra force there, and the sliding speed it starts at
 constexpr double kReady = 1.2;   // s
 constexpr double kLockedGrip = 0.78;  // what a rear tire keeps once its wheel is locked and it only scrubs over the road
+// Foot brake while driving: strong enough to use all the grip there is. In a bend the tires are also needed for turning, so the
+// ABS holds each wheel at less slip, and the rear brakes let go as the tail starts to step out.
+constexpr double kBrakePower = 1.75, kBrakeSlip = 0.13, kBendSlip = 0.06;
+// Braking harder than the suspension arms can take: tires grip this much better under braking (less at high speed, where they already grip more), and this share of the braking
+// goes straight into the body.
+constexpr double kBrakeGrip = 0.4, kBodyBrake = 0.6;
+constexpr double kTailFrom = 0.08, kTailFull = 0.2;  // rad
+constexpr double kBrakeSteer = 0.5;
 constexpr double kLeverRate = 8, kHandbrakeTorque = 2500;  // the lever takes a moment to pull
 constexpr double kPadStiffness = 3e4, kPadDamping = 40;      // brake pads, N m/rad and N m s/rad
 constexpr double kRollingResistance = 0.012;
@@ -153,6 +161,8 @@ void World::vehicleForces(Car& car, double dt) {
     // With no key held the front wheels work against whatever turning is left, so the car straightens out at once. In a
     // slide, or with locked rear wheels that let the tail wander, they also follow the road.
     double most = feel.steerSlip + (feel.steerMax - feel.steerSlip) * std::clamp((8 - car.forwardSpeed) / 5, 0.0, 1.0);
+    // Braking presses the front tires down and lifts the rear ones: at speed the nose would then turn in too hard for the tail to follow.
+    if (!coasting && c.handbrake == 0) most *= 1 - kBrakeSteer * braking * std::clamp((car.forwardSpeed - 20) / 30, 0.0, 1.0);
     // The steering wheel's whole travel covers just what the front tires can use, so half a turn is half a bend.
     if (car.smooth && !coasting) target = c.steer * most + heading * turned
         + (1 - turned) * heading * std::max(car.lever, std::clamp((std::fabs(heading) - 0.2) / 0.3, 0.0, 1.0)) - std::max(0.0, 1 - 4 * turned) * kCalm * car.yaw;
@@ -231,17 +241,25 @@ void World::vehicleForces(Car& car, double dt) {
 
   car.lever += std::clamp(c.handbrake - car.lever, -kLeverRate * dt, kLeverRate * dt);
   const double steady = slowing && speed > 3 ? std::clamp((0.3 - car.slide) / 0.2, 0.0, 1.0) : 1;  // the rear brakes let go as the tail steps out
+  const double bend = std::clamp((speed - 5) / 5, 0.0, 1.0) * std::min(1.0, std::max(turned, car.slide * 5));
+  const double tail = std::clamp((speed - 5) / 5, 0.0, 1.0) * std::clamp((car.slide - kTailFrom) / (kTailFull - kTailFrom), 0.0, 1.0);
   for (Wheel& w : wheels) {
     bool attached = isOn(w);
     double torque = w.driven && attached ? axle * direction : 0;
     if (throttle > 0) torque *= std::clamp(1 - (std::fabs(w.slip) - 0.17 - spinRoom) / 0.12, 0.0, 1.0);  // traction control
-    double brake = braking * w.brakeTorque;
-    if (speed > 2 && !coasting) brake *= std::clamp(1 - (std::fabs(w.slip) - 0.14) / 0.12, 0.0, 1.0);  // ABS
+    double brake = braking * w.brakeTorque * (coasting ? 1 : kBrakePower + (1 - kBrakePower) * bend);
+    if (speed > 2 && !coasting) {  // ABS
+      brake *= std::clamp(1 - (std::fabs(w.slip) - (kBrakeSlip + (kBendSlip - kBrakeSlip) * bend)) / 0.1, 0.0, 1.0);
+      if (!w.steered) brake *= 1 - tail;
+    }
     // Far turned wheels, as when countersteering, brake less: the pulsing of the ABS would shake them and bend the steering.
     if (w.steered && !coasting) brake *= 1 - 0.65 * std::clamp((std::fabs(car.steer) - 0.18) / 0.2, 0.0, 1.0);
     if (w.handbrake) brake = std::max(brake, car.lever * steady * kHandbrakeTorque * (slowing ? std::clamp(1 - (std::fabs(w.slip) - kHandbrakeSlip) / 0.1, 0.0, 1.0) : 1));
     else if (slowing) brake = std::max(brake, car.lever * kHandbrakeFront * w.brakeTorque);
     if (!attached) brake = 0;
+    w.braked = attached && !coasting && speed > 1 ? braking * std::min(1.0, (speed - 1) / 2) * (drive.gear > 0) : 0;
+    w.bite = w.braked * (w.steered ? 1 - bend : 1); w.braked *= 1 - bend;
+    if (slowing && attached) w.braked = std::max(w.braked, car.lever);  // in a bend only the rear tires get it, which keeps the tail in line
     tireForces(car, w, torque, brake, dt);
   }
 
@@ -309,7 +327,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   double grip = ice || (coasting && impactTime < 0) ? 0 : w.steered ? tires.front : tires.rear;
   // Only a wheel that has stopped turning loses grip, and it gets it back as it rolls again.
   if (w.handbrake && !coasting) grip *= 1 - (1 - kLockedGrip) * std::clamp((std::fabs(w.slip) - 0.3) / 0.5, 0.0, 1.0);
-  grip *= (kSoftGrip + (1 - kSoftGrip) * firm) * car.stick;
+  grip *= (kSoftGrip + (1 - kSoftGrip) * firm) * car.stick * (1 + kBrakeGrip * w.bite * firm * (2 - car.stick));
   const double rolling = kRollingResistance * (1 + kSoftDrag * (1 - firm));
   Vec3 forward = unit(cross(axis, normal));
   if (load > 0 && grip > 0 && dot(forward, forward) > 0.5) {
@@ -343,7 +361,11 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     if (!w.steered) fLat *= 1 - (1 - kDriftGrip) * car.loose;
     if (!coasting) fLat *= 1 + kDig * (1 - firm) * std::clamp((std::fabs(sLat) - kDigSpeed) / 5, 0.0, 1.0);
     Vec3 ft = forward * fLong + side * fLat;
-    push(w.right, ft * 0.5); push(w.left, ft * 0.5);
+    const double inBody = kBodyBrake * w.braked;
+    const Vec3 direct = forward * (fLong * inBody), hubs = ft - direct;
+    push(w.right, hubs * 0.5); push(w.left, hubs * 0.5);
+    push(w.mountA, direct * 0.5); push(w.mountB, direct * 0.5);
+    e_.work += dot(direct, (vel[w.mountA] + vel[w.mountB] - vel[w.right] - vel[w.left]) * 0.5) * dt;
     e_.tires -= (fLong * sLong + fLat * sLat) * dt;
     tireTorque = -fLong * reach - rolling * load * reach * std::clamp(w.spin, -1.0, 1.0);
     e_.tires += rolling * load * reach * std::clamp(w.spin, -1.0, 1.0) * w.spin * dt;
@@ -378,6 +400,12 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   w.spin = next;
   w.angle = std::fmod(w.angle + w.spin * dt, 2 * M_PI);
 
-  if (used != 0) couple(w.bottom, w.top, axis * used);
+  if (used != 0) {
+    const double inBody = kBodyBrake * w.braked;
+    couple(w.bottom, w.top, axis * (used * (1 - inBody)));
+    if (inBody > 0) {
+      couple(w.mountA, w.mountB, axis * (used * inBody));
+    }
+  }
   if (driveTorque != 0) couple(w.mountA, w.mountB, axis * -driveTorque);
 }

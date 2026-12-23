@@ -83,6 +83,7 @@ struct Wheel {
   double spin = 0, angle = 0;
   double slipLong = 0, slipLat = 0;  // tread deflection, m
   double padTwist = 0;                // brake pad spring, rad
+  double braked = 0, bite = 0;       // how far the foot brake is pressed while driving, 0..1, and the share of the extra grip that brings
   double load = 0, slip = 0;         // last normal force (N) and slip ratio, for ABS and traction control
   double skid = 0;                   // sliding speed of the loaded tread, m/s, for the sound
 };
