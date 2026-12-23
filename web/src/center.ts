@@ -1,29 +1,43 @@
 // The crash test center: what can be placed there, ready-made setups, and what is going to hit what.
+import { BARREL, BRICK_THICK, build, CRATE, FENCE_THICK, LIGHT_RADIUS, type BreakDef, type BreakKind } from './breakable.ts';
 import type { Preset } from './presets.ts';
 
-export type Kind = 'car' | 'wall' | 'barrier' | 'pole' | 'ramp';
+export type Kind = 'car' | 'wall' | 'barrier' | 'pole' | 'ramp' | BreakKind;
+export type Size = 'long' | 'wide' | 'high' | 'hold' | 'heavy';
 /** Metres and km/h. `dir` in degrees as on a compass: 0 = up on the plan, 90 = right. For a car it is the way it drives, for a wall the way it faces. */
 export interface Item {
   kind: Kind; x: number; y: number; dir: number;
   speed?: number; slide?: number; rolls?: boolean; paint?: number; // cars: km/h, degrees the body is turned against its way, after a hit, place in COLORS
-  long?: number; wide?: number; high?: number;                      // obstacles; a pole's thickness is `wide`
+  long?: number; wide?: number; high?: number;                      // obstacles; a pole's thickness is `wide`; crates are counted
+  hold?: number; heavy?: number;                                    // breakable ones: strength in % of the usual, kg
 }
 
 export const COLORS = [['Red', '#c8160f'], ['Blue', '#1f5fa8'], ['White', '#e9e8e2'], ['Green', '#2f7a45'], ['Orange', '#e2700f'], ['Black', '#1c1e21'], ['Turquoise', '#1f9d9a'], ['Purple', '#6b3f94']] as const;
 export const MOST_CARS = COLORS.length, MOST_OBSTACLES = 20, AREA = 150, TOP_SPEED = 200; // metres from the middle, km/h
-export const NAMES: Record<Kind, string> = { car: 'Car', wall: 'Wall', barrier: 'Barrier', pole: 'Pole', ramp: 'Ramp' };
+export const NAMES: Record<Kind, string> = { car: 'Car', wall: 'Wall', barrier: 'Barrier', pole: 'Pole', ramp: 'Ramp', bricks: 'Brick wall', fence: 'Wooden fence', light: 'Street light', barrel: 'Barrel', crates: 'Crates' };
+export const BREAKABLE: Kind[] = ['bricks', 'fence', 'light', 'barrel', 'crates'];
+/** Whether it matters which way it faces. */
+export const turns = (kind: Kind) => kind !== 'pole' && kind !== 'barrel';
+export const MOST_PIECES = 600; // of all breakable obstacles, before no more can be added
+const STRENGTH: [string, string, number, number, number] = ['Strength', '%', 25, 400, 25];
 /** Sliders per kind: name, unit, least, most, step. */
-export const SIZES: Record<Kind, Partial<Record<'long' | 'wide' | 'high', [string, string, number, number, number]>>> = {
+export const SIZES: Record<Kind, Partial<Record<Size, [string, string, number, number, number]>>> = {
   car: {}, wall: { long: ['Width', 'm', 1, 20, 0.5], wide: ['Thickness', 'm', 0.4, 4, 0.1], high: ['Height', 'm', 0.5, 4, 0.1] },
   barrier: { long: ['Length', 'm', 2, 40, 1], high: ['Height', 'm', 0.5, 1.5, 0.1] },
   pole: { wide: ['Thickness', 'cm', 10, 120, 5] },
   ramp: { long: ['Length', 'm', 2, 15, 0.5], wide: ['Width', 'm', 1, 6, 0.5], high: ['Height', 'm', 0.2, 3, 0.1] },
+  bricks: { long: ['Length', 'm', 1, 12, 0.5], high: ['Height', 'm', 0.5, 3, 0.25], hold: STRENGTH },
+  fence: { long: ['Length', 'm', 2, 20, 1], high: ['Height', 'm', 0.8, 2, 0.1], hold: STRENGTH },
+  light: { high: ['Height', 'm', 3, 9, 0.5], hold: STRENGTH },
+  barrel: { heavy: ['Weight', 'kg', 10, 300, 10] },
+  crates: { long: ['Side by side', '', 1, 5, 1], high: ['On top of each other', '', 1, 4, 1], hold: STRENGTH },
 };
 export const LONG = 4.4, WIDE = 1.76; // the car
 
 export const make = (kind: Kind, x: number, y: number, dir: number, more: Partial<Item> = {}): Item => ({
   kind, x, y, dir,
-  ...{ car: { speed: 50, slide: 0, rolls: false, paint: 0 }, wall: { long: 6, wide: 1, high: 1.8 }, barrier: { long: 8, wide: 0.5, high: 0.9 }, pole: { wide: 30 }, ramp: { long: 6, wide: 3, high: 1.1 } }[kind], ...more,
+  ...{ car: { speed: 50, slide: 0, rolls: false, paint: 0 }, wall: { long: 6, wide: 1, high: 1.8 }, barrier: { long: 8, wide: 0.5, high: 0.9 }, pole: { wide: 30 }, ramp: { long: 6, wide: 3, high: 1.1 },
+    bricks: { long: 5, high: 1.75, hold: 100 }, fence: { long: 8, high: 1.2, hold: 100 }, light: { high: 6, hold: 100 }, barrel: { heavy: 60 }, crates: { long: 3, high: 3, hold: 100 } }[kind], ...more,
 });
 
 const rad = Math.PI / 180;
@@ -39,13 +53,21 @@ export function toPreset(items: Item[], base: Preset): Preset {
   const boxes = items.filter(i => i.kind === 'wall' || i.kind === 'barrier').map(i => ({ x: i.x, y: i.y, halfX: i.wide! / 2, halfY: i.long! / 2, height: i.high!, yaw: angle(i.dir) }));
   const poles = items.filter(i => i.kind === 'pole').map(i => ({ x: i.x, y: i.y, radius: i.wide! / 200 }));
   const ramps = items.filter(i => i.kind === 'ramp').map(i => ({ x: i.x - i.long! / 2 * Math.cos(angle(i.dir)), y: i.y - i.long! / 2 * Math.sin(angle(i.dir)), length: i.long!, halfWidth: i.wide! / 2, height: i.high!, yaw: angle(i.dir) }));
-  return { ...base, cars, boxes, poles, ramps };
+  return { ...base, cars, boxes, poles, ramps, breakables: items.filter(i => BREAKABLE.includes(i.kind)).map(breakDef) };
 }
+const breakDef = (i: Item): BreakDef => { const n = i.kind === 'crates' ? CRATE : 1; return { kind: i.kind as BreakKind, x: i.x, y: i.y, yaw: angle(i.dir), long: (i.long ?? 0) * n, high: (i.high ?? 0) * n, hold: (i.hold ?? 100) / 100, mass: i.heavy ?? 0 }; };
+export const pieceCount = (items: Item[]) => items.reduce((n, i) => n + (BREAKABLE.includes(i.kind) ? build(breakDef(i)).pieces.length : 0), 0);
 
 /** Its outline seen from above: middle, half sizes along and across, and the way `along` points. */
 export function shape(i: Item) {
   if (i.kind === 'car') return { x: i.x, y: i.y, a: LONG / 2, b: WIDE / 2, yaw: points(i), round: false };
   if (i.kind === 'pole') return { x: i.x, y: i.y, a: i.wide! / 200, b: i.wide! / 200, yaw: 0, round: true };
+  const block = (a: number, b: number) => ({ x: i.x, y: i.y, a, b, yaw: angle(i.dir), round: false }), post = (r: number) => ({ x: i.x, y: i.y, a: r, b: r, yaw: 0, round: true });
+  if (i.kind === 'bricks') return block(BRICK_THICK / 2, i.long! / 2);
+  if (i.kind === 'fence') return block(FENCE_THICK / 2, i.long! / 2 + 0.05);
+  if (i.kind === 'crates') return block(CRATE / 2, i.long! * CRATE / 2);
+  if (i.kind === 'light') return post(LIGHT_RADIUS);
+  if (i.kind === 'barrel') return post(BARREL.radius);
   if (i.kind === 'ramp') return { x: i.x, y: i.y, a: i.long! / 2, b: i.wide! / 2, yaw: angle(i.dir), round: false };
   return { x: i.x, y: i.y, a: i.wide! / 2, b: i.long! / 2, yaw: angle(i.dir), round: false };
 }
@@ -106,6 +128,9 @@ export const EXAMPLES: { name: string; items: Item[] }[] = [
   { name: 'Skid into a tree', items: [make('car', -15, 0, 90, { speed: 55, slide: 90 }), make('pole', 0, 0, 0, { wide: 50 })] },
   { name: 'Along a barrier', items: [make('car', -16, -4.4, 70, { speed: 90, rolls: true }), make('barrier', 6, 1.9, 180, { long: 40 })] },
   { name: 'Ramp onto parked cars', items: [make('car', -26, 0, 90, { speed: 50 }), make('ramp', -8, 0, 90, { high: 1.4 }), make('car', 1, 0, 0, { speed: 0, paint: 1 }), make('car', 4, 0.5, 0, { speed: 0, paint: 2 })] },
+  { name: 'Through a brick wall', items: [make('car', -18, 0, 90, { speed: 70, rolls: true }), make('bricks', 0, 0, 270)] },
+  { name: 'Into a street light', items: [make('car', -18, 0.3, 90, { speed: 60 }), make('light', 0, 0, 0)] },
+  { name: 'Fence, barrels and crates', items: [make('car', -20, 0, 90, { speed: 80, rolls: true }), make('fence', 0, 0, 270), make('barrel', 6, -0.9, 0), make('barrel', 6, 0, 0), make('barrel', 6, 0.9, 0), make('crates', 12, 0, 270)] },
 ];
 
 /** Reads a stored setup, dropping whatever does not make sense. */
@@ -121,7 +146,7 @@ export function restore(data: unknown): Item[] {
       let paint = Math.round(num(d.paint, 0, MOST_CARS - 1, 0)); while (paints.has(paint)) paint = (paint + 1) % MOST_CARS;
       paints.add(paint); Object.assign(i, { paint, speed: num(d.speed, 0, TOP_SPEED, 50), slide: num(d.slide, -180, 180, 0), rolls: !!d.rolls });
     }
-    for (const [k, [, , lo, hi]] of Object.entries(SIZES[kind]) as [('long' | 'wide' | 'high'), [string, string, number, number, number]][]) i[k] = num(d[k], lo, hi, i[k]!);
+    for (const [k, [, , lo, hi]] of Object.entries(SIZES[kind]) as [Size, [string, string, number, number, number]][]) i[k] = num(d[k], lo, hi, i[k]!);
     out.push(i);
   }
   return out;

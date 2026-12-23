@@ -1,3 +1,5 @@
+import type { BreakDef } from './breakable.ts';
+
 // Free drive, then the crash tests, where the car starts just short of the obstacle and coasts along +x.
 export interface BoxDef { x: number; y: number; halfX: number; halfY: number; height: number; yaw: number }
 /** Rises along `yaw` from ground level at (x, y). */
@@ -22,6 +24,7 @@ export interface Preset {
   /** The crash test center: these cars and nothing else, each with its own place, direction (radians) and speed (km/h). */
   cars?: CarDef[];
   center?: boolean;
+  breakables?: BreakDef[];
   aim?: [number, number];                   // the middle of the picture there; `camera` counts from it
   drive?: boolean;                          // the player drives; otherwise the car coasts into the obstacle
 }

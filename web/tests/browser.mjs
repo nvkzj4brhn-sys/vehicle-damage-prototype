@@ -189,6 +189,14 @@ async function centerTest() {
   await page.click('#change'); assert.equal((await plan()).length, 3, 'the plan is still there');
   await page.selectOption('#setups', 'e2'); assert.equal((await plan()).length, 5);
   await page.selectOption('#setups', 'sMine'); assert.equal((await plan()).length, 3);
+  // Something breakable: added, made stronger, and hit.
+  await page.click('#clear'); await page.click('#adds [data-v=car]'); await type('speed', 60); await type('x', -12); await type('y', 0);
+  await page.click('#breaks [data-v=bricks]'); await type('x', 0); await type('y', 0); await type('hold', 50);
+  assert.equal((await plan())[1].hold, 50); assert.match(await page.locator('#outlook').textContent(), /the red car and the brick wall/);
+  const run = await page.evaluate(() => document.body.dataset.run); await page.click('#crash');
+  await page.waitForFunction(was => document.body.dataset.run !== was && Number(document.body.dataset.time) > 0.9, run, { timeout: 60000 }); await page.keyboard.press('p'); await page.waitForTimeout(400);
+  assert.equal((await row(0))[1], '60'); assert.ok(Number((await row(0))[2]) > 10); await page.screenshot({ path: `${out}/center-bricks.png` });
+  await page.click('#change'); await page.selectOption('#setups', 'sMine');
   await page.reload(); await page.waitForFunction(() => document.body.dataset.time); await page.keyboard.press('x');
   await page.waitForFunction(() => document.querySelectorAll('#items button').length === 3); // remembered
   await page.keyboard.press('0'); await page.waitForFunction(() => /^drive-/.test(document.body.dataset.run)); assert.ok(!await page.locator('#outlook').isVisible() && await page.locator('#crash').isEnabled());

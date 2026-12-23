@@ -150,8 +150,27 @@ struct Car {
   Box bounds{};
 };
 
+// Breakable obstacles, see pieces.cpp. A point on a piece that is checked for contact, in the piece's own axes.
+struct Probe {
+  Vec3 at; double radius = 0, light = 0;     // light = mass it takes to move this point
+  double depth = 0, k = 0; int wait = 0;     // how far it is pressed into a car
+  double into = 0, kPiece = 0; int other = -1, side = 0; bool met = false;  // and into another piece
+};
+struct Piece {
+  Vec3 at, start, half, speed, spin, inertia, force, moment, axis[3];  // half = half its size; round ones stand along their z
+  double turn[4] = {0, 0, 0, 1}, mass = 1, share = 1, stillFor = 0, pace = 0;
+  bool round = false, asleep = true;         // at rest until something touches it
+  int firstProbe = 0, endProbe = 0, firstNode = 0, endNode = 0, firstFace = 0, endFace = 0;
+  std::vector<int> bonds;
+  Box box{};
+};
+// Holds two pieces together, or one to the ground (b = -1), at four places that tear one by one.
+struct Bond { int a, b; Vec3 onA[4], onB[4], across; double k = 0, c = 0, strength = 0; int whole = 15, held = 4; };
+
 class World {
  public:
+  int addPiece(Vec3 at, Vec3 half, double yaw, double mass, bool round);
+  void addBond(int a, int b, Vec3 at, Vec3 u, Vec3 v, double strength);  // at = middle; the places are at +-u +-v; strength per place, N
   int addCar();  // everything added after this belongs to the new car
   int addNode(Vec3 p, double mass, double radius);
   int addBeam(int a, int b, double k, double c, double yieldForce, double maxStretch);
@@ -183,6 +202,9 @@ class World {
 
   std::vector<Car> cars;
   std::vector<Part> parts;
+  std::vector<Piece> pieces;
+  std::vector<Bond> bonds;
+  int torn = 0;                       // places of bonds
   const Terrain* terrain = nullptr;   // flat ground at 0 without one
   bool ice = false;                   // no friction with the ground and no air drag, to test that momentum is conserved
   bool coasting = false;              // crash test: no driver; tires glide until impact, then the brakes lock
@@ -217,6 +239,27 @@ class World {
   void updateParts();
   void findPairs();
   void findTrees();
+  void refreshSurface(const Part& q);
+  static Vec3 nearestOn(Vec3 p, Vec3 a, Vec3 b, Vec3 c, bool& inside);  // as weights of the corners
+  void startPieces();
+  void rouse(Piece& p);
+  void findPieces();
+  bool pieceNear(const Box& b, double margin) const;
+  double press(double& held, double depth, double k, double vn, double dt);
+  void pushPiece(Piece& p, Vec3 at, Vec3 f);
+  Vec3 rub(Vec3 n, Vec3 v, double normal, double damping, double light, double share, double dt);
+  void piecesAndCars(double dt);
+  void pieceForces(double dt);
+  void movePieces(double dt);
+  void pieceEnergy(Energy& e) const;
+  struct NearNode { int node; double reach, held = 0, k = 0; int side = 0; };  // a car's node close to a piece
+  std::vector<Probe> probes_;
+  std::vector<NearNode> nearNodes_;
+  std::vector<int> nearFaces_;
+  std::vector<Vec3> middles_;                // of each part's car
+  struct Two { int i, j; };
+  std::vector<Two> touching_;
+  std::vector<const Solid*> nearSolids_; std::vector<const Pole*> nearPoles_;
   void sleepOrWake();
   double fitReach(int i, int j) const;
   void breakBeam(Beam& b);

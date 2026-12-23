@@ -1,5 +1,5 @@
 // The setup screen of the crash test center: drag cars and obstacles on the plan, set their values in the panel.
-import { angle, apart, AREA, COLORS, compass, EXAMPLES, lookAhead, make, MOST_CARS, MOST_OBSTACLES, NAMES, restore, shape, SIZES, TOP_SPEED, toPreset, type Item, type Kind, type Outlook } from './center.ts';
+import { angle, apart, AREA, BREAKABLE, COLORS, compass, EXAMPLES, lookAhead, make, MOST_CARS, MOST_OBSTACLES, MOST_PIECES, NAMES, pieceCount, restore, shape, SIZES, TOP_SPEED, toPreset, turns, type Item, type Kind, type Size, type Outlook } from './center.ts';
 import type { Preset } from './presets.ts';
 import type { Scene } from './scene.ts';
 import { turn, type CarFile } from './sim.ts';
@@ -28,7 +28,7 @@ export class Planner {
     const last = restore(store.get('setup'));
     this.items = last.length ? last : copy(EXAMPLES[0].items);
     this.settled = copy(this.items);
-    for (const kind of Object.keys(NAMES) as Kind[]) $('adds').append(this.button(NAMES[kind], () => this.add(kind), kind));
+    for (const kind of Object.keys(NAMES) as Kind[]) $(BREAKABLE.includes(kind) ? 'breaks' : 'adds').append(this.button(NAMES[kind], () => this.add(kind), kind));
     $('undo').onclick = () => this.undo();
     $('clear').onclick = () => { this.items = []; this.chosen = -1; this.commit(); };
     $('double').onclick = () => this.double();
@@ -93,7 +93,7 @@ export class Planner {
     const was = this.past.pop(); if (!was) return;
     this.items = was; this.settled = copy(was); this.chosen = Math.min(this.chosen, was.length - 1); store.set('setup', was); this.show();
   }
-  private room(kind: Kind) { const car = kind === 'car'; return this.items.filter(i => (i.kind === 'car') === car).length < (car ? MOST_CARS : MOST_OBSTACLES); }
+  private room(kind: Kind) { if (BREAKABLE.includes(kind) && pieceCount(this.items) >= MOST_PIECES) return false; const car = kind === 'car'; return this.items.filter(i => (i.kind === 'car') === car).length < (car ? MOST_CARS : MOST_OBSTACLES); }
   /** Puts it as near to its own place as there is room. */
   private drop(item: Item) {
     if (!this.room(item.kind)) return;
@@ -105,7 +105,7 @@ export class Planner {
     }
     this.items.push(item); this.chosen = this.items.length - 1; this.commit();
   }
-  private add(kind: Kind) { const [x, y] = this.scene.middle; this.drop(make(kind, x, y, kind === 'wall' || kind === 'barrier' ? 270 : 90)); }
+  private add(kind: Kind) { const [x, y] = this.scene.middle; this.drop(make(kind, x, y, kind === 'car' || kind === 'ramp' ? 90 : kind === 'light' ? 0 : 270)); }
   private double() { const i = this.items[this.chosen]; if (i) this.drop({ ...i, y: i.y - 3 }); }
   private remove() { if (this.chosen < 0) return; this.items.splice(this.chosen, 1); this.chosen = Math.min(this.chosen, this.items.length - 1); this.commit(); }
   tilt() { this.above = !this.above; this.scene.planCamera(this.above); this.show(); }
@@ -121,7 +121,7 @@ export class Planner {
     if (e.ctrlKey || e.metaKey || e.altKey || !i) return false;
     const by: Record<string, [number, number]> = { arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, step], arrowdown: [0, -step] };
     if (by[k]) { i.x = limit(round(i.x + by[k][0])); i.y = limit(round(i.y + by[k][1])); }
-    else if ((k === 'q' || k === 'e') && i.kind !== 'pole') i.dir = (i.dir + (k === 'e' ? 5 : 355)) % 360;
+    else if ((k === 'q' || k === 'e') && turns(i.kind)) i.dir = (i.dir + (k === 'e' ? 5 : 355)) % 360;
     else if (k === 'delete' || k === 'backspace') { this.remove(); return true; }
     else return false;
     this.commit(); return true;
@@ -145,7 +145,7 @@ export class Planner {
     this.changed();
     const i = this.items[this.chosen];
     $('items').replaceChildren(...this.items.map((o, k) => { const b = this.button(this.nameOf(o), () => { this.chosen = k; this.show(); }, String(k)); b.setAttribute('aria-pressed', String(k === this.chosen)); if (o.kind === 'car') { const dot = document.createElement('i'); dot.style.background = COLORS[o.paint!][1]; b.prepend(dot); } return b; }));
-    for (const b of $('adds').children) (b as HTMLButtonElement).disabled = !this.room((b as HTMLElement).dataset.v as Kind);
+    for (const b of [...$('adds').children, ...$('breaks').children]) (b as HTMLButtonElement).disabled = !this.room((b as HTMLElement).dataset.v as Kind);
     $<HTMLButtonElement>('undo').disabled = !this.past.length; $<HTMLButtonElement>('clear').disabled = !this.items.length;
     $('tilt').textContent = this.above ? 'See it at an angle' : 'See it from above';
     $('chosen').hidden = !i; if (!i) return;
@@ -153,9 +153,9 @@ export class Planner {
     $('chosenName').textContent = this.nameOf(i);
     const rows: HTMLElement[] = [];
     if (i.kind === 'car') rows.push(this.row(i, 'speed', 'Speed', 'km/h', 0, TOP_SPEED, 1));
-    if (i.kind !== 'pole') rows.push(this.row(i, 'dir', i.kind === 'car' ? 'Direction it drives' : i.kind === 'ramp' ? 'Direction it rises' : 'Direction it faces', '°', 0, 359, 1));
+    if (turns(i.kind)) rows.push(this.row(i, 'dir', i.kind === 'car' ? 'Direction it drives' : i.kind === 'ramp' ? 'Direction it rises' : i.kind === 'light' ? 'Direction its arm points' : 'Direction it faces', '°', 0, 359, 1));
     if (i.kind === 'car') rows.push(this.row(i, 'slide', 'Turned while driving', '°', -180, 180, 5, '0 is normal, 90 slides sideways, 180 goes backwards'));
-    for (const [k, [label, unit, lo, hi, step]] of Object.entries(SIZES[i.kind]) as ['long' | 'wide' | 'high', [string, string, number, number, number]][]) rows.push(this.row(i, k, label, unit, lo, hi, step));
+    for (const [k, [label, unit, lo, hi, step]] of Object.entries(SIZES[i.kind]) as [Size, [string, string, number, number, number]][]) rows.push(this.row(i, k, label, unit, lo, hi, step));
     if (i.kind === 'car') {
       const set = document.createElement('div'), label = document.createElement('b'); set.className = 'set two'; label.textContent = 'After a hit it';
       for (const [t, on] of [['Brakes', false], ['Rolls on', true]] as const) { const b = this.button(t, () => { i.rolls = on; this.commit(); }, String(on)); b.setAttribute('aria-pressed', String(!!i.rolls === on)); set.append(b); }
@@ -166,7 +166,7 @@ export class Planner {
     rows.push(place);
     $('values').replaceChildren(...rows);
   }
-  private number(i: Item, k: 'x' | 'y' | 'dir' | 'speed' | 'slide' | 'long' | 'wide' | 'high', lo: number, hi: number, step: number, also: (v: number) => void) {
+  private number(i: Item, k: 'x' | 'y' | 'dir' | 'speed' | 'slide' | Size, lo: number, hi: number, step: number, also: (v: number) => void) {
     const n = document.createElement('input'); n.type = 'number'; n.min = String(lo); n.max = String(hi); n.step = String(step); n.value = String(i[k]); n.dataset.k = k;
     n.oninput = () => { const v = n.valueAsNumber; if (Number.isFinite(v) && v >= lo && v <= hi) { i[k] = v; also(v); this.changed(); } };
     n.onchange = () => { n.value = String(i[k]); this.finish(); };
@@ -177,7 +177,7 @@ export class Planner {
     if (JSON.stringify(this.items) === JSON.stringify(this.settled)) return;
     this.past.push(this.settled); this.settled = copy(this.items); store.set('setup', this.items); $<HTMLButtonElement>('undo').disabled = false;
   }
-  private row(i: Item, k: 'dir' | 'speed' | 'slide' | 'long' | 'wide' | 'high', label: string, unit: string, lo: number, hi: number, step: number, hint = '') {
+  private row(i: Item, k: 'dir' | 'speed' | 'slide' | Size, label: string, unit: string, lo: number, hi: number, step: number, hint = '') {
     const box = document.createElement('div'), l = document.createElement('label'), side = document.createElement('span'), r = document.createElement('input');
     r.type = 'range'; r.min = String(lo); r.max = String(hi); r.step = String(step); r.value = String(i[k]); r.setAttribute('aria-label', label);
     const n = this.number(i, k, lo, hi, step, v => { r.value = String(v); });
@@ -192,7 +192,7 @@ export class Planner {
   private at(e: PointerEvent): [number, number] { const r = $('view').getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
   private scale(i: { x: number; y: number }) { const a = this.scene.toScreen(i.x - 0.5, i.y), b = this.scene.toScreen(i.x + 0.5, i.y); return Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])); } // px per metre
   private handle(i: Item): [number, number] | undefined {
-    if (i.kind === 'pole') return;
+    if (!turns(i.kind)) return;
     const s = shape(i), a = angle(i.dir), far = Math.max(i.kind === 'car' ? 3.4 : Math.min(Math.abs(Math.cos(a - s.yaw)) * s.a + Math.abs(Math.sin(a - s.yaw)) * s.b, 6) + 1.2, 44 / this.scale(i));
     return this.scene.toScreen(i.x + far * Math.cos(a), i.y + far * Math.sin(a));
   }

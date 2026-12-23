@@ -3,6 +3,7 @@ import createFast from './generated/physics.mjs';
 import createPlain from './generated/physics-plain.mjs';
 import { FAST } from './generated/skin.ts';
 import { buildLand, CELL, groundAt, HALF, SIDE, TREE_CELL, TREE_SIDE, WATER, type Land } from './land.ts';
+import { build } from './breakable.ts';
 import type { Preset } from './presets.ts';
 
 /** Whether this browser knows vector instructions (all since 2023 do). The skin's small module is a ready example. */
@@ -51,6 +52,8 @@ export class Sim {
   readonly partCount: number;
   /** Traffic cars, listed after the others: always there, but out of the world until `put` somewhere. */
   readonly slots: number;
+  /** Of all breakable obstacles, in the order of `build`. */
+  pieceCount = 0;
   private extra?: CarFile;
   private p: any;
   private measureDent: (pos: Float32Array, strain: Float32Array) => number;
@@ -101,6 +104,12 @@ export class Sim {
     for (const b of preset.boxes) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.height, b.yaw);
     for (const r of preset.ramps ?? []) p._sim_ramp(r.x, r.y, r.length, r.halfWidth, r.height, r.yaw);
     for (const o of preset.poles) p._sim_pole(o.x, o.y, o.radius);
+    for (const d of preset.breakables ?? []) {
+      const { pieces, bonds } = build(d), first = this.pieceCount;
+      for (const q of pieces) p._sim_piece(...q.at, ...q.half, q.yaw, q.mass, +!!q.round);
+      for (const b of bonds) p._sim_bond(first + b.a, b.b < 0 ? -1 : first + b.b, ...b.at, ...b.u, ...b.v, b.strength);
+      this.pieceCount += pieces.length;
+    }
     p._sim_start();
     for (let i = 0; i < slots; i++) p._sim_away(this.carCount + i);
     this.measureDent = dentMeter(car);
@@ -144,6 +153,10 @@ export class Sim {
   }
   /** Four wheel angles per car. */
   spins(): number[] { return Array.from({ length: this.carCount }, (_, i) => { const a = this.p._sim_angles(i) >> 2; return [...this.p.HEAPF32.slice(a, a + 4)] as number[]; }).flat(); }
+  /** Place xyz and turn xyzw of every piece. */
+  pieces(): Float32Array { return this.copy(this.p._sim_pieces(), this.pieceCount * 7); }
+  /** Places where bonds have torn, and pieces that are not at rest. */
+  rubble() { return { torn: this.p._sim_torn() as number, moving: this.p._sim_moving() as number }; }
   /** What the picture needs of a traffic car. */
   slot(i: number) {
     const n = this.extra!.nodes.length * 3, b = this.extra!.beams.length + this.extra!.struts.length, all = this.carCount;

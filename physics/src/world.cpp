@@ -203,6 +203,7 @@ void World::start() {
   pressed_.assign(nodes.size() * parts.size(), {});
   sides_.assign(posts_.size() * beams.size(), {});
   packBeams();
+  startPieces();
   e_ = {};
   Energy now = energy();
   e_.start = now.kinetic + now.elastic;
@@ -350,6 +351,18 @@ double World::reachBefore(const Part& a, const Part& b) const {
   return 0.04 + 1.3 * kPairSteps * stepDt_ * (length(a.speed - b.speed) + a.spread + b.spread);
 }
 
+void World::refreshSurface(const Part& q) {
+  auto place = [](Vec3 v) { return f4{float(v.x), float(v.y), float(v.z), 0}; };
+  for (int t : q.surface) {
+    Triangle& o = triangles[t];
+    Vec3 a = pos[o.a], b = pos[o.b], c = pos[o.c], m = (a + b + c) * (1 / 3.0);
+    o.facing = unit(cross(b - a, c - a));
+    o.size = 1.15 * std::sqrt(std::max({dot(a - m, a - m), dot(b - m, b - m), dot(c - m, c - m)})) + 0.01;  // with room for stretching until the next search
+    o.lo = least(least(place(a), place(b)), place(c)); o.hi = most4(most4(place(a), place(b)), place(c));
+  }
+}
+Vec3 World::nearestOn(Vec3 p, Vec3 a, Vec3 b, Vec3 c, bool& inside) { Closest q = closest(p, a, b, c); inside = q.inside; return {q.u, q.v, q.w}; }
+
 // Lists the nodes of different parts or cars that could touch before the next update.
 void World::findPairs() {
   for (Car& c : cars) if (!c.asleep) c.bounds = kNowhere;
@@ -367,6 +380,7 @@ void World::findPairs() {
   }
   if (terrain) findTrees();
   sleepOrWake();
+  findPieces();
   pairs_.clear();
   static thread_local std::vector<Near> before;
   before.swap(near_);
@@ -397,13 +411,7 @@ void World::findPairs() {
     for (int i : close) {
       Vec3 v = pos[i];
       if (first) {
-        if (!ready[&q - parts.data()]) for (int t : q.surface) {
-          Triangle& o = triangles[t];
-          Vec3 a = pos[o.a], b = pos[o.b], c = pos[o.c], m = (a + b + c) * (1 / 3.0);
-          o.facing = unit(cross(b - a, c - a));
-          o.size = 1.15 * std::sqrt(std::max({dot(a - m, a - m), dot(b - m, b - m), dot(c - m, c - m)})) + 0.01;  // with room for stretching until the next search
-          o.lo = least(least(place(a), place(b)), place(c)); o.hi = most4(most4(place(a), place(b)), place(c));
-        }
+        if (!ready[&q - parts.data()]) refreshSurface(q);
         ready[&q - parts.data()] = true;
         for (int t : q.surface) if (dot(triangles[t].facing, toward) >= kFacing && __builtin_reduce_and((triangles[t].hi > low) & (triangles[t].lo < high))) facing.push_back(t);
       }
@@ -466,6 +474,7 @@ void World::sleepOrWake() {
     Car& c = cars[k];
     bool alone = true;
     for (const Part& p : parts) if (p.car != int(k) && isNear(p.bounds, c.bounds, kWheelReach + 2 * kPairMargin)) alone = false;
+    if (alone && pieceNear(c.bounds, kWheelReach)) alone = false;
     if (!alone) { c.asleep = false; c.stillFor = 0; continue; }
     if (c.asleep) continue;
     double kinetic = 0;
@@ -885,6 +894,7 @@ void World::step(double dt) {
   }
   partForces(dt);
   surfaceForces(dt);
+  pieceForces(dt);
   if (partTick_ % kSettleSteps == 0) settleParts(dt * kSettleSteps);
   double blend = std::min(1.0, dt * 2 * M_PI * kFilterHz);
   for (Car& c : cars) {
@@ -912,6 +922,7 @@ void World::step(double dt) {
       p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
     }
   }
+  movePieces(dt);
   time += dt;
 }
 
@@ -929,6 +940,7 @@ Energy World::energy() {
     e.kinetic += 0.5 * nodes[i].mass * dot(vel[i], vel[i]);
     e.gravity += nodes[i].mass * kGravity * (pos[i].z - pos0[i].z);
   }
+  pieceEnergy(e);
   for (const Car& c : cars) for (const Wheel& w : c.wheels) e.kinetic += 0.5 * w.inertia * w.spin * w.spin;
   for (const Beam& b : beams) {
     if (!b.alive) continue;

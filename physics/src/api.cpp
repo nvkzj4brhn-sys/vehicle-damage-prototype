@@ -56,6 +56,19 @@ API void sim_controls(int car, double gas, double brake, double steer, double ha
 }
 API void sim_smooth(int car, int on) { w->cars[car].smooth = on; }
 API void sim_pole(double x, double y, double r) { w->addPole(x, y, r); }
+// Breakable obstacles: pieces, half their size in metres, and the bonds between them (b = -1: the ground), strength in N for each of four places at +-u +-v.
+API int sim_piece(double x, double y, double z, double hx, double hy, double hz, double yaw, double mass, int round) { return w->addPiece({x, y, z}, {hx, hy, hz}, yaw, mass, round); }
+API void sim_bond(int a, int b, double x, double y, double z, double ux, double uy, double uz, double vx, double vy, double vz, double strength) { w->addBond(a, b, {x, y, z}, {ux, uy, uz}, {vx, vy, vz}, strength); }
+// place and turn (quaternion x y z w) of each piece, float32
+API float* sim_pieces() {
+  static std::vector<float> out;
+  out.clear();
+  for (const Piece& p : w->pieces) for (double v : {p.at.x, p.at.y, p.at.z, p.turn[0], p.turn[1], p.turn[2], p.turn[3]}) out.push_back(float(v));
+  out.push_back(0);
+  return out.data();
+}
+API int sim_torn() { return w->torn; }
+API int sim_moving() { int n = 0; for (const Piece& p : w->pieces) n += !p.asleep; return n; }
 API void sim_velocity(int car, double vx, double vy) { w->setVelocity(car, {vx, vy, 0}); }
 API void sim_tumble(int car, double wx, double wy) { w->setTumble(car, {wx, wy, 0}); }
 // Traffic: fill in xyz per node, then place the car there.

@@ -73,7 +73,7 @@ function start() {
     scene.repair(); sound.reset();
     snaps = []; maxDent = otherDent = 0; paused = false; run++;
     tell();
-    send({ type: 'start', layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, here: here && !!preset.park, at: here ? undefined : asked });
+    send({ type: 'start', layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, here: here && !!preset.park, at: here ? undefined : asked });
     sync();
   };
   /** How fast the physics should run. */
@@ -246,6 +246,7 @@ function start() {
       }
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
       scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy);
+      if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u);
       if (b.cars) scene.setHits(b.cars.flatMap((c, k) => (c.hitAt >= 0 ? [k] : [])));
       if (preset.park) scene.updateTraffic(a, b, u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.

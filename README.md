@@ -23,7 +23,7 @@ The land is computed when the park first opens (`web/src/land.ts`), so physics a
 
 ## The crash test center
 
-A third map: an empty space for replaying real crashes. Up to 8 cars and 20 obstacles (walls, barriers, poles, ramps) can be placed anywhere within 150 m of the middle.
+A third map: an empty space for replaying real crashes. Up to 8 cars and 20 obstacles (walls, barriers, poles, ramps, and breakable brick walls, fences, street lights, barrels and crates) can be placed anywhere within 150 m of the middle.
 
 | Step | How |
 | --- | --- |
@@ -31,9 +31,11 @@ A third map: an empty space for replaying real crashes. Up to 8 cars and 20 obst
 | Set each car | Speed up to 200 km/h, direction, how far the body is turned against its way (90 slides sideways, 180 goes backwards), and whether it brakes or rolls on after its first hit |
 | Check the plan | Lines show where every car goes, dashed outlines where it will be at the first hit. The panel says when that is and between what |
 | Start | The panel then lists for every car the speed at its first hit, the change of speed, the force and the dent. Click a car for its damage |
-| Keep it | The plan is remembered. Setups can also be saved under a name, in this browser only. Six examples are included |
+| Keep it | The plan is remembered. Setups can also be saved under a name, in this browser only. Nine examples are included |
 
-Until something hits a car, it keeps exactly the speed and direction it was given: no driver, tire grip or air drag. The change of speed is the most that hits, without the car's own brakes, have changed its velocity within 0.15 s, which is close to what crash investigators call delta-v. `web/src/center.ts` holds the setups and the look ahead, `web/src/planner.ts` the setup screen.
+Until something hits a car, it keeps exactly the speed and direction it was given: no driver, tire grip or air drag. The change of speed is the most that hits, without the car's own brakes, have changed its velocity within 0.15 s, which is close to what crash investigators call delta-v. Breakable obstacles are solid pieces held together by bonds that tear one by one (`physics/src/pieces.cpp`; what each is made of is in `web/src/breakable.ts`). Their strength can be set from 25% to 400%, a barrel's weight from 10 to 300 kg. Pieces hit cars, the ground and each other, and cost nothing while they lie still.
+
+`web/src/center.ts` holds the setups and the look ahead, `web/src/planner.ts` the setup screen.
 
 ## Crash detail
 
@@ -100,7 +102,7 @@ npm run build:car && python tools/textures.py
 - The pole, walls, trees and rocks never bend, break or fall.
 - In the park, grass, ferns and branches are only drawn; the car drives through them. There are no bridges or signs. Bumps on dirt roads are gentle, and wheels leave no tracks.
 - All traffic cars are the same sedan in other colors, with the basic structure. On the highway they never change lanes except to pass something standing still. If more than 6 cars pile up near you, further ones wait or pass through.
-- In the crash test center all cars are the same sedan of 1.4 tonnes, the ground is always flat dry asphalt and obstacles never move or break, so results show what kind of damage to expect, not evidence for a real case. With more than two cars, Auto usually picks the basic car. Many cars crashing at once can play slower than real time.
+- In the crash test center all cars are the same sedan of 1.4 tonnes, the ground is always flat dry asphalt, and walls, barriers, poles and ramps never move. Breakable obstacles use typical strengths, and a brick or plank cannot itself bend or split. So results show what kind of damage to expect, not evidence for a real case. With more than two cars, Auto usually picks the basic car. Many cars crashing at once can play slower than real time.
 - Above 120 km/h, crashes are computed less exactly: up to about 3% of the energy goes missing at 160 km/h, against under 1% at 50 km/h.
 - Doors and lids only open through damage; there is no control to open them.
 - Tires are rigid discs with a slip-based grip model; they cannot burst or deform.

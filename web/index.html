@@ -68,7 +68,7 @@ body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.d
 body.center .preset,body:not(.center) .center:not(body),body:not(.editing) .planning,body.editing .running,body.editing #cars,#plan,#planHint{display:none}
 body.editing #plan{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}body.editing #planHint{display:block;position:absolute;left:14px;top:12px;max-width:520px;margin:0;font-size:15px;background:#f4f2ecd9;padding:4px 10px;border-radius:4px;pointer-events:none}
 #change{grid-column:1/-1}body.editing #crash{grid-column:1/-1}button:disabled{opacity:.45;cursor:default}button:disabled:hover{border-color:var(--line)}
-#outlook{margin:0;font-weight:700}#outlook.bad{color:var(--red)}#adds{grid-template-columns:repeat(3,minmax(0,1fr))}.tools{margin-top:6px}#tilt{grid-column:1/-1}
+#outlook{margin:0;font-weight:700}#outlook.bad{color:var(--red)}#adds{grid-template-columns:repeat(3,minmax(0,1fr))}.planning h3{font-size:15px;margin:10px 0 4px}.tools{margin-top:6px}#tilt{grid-column:1/-1}
 #items button{display:flex;align-items:center;gap:8px;text-align:left}#items i,#results i{flex:none;display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid var(--ink)}#items [aria-pressed=true] i{border-color:#fff}
 #values{display:grid;gap:8px}#values small{display:block;font-size:14px;color:var(--soft);line-height:1.2}#values label span{display:flex;align-items:center;gap:4px;font-weight:500}#values>b{font-size:15px;margin-bottom:-4px}
 input[type=number],input[type=text],select{font:inherit;color:inherit;min-height:36px;padding:2px 6px;background:#fff;border:1px solid var(--line);border-radius:4px}input[type=number]{width:72px;text-align:right}
@@ -117,7 +117,7 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
   <section class="testing preset"><label for="speed">Impact speed <output id="speedOut"></output></label>
     <input id="speed" type="range" min="10" max="120" step="1" value="56"></section>
   <div class="set"><button id="crash" type="button">Crash again</button><button id="pause" class="running" type="button">Pause</button><button id="change" class="center running" type="button">Change the setup</button></div>
-  <section class="planning"><h2>Add</h2><div class="set" id="adds"></div></section>
+  <section class="planning"><h2>Add</h2><div class="set" id="adds"></div><h3>Breakable</h3><div class="set" id="breaks"></div></section>
   <section class="planning"><h2>On the plan</h2><div class="set" id="items"></div>
     <div class="set tools"><button id="undo" type="button">Undo</button><button id="clear" type="button">Clear all</button><button id="tilt" type="button"></button></div></section>
   <section class="planning" id="chosen"><h2 id="chosenName"></h2><div id="values"></div>

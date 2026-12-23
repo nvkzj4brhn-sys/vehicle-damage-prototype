@@ -13,6 +13,7 @@ import tireColor from './textures/tire-color.webp';
 import tireNormal from './textures/tire-normal.webp';
 import { WATER, type Land } from './land.ts';
 import { HAZE, Nature } from './nature.ts';
+import { build, type PieceDef, type Stuff } from './breakable.ts';
 import { COLORS } from './center.ts';
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
@@ -235,6 +236,11 @@ export class Scene {
     concrete: new THREE.MeshStandardMaterial({ color: '#8c8982', roughness: 0.9 }), ramp: new THREE.MeshStandardMaterial({ color: '#e0a800', roughness: 0.8 }),
     stripes: new THREE.MeshStandardMaterial({ map: chevrons(), roughness: 0.75 }),
   };
+  private stuffs: Record<Stuff, THREE.MeshStandardMaterial> = {
+    brick: new THREE.MeshStandardMaterial({ roughness: 0.95 }), wood: new THREE.MeshStandardMaterial({ roughness: 0.85 }), steel: new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.5 }),
+    plastic: new THREE.MeshStandardMaterial({ roughness: 0.6 }), lamp: new THREE.MeshStandardMaterial({ roughness: 0.4, emissive: '#5a4a20' }),
+  };
+  private pieces: { mesh: THREE.InstancedMesh; at: number; def: PieceDef }[] = []; // of breakable obstacles
   private makeWheel!: (right: boolean) => THREE.Group;
   private carFile!: CarFile;
   private center = false;     // in the crash test center
@@ -444,7 +450,7 @@ export class Scene {
     const { solids } = this, swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
     /** Repeats the stripes over a surface. */
     const repeat = (g: THREE.BufferGeometry, u: number, v: number) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * u, uv.getY(i) * v); return g; };
-    for (const o of this.obstacles.children) (o as THREE.Mesh).geometry?.dispose();
+    for (const o of this.obstacles.children) { (o as THREE.Mesh).geometry?.dispose(); if (o instanceof THREE.InstancedMesh) o.dispose(); }
     this.obstacles.clear();
     const add = (m: THREE.Mesh, x: number, y: number, z: number, yaw = 0) => {
       m.position.set(x, y, z); m.rotation.z = yaw; m.castShadow = m.receiveShadow = true; m.renderOrder = ORDER.obstacles; this.obstacles.add(m);
@@ -469,6 +475,7 @@ export class Scene {
       const m = new THREE.Mesh(repeat(new THREE.CylinderGeometry(o.radius, o.radius, 3, 40), Math.max(1, Math.round(o.radius * 20)), 8), swap(solids.stripes));
       add(m, o.x, o.y, 1.5); m.rotation.set(Math.PI / 2, 0, 0);
     }
+    this.placePieces(p, swap);
     this.count = p.cars?.length ?? (p.other ? 2 : 1);
     this.needCars(this.count);
     for (const c of [...this.cars, ...this.real]) c.skin.setObstacles(p, this.park ? this.land : undefined);
@@ -477,6 +484,32 @@ export class Scene {
       m.color.set(color); (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(color);
     }
     this.setView(this.view);
+  }
+
+  /** Breakable obstacles: all pieces of one shape and stuff are drawn in one go. */
+  private placePieces(p: Preset, swap: (m: THREE.Material) => THREE.Material) {
+    const all = (p.breakables ?? []).flatMap(d => build(d).pieces), groups = new Map<string, PieceDef[]>(), hues: Record<Stuff, string> = { brick: '#a3543c', wood: '#a67c4e', steel: '#8f979b', plastic: '#d8641c', lamp: '#e6e2d4' };
+    for (const d of all) { const k = d.stuff + (d.round ? 'o' : ''); (groups.get(k) ?? groups.set(k, []).get(k)!).push(d); }
+    const meshes = new Map<PieceDef, [THREE.InstancedMesh, number]>(), color = new THREE.Color();
+    for (const list of groups.values()) {
+      const { stuff, round } = list[0], mesh = new THREE.InstancedMesh(round ? new THREE.CylinderGeometry(1, 1, 2, 24).rotateX(Math.PI / 2) : new THREE.BoxGeometry(2, 2, 2), swap(this.stuffs[stuff]), list.length);
+      list.forEach((d, i) => { meshes.set(d, [mesh, i]); mesh.setColorAt(i, color.set(hues[stuff]).multiplyScalar(stuff === 'brick' || stuff === 'wood' ? 0.8 + 0.4 * ((i * 0.618) % 1) : 1)); }); // no two bricks are alike
+      mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.renderOrder = ORDER.obstacles; this.obstacles.add(mesh);
+    }
+    this.pieces = all.map(def => { const [mesh, at] = meshes.get(def)!; return { mesh, at, def }; });
+    this.setPieces(new Float32Array(all.flatMap(d => [...d.at, 0, 0, Math.sin(d.yaw / 2), Math.cos(d.yaw / 2)])));
+  }
+  /** Place xyz and turn xyzw of each piece; between `was` and `now` if `u` is below 1. */
+  setPieces(now: Float32Array, was?: Float32Array, u = 1) {
+    const m = new THREE.Matrix4(), at = new THREE.Vector3(), q = new THREE.Quaternion(), from = new THREE.Quaternion(), size = new THREE.Vector3(), between = was?.length === now.length && u < 1;
+    if (now.length !== this.pieces.length * 7) return; // of another setup
+    this.pieces.forEach(({ mesh, at: i, def: { half, round } }, k) => {
+      const o = k * 7;
+      at.fromArray(now, o); q.fromArray(now, o + 3);
+      if (between) { at.lerp(size.fromArray(was!, o), 1 - u); q.slerp(from.fromArray(was!, o + 3), 1 - u); }
+      mesh.setMatrixAt(i, m.compose(at, q, size.set(half[0], round ? half[0] : half[1], half[2])));
+    });
+    for (const { mesh } of this.pieces) mesh.instanceMatrix.needsUpdate = true;
   }
 
   setPreset(p: Preset) {
