@@ -37,6 +37,9 @@ export type Stats = Record<(typeof STATS)[number], number> & { dent: number; oth
 export interface Controls { gas: number; brake: number; steer: number; handbrake: number }
 export const NO_INPUT: Controls = { gas: 0, brake: 0, steer: 0, handbrake: 0 };
 
+/** Speeds in m/s; `hitAt` is the time of the first hit in s, -1 before; `change` the most that hits have changed its velocity within 0.15 s. */
+export interface CarReport { speed: number; hitAt: number; hitSpeed: number; change: number; peakG: number; broken: number; dent: number }
+
 /** Where to put the player's car in the park. */
 export interface Place { x: number; y: number; heading: number }
 
@@ -51,13 +54,15 @@ export class Sim {
   private extra?: CarFile;
   private p: any;
   private measureDent: (pos: Float32Array, strain: Float32Array) => number;
+  private dents: number[] = [];
+  private turnOf = 0;
 
   private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, extra?: CarFile, slots = 0) {
     this.p = p; this.extra = extra; this.slots = slots;
     this.nodeCount = car.nodes.length;
     this.beamCount = car.beams.length + car.struts.length; // struts follow the beams
     this.partCount = car.parts.length;
-    this.carCount = preset.other ? 2 : 1;
+    this.carCount = preset.cars?.length ?? (preset.other ? 2 : 1);
     p._sim_create();
     const v = speedKmh / 3.6;
     const own = turn(car, preset.heading, preset.tumble);
@@ -69,6 +74,12 @@ export class Sim {
       p._sim_controls(1, 0, 0, 0, 1);
       for (let i = 0; i < slots; i++) load(p, extra!, extra!.nodes.map(n => n.pos), 1e5 + i * 1000, 0);
       for (const b of land.buildings) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.base + b.height, b.yaw);
+    } else if (preset.cars) {
+      preset.cars.forEach((c, k) => {
+        load(p, car, turn(car, c.heading), c.x, c.y);
+        p._sim_velocity(k, c.speed / 3.6 * Math.cos(c.way), c.speed / 3.6 * Math.sin(c.way)); p._sim_rolls(k, +c.rolls);
+      });
+      p._sim_each();
     } else if (preset.other) {
       const o = preset.other, there = turn(car, o.heading);
       // In a crash test the other car's nearest point is at x = 0. In free drive its position is given directly.
@@ -83,7 +94,7 @@ export class Sim {
       p._sim_velocity(0, v, 0);
       if (preset.tumble) p._sim_tumble(0, 0, preset.tumble.spin);
     }
-    if (!preset.drive) p._sim_coast();
+    if (!preset.drive && !preset.cars) p._sim_coast();
     if (ice) p._sim_ice();
     const omega = p._sim_max_frequency();
     if (dt * omega >= 2) throw new Error(`Car file: too stiff or too light to simulate (needs a time step under ${(2000 / omega).toFixed(2)} ms)`);
@@ -120,8 +131,19 @@ export class Sim {
   /** Where one of the cars is, by its place in the list, how it moves, and what has happened to it. */
   of(car: number) {
     const o = this.p._sim_where(car) >> 3, w = this.p.HEAPF64;
-    return { x: (w[o] + w[o + 3]) / 2, y: (w[o + 1] + w[o + 4]) / 2, hx: w[o] - w[o + 3], hy: w[o + 1] - w[o + 4], vx: w[o + 6], vy: w[o + 7], up: w[o + 9], touched: w[o + 10] > 0, peakG: w[o + 11], broken: w[o + 12], asleep: w[o + 13] > 0 };
+    return { x: (w[o] + w[o + 3]) / 2, y: (w[o + 1] + w[o + 4]) / 2, hx: w[o] - w[o + 3], hy: w[o + 1] - w[o + 4], vx: w[o + 6], vy: w[o + 7], up: w[o + 9], touched: w[o + 10] > 0, peakG: w[o + 11], broken: w[o + 12], asleep: w[o + 13] > 0, hitAt: w[o + 14], hitSpeed: w[o + 15], change: w[o + 16] };
   }
+  /** For the crash test center: what has happened to each car. Dents are measured for one car at a time, as that takes longer. */
+  reports(pos: Float32Array, strain: Float32Array): CarReport[] {
+    const n = this.nodeCount * 3, b = this.beamCount, k = this.turnOf = (this.turnOf + 1) % this.carCount;
+    this.dents[k] = Math.max(this.dents[k] ?? 0, this.measureDent(pos.subarray(k * n, (k + 1) * n), strain.subarray(k * b, (k + 1) * b)));
+    return Array.from({ length: this.carCount }, (_, i) => {
+      const c = this.of(i);
+      return { speed: Math.hypot(c.vx, c.vy), hitAt: c.hitAt, hitSpeed: c.hitSpeed, change: c.change, peakG: c.peakG, broken: c.broken, dent: this.dents[i] ?? 0 };
+    });
+  }
+  /** Four wheel angles per car. */
+  spins(): number[] { return Array.from({ length: this.carCount }, (_, i) => { const a = this.p._sim_angles(i) >> 2; return [...this.p.HEAPF32.slice(a, a + 4)] as number[]; }).flat(); }
   /** What the picture needs of a traffic car. */
   slot(i: number) {
     const n = this.extra!.nodes.length * 3, b = this.extra!.beams.length + this.extra!.struts.length, all = this.carCount;
@@ -177,7 +199,7 @@ function stand(car: CarFile, land: Land, at: Place): number[][] {
 }
 
 /** Node positions of the car turned to face `heading`, and rolled over if `tumble` says so. */
-function turn(car: CarFile, heading: number, tumble?: Preset['tumble']): number[][] {
+export function turn(car: CarFile, heading: number, tumble?: Preset['tumble']): number[][] {
   const c = Math.cos(heading), s = Math.sin(heading), rc = Math.cos(tumble?.angle ?? 0), rs = Math.sin(tumble?.angle ?? 0);
   const placed = car.nodes.map(({ pos: [x, y, z] }) => { const w = rc * y - rs * z; return [c * x - s * w, s * x + c * w, rs * y + rc * z]; });
   if (tumble) { const low = Math.min(...placed.map(p => p[2])); for (const p of placed) p[2] += tumble.height - low; }

@@ -145,6 +145,56 @@ async function parkTest() {
   console.log('park: drove, repaired and left');
   await page.close();
 }
+// The crash test center: place, drag, turn, type, undo, save, crash, read the results, and go back to the plan.
+async function centerTest() {
+  const page = await open({ width: 1200, height: 760 });
+  await page.waitForFunction(() => document.body.dataset.time);
+  await page.click('[data-v=center]');
+  const plan = () => page.evaluate(() => JSON.parse(localStorage.getItem('setup')));
+  assert.match(await page.locator('#outlook').textContent(), /First hit after 1\.0 s: the red car and the blue car/);
+  await page.click('#clear');
+  assert.ok(await page.locator('#crash').isDisabled(), 'nothing to start without a car');
+  await page.click('#adds [data-v=car]');
+  await page.click('#adds [data-v=wall]');
+  let [car, wall] = await plan();
+  assert.ok(Math.hypot(car.x - wall.x, car.y - wall.y) > 1.5, 'new things do not land on each other');
+  // Drag the wall away to the right, then turn the car by its handle.
+  const at = i => page.evaluate(i => window.plannerAt(i), i), drag = async (from, to) => { await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2); await page.mouse.move(...to); await page.mouse.up(); };
+  const w = await at(1); await drag(w.middle, [w.middle[0] + 200, w.middle[1] + 30]);
+  assert.ok((await plan())[1].x > wall.x + 5, 'the wall follows the pointer');
+  await page.click('#items button >> nth=0');
+  const c = await at(0); await drag(c.handle, [c.middle[0], c.middle[1] - 90]);
+  assert.equal((await plan())[0].dir, 0, 'the handle turns the car');
+  await page.click('#undo'); assert.equal((await plan())[0].dir, 90, 'undo turns it back');
+  const type = async (k, v) => { await page.fill(`#values input[type=number][data-k=${k}]`, String(v)); await page.keyboard.press('Tab'); };
+  await type('speed', 60); await type('x', -16); await type('y', 0);
+  await page.click('#items button >> nth=1'); await type('x', 2); await type('y', 0);
+  assert.equal(await page.evaluate(() => document.body.dataset.run), 'center-edit', 'typed digits choose no other test');
+  assert.match(await page.locator('#outlook').textContent(), /First hit after 0\.9 s: the red car and the wall/);
+  await type('x', -15); assert.match(await page.locator('#outlook').textContent(), /overlap/); assert.ok(await page.locator('#crash').isDisabled());
+  await page.click('#undo');
+  await page.click('#adds [data-v=car]'); await type('speed', 0); await type('x', -2); await type('y', 6);
+  await page.locator('#view').hover(); await page.keyboard.press('Shift+ArrowUp'); assert.equal((await plan())[2].y, 7, 'arrow keys move it');
+  await page.fill('#setupName', 'Mine'); await page.click('#saveSetup button');
+  await page.screenshot({ path: `${out}/center-plan.png` });
+  await page.click('#crash');
+  await page.waitForFunction(() => /^center-\d/.test(document.body.dataset.run) && Number(document.body.dataset.time) > 1.2, null, { timeout: 60000 });
+  await page.keyboard.press('p'); await page.waitForTimeout(400);
+  const row = i => page.locator(`#results tbody tr >> nth=${i}`).locator('td').allTextContents();
+  const red = await row(0), parked = await row(1);
+  assert.equal(red[1], '60'); assert.ok(Number(red[2]) > 50 && Number(red[4]) > 25, `results: ${red}`); assert.deepEqual(parked.slice(1), ['–', '–', '–', '0']);
+  await page.screenshot({ path: `${out}/center-crash.png` });
+  await page.click('#results button >> nth=1'); assert.match(await page.locator('#mine').textContent(), /Blue car/); assert.equal(await page.locator('#dent').textContent(), '0');
+  for (let i = 0; i < 3; i++) { await page.keyboard.press('c'); await page.waitForTimeout(150); }
+  await page.click('#change'); assert.equal((await plan()).length, 3, 'the plan is still there');
+  await page.selectOption('#setups', 'e2'); assert.equal((await plan()).length, 5);
+  await page.selectOption('#setups', 'sMine'); assert.equal((await plan()).length, 3);
+  await page.reload(); await page.waitForFunction(() => document.body.dataset.time); await page.keyboard.press('x');
+  await page.waitForFunction(() => document.querySelectorAll('#items button').length === 3); // remembered
+  await page.keyboard.press('0'); await page.waitForFunction(() => /^drive-/.test(document.body.dataset.run)); assert.ok(!await page.locator('#outlook').isVisible() && await page.locator('#crash').isEnabled());
+  console.log('center: planned, crashed at', red.slice(1).join(' '), 'and went back');
+  await page.close();
+}
 // Three pages at a time: without a graphics card every page is drawn by the processor.
 const crashTest = async ([key, id, t]) => {
   const page = await open({ width: 1000, height: 660 });
@@ -174,7 +224,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('park') ? [parkTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });

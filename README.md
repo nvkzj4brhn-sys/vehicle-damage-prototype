@@ -2,9 +2,9 @@
 
 A browser-based car crash simulator. Damage comes from a node-beam (soft-body) physics simulation written in C++ and compiled to WebAssembly.
 
-**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a rear-wheel-drive sedan with a smooth body that dents, crumples and cracks its windows around walls, poles, a ramp and a parked second car, explore a large nature park, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
+**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a rear-wheel-drive sedan with a smooth body that dents, crumples and cracks its windows around walls, poles, a ramp and a parked second car, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
 
-Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, V switches the steering, M switches the sound.
+Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, V switches the steering, M switches the sound.
 
 | Control | What it does |
 | --- | --- |
@@ -20,6 +20,20 @@ A second map of 4 by 4 km with about 32 km of roads: a 10 km highway loop, windi
 Traffic follows the roads: it keeps to its lane, slows for bends, gives way at junctions, turns off onto other roads, and stops for or drives around whatever stands in the way. The Traffic slider, in the menu and in the panel, sets how many cars there are, from none to 150; blue dots on the map show them. Cars far away only glide along their lane (`web/src/traffic.ts`). One that might touch something turns into a full car of beams in time, up to 6 at once, and is driven through its pedals like yours, so it can be dented, wrecked or pushed off the road. Wrecks stay until you are far away.
 
 The land is computed when the park first opens (`web/src/land.ts`), so physics and picture use exactly the same ground. `maps/park.json` holds the course of the roads. To change them, edit and run `node tools/make-park.ts`. Adding `#at=x,y,degrees` to the address starts the park at that spot, for trying out places.
+
+## The crash test center
+
+A third map: an empty space for replaying real crashes. Up to 8 cars and 20 obstacles (walls, barriers, poles, ramps) can be placed anywhere within 150 m of the middle.
+
+| Step | How |
+| --- | --- |
+| Place things | Add them in the panel and drag them on the plan. The round handle, or Q and E, turns them. Exact numbers can be typed |
+| Set each car | Speed up to 200 km/h, direction, how far the body is turned against its way (90 slides sideways, 180 goes backwards), and whether it brakes or rolls on after its first hit |
+| Check the plan | Lines show where every car goes, dashed outlines where it will be at the first hit. The panel says when that is and between what |
+| Start | The panel then lists for every car the speed at its first hit, the change of speed, the force and the dent. Click a car for its damage |
+| Keep it | The plan is remembered. Setups can also be saved under a name, in this browser only. Six examples are included |
+
+Until something hits a car, it keeps exactly the speed and direction it was given: no driver, tire grip or air drag. The change of speed is the most that hits, without the car's own brakes, have changed its velocity within 0.15 s, which is close to what crash investigators call delta-v. `web/src/center.ts` holds the setups and the look ahead, `web/src/planner.ts` the setup screen.
 
 ## Crash detail
 
@@ -86,6 +100,7 @@ npm run build:car && python tools/textures.py
 - The pole, walls, trees and rocks never bend, break or fall.
 - In the park, grass, ferns and branches are only drawn; the car drives through them. There are no bridges or signs. Bumps on dirt roads are gentle, and wheels leave no tracks.
 - All traffic cars are the same sedan in other colors, with the basic structure. On the highway they never change lanes except to pass something standing still. If more than 6 cars pile up near you, further ones wait or pass through.
+- In the crash test center all cars are the same sedan of 1.4 tonnes, the ground is always flat dry asphalt and obstacles never move or break, so results show what kind of damage to expect, not evidence for a real case. With more than two cars, Auto usually picks the basic car. Many cars crashing at once can play slower than real time.
 - Above 120 km/h, crashes are computed less exactly: up to about 3% of the energy goes missing at 160 km/h, against under 1% at 50 km/h.
 - Doors and lids only open through damage; there is no control to open them.
 - Tires are rigid discs with a slip-based grip model; they cannot burst or deform.

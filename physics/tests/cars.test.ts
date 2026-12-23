@@ -8,7 +8,7 @@ import { Skin, type BodyMesh } from '../../web/src/skin.ts';
 
 const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
 const index = new Map(car.nodes.map((n, i) => [n.id, i]));
-const tests = PRESETS.filter(p => !p.drive);
+const tests = PRESETS.filter(p => !p.drive && !p.center);
 const crashes = PRESETS.filter(p => p.other && !p.drive);
 
 /** Largest angle between a wheel still attached and the way its car points, and how upright the car stands (1 = level). */

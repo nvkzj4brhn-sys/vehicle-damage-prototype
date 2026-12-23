@@ -4,10 +4,10 @@ import basicJson from '../../cars/sedan-basic.json';
 import { PRESETS, type Preset } from './presets.ts';
 import { nearestRoad, type Land } from './land.ts';
 import { MOST, settle, SLOTS, Traffic } from './traffic.ts';
-import { DT, NO_INPUT, parkLand, Sim, type Place, type CarFile, type Controls, type Stats } from './sim.ts';
+import { DT, NO_INPUT, parkLand, Sim, type CarReport, type Place, type CarFile, type Controls, type Stats } from './sim.ts';
 
 export type ToWorker =
-  | { type: 'start'; preset: string; speed: number; run: number; detail: Detail; at?: Place; here?: boolean } // here: repair the car on the nearest road instead of going back to the start
+  | { type: 'start'; preset: string; speed: number; run: number; detail: Detail; at?: Place; here?: boolean; layout?: Pick<Preset, 'cars' | 'boxes' | 'poles' | 'ramps'> } // here: repair the car on the nearest road instead of going back to the start
   | { type: 'rate'; rate: number }       // 1 = real time, 0 = paused
   | { type: 'autoSlow'; on: boolean }
   | { type: 'controls'; controls: Controls }
@@ -19,14 +19,14 @@ export interface SlotState { slot: number; use: string; paint: number; pos: Floa
 export type Detail = 'auto' | 'fine' | 'basic';
 export interface Snapshot {
   type: 'snapshot'; run: number; at: number; // wall-clock ms the positions belong to
-  pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[][]; asleep: boolean; rate: number; load: number; behind: boolean; fine: boolean;
+  pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[][]; asleep: boolean[]; spin: number[]; cars?: CarReport[]; rate: number; load: number; behind: boolean; fine: boolean;
   traffic?: Float32Array; slots: SlotState[]; // see `pack` in traffic.ts
 }
 export type FromWorker = Snapshot | { type: 'land'; land: Land; settled: Float32Array } | { type: 'error'; message: string };
 
 const TICK = 8, CHUNK = 8, MAX_BUSY = 24; // ms: pause between rounds, longest round (so that positions keep arriving evenly), most work put off before time is let go
 const SLOW = 0.1, SLOW_FOR = 0.18;   // speed and length (simulated s) of automatic slow motion
-const FINE_LOAD = { 1: 0.4, 2: 0.25 };  // most of real time one fine car may take while it only rolls, by the number of cars: crashes take several times more
+const FINE_LOAD: Record<number, number> = { 1: 0.4, 2: 0.25 };  // most of real time one fine car may take while it only rolls, by the number of cars: crashes take several times more
 const BEHIND = 12;                   // rounds in one run that came too late before the basic car is used next time
 const wall = () => performance.timeOrigin + performance.now();
 
@@ -44,10 +44,12 @@ async function measure() {
 function post(at: number, currentRate: number, load: number, behind: boolean) {
   const pos = sim!.positions(), strain = sim!.strain(), stats = sim!.stats(pos);
   sinceImpact = stats.impactTime < 0 ? -1 : stats.time - stats.impactTime;
+  const reports = preset?.cars && sim!.reports(pos, strain);
+  if (reports) { const last = Math.max(...reports.map(c => c.hitAt)); sinceImpact = last < 0 ? -1 : stats.time - last; } // each car's first hit counts
   const slots: SlotState[] = [], moving: ArrayBufferLike[] = [], cars = preset?.park ? traffic?.pack() : undefined;
   if (cars) moving.push(cars.buffer);
   if (cars) for (let i = 0; i < SLOTS; i++) { const c = traffic!.slotOf(i); if (!c) continue; const s = sim!.slot(i); moving.push(s.pos.buffer, s.strain.buffer); slots.push({ slot: i, use: `${traffic!.cars.indexOf(c)}-${c.replaced}-${c.real}`, paint: c.paint, ...s }); }
-  const msg: Snapshot = { traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: sim!.carCount > 1 && sim!.asleep(1), rate: currentRate, load, behind, fine };
+  const msg: Snapshot = { traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, fine };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 
@@ -62,9 +64,9 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
     sim = undefined;
     const mine = (run = data.run);
     try {
-      const chosen = PRESETS.find(p => p.id === data.preset)!, count = chosen.other ? 2 : 1;
+      const chosen: Preset = { ...PRESETS.find(p => p.id === data.preset)!, ...data.layout }, count = chosen.cars?.length ?? (chosen.other ? 2 : 1);
       if (data.detail === 'auto') cost ??= await measure();
-      const good = data.detail === 'fine' || (data.detail === 'auto' && !tooSlow.has(count) && cost! < FINE_LOAD[count]);
+      const good = data.detail === 'fine' || (data.detail === 'auto' && !tooSlow.has(count) && cost! < (FINE_LOAD[count] ?? 0.5 / count));
       let place = data.at;
       if (old && chosen.park && parkLand()) {
         const p = old.positions(), n = (fine ? fineJson : basicJson) as CarFile, at = (id: string) => n.nodes.findIndex(q => q.id === id) * 3, f = at(n.frame.front), b = at(n.frame.back);

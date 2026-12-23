@@ -31,7 +31,7 @@ test('outer surfaces face outward', () => {
   assert.equal(wrong, 0);
 });
 
-for (const p of PRESETS.filter(p => !p.drive)) for (const speed of [p.speed, p.speed * 1.5]) for (const c of p.other ? [0, 1] : [0])
+for (const p of PRESETS.filter(p => !p.drive && !p.center)) for (const speed of [p.speed, p.speed * 1.5]) for (const c of p.other ? [0, 1] : [0])
   test(`${p.name}${p.other ? `, ${c ? 'blue' : 'red'} car` : ''} at ${speed} km/h: skin follows with no spikes or holes`, async t => {
     const sim = await Sim.create(car, p, speed), skin = new Skin(car, body);
     skin.setObstacles(p);

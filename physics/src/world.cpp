@@ -462,7 +462,7 @@ void World::findPairs() {
 
 // The first car is the player's and never sleeps.
 void World::sleepOrWake() {
-  for (size_t k = 1; k < cars.size(); k++) {
+  for (size_t k = each ? 0 : 1; k < cars.size(); k++) {  // the player's car stays awake
     Car& c = cars[k];
     bool alone = true;
     for (const Part& p : parts) if (p.car != int(k) && isNear(p.bounds, c.bounds, kWheelReach + 2 * kPairMargin)) alone = false;
@@ -810,7 +810,7 @@ void World::solidForces(Car& c, double dt) {
     Vec3 was = force[i];
     // Light panel nodes get a softer push: a stiffer one would swing faster than the time step can follow.
     contactAt(i, face->n, -best, std::min(kSolidStiffness, kSolidPerKg * nodes[i].mass), kObstacleFriction, dt);
-    if (!o.isRamp) c.hit = c.hit + (force[i] - was);
+    if (!o.isRamp || (each && std::fabs(face->n.z) < 0.1)) c.hit = c.hit + (force[i] - was);
   }
 }
 
@@ -892,7 +892,18 @@ void World::step(double dt) {
     c.filtered.x += (c.hit.x - c.filtered.x) * blend;
     c.filtered.y += (c.hit.y - c.filtered.y) * blend;
     c.peakG = std::max(c.peakG, length(c.filtered) / (c.mass * kGravity));
-    if (dot(c.hit, c.hit) > 1) { c.touched = true; if (impactTime < 0) impactTime = time; }
+    if (dot(c.hit, c.hit) > 1) {
+      if (!c.touched) { c.touchedAt = time; c.before = velocityOf(c); }
+      c.touched = true; if (impactTime < 0) impactTime = time;
+    }
+    if (each && c.touched) {
+      c.pushed = c.pushed + c.hit * (dt / c.mass);
+      if (partTick_ % kPairSteps == 0) {
+        Vec3& oldest = c.earlier[c.earlierAt++ % std::size(c.earlier)];
+        c.change = std::max(c.change, length(c.pushed - oldest));
+        oldest = c.pushed;
+      }
+    }
     for (int i = c.firstNode; i < c.endNode; i++) {
       double h = dt / nodes[i].mass;
       Vec3 &v = vel[i], &p = pos[i];
@@ -902,6 +913,13 @@ void World::step(double dt) {
     }
   }
   time += dt;
+}
+
+/** Of its middle of mass. */
+Vec3 World::velocityOf(const Car& c) const {
+  Vec3 p{};
+  for (int i = c.firstNode; i < c.endNode; i++) p = p + vel[i] * nodes[i].mass;
+  return p * (1 / c.mass);
 }
 
 Energy World::energy() {

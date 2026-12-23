@@ -119,7 +119,8 @@ void World::vehicleForces(Car& car, double dt) {
 
   // Pedals. The brake pedal selects reverse once the car has stopped, and the gas pedal selects first again.
   Controls c = car.controls;
-  if (coasting) { c = {}; c.brake = impactTime >= 0 ? 1 : 0; }
+  const bool hit = each ? car.touched : impactTime >= 0;
+  if (coasting) { c = {}; c.brake = hit && !car.rolls ? 1 : 0; }
   bool wantsReverse = c.brake > 0 && c.gas == 0 && !coasting;
   if (drive.gear > 0 && wantsReverse && car.forwardSpeed < 0.5) drive.gear = -1;
   if (drive.gear < 0 && c.gas > 0 && car.forwardSpeed > -0.5) drive.gear = 1;
@@ -263,7 +264,7 @@ void World::vehicleForces(Car& car, double dt) {
     tireForces(car, w, torque, brake, dt);
   }
 
-  double k = ice ? 0 : kDragArea * length(v) / car.mass;
+  double k = ice || (each && !hit) ? 0 : kDragArea * length(v) / car.mass;
   for (int i = car.firstNode; i < car.endNode; i++) {
     Vec3 f = vel[i] * (-k * nodes[i].mass);
     push(i, f);
@@ -308,7 +309,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
       if (depth < least) { least = depth; dist = d; n = f.n; }
       if (least <= 0) break;
     }
-    if (least > 0) touch(n, dist, !o.isRamp);
+    if (least > 0) touch(n, dist, !o.isRamp || (each && std::fabs(n.z) < 0.1));
   }
   for (const Pole& o : poles) {
     Vec3 d{hub.x - o.x, hub.y - o.y, 0};
@@ -324,7 +325,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   const Wheel& opposite = car.wheels[(&w - car.wheels.data()) ^ 1];
   const int rollA = w.mountA, rollB = opposite.mountA;
   const double bodily = kTripBite * car.trip;
-  double grip = ice || (coasting && impactTime < 0) ? 0 : w.steered ? tires.front : tires.rear;
+  double grip = ice || (coasting && !(each ? car.touched : impactTime >= 0)) ? 0 : w.steered ? tires.front : tires.rear;
   // Only a wheel that has stopped turning loses grip, and it gets it back as it rolls again.
   if (w.handbrake && !coasting) grip *= 1 - (1 - kLockedGrip) * std::clamp((std::fabs(w.slip) - 0.3) / 0.5, 0.0, 1.0);
   grip *= (kSoftGrip + (1 - kSoftGrip) * firm) * car.stick * (1 + kBrakeGrip * w.bite * firm * (2 - car.stick));

@@ -46,6 +46,9 @@ API void sim_joint(int beam, int joint) { w->beams[beam].joint = joint; }
 API void sim_frame(int front, int back) { w->cars.back().frameFront = front; w->cars.back().frameBack = back; }
 API void sim_engine_node(int node) { engineNodes.push_back(node); w->setEngine(engineNodes); }
 API void sim_coast() { w->coasting = true; }
+// Crash test center: every car glides until something hits it, and then brakes, or rolls on if `rolls`.
+API void sim_each() { w->coasting = w->each = true; }
+API void sim_rolls(int car, int on) { w->cars[car].rolls = on; }
 API void sim_ice() { w->ice = true; }
 API void sim_controls(int car, double gas, double brake, double steer, double hand) {
   w->cars[car].controls = {gas, brake, steer, hand};
@@ -59,13 +62,13 @@ API void sim_tumble(int car, double wx, double wy) { w->setTumble(car, {wx, wy, 
 API float* sim_spot(int car) { static std::vector<float> at; at.resize((w->cars[car].endNode - w->cars[car].firstNode) * 3); return at.data(); }
 API void sim_place(int car, double vx, double vy, double vz, double yaw) { w->place(car, sim_spot(car), {vx, vy, vz}, yaw); }
 API void sim_away(int car) { w->putAway(car); }
-// front and back of the frame, velocity, how upright, touched, peak g, broken beams, asleep, wheel angles
+// front and back of the frame, velocity, how upright, touched, peak g, broken beams, asleep, time of the first hit, speed then, most change of velocity by hits
 API double* sim_where(int car) {
   const Car& c = w->cars[car];
   Vec3 f = w->pos[c.frameFront], b = w->pos[c.frameBack], v = (w->vel[c.frameFront] + w->vel[c.frameBack]) * 0.5;
   Vec3 left = w->pos[c.wheels[0].left] - w->pos[c.wheels[0].right], up = cross(f - b, left);
   static double out[17];
-  double s[] = {f.x, f.y, f.z, b.x, b.y, b.z, v.x, v.y, v.z, up.z / std::max(length(up), 1e-9), double(c.touched), c.peakG, double(c.broken), double(c.asleep)};
+  double s[] = {f.x, f.y, f.z, b.x, b.y, b.z, v.x, v.y, v.z, up.z / std::max(length(up), 1e-9), double(c.touched), c.peakG, double(c.broken), double(c.asleep), c.touchedAt, length(c.before), c.change};
   std::copy(std::begin(s), std::end(s), out);
   return out;
 }
@@ -108,9 +111,9 @@ API double* sim_stats() {
   Vec3 total{}, mine = momentum(car) * (1 / car.mass);
   for (const Car& c : w->cars) total = total + momentum(c);
   double skid = 0;  // how hard the worst tire slides, m/s
-  for (const Car& c : w->cars) if (Vec3 d = w->pos[c.frameFront] - w->pos[car.frameFront]; dot(d, d) < 3600) for (const Wheel& q : c.wheels) skid = std::max(skid, q.skid);
-  const int broken = car.broken + (w->cars.size() > 1 ? w->cars[1].broken : 0);  // not traffic
-  double s[] = {w->time, w->impactTime, car.peakG, double(broken), mine.x, mine.y, e.start + e.work, e.kinetic,
+  for (const Car& c : w->cars) if (Vec3 d = w->pos[c.frameFront] - w->pos[car.frameFront]; w->each || dot(d, d) < 3600) for (const Wheel& q : c.wheels) skid = std::max(skid, q.skid);
+  const int broken = car.broken + (w->cars.size() > 1 ? w->cars[1].broken : 0), all = w->brokenBeams;  // not traffic
+  double s[] = {w->time, w->impactTime, car.peakG, double(w->each ? all : broken), mine.x, mine.y, e.start + e.work, e.kinetic,
                 e.elastic + e.contact + e.gravity, e.plastic, e.damping + e.tires + e.brakes + e.drag, e.fracture, e.friction,
                 e.error(), car.forwardSpeed, car.drive.rpm, double(car.drive.gear), car.drive.health, total.x, total.y, skid, car.wheel};
   int n = 0;

@@ -13,6 +13,7 @@ import tireColor from './textures/tire-color.webp';
 import tireNormal from './textures/tire-normal.webp';
 import { WATER, type Land } from './land.ts';
 import { HAZE, Nature } from './nature.ts';
+import { COLORS } from './center.ts';
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
@@ -149,6 +150,9 @@ function cardName(gl: WebGLRenderingContext | WebGL2RenderingContext) {
   return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
 }
 
+/** Name of the paint of the car at this place in the list. */
+const PAINT = (i: number) => (i ? `paint${i + 1}` : 'paint');
+
 export type Quality = 'auto' | 'full' | 'simple';
 
 /** Body materials by kind. The outside shares one set of pictures; fabrics and plastics repeat a small one. */
@@ -169,7 +173,7 @@ function baseMaterials() {
     return m;
   };
   return {
-    paint: paint('#c8160f'), paint2: paint('#1f5fa8'), // the player's car is red, the other one blue
+    ...Object.fromEntries(COLORS.map(([, c], i) => [PAINT(i), paint(c)])), // the player's car is red, the other one blue
     seam: new THREE.MeshBasicMaterial({ color: '#040505', side: THREE.DoubleSide }) as THREE.Material as THREE.MeshStandardMaterial, trim: std('#ffffff', 0.62, outside), plate: std('#ffffff', 0.4, outside),
     lamp: new THREE.MeshStandardMaterial({ map: color, roughness: 0.12, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.25, side: THREE.DoubleSide }),
     tail: new THREE.MeshStandardMaterial({ map: color, roughness: 0.12, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.3, side: THREE.DoubleSide }),
@@ -205,6 +209,7 @@ export class Scene {
   private obstacles = new THREE.Group();
   private labMarks = new THREE.Group();
   private driveMarks = new THREE.Group();
+  private laneMarks = new THREE.Group();
   private cars: CarView[] = [];
   private count = 1;          // cars in this preset
   private view: View = 'body';
@@ -226,7 +231,19 @@ export class Scene {
   private counted = performance.now();
   private last?: Float32Array;
   private beams: [number, number][] = [];
-  private stripes = chevrons();
+  private solids = { // what obstacles are made of
+    concrete: new THREE.MeshStandardMaterial({ color: '#8c8982', roughness: 0.9 }), ramp: new THREE.MeshStandardMaterial({ color: '#e0a800', roughness: 0.8 }),
+    stripes: new THREE.MeshStandardMaterial({ map: chevrons(), roughness: 0.75 }),
+  };
+  private makeWheel!: (right: boolean) => THREE.Group;
+  private carFile!: CarFile;
+  private center = false;     // in the crash test center
+  private focus = 0;          // the car the camera and the readouts are about
+  private jump = false;       // another car since the last picture
+  private aim: [number, number] = [0, 0];
+  private seen: [number, number] = [0, 0]; // where that picture has moved on to, after the cars that were hit
+  private hits: number[] = [];
+  private panned = 0; // ms, when it last moved on
   private eye: Preset['camera'] = [-1, -7, 3];
   private sun: THREE.DirectionalLight;
   private frame: [number, number] = [0, 0];
@@ -296,12 +313,11 @@ export class Scene {
       grid.setMatrixAt(n++, at.makeRotationZ(turn).setPosition(i * 10, j * 10 + 5, 0.004));
     grid.frustumCulled = false;
     grid.renderOrder = ORDER.marks; this.driveMarks.add(grid);
-    for (let x = 0; x < 68; x += 4) for (const y of [-3, 3]) mark(x, y, 2, 0.12, this.driveMarks);
+    for (let x = 0; x < 68; x += 4) for (const y of [-3, 3]) mark(x, y, 2, 0.12, this.laneMarks);
     for (const [to, list] of lines) { const m = new THREE.Mesh(mergeGeometries(list), marks); m.renderOrder = ORDER.marks; to.add(m); }
-    this.world.add(this.labMarks, this.driveMarks);
+    this.world.add(this.labMarks, this.driveMarks, this.laneMarks);
 
-    const makeWheel = wheelMaker(look, car.wheels[0].radius, car.wheels[0].width);
-    this.wheels = [0, 1].map(() => car.wheels.map(w => { const g = makeWheel(w.name.endsWith('R')); this.world.add(g); return g; }));
+    this.makeWheel = wheelMaker(look, car.wheels[0].radius, car.wheels[0].width);
     this.buildCars(car);
 
     this.controls = new OrbitControls(this.camera, canvas);
@@ -328,7 +344,19 @@ export class Scene {
     const index = new Map(car.nodes.map((n, i) => [n.id, i]));
     this.frame = [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3];
     this.beams = [...car.beams, ...car.struts].map(b => [index.get(b.a)!, index.get(b.b)!]);
-    ['paint', 'paint2'].forEach((paint, i) => this.cars.push(this.makeCar(car, index, this.materials[paint], this.wheels[i])));
+    this.carFile = car;
+    this.needCars(Math.max(2, this.count));
+  }
+
+  /** Makes sure there are this many cars to show. */
+  private needCars(n: number) {
+    const index = new Map(this.carFile.nodes.map((n, i) => [n.id, i])), swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
+    while (this.cars.length < n) {
+      const i = this.cars.length;
+      this.wheels[i] ??= this.carFile.wheels.map(w => { const g = this.makeWheel(w.name.endsWith('R')); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; });
+      this.cars.push(this.makeCar(this.carFile, index, this.materials[PAINT(i)], this.wheels[i]));
+      this.warm = Math.max(this.warm, 1);
+    }
   }
 
   private makeCar(car: CarFile, index: Map<string, number>, paint: THREE.Material, groups: THREE.Group[], beams = this.beams): CarView {
@@ -410,41 +438,55 @@ export class Scene {
     this.styled = v; this.last = undefined;
   }
 
-  setPreset(p: Preset) {
-    this.preset = p;
+  /** Puts the obstacles there and shows as many cars as needed. */
+  place(p: Preset) {
+    this.preset = p; this.park = !!p.park;
+    const { solids } = this, swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
+    /** Repeats the stripes over a surface. */
+    const repeat = (g: THREE.BufferGeometry, u: number, v: number) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * u, uv.getY(i) * v); return g; };
     for (const o of this.obstacles.children) (o as THREE.Mesh).geometry?.dispose();
     this.obstacles.clear();
     const add = (m: THREE.Mesh, x: number, y: number, z: number, yaw = 0) => {
       m.position.set(x, y, z); m.rotation.z = yaw; m.castShadow = m.receiveShadow = true; m.renderOrder = ORDER.obstacles; this.obstacles.add(m);
     };
-    const concrete = new THREE.MeshStandardMaterial({ color: '#8c8982', roughness: 0.9 });
     for (const b of p.boxes) {
-      add(new THREE.Mesh(new THREE.BoxGeometry(b.halfX * 2, b.halfY * 2, b.height), concrete), b.x, b.y, b.height / 2, b.yaw);
-      const map = this.stripes.clone(); map.repeat.set(b.halfY * 2 / 0.4, 1); map.needsUpdate = true;
-      const face = new THREE.Mesh(new THREE.PlaneGeometry(b.halfY * 2, 0.4), new THREE.MeshStandardMaterial({ map, roughness: 0.8 }));
-      const out = b.halfX + 0.004, c = Math.cos(b.yaw), s = Math.sin(b.yaw);
-      face.position.set(b.x - out * c, b.y - out * s, b.height - 0.2);
-      face.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(s, -c, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-c, -s, 0)));
-      this.obstacles.add(face);
+      add(new THREE.Mesh(new THREE.BoxGeometry(b.halfX * 2, b.halfY * 2, b.height), swap(solids.concrete)), b.x, b.y, b.height / 2, b.yaw);
+      for (const side of p.center ? [1, -1] : [1]) {
+        const face = new THREE.Mesh(repeat(new THREE.PlaneGeometry(b.halfY * 2, 0.4), b.halfY * 2 / 0.4, 1), swap(solids.stripes));
+        const out = b.halfX + 0.004, c = Math.cos(b.yaw) * side, s = Math.sin(b.yaw) * side;
+        face.position.set(b.x - out * c, b.y - out * s, b.height - 0.2);
+        face.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(s, -c, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-c, -s, 0)));
+        this.obstacles.add(face);
+      }
     }
     for (const r of p.ramps ?? []) {
       const shape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(r.length, 0), new THREE.Vector2(r.length, r.height)]);
       const geo = new THREE.ExtrudeGeometry(shape, { depth: r.halfWidth * 2, bevelEnabled: false });
       geo.rotateX(Math.PI / 2).translate(0, r.halfWidth, 0);
-      add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#e0a800', roughness: 0.8 })), r.x, r.y, 0, r.yaw);
+      add(new THREE.Mesh(geo, swap(solids.ramp)), r.x, r.y, 0, r.yaw);
     }
     for (const o of p.poles) {
-      const map = this.stripes.clone(); map.repeat.set(3, 8); map.needsUpdate = true;
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(o.radius, o.radius, 3, 40), new THREE.MeshStandardMaterial({ map, roughness: 0.7 }));
+      const m = new THREE.Mesh(repeat(new THREE.CylinderGeometry(o.radius, o.radius, 3, 40), Math.max(1, Math.round(o.radius * 20)), 8), swap(solids.stripes));
       add(m, o.x, o.y, 1.5); m.rotation.set(Math.PI / 2, 0, 0);
     }
-    this.setPark(!!p.park);
+    this.count = p.cars?.length ?? (p.other ? 2 : 1);
+    this.needCars(this.count);
     for (const c of [...this.cars, ...this.real]) c.skin.setObstacles(p, this.park ? this.land : undefined);
-    this.count = p.other ? 2 : 1;
+    for (let i = 0; i < this.count; i++) {
+      const m = this.materials[PAINT(i)], color = COLORS[p.cars?.[i].paint ?? i][1];
+      m.color.set(color); (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(color);
+    }
     this.setView(this.view);
-    this.eye = p.camera;
+  }
+
+  setPreset(p: Preset) {
+    this.center = !!p.center; this.focus = 0;
+    this.place(p);
+    this.setPark(!!p.park);
+    this.eye = p.camera; this.aim = p.aim ?? [0, 0]; this.look3 = 0; this.hits = [];
+    Object.assign(this.controls, { maxDistance: this.center ? 260 : 80, mouseButtons: { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }, touches: { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN } });
     this.driving = !!p.drive; this.trails = !p.drive && (!!p.other || !!p.tumble);
-    this.labMarks.visible = !p.drive; this.driveMarks.visible = !!p.drive && !p.park;
+    this.labMarks.visible = !p.drive && !p.center; this.driveMarks.visible = (!!p.drive && !p.park) || this.center; this.laneMarks.visible = !!p.drive && !p.park;
     this.resetCamera();
   }
 
@@ -516,39 +558,80 @@ export class Scene {
   }
   private setPark(on: boolean) {
     this.park = on;
-    const { nature, lab, sun } = this, half = on ? 46 : 22;
+    const { nature, lab, sun } = this, wide = on || this.center, half = wide ? 46 : 22;
     if (nature) nature.group.visible = on;
     if (this.crowd) this.crowd.group.visible = on;
     if (!on) for (const c of this.real) { c.use = undefined; this.showReal(c, false); }
     lab.floor.visible = !on;
     this.scene.environment = on && nature ? nature.environment : lab.environment;
     this.scene.environmentIntensity = on ? 0.55 : 0.38;
-    this.scene.fog = on ? new THREE.Fog(HAZE, 120, 3400) : lab.fog;
+    this.scene.fog = on ? new THREE.Fog(HAZE, 120, 3400) : this.center ? new THREE.Fog(lab.fog.color, 260, 790) : lab.fog;
     this.scene.background = on ? new THREE.Color(HAZE) : lab.sky;
     Object.assign(this.camera, { near: on ? 0.3 : 0.2, far: on ? 7000 : 800 }); this.camera.updateProjectionMatrix();
-    Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: on ? -90 : -20, far: on ? 110 : 50 }); sun.shadow.camera.updateProjectionMatrix();
-    sun.shadow.normalBias = on ? 0.05 : 0.03;
+    Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: wide ? -90 : -20, far: wide ? 110 : 50 }); sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.normalBias = wide ? 0.05 : 0.03;
   }
 
   resetCamera() {
     this.chase = this.driving; this.hood = this.follow = false;
     if (this.driving) { this.snap = true; return; }
     const far = this.camera.aspect < 1.2 ? 1.35 : 1, [x, y, z] = this.eye;
-    this.spread = 1;
+    this.spread = 1; this.seen = [...this.aim];
     if (this.trails) { // seen from the car, or the point between the cars, which the camera then follows
       this.snap = !this.last;
       this.controls.target.set(this.snap ? 0 : this.carAt.x, 0.5, this.snap ? 0 : this.carAt.z);
-    } else this.controls.target.set(-1.3, 0.5, 0);
+    } else this.controls.target.set(this.center ? this.aim[0] : -1.3, 0.5, this.center ? -this.aim[1] : 0);
     this.camera.position.set(x * far, z * far, -y * far); // physics z-up to three y-up
-    if (this.trails) { this.camera.position.x += this.controls.target.x; this.camera.position.z += this.controls.target.z; }
+    if (this.trails || this.center) { this.camera.position.x += this.controls.target.x; this.camera.position.z += this.controls.target.z; }
     this.controls.update();
   }
 
   /** While driving: chase, then hood, then free. Otherwise back to the test's viewpoint. */
   switchCamera() {
+    if (this.center) { // the whole crash, then along with one car, then from above
+      if (this.look3 === 2) { this.look3 = 0; this.resetCamera(); return; }
+      if (++this.look3 === 1) { this.follow = this.jump = true; return; }
+      this.follow = false;
+      this.controls.target.set(this.aim[0], 0, -this.aim[1]); this.camera.position.set(this.aim[0], Math.hypot(...this.eye) * 1.5, -this.aim[1] + 0.01);
+      return;
+    }
     if (this.driving && this.chase) { this.chase = false; this.hood = true; }
     else if (this.driving && this.hood) { this.freeCamera(); this.camera.position.copy(this.carAt).addScaledVector(this.carDir, -0.5).add(new THREE.Vector3(-this.carDir.z * 6, 1.5, this.carDir.x * 6)); }
     else this.resetCamera();
+  }
+  /** Cars that have been hit so far: the picture of the whole crash moves along with them. */
+  setHits(cars: number[]) { this.hits = cars; }
+  private pan(dx: number, dy: number) {
+    this.seen = [this.seen[0] + dx, this.seen[1] + dy];
+    for (const v of [this.camera.position, this.controls.target]) { v.x += dx; v.z -= dy; }
+  }
+  private look3 = 0; // which of those three
+  /** Makes this car the one that the camera follows. */
+  setFocus(i: number) { this.focus = i; this.jump = true; }
+  /** For planning: `middle` and `reach` in metres. From above, dragging the ground moves the plan; at an angle it turns it. */
+  planCamera(above: boolean, middle?: [number, number], reach = 0) {
+    const { camera, controls } = this, t = controls.target;
+    this.chase = this.hood = this.follow = false; this.look3 = 0;
+    const tan = Math.tan(camera.fov * Math.PI / 360), away = middle ? Math.max(12, reach / tan / Math.min(1, camera.aspect) * 1.12) : camera.position.distanceTo(t);
+    if (middle) t.set(middle[0], 0, -middle[1]); else t.y = 0;
+    camera.position.copy(t).add(above ? new THREE.Vector3(0, away, 0.001) : new THREE.Vector3(0, away * 0.6, away * 0.8));
+    controls.mouseButtons.LEFT = above ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE; controls.touches.ONE = above ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+    controls.screenSpacePanning = false; controls.update();
+  }
+  /** Lets something else have the pointer. */
+  holdCamera(on: boolean) { this.controls.enabled = !on; }
+  get middle(): [number, number] { return [this.controls.target.x, -this.controls.target.z]; }
+  /** Where a point on the ground is in the picture, in pixels of the page. */
+  toScreen(x: number, y: number): [number, number] {
+    const el = this.renderer.domElement, p = new THREE.Vector3(x, 0, -y).project(this.camera);
+    return [(p.x + 1) / 2 * el.clientWidth, (1 - p.y) / 2 * el.clientHeight];
+  }
+  /** The point on the ground that is shown there, if any. */
+  toGround(px: number, py: number): [number, number] | undefined {
+    const el = this.renderer.domElement, ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(px / el.clientWidth * 2 - 1, 1 - py / el.clientHeight * 2), this.camera);
+    const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    return at ? [at.x, -at.z] : undefined;
   }
   private freeCamera() {
     this.chase = this.hood = false; this.follow = true;
@@ -557,7 +640,8 @@ export class Scene {
 
   /** A fresh car: forget cracks and dents. */
   repair() {
-    this.last = undefined;
+    this.last = undefined; this.hits = [];
+    if (this.center && !this.look3) this.pan(this.aim[0] - this.seen[0], this.aim[1] - this.seen[1]);
     for (const c of this.cars) {
       c.skin.reset(); c.still = false;
       c.skin.meshes.forEach((m, i) => { if (m.kind === 'glass') c.meshes[i].material = this.materials.glass; });
@@ -565,11 +649,12 @@ export class Scene {
   }
 
   /** Per car, the player's first: `pos` holds xyz per node; `strain` one value per beam, -1 when broken; `spin` one angle per wheel. */
-  update(pos: Float32Array, strain: Float32Array, spin: number[], otherAsleep: boolean, vx = 0, vy = 0) {
+  update(pos: Float32Array, strain: Float32Array, spin: number[], asleep: boolean[], vx = 0, vy = 0) {
     this.going.set(vx, 0, -vy);
     if (pos === this.last) return; // paused
     this.last = pos;
-    const [f, b] = this.frame, before = this.carAt.clone();
+    if (!this.count) return;
+    const own = Math.min(this.focus, this.count - 1) * pos.length / this.count, f = this.frame[0] + own, b = this.frame[1] + own, before = this.carAt.clone();
     this.carAt.set((pos[f] + pos[b]) / 2, 0.6 + Math.max(0, (pos[f + 2] + pos[b + 2]) / 2 - 0.2), -(pos[f + 1] + pos[b + 1]) / 2);
     this.carDir.set(pos[f] - pos[b], 0, -(pos[f + 1] - pos[b + 1]));
     this.rise = (pos[f + 2] - pos[b + 2]) / Math.max(this.carDir.length(), 0.3); this.carDir.normalize();
@@ -579,6 +664,16 @@ export class Scene {
       t.y = this.carAt.y; const a = Math.round(t.dot(x) / step) * step, b = Math.round(t.dot(y) / step) * step, c = Math.round(t.dot(z));
       t.copy(x).multiplyScalar(a).addScaledVector(y, b).addScaledVector(z, c);
     } else this.sun.target.position.y = 0;
+    if (this.jump) { // the camera goes to the other car
+      this.jump = false; before.copy(this.carAt);
+      if (this.follow) { const way = this.camera.position.clone().sub(this.controls.target).setLength(11); this.controls.target.copy(this.carAt); this.camera.position.copy(this.carAt).add(way); }
+    }
+    const now = performance.now(), share = 1 - Math.exp(-(now - this.panned) / 250); this.panned = now; // equally quick at any frame rate
+    if (this.center && !this.look3 && this.hits.length) {
+      const n = pos.length / this.count, mean = (k: number) => this.hits.reduce((s, i) => s + (pos[i * n + this.frame[0] + k] + pos[i * n + this.frame[1] + k]) / 2, 0) / this.hits.length;
+      this.pan((mean(0) - this.seen[0]) * share, (mean(1) - this.seen[1]) * share);
+    }
+    if (this.center) this.sun.target.position.set(Math.round(this.controls.target.x), 0, Math.round(this.controls.target.z));
     this.sun.position.copy(this.sun.target.position).add(SUN);
     let apart = 0;
     if (this.trails && this.count > 1) { // keep both cars of a crash test in view
@@ -605,9 +700,8 @@ export class Scene {
     }
     const nodes = pos.length / this.count, beams = strain.length / this.count;
     this.cars.slice(0, this.count).forEach((c, k) => {
-      const asleep = k > 0 && otherAsleep;
-      if (asleep && c.still) return;
-      c.still = asleep;
+      if (asleep[k] && c.still) return;
+      c.still = !!asleep[k];
       this.draw(c, pos.subarray(k * nodes, (k + 1) * nodes), strain.subarray(k * beams, (k + 1) * beams), spin.slice(k * 4, k * 4 + 4));
     });
   }

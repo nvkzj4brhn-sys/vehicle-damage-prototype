@@ -137,6 +137,12 @@ struct Car {
   double peakG = 0;        // peak of the smoothed force / weight
   double contact = 0;      // energy held in its contacts, kept while asleep
   bool touched = false;    // by an obstacle or another car
+  double touchedAt = -1;   // when that first happened, s
+  Vec3 before{};           // its velocity then
+  Vec3 pushed{}, earlier[30]{};  // how much hits have changed its velocity, without its own brakes, m/s; and the same over the last 0.15 s
+  unsigned earlierAt = 0;
+  double change = 0;       // the most within 0.15 s, as crash investigators state it
+  bool rolls = false;      // crash test center: rolls on after a hit instead of braking
   int broken = 0;          // beams
   bool tumbles = false, drowned = false;
   bool asleep = false;     // standing still with nothing near: skipped until something comes close
@@ -181,6 +187,8 @@ class World {
   bool ice = false;                   // no friction with the ground and no air drag, to test that momentum is conserved
   bool coasting = false;              // crash test: no driver; tires glide until impact, then the brakes lock
 
+  bool each = false;                  // crash test center: that goes for every car by itself, as cars may be hit one after another
+
   double time = 0;
   double impactTime = -1;  // first contact with an obstacle or another car, or -1
   int brokenBeams = 0;
@@ -194,6 +202,7 @@ class World {
   void settleParts(double dt);
   void groundForces(Car& c, double dt);
   void solidForces(Car& c, double dt);
+  Vec3 velocityOf(const Car& c) const;
   void vehicleForces(Car& c, double dt);
   void tireForces(Car& c, Wheel& w, double driveTorque, double brakeTorque, double dt);
   void push(int node, Vec3 f) { force[node] = force[node] + f; }

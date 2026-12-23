@@ -65,6 +65,18 @@ body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.d
 #pedals button:active{background:var(--hi)}#pedals svg{width:34px;fill:none;stroke:currentColor;stroke-width:3;display:block;margin:auto}
 @media(pointer:coarse){#hint{display:none}body.drive #pedals{display:flex}#wheel{right:50%;margin-right:-36px;bottom:130px;width:72px;height:72px}}
 @media(max-width:640px){#map{width:104px;height:104px}#go{grid-template-columns:1fr}body{grid-template:minmax(240px,46%) minmax(0,1fr)/minmax(0,1fr)}aside{padding:14px 16px}aside .keys{display:none}dialog{padding:16px}dialog h1{font-size:32px}}
+body.center .preset,body:not(.center) .center:not(body),body:not(.editing) .planning,body.editing .running,body.editing #cars,#plan,#planHint{display:none}
+body.editing #plan{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}body.editing #planHint{display:block;position:absolute;left:14px;top:12px;max-width:520px;margin:0;font-size:15px;background:#f4f2ecd9;padding:4px 10px;border-radius:4px;pointer-events:none}
+#change{grid-column:1/-1}body.editing #crash{grid-column:1/-1}button:disabled{opacity:.45;cursor:default}button:disabled:hover{border-color:var(--line)}
+#outlook{margin:0;font-weight:700}#outlook.bad{color:var(--red)}#adds{grid-template-columns:repeat(3,minmax(0,1fr))}.tools{margin-top:6px}#tilt{grid-column:1/-1}
+#items button{display:flex;align-items:center;gap:8px;text-align:left}#items i,#results i{flex:none;display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid var(--ink)}#items [aria-pressed=true] i{border-color:#fff}
+#values{display:grid;gap:8px}#values small{display:block;font-size:14px;color:var(--soft);line-height:1.2}#values label span{display:flex;align-items:center;gap:4px;font-weight:500}#values>b{font-size:15px;margin-bottom:-4px}
+input[type=number],input[type=text],select{font:inherit;color:inherit;min-height:36px;padding:2px 6px;background:#fff;border:1px solid var(--line);border-radius:4px}input[type=number]{width:72px;text-align:right}
+.place{display:grid;grid-template-columns:1fr 1fr;gap:12px}.place label{gap:4px;font-weight:500}.place input{flex:1}
+#setups{width:100%;min-height:44px}#saveSetup{display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:6px}#saveSetup button{padding-inline:16px}#forget{width:100%;margin-top:6px}#savedNote{margin:6px 0 0;font-size:14px}#savedNote:empty{display:none}
+#results{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}#results th{font-size:14px;line-height:1.15;font-weight:500;color:var(--soft);text-align:right;vertical-align:bottom;padding:0 0 4px 4px}#results th small{display:block;font-size:13px}#results th:first-child{text-align:left;padding-left:0}#results td{border-top:1px solid var(--line);text-align:right;padding:0 2px 0 4px;font-weight:700}#results td:first-child{padding:0}
+#results button{width:100%;border:0;border-radius:0;background:none;text-align:left;display:flex;align-items:center;gap:6px;min-height:38px;padding:2px 4px}#results button[aria-pressed=true]{background:var(--ink)}#results [aria-pressed=true] i{border-color:#fff}
+#go button:nth-child(3){grid-column:1/-1}
 </style>
 </head>
 <body>
@@ -72,6 +84,8 @@ body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.d
   <canvas id="view" aria-label="3D view of the crash. Drag to look around, scroll to zoom." tabindex="0"></canvas>
   <p id="status" role="status">Loading</p>
   <p id="hint">Drive with W A S D or the arrow keys. Space is the handbrake.</p>
+  <canvas id="plan" aria-hidden="true"></canvas>
+  <p id="planHint">Drag cars and obstacles to move them, and the round handle to turn them. Drag the ground to move the plan, scroll to zoom. The crosses are 10 m apart.</p>
   <canvas id="map" role="img" aria-label="Map of the nature park, with your car as a red arrow and traffic as blue dots"></canvas>
   <svg id="wheel" viewBox="-60 -60 120 120" aria-hidden="true"><g id="rim"><g class="back"><circle r="48"/><path d="M-48 0H48M0 0V48"/></g><circle r="48"/><path d="M-48 0H48M0 0V48"/><path class="top" d="M-12.4 -46.4A48 48 0 0 1 12.4 -46.4"/></g></svg>
   <div id="pedals">
@@ -83,7 +97,7 @@ body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.d
 </main>
 <aside>
   <header><h2 id="now">Free drive</h2><button id="menuOpen" type="button">Menu</button></header>
-  <dl>
+  <dl class="running">
     <div><dt>Speed</dt><dd><span id="v">0</span><small>km/h</small></dd></div>
     <div><dt>Dent</dt><dd><span id="dent">0</span><small>cm</small></dd></div>
     <div><dt>Peak force</dt><dd><span id="g">0</span><small>g</small></dd></div>
@@ -94,27 +108,38 @@ body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.d
     <div><dt>Engine speed</dt><dd><span id="rpm">0</span><small>rpm</small></dd></div>
     <div><dt>Engine power</dt><dd id="engine">100%</dd></div>
   </dl>
-  <div id="cars">
-    <figure><svg role="img" aria-label="Damage to your red car, seen from above"></svg><figcaption><b>Red car</b><span id="parts">All parts attached.</span></figcaption></figure>
+  <section class="planning"><p id="outlook" role="status"></p></section>
+  <div id="cars" class="running">
+    <figure><svg role="img" aria-label="Damage to the car named beside it, seen from above"></svg><figcaption><b id="mine">Red car</b><span id="parts">All parts attached.</span></figcaption></figure>
     <figure id="other" hidden><svg role="img" aria-label="Damage to the blue car, seen from above"></svg><figcaption><b>Blue car</b><span id="otherCar"></span></figcaption></figure>
   </div>
-  <section class="testing"><label for="speed">Impact speed <output id="speedOut"></output></label>
+  <section class="center running"><table id="results"><thead><tr><th>Car</th><th>Hit at<small>km/h</small></th><th>Speed change<small>km/h</small></th><th>Force<small>g</small></th><th>Dent<small>cm</small></th></tr></thead><tbody></tbody></table></section>
+  <section class="testing preset"><label for="speed">Impact speed <output id="speedOut"></output></label>
     <input id="speed" type="range" min="10" max="120" step="1" value="56"></section>
-  <div class="set"><button id="crash" type="button">Crash again</button><button id="pause" type="button">Pause</button></div>
+  <div class="set"><button id="crash" type="button">Crash again</button><button id="pause" class="running" type="button">Pause</button><button id="change" class="center running" type="button">Change the setup</button></div>
+  <section class="planning"><h2>Add</h2><div class="set" id="adds"></div></section>
+  <section class="planning"><h2>On the plan</h2><div class="set" id="items"></div>
+    <div class="set tools"><button id="undo" type="button">Undo</button><button id="clear" type="button">Clear all</button><button id="tilt" type="button"></button></div></section>
+  <section class="planning" id="chosen"><h2 id="chosenName"></h2><div id="values"></div>
+    <div class="set tools"><button id="double" type="button">Duplicate</button><button id="remove" type="button">Remove</button></div></section>
+  <section class="planning"><h2>Setups</h2><select id="setups" aria-label="Load a setup"></select>
+    <form id="saveSetup"><input id="setupName" type="text" maxlength="40" placeholder="Name" aria-label="Name for this setup" autocomplete="off"><button type="submit">Save</button></form>
+    <button id="forget" type="button" hidden>Delete this saved setup</button><p id="savedNote" role="status"></p></section>
   <section class="traffic park"><label>Traffic<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"></section>
-  <section><h2>Playback</h2><div class="set" id="rates"></div>
+  <section class="running"><h2>Playback</h2><div class="set" id="rates"></div>
     <label class="check testing"><input id="auto" type="checkbox" checked> Slow down at impact</label></section>
-  <section><h2>Show</h2><div class="set" id="views"></div></section>
-  <section class="testing"><h2>Where the crash energy goes</h2>
+  <section class="running"><h2>Show</h2><div class="set" id="views"></div></section>
+  <section class="testing running"><h2>Where the crash energy goes</h2>
     <div class="bar">Still moving<i><b id="moving"></b></i><output id="movingOut">0%</output></div>
     <div class="bar">Bent metal<i><b id="bent"></b></i><output id="bentOut">0%</output></div>
     <div class="bar">Heat, friction<i><b id="heat"></b></i><output id="heatOut">0%</output></div></section>
-  <div class="set"><button id="camera" type="button">Switch camera</button><button class="mute" type="button">Sound on</button></div>
+  <div class="set"><button id="camera" class="running" type="button">Switch camera</button><button class="mute" type="button">Sound on</button></div>
   <section class="driving"><h2>Steering</h2><div class="set" id="steering"></div></section>
   <section><h2>Crash detail</h2><div class="set" id="detail"></div></section>
   <section><h2>Graphics</h2><div class="set" id="quality"></div></section>
   <section><h2>Speed check</h2><p id="noCard" role="alert" hidden><b>This browser is not using your graphics card, so it shows simple graphics and may stutter.</b> Turn on hardware (or graphics) acceleration in the browser's settings, then restart the browser.</p><p id="pace">Measuring</p><button id="test" type="button">Run speed test</button><p id="result" role="status"></p></section>
-  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, 1–9 crash tests, R repair, P pause, T playback speed, B show, C camera, V steering, M sound.</p>
+  <p class="keys planning">Keys: arrows move (with Shift 1 m), Q and E turn, Delete removes, Ctrl+Z undoes, Enter starts.</p>
+  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, X crash test center, 1–9 crash tests, R repair, P pause, T playback speed, B show, C camera, V steering, M sound.</p>
 </aside>
 <dialog id="menu" aria-labelledby="title">
   <header><h1 id="title">Crash test lab</h1><button class="mute" type="button">Sound on</button></header>

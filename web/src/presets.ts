@@ -3,6 +3,8 @@ export interface BoxDef { x: number; y: number; halfX: number; halfY: number; he
 /** Rises along `yaw` from ground level at (x, y). */
 export interface RampDef { x: number; y: number; length: number; halfWidth: number; height: number; yaw: number }
 export interface PoleDef { x: number; y: number; radius: number }
+/** `heading` is where it points and `way` where it goes. After a hit it brakes, or `rolls` on. `paint`: a place in COLORS of center.ts. */
+export interface CarDef { x: number; y: number; heading: number; way: number; speed: number; rolls: boolean; paint: number }
 export interface Preset {
   id: string; name: string; speed: number; // km/h
   heading: number;                          // which way the car points, radians
@@ -17,6 +19,10 @@ export interface Preset {
   about: string;
   /** Takes place in the nature park of land.ts instead of on flat ground; the start and the other car's place come from there. */
   park?: boolean;
+  /** The crash test center: these cars and nothing else, each with its own place, direction (radians) and speed (km/h). */
+  cars?: CarDef[];
+  center?: boolean;
+  aim?: [number, number];                   // the middle of the picture there; `camera` counts from it
   drive?: boolean;                          // the player drives; otherwise the car coasts into the obstacle
 }
 
@@ -44,4 +50,5 @@ export const PRESETS: Preset[] = [
   { id: 'rearend', name: 'Into its rear', about: 'Its trunk takes the hit', speed: 50, heading: 0, gap: 3, camera: [0, -8, 3.8], boxes: [], poles: [], other: { x: 0, y: 0.3, heading: 0 } },
   { id: 'tbone', name: 'Into its side', about: 'Its doors take the hit', speed: 50, heading: 0, gap: 3, camera: [-3.4, -6.6, 4.2], boxes: [], poles: [], other: { x: 0, y: 0, heading: 90 * deg } },
   { id: 'park', name: 'Nature park', about: 'Highway, winding hill roads, dirt roads and forest', drive: true, park: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [], other: { x: 0, y: 0, heading: 0 } },
+  { id: 'center', name: 'Crash test center', about: 'An empty space: place cars and obstacles, choose directions and speeds, and see what happens', center: true, speed: 0, heading: 0, gap: 0, camera: [0, -14, 7], boxes: [], poles: [], ramps: [], cars: [] },
 ];

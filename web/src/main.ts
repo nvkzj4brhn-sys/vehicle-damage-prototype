@@ -3,8 +3,10 @@ import basicJson from '../../cars/sedan-basic.json';
 import bodyJson from '../../cars/sedan.body.json';
 import look from '../../cars/look.json';
 import { ASPHALT, HALF, HIGHWAY, SIDE, SIZE, WATER, type Land } from './land.ts';
+import { COLORS } from './center.ts';
 import { DamageMap } from './damage.ts';
 import { PRESETS } from './presets.ts';
+import { Planner } from './planner.ts';
 import { Scene, type View, type Quality } from './scene.ts';
 import { NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
@@ -14,7 +16,6 @@ import PhysicsWorker from './worker.ts?worker&inline';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const RATES = [1, 0.25, 0.1, 0.025];
-const SPINS = ['spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7'] as const; // four per car
 const DELAY = 20; // ms: draw slightly in the past so there is always a snapshot on both sides
 
 function start() {
@@ -41,6 +42,8 @@ function start() {
     floor = car.nodes.findIndex(n => n.id === car.frame.front) * 3 + 2;
   };
   learn();
+  const planner = new Planner(scene, PRESETS.find(p => p.center)!, () => car);
+  let focus = 0; // the car whose values are shown
 
   worker.onerror = () => fail('The physics could not start in this browser.');
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
@@ -59,32 +62,60 @@ function start() {
   // For trying out places: `#at=x,y,degrees` in the address starts the park there.
   const spot = /^#at=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec(location.hash), asked = spot ? { x: +spot[1], y: +spot[2], heading: +spot[3] * Math.PI / 180 } : undefined;
   const crash = (here = true) => {
+    if (preset.center) {
+      if (!planner.editing && !here) return edit();
+      if (planner.editing) {
+        if (!planner.ready) return;
+        preset = planner.preset(); planner.close(); document.body.classList.remove('editing'); scene.setPreset(preset); fillResults();
+        if (!planner.aimed) scene.switchCamera(); // nothing to look at but the car itself
+      }
+    }
     scene.repair(); sound.reset();
     snaps = []; maxDent = otherDent = 0; paused = false; run++;
-    send({ type: 'rate', rate });
-    send({ type: 'start', preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, here: here && !!preset.park, at: here ? undefined : asked });
+    tell();
+    send({ type: 'start', layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, here: here && !!preset.park, at: here ? undefined : asked });
     sync();
   };
+  /** How fast the physics should run. */
+  const tell = () => send({ type: 'rate', rate: paused || planner.editing || menu.open ? 0 : rate });
+  /** The setup screen of the crash test center. */
+  const edit = () => {
+    run++; snaps = []; paused = false; sound.hush(); $('status').textContent = ''; // whatever still runs belongs to the past
+    document.body.classList.add('editing'); document.body.dataset.run = `${preset.id}-edit`;
+    scene.setPreset(PRESETS.find(p => p.center)!); scene.repair(); planner.open(); tell(); sync();
+  };
+  const setFocus = (i: number) => { focus = i; scene.setFocus(i); for (const [k, b] of [...$('results').querySelectorAll('button')].entries()) b.setAttribute('aria-pressed', String(k === i)); if (snaps.length) readout(snaps.at(-1)!); };
+  const fillResults = () => {
+    focus = 0;
+    $('results').querySelector('tbody')!.replaceChildren(...preset.cars!.map((c, k) => {
+      const row = document.createElement('tr'), first = document.createElement('td'), b = button(COLORS[c.paint][0], () => setFocus(k), String(k)), dot = document.createElement('i');
+      dot.style.background = COLORS[c.paint][1]; b.prepend(dot); b.setAttribute('aria-pressed', String(!k)); b.setAttribute('aria-label', `${COLORS[c.paint][0]} car: show its damage`); first.append(b);
+      row.append(first, ...Array.from({ length: 4 }, () => document.createElement('td')));
+      return row;
+    }));
+  };
   const choose = (i: number) => {
-    preset = PRESETS[i];
+    if (planner.editing) { planner.close(); document.body.classList.remove('editing'); $<HTMLButtonElement>('crash').disabled = false; }
+    preset = PRESETS[i]; focus = 0;
+    document.body.classList.toggle('center', !!preset.center);
     if (menu.open && run) menu.close();
     if (!preset.drive) speed.value = String(preset.speed);
     document.body.classList.toggle('drive', !!preset.drive);
     send({ type: 'autoSlow', on: auto.checked && !preset.drive });
     document.body.classList.toggle('park', !!preset.park);
     if (preset.park && !land) $('status').textContent = 'Building the nature park';
-    scene.setPreset(preset);
+    if (!preset.center) scene.setPreset(preset);
     crash(false);
   };
-  const setRate = (r: number) => { rate = r; send({ type: 'rate', rate: paused ? 0 : rate }); sync(); };
-  const pause = () => { paused = !paused; if (paused) sound.hush(); send({ type: 'rate', rate: paused ? 0 : rate }); sync(); };
+  const setRate = (r: number) => { rate = r; tell(); sync(); };
+  const pause = () => { if (planner.editing) return; paused = !paused; if (paused) sound.hush(); tell(); sync(); };
   const setView = (v: View) => { view = v; scene.setView(v); sync(); };
 
-  for (const [id, wanted] of [['go', PRESETS.filter(p => p.drive)], ['walls', PRESETS.filter(p => !p.drive && !p.other)], ['others', PRESETS.filter(p => !p.drive && p.other)]] as const)
+  for (const [id, wanted] of [['go', PRESETS.filter(p => p.drive || p.center)], ['walls', PRESETS.filter(p => !p.drive && !p.other && !p.center)], ['others', PRESETS.filter(p => !p.drive && p.other)]] as const)
     $(id).append(...wanted.map(p => button(p.name, () => choose(PRESETS.indexOf(p)), p.id, p.about)));
   // The menu holds the car still while it is open, except at the very start, when nothing moves yet.
   const openMenu = (hold = true) => { if (menu.open) return; if (hold) { sound.hush(); send({ type: 'rate', rate: 0 }); } menu.showModal(); $('go').querySelector('button')!.focus(); };
-  menu.onclose = () => send({ type: 'rate', rate: paused ? 0 : rate });
+  menu.onclose = tell;
   menu.onclick = e => { if (e.target === menu) menu.close(); }; // outside the box
   $('menuOpen').onclick = () => openMenu();
   $('menuClose').onclick = () => menu.close();
@@ -110,7 +141,7 @@ function start() {
   const cars = (n: number) => (n ? `${n} cars` : 'None');
   for (const s of sliders) { s.oninput = () => setTraffic(Number(s.value), false); s.onchange = () => setTraffic(Number(s.value)); }
   setTraffic(traffic);
-  const setDetail = (d: Detail) => { detail = d; try { localStorage.setItem('detail', d); } catch { /* private window */ } crash(); };
+  const setDetail = (d: Detail) => { detail = d; try { localStorage.setItem('detail', d); } catch { /* private window */ } if (planner.editing) sync(); else crash(); };
   $('detail').append(...(['auto', 'fine', 'basic'] as Detail[]).map(d => button({ auto: 'Auto', fine: 'Fine', basic: 'Basic' }[d], () => setDetail(d), d)));
   $('test').onclick = () => {
     $('result').textContent = 'Testing for about two seconds';
@@ -126,20 +157,26 @@ function start() {
   };
   $('crash').onclick = () => crash();
   $('pause').onclick = pause;
+  $('change').onclick = () => edit();
   $('camera').onclick = () => scene.switchCamera();
   auto.onchange = () => send({ type: 'autoSlow', on: auto.checked && !preset.drive });
   speed.oninput = sync;
   speed.onchange = () => crash();
   addEventListener('keydown', e => {
+    const typing = (e.target as HTMLElement).matches?.('input:not([type=range],[type=checkbox]),select'), sliding = (e.target as HTMLElement).matches?.('input[type=range]') && /^(Arrow|Page|Home|End)/.test(e.key);
+    if (typing || sliding) return;
+    if (planner.editing && !menu.open && planner.key(e)) return e.preventDefault();
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Enter' && preset.center && !menu.open && !(e.target as HTMLElement).matches?.('button')) return planner.editing ? crash() : edit();
     const k = e.key.toLowerCase(), i = Number(k); // 0 is free drive
     if (/^\d$/.test(k) && PRESETS[i]) choose(i);
     else if (k === 'r') crash();
     else if (k === 'n') choose(PRESETS.findIndex(p => p.park));
+    else if (k === 'x') choose(PRESETS.findIndex(p => p.center));
     else if (k === 'p') pause();
     else if (k === 't') setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length]);
     else if (k === 'b') setView(view === 'body' ? 'both' : view === 'both' ? 'beams' : 'body');
-    else if (k === 'c') scene.switchCamera();
+    else if (k === 'c') { if (planner.editing) planner.tilt(); else scene.switchCamera(); }
     else if (k === 'm') mute();
     else if (k === 'v') setSmooth(!smooth);
     else if (k === 'escape' && !menu.open && !e.repeat) { e.preventDefault(); openMenu(); }
@@ -179,7 +216,7 @@ function start() {
     for (const id of ['steering', 'steeringMenu']) press(id, smooth ? 'smooth' : 'direct');
     document.body.classList.toggle('smooth', smooth);
     $('speedOut').textContent = `${speed.value} km/h`;
-    $('now').textContent = preset.name; $('crash').textContent = preset.drive ? 'Repair car' : 'Crash again';
+    $('now').textContent = preset.name; $('crash').textContent = planner.editing ? 'Start the crash' : preset.drive ? 'Repair car' : 'Crash again';
     for (const b of document.querySelectorAll('.mute')) b.textContent = sound.on ? 'Sound on' : 'Sound off';
     $('pause').textContent = paused ? 'Resume' : 'Pause';
   }
@@ -197,6 +234,7 @@ function start() {
   function frame(now: number) {
     requestAnimationFrame(frame);
     pace(now);
+    if (planner.editing) { planner.draw(); scene.render(now); planner.overlay(); return; }
     const at = now - Math.min(...ages) - DELAY; // `now` is when the screen refreshes: even, unlike the moment this code gets to run
     const b = snaps.find(s => s.at >= at) ?? snaps.at(-1);
     if (b) {
@@ -207,7 +245,8 @@ function start() {
         pos = a.pos.map((v, i) => v + (b.pos[i] - v) * u);
       }
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
-      scene.update(pos, b.strain, SPINS.map(k => blendAngle(was[k], t[k], u)), b.asleep, t.vx, t.vy);
+      scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy);
+      if (b.cars) scene.setHits(b.cars.flatMap((c, k) => (c.hitAt >= 0 ? [k] : [])));
       if (preset.park) scene.updateTraffic(a, b, u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
@@ -236,11 +275,14 @@ function start() {
   }
 
   function readout(s: Snapshot) {
-    const t = s.stats, e = t.startEnergy || 1;
-    $('v').textContent = (Math.hypot(t.vx, t.vy) * 3.6).toFixed(0);
-    $('dent').textContent = dentCm(maxDent);
-    $('g').textContent = t.peakG.toFixed(0);
-    $('broken').textContent = String(t.brokenBeams);
+    const t = s.stats, e = t.startEnergy || 1, mine = s.cars?.[focus];
+    $('v').textContent = ((mine ? mine.speed : Math.hypot(t.vx, t.vy)) * 3.6).toFixed(0);
+    $('dent').textContent = dentCm(mine ? mine.dent : maxDent);
+    $('g').textContent = (mine ?? t).peakG.toFixed(0);
+    $('broken').textContent = String(mine ? mine.broken : t.brokenBeams);
+    const rows = $('results').querySelectorAll('tbody tr');
+    s.cars?.forEach((c, k) => { const hit = c.hitAt >= 0; [hit ? (c.hitSpeed * 3.6).toFixed(0) : '–', hit ? (c.change * 3.6).toFixed(0) : '–', hit ? c.peakG.toFixed(0) : '–', dentCm(c.dent)].forEach((v, i) => { const d = rows[k]?.children[i + 1]; if (d) d.textContent = v; }); });
+    $('mine').textContent = `${mine ? COLORS[preset.cars![focus].paint][0] : 'Red'} car`;
     $('gear').textContent = t.gear < 0 ? 'R' : String(t.gear);
     $('rpm').textContent = String(Math.round(t.rpm / 50) * 50);
     $('engine').textContent = `${Math.round(t.engine * 100)}%`;
@@ -249,11 +291,12 @@ function start() {
       const loose = named(1), off = named(2);
       return [off && `Came off: ${off}.`, loose && `Hanging loose: ${loose}.`].filter(Boolean).join(' ') || 'All parts attached.';
     };
-    $('parts').textContent = partsLine(0);
+    $('parts').textContent = partsLine(mine ? focus : 0);
     const beams = s.strain.length / s.parts.length;
-    s.parts.forEach((p, c) => maps[c].update(s.strain.subarray(c * beams, (c + 1) * beams), p));
-    $('other').hidden = s.parts.length < 2;
-    if (s.parts.length > 1) $('otherCar').textContent = `Dent ${dentCm(otherDent)} cm. ${partsLine(1)}`;
+    if (mine) maps[0].update(s.strain.subarray(focus * beams, (focus + 1) * beams), s.parts[focus]);
+    else s.parts.forEach((p, c) => maps[c].update(s.strain.subarray(c * beams, (c + 1) * beams), p));
+    $('other').hidden = s.parts.length < 2 || !!mine;
+    if (s.parts.length > 1 && !mine) $('otherCar').textContent = `Dent ${dentCm(otherDent)} cm. ${partsLine(1)}`;
     const front = car.parts.flatMap((p, i) => (/^wheelF/.test(p.id) ? [s.parts[0][i]] : []));
     const over = s.pos[roof] - s.pos[floor] < 0.3;
     const wet = !!preset.park && s.pos[floor] < WATER - 0.2;
