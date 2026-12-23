@@ -4,6 +4,8 @@
 #include <cmath>
 #include <vector>
 
+#include "tune.h"
+
 struct Vec3 { double x = 0, y = 0, z = 0; };
 inline Vec3 operator-(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 inline Vec3 operator+(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
@@ -86,6 +88,13 @@ struct Wheel {
   double padTwist = 0;                // brake pad spring, rad
   double braked = 0, bite = 0;       // how far the foot brake is pressed while driving, 0..1, and the share of the extra grip that brings
   double load = 0, slip = 0;         // last normal force (N) and slip ratio, for ABS and traction control
+  int strut = -1;                     // its spring
+  double pressed = 0, strutForce = 0;  // how far the spring is pressed in from ride height, m, and what it pushes with, N
+  double valve = 1, heat = 20;        // how much the ABS lets through; brake disc, degrees Celsius
+  double holding = 0, bearing = 0;    // braking force and load as the ABS sees them: without the wheel's own shaking, N
+  double along = 0, across = 0, slipAngle = 0;  // tire forces, N, and slip angle, rad
+  Vec3 touch{}, normal{0, 0, 1}, forward{1, 0, 0};
+  Surface ground{};
   double skid = 0;                   // sliding speed of the loaded tread, m/s, for the sound
 };
 
@@ -109,6 +118,7 @@ struct Controls { double gas = 0, brake = 0, steer = 0, handbrake = 0; };
 struct Drivetrain {
   int gear = 1;           // -1 reverse, 1..5
   double rpm = 900, shiftTimer = 0, health = 1;
+  double omega = 90, grab = 0, twist = 0;  // realistic driving: the engine's speed in rad/s, how far the clutch is closed, and the twist of the shafts
 };
 
 // One vehicle. Its nodes, beams and parts sit next to each other in the world's lists.
@@ -117,6 +127,10 @@ struct Car {
   std::vector<Wheel> wheels;
   Controls controls;
   Drivetrain drive;
+  Tune tune;
+  double gas = 0, brake = 0, held = 1;  // realistic driving: the pedals as they move, and what traction control leaves of the gas
+  int shifts = 0;                       // gears asked for by hand
+  Surface ground{};                     // under the front wheels
   int frameFront = 0, frameBack = 0;  // cabin nodes that define "forward"
   double forwardSpeed = 0, mass = 0, steer = 0;
   double aim = 0;                   // angle at which the front tires grip; `steer` is where the wheels point. They differ while a slide is held
@@ -208,6 +222,7 @@ class World {
   std::vector<Bond> bonds;
   int torn = 0;                       // places of bonds
   const Terrain* terrain = nullptr;   // flat ground at 0 without one
+  int ground = 0;                     // 0 dry asphalt; see kGrounds in realistic.cpp
   bool ice = false;                   // no friction with the ground and no air drag, to test that momentum is conserved
   bool coasting = false;              // crash test: no driver; tires glide until impact, then the brakes lock
 
@@ -228,6 +243,14 @@ class World {
   void solidForces(Car& c, double dt);
   Vec3 velocityOf(const Car& c) const;
   void vehicleForces(Car& c, double dt);
+  void realForces(Car& c, double dt);
+  void suspensionForces(Car& c, double dt);
+  void turnWheel(Car& c, double goal, double speed, double dt);
+  void steerWheels(Car& c, const double* angle, bool coasting);
+  void engineHealth(Car& c);
+  Surface surfaceIn(int ground, double firm) const;
+  Surface surfaceAt(double firm) const { return surfaceIn(ground, firm); }
+  double bumpAt(double x, double y, double rough, Vec3& up) const;
   void tireForces(Car& c, Wheel& w, double driveTorque, double brakeTorque, double dt);
   void push(int node, Vec3 f) { force[node] = force[node] + f; }
   void couple(int a, int b, Vec3 moment);

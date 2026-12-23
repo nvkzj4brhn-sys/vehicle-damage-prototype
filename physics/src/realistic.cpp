@@ -1,0 +1,262 @@
+// Realistic driving: what the driver, the powertrain, the brakes, the dampers and the air do to a car. The suspension's arms
+// and springs are ordinary beams, and the tires are those of vehicle.cpp. Nothing here steers, holds or turns the car by itself,
+// except the driver aids a real car has too: ABS, traction control and stability control, each of which can be off.
+#include <algorithm>
+#include <cmath>
+
+#include "world.h"
+
+namespace {
+constexpr double kGravity = 9.81;
+constexpr double kWheelbaseLeast = 1.5;
+constexpr double kPedalRate = 7, kLeverRate = 8;        // 1/s: a foot, or a key, needs a moment
+constexpr double kClutchRate = 9;                       // 1/s, how fast the clutch closes
+constexpr double kTwistStiffness = 1500, kTwistDamping = 4;  // of the driveline seen from the gearbox input, N m/rad and N m s/rad
+constexpr double kSlipLock = 250;                       // N m s/rad, how a limited slip differential resists a difference in speed
+constexpr double kValveCalm = 0.03;                      // s
+constexpr double kHoldSlip = 3.5, kBestSlip = 0.92;        // ABS: share of the load it adds per unit of slip still to go; aims a little below the slip with the most grip
+constexpr double kKeySlip = 0.65;                        // a held key turns the wheels to this share of the slip angle with the most grip
+constexpr double kDiscHeat = 3700;                      // J/K of one brake disc
+constexpr double kFadeFrom = 420, kFadeRange = 380, kFadeMost = 0.55;  // degrees Celsius; share of the brake lost when glowing
+constexpr double kStabilityYaw = 0.1, kStabilityFull = 0.35;           // rad/s off the driver's wish
+constexpr double kTreadBase = 3e5 * 0.3;                // as in vehicle.cpp: stiffness times relaxation length
+double toward(double now, double goal, double step) { return now + std::clamp(goal - now, -step, step); }
+}  // namespace
+
+// Springs that stiffen, dampers that resist rebound more than compression, and anti-roll bars. They act along the struts.
+void World::suspensionForces(Car& car, double dt) {
+  const Tune& t = car.tune;
+  for (size_t i = 0; i + 1 < car.wheels.size(); i += 2) {
+    const bool front = i == 0;
+    const double progress = front ? t.progressF : t.progressR, bar = front ? t.barF : t.barR;
+    const double extra = front ? t.reboundF - t.compressF : t.reboundR - t.compressR;
+    double pressed[2] = {}, rate[2] = {};
+    Vec3 along[2]; const Beam* strut[2] = {};
+    for (int k = 0; k < 2; k++) {
+      Wheel& w = car.wheels[i + k];
+      w.pressed = w.strutForce = 0;
+      if (w.strut < 0 || !beams[w.strut].alive) continue;
+      const Beam& b = beams[w.strut];
+      Vec3 d = pos[b.b] - pos[b.a];
+      double len = length(d);
+      strut[k] = &b; along[k] = d * (1 / len);
+      pressed[k] = b.originalLength - len; rate[k] = -dot(vel[b.b] - vel[b.a], along[k]);
+      w.pressed = pressed[k];
+      double deep = std::max(pressed[k], 0.0), f = progress * deep * deep, damp = rate[k] < 0 ? extra * rate[k] : 0;
+      e_.contact += progress * deep * deep * deep / 3 + f * rate[k] * dt;
+      e_.damping += damp * rate[k] * dt;
+      push(b.b, along[k] * (f + damp)); push(b.a, along[k] * -(f + damp));
+      w.strutForce = b.stiffness * (b.restLength - len) + b.damping * rate[k] + f + damp;
+    }
+    if (!strut[0] || !strut[1] || bar <= 0) continue;
+    const double lean = pressed[0] - pressed[1], f = bar * lean;
+    e_.contact += 0.5 * bar * lean * lean + f * (rate[0] - rate[1]) * dt;
+    for (int k = 0; k < 2; k++) {
+      Vec3 p = along[k] * (k ? -f : f);
+      push(strut[k]->b, p); push(strut[k]->a, p * -1);
+      car.wheels[i + k].strutForce += k ? -f : f;
+    }
+  }
+}
+
+void World::realForces(Car& car, double dt) {
+  const Tune& t = car.tune;
+  Drivetrain& drive = car.drive;
+  const Vec3 ahead = unit(pos[car.frameFront] - pos[car.frameBack]), left = unit(cross({0, 0, 1}, ahead));
+  const Vec3 v = (vel[car.frameFront] + vel[car.frameBack]) * 0.5;
+  car.forwardSpeed = dot(v, ahead);
+  const double speed = std::fabs(car.forwardSpeed);
+  const double gears[] = {t.gear1, t.gear2, t.gear3, t.gear4, t.gear5, t.gear6, t.gear7, t.gear8};
+  const int top = std::clamp(int(t.gears), 1, 8);
+  const double rps = 2 * M_PI / 60, idle = t.idle * rps, redline = t.redline * rps;
+  auto isOn = [&](const Wheel& w) { for (int l : w.links) if (beams[l].alive) return true; return false; };
+
+  // Pedals. With an automatic, the brake pedal selects reverse once the car has stopped, and the gas selects first again.
+  const Controls& c = car.controls;
+  const bool manual = t.manual > 0;
+  if (!manual) {
+    if (drive.gear > 0 && c.brake > 0 && c.gas == 0 && car.forwardSpeed < 0.5) drive.gear = -1;
+    if (drive.gear < 0 && c.gas > 0 && car.forwardSpeed > -0.5) drive.gear = 1;
+    car.shifts = 0;
+  }
+  const bool back = !manual && drive.gear < 0;
+  double gas = back ? c.brake : c.gas, brake = back ? c.gas : c.brake;
+  if (!manual && gas == 0 && brake == 0 && speed < 0.4) brake = 0.6;  // hold still when parked
+  car.gas = toward(car.gas, gas, kPedalRate * dt);
+  car.brake = toward(car.brake, brake, (brake > car.brake ? kPedalRate : 2 * kPedalRate) * dt);
+  car.lever = toward(car.lever, c.handbrake, kLeverRate * dt);
+
+  // Steering. A key is either up or down, so it asks for as much lock as the front tires can use at this speed and on this
+  // ground, and a little more. In a slide that is counted from where the car is heading, as countersteering needs it.
+  const double wheelbase = std::max(kWheelbaseLeast, length(pos[car.wheels[0].right] - pos[car.wheels[2].right]));
+  const double heading = car.forwardSpeed > 2 ? std::atan2(dot(vel[car.frameFront], left), car.forwardSpeed) : 0;
+  const double mu = t.gripF * std::max(car.ground.grip, 0.1), best = 3 * mu * t.loadRef / (kTreadBase * t.treadF * std::max(car.ground.stiff, 0.2));
+  double wish = std::clamp(c.steer, -1.0, 1.0);
+  if (car.smooth) { turnWheel(car, wish, speed, dt); wish = car.wheel; } else car.wheel = car.wheelRate = 0;
+  double useful = std::min(t.steerMax, wheelbase * mu * kGravity / std::max(speed * speed, 1.0) + kKeySlip * best);
+  if (wish * heading > 0) useful = std::min(t.steerMax, useful + std::fabs(heading));
+  // Let go, the wheels trail behind their steering axis: they turn to where the car is heading.
+  const double loose = (1 - std::fabs(wish)) * heading * std::clamp((std::fabs(heading) - 0.02) / 0.06, 0.0, 1.0);
+  const double goal = std::clamp(wish * useful + loose, -t.steerMax, t.steerMax);
+  car.steer = car.aim = toward(car.steer, goal, std::max({useful, std::fabs(goal), 0.12}) / std::max(t.steerTime, 0.02) * dt);
+  const double wide = 0.5 * length(pos[car.wheels[0].left] - pos[car.wheels[1].right]), bend = std::tan(car.steer) / wheelbase;
+  double angle[2];
+  for (int k = 0; k < 2; k++) angle[k] = std::atan(wheelbase * bend / (1 - (k ? -1 : 1) * t.ackermann * wide * bend));
+  steerWheels(car, angle, false);
+
+  // How the car turns against how the driver wants it to turn.
+  const double turning = dot(vel[car.frameFront] - vel[car.frameBack], left) / length(pos[car.frameFront] - pos[car.frameBack]);
+  car.yaw += (turning - car.yaw) * std::min(1.0, dt * 40);
+  double tooMuch = 0, tooLittle = 0;
+  if (t.esc > 0 && car.forwardSpeed > 6 && car.lever == 0) {
+    const double most = 0.95 * mu * kGravity / car.forwardSpeed;
+    const double want = std::clamp(car.forwardSpeed * car.steer / (wheelbase + 0.0025 * wheelbase * speed * speed), -most, most), off = car.yaw - want;
+    const double much = std::clamp((std::fabs(off) - std::min(kStabilityYaw, 0.4 * most)) / kStabilityFull, 0.0, 1.0);
+    (off * car.yaw > 0 ? tooMuch : tooLittle) = much;
+  }
+
+  // Wheels, differentials and gearbox. The driven axles' speeds, weighted by their share of the torque, turn the gearbox.
+  double axleSpin[2] = {}; bool on[4] = {};
+  for (int k = 0; k < 4; k++) { on[k] = isOn(car.wheels[k]); axleSpin[k / 2] += 0.5 * car.wheels[k].spin; }
+  auto ratioOf = [&](int gear) { return (gear > 0 ? gears[gear - 1] : gear < 0 ? -t.reverse : 0) * t.final; };
+  drive.shiftTimer = std::max(0.0, drive.shiftTimer - dt);
+  if (manual) {
+    if (car.shifts != 0 && drive.shiftTimer == 0) {
+      const int next = std::clamp(drive.gear + (car.shifts > 0 ? 1 : -1), -1, top);  // 0 is neutral
+      const bool over = next > 0 && speed / car.wheels[0].radius * ratioOf(next) > 1.05 * redline, wrongWay = (next < 0 && car.forwardSpeed > 2) || (next > 0 && car.forwardSpeed < -2);
+      if (next != drive.gear && !over && !wrongWay) { drive.gear = next; drive.shiftTimer = t.shiftTime; }
+      car.shifts = 0;
+    }
+  } else if (drive.gear > 0 && drive.shiftTimer == 0) {
+    // Judged by road speed: wheelspin would look like high speed and make the gearbox hunt.
+    const double road = speed / car.wheels[0].radius, part = car.gas;
+    auto spinIn = [&](int gear) { return road * ratioOf(gear); };
+    int gear = drive.gear;
+    // At the limiter with the tires slipping a little it shifts as well.
+    if (gear < top && (spinIn(gear) > redline * (brake > 0 ? 0.8 : 0.42 + 0.53 * part) || (drive.omega > 0.96 * redline && spinIn(gear) > 0.8 * redline))) gear++;
+    else while (gear > 1 && spinIn(gear - 1) < redline * (0.2 + 0.5 * part)) gear--;
+    if (gear != drive.gear) { drive.shiftTimer = t.shiftTime; drive.gear = gear; }
+  }
+  const double ratio = ratioOf(drive.gear), input = (t.driveF * axleSpin[0] + (1 - t.driveF) * axleSpin[1]) * ratio;
+
+  // Traction control closes the throttle when a driven wheel spins faster than its tire can use.
+  double spinning = 0;
+  for (int k = 0; k < 4; k++) if (on[k] && (k < 2 ? t.driveF > 0 : t.driveF < 1)) spinning = std::max(spinning, std::fabs(car.wheels[k].slip) * (car.wheels[k].slip * car.forwardSpeed < 0));
+  const double allowed = std::clamp(1.2 * best, 0.05, 0.2);
+  double keep = t.tc > 0 && car.gas > 0 ? std::clamp(1 - (spinning - allowed) / 0.1, 0.0, 1.0) : 1;
+  car.held += (keep - car.held) * std::min(1.0, dt * (keep < car.held ? 60 : 8));
+  const double throttle = car.gas * car.held * (1 - 0.9 * std::max(tooMuch, 0.6 * tooLittle)) * (drive.shiftTimer > 0 ? 0 : 1);
+
+  // Engine: gas against friction, with a flywheel. An idle control keeps it from stalling.
+  engineHealth(car);
+  const double curve[] = {t.torque0, t.torque1, t.torque2, t.torque3, t.torque4, t.torque5, t.torque6, t.torque7};
+  const double at = std::clamp(drive.omega / redline * 7, 0.0, 6.999); const int low = int(at);
+  const double full = drive.omega > redline ? 0 : curve[low] + (at - low) * (curve[low + 1] - curve[low]);
+  const double rubbing = t.engineBrake * (0.35 + 0.65 * drive.omega / redline);
+  double torque = drive.health > 0 ? (full + rubbing) * throttle * drive.health - rubbing : -rubbing;
+  if (drive.health > 0 && drive.omega < idle) torque = std::max(torque, (idle - drive.omega) * 4 + rubbing * 0.1);
+  // Clutch: open while shifting and at a standstill. Moving off, it lets through more the faster the engine turns.
+  const double turns = std::fabs(input), launch = idle + 0.3 * (redline - idle) * std::max(0.3, car.gas);
+  double grab = drive.gear == 0 || drive.shiftTimer > 0 ? 0 : turns > 1.15 * idle ? 1 : car.gas > 0.02 ? std::clamp((drive.omega - idle) / (launch - idle), 0.0, 1.0) : 0;
+  drive.grab = grab < drive.grab && (drive.shiftTimer > 0 || drive.gear == 0) ? grab : toward(drive.grab, grab, kClutchRate * dt);
+  const double can = t.clutch * drive.grab, apart = drive.omega - input;
+  drive.twist += apart * dt;
+  double pass = kTwistStiffness * drive.twist + kTwistDamping * apart;
+  if (std::fabs(pass) > can) { pass = std::copysign(can, pass); drive.twist = pass / kTwistStiffness; }
+  drive.omega = std::max(0.0, drive.omega + (torque - pass) / t.flywheel * dt);
+  drive.rpm = drive.omega / rps;
+
+  // Differentials: an open one halves the torque; a limited slip one moves some to the slower side.
+  const double shaft = pass * ratio * 0.92;
+  auto split = [&](double total, double share, double fast, double slow, double pre, double ramp, double& a, double& b) {
+    const double lock = std::clamp(kSlipLock * (fast - slow), -(pre + ramp * std::fabs(total)), pre + ramp * std::fabs(total));
+    a = total * share - lock; b = total * (1 - share) + lock;
+  };
+  double axle[2], wheelTorque[4];
+  if (t.driveF <= 0 || t.driveF >= 1) { axle[0] = shaft * t.driveF; axle[1] = shaft - axle[0]; }
+  else split(shaft, t.driveF, axleSpin[0], axleSpin[1], t.preC, t.rampC, axle[0], axle[1]);
+  for (int k : {0, 1}) {
+    const bool driven = k ? t.driveF < 1 : t.driveF > 0;
+    if (driven) split(axle[k], 0.5, car.wheels[2 * k].spin, car.wheels[2 * k + 1].spin, k ? t.preR : t.preF, k ? t.rampR : t.rampF, wheelTorque[2 * k], wheelTorque[2 * k + 1]);
+    else wheelTorque[2 * k] = wheelTorque[2 * k + 1] = 0;
+  }
+
+  suspensionForces(car, dt);
+  Surface ground{}; double loads = 0; ground.grip = ground.stiff = 0;
+  for (int k = 0; k < 4; k++) {
+    Wheel& w = car.wheels[k];
+    const bool front = k < 2;
+    double part = t.brakes * 0.5 * (front ? t.brakeF : 1 - t.brakeF), press = part * car.brake;
+    if (t.abs > 0 && speed > 1.5) {
+      // Holds each wheel near the slip with the most grip: as much brake as the tire is passing on now, and more or less by how far it is off.
+      const double calm = std::min(1.0, dt / kValveCalm);
+      w.bearing += (w.load - w.bearing) * calm; w.holding += (-w.along * (car.forwardSpeed > 0 ? 1 : -1) - w.holding) * calm;
+      const double load = std::max(w.bearing, 300.0), most = std::clamp(3 * mu * load / (kTreadBase * t.treadF * std::max(w.ground.stiff, 0.2) * std::sqrt(load / t.loadRef)), 0.05, 0.2);
+      const double braking = std::copysign(1.0, car.forwardSpeed), hold = std::max(0.0, w.holding + kHoldSlip * load * (kBestSlip * most - w.slip * braking)) * w.radius;
+      w.valve = press > hold ? hold / press : 1;
+    } else w.valve = 1;
+    press *= w.valve;
+    // Stability control brakes the outer front wheel against a spin, and the inner rear wheel against running wide.
+    const bool outer = (k % 2 == 0) == (car.yaw < 0);
+    if (front && outer) press = std::max(press, tooMuch * 0.8 * part * w.valve);
+    if (!front && !outer) press = std::max(press, tooLittle * 0.5 * part * w.valve);
+    if (!front) press = std::max(press, car.lever * t.handbrake * 0.5);
+    press *= 1 - kFadeMost * std::clamp((w.heat - kFadeFrom) / kFadeRange, 0.0, 1.0);
+    if (!on[k]) press = 0;
+    w.braked = w.bite = 0;
+    const double before = e_.brakes;
+    tireForces(car, w, on[k] ? wheelTorque[k] : 0, press, dt);
+    w.heat += (e_.brakes - before) / kDiscHeat - (w.heat - 20) * (0.012 + 0.0012 * speed) * dt;
+    if (front) { ground.grip += w.ground.grip * (w.load + 1); ground.stiff += w.ground.stiff * (w.load + 1); loads += w.load + 1; }
+  }
+  const double blend = std::min(1.0, dt * 20);
+  car.ground.grip += (ground.grip / loads - car.ground.grip) * blend; car.ground.stiff += (ground.stiff / loads - car.ground.stiff) * blend;
+
+  // Air: drag on the whole car, lift or downforce over each axle.
+  const double fast = length(v), k = ice ? 0 : t.drag * fast / car.mass;
+  for (int i = car.firstNode; i < car.endNode; i++) { Vec3 f = vel[i] * (-k * nodes[i].mass); push(i, f); e_.drag -= dot(f, vel[i]) * dt; }
+  if (car.forwardSpeed > 5) for (int q = 0; q < 4; q++) {
+    const int at2 = car.wheels[q].mountA; const Vec3 f{0, 0, 0.5 * (q < 2 ? t.liftF : t.liftR) * car.forwardSpeed * car.forwardSpeed};
+    push(at2, f); e_.drag -= dot(f, vel[at2]) * dt;
+  }
+}
+
+// ---- The ground ----
+namespace {
+//                                grip  slide stiff roll  dig   water rough
+constexpr Surface kGrounds[] = {{1,    1,    1,    1,    0,    0,    0},        // dry asphalt
+                                {0.74, 0.88, 0.9,  1.3,  0,    1,    0},        // wet asphalt
+                                {0.64, 1.12, 0.5,  2.2,  0.25, 0,    0.006},    // gravel
+                                {0.7,  1.08, 0.6,  2,    0.15, 0,    0.012},    // dirt
+                                {0.42, 1.05, 0.35, 7,    0.4,  0,    0.018},    // mud
+                                {0.52, 1.02, 0.5,  3.5,  0.2,  0,    0.014},    // grass
+                                {0.5,  1.2,  0.3,  11,   0.5,  0,    0.014},    // sand
+                                {0.3,  1.05, 0.45, 2.5,  0.25, 0,    0.008},    // snow
+                                {0.12, 0.9,  0.7,  1,    0,    0,    0}};       // ice
+Surface mix(const Surface& a, const Surface& b, double u) {
+  auto m = [u](double p, double q) { return p + (q - p) * u; };
+  return {m(a.grip, b.grip), m(a.slide, b.slide), m(a.stiff, b.stiff), m(a.roll, b.roll), m(a.dig, b.dig), m(a.water, b.water), m(a.rough, b.rough)};
+}
+}  // namespace
+
+// `firm` is what the park's map says: 1 asphalt, 0.59 gravel road, 0.43 dirt track, 0.16 grass.
+// `ground` counts through kGrounds on the flat map; in the park 1, 7 and 8 are the weather: rain, snow and frost.
+Surface World::surfaceIn(int ground, double firm) const {
+  if (!terrain) return kGrounds[ground];
+  const bool wet = ground == 1, snow = ground == 7, frost = ground == 8;
+  if (snow) return kGrounds[7];
+  const Surface road = kGrounds[wet ? 1 : frost ? 8 : 0], gravel = kGrounds[2], dirt = wet ? mix(kGrounds[3], kGrounds[4], 0.6) : kGrounds[3];
+  Surface grass = kGrounds[5]; if (wet || frost) grass.grip *= 0.72;
+  Surface s = firm > 0.59 ? mix(gravel, road, (firm - 0.59) / 0.41) : firm > 0.43 ? mix(dirt, gravel, (firm - 0.43) / 0.16) : mix(grass, dirt, std::max(0.0, (firm - 0.16) / 0.27));
+  s.rough = 0;  // the park's ground has bumps of its own
+  return s;
+}
+
+// Small bumps of loose ground on the flat map. Only wheels feel them.
+double World::bumpAt(double x, double y, double rough, Vec3& up) const {
+  const double a = 2.1 * x + 1.3 * y, b = 1.7 * y - 0.9 * x, p = 5.3 * x + 0.7 * y, q = 4.7 * y - 1.1 * x;
+  const double sa = std::sin(a), ca = std::cos(a), sb = std::sin(b), cb = std::cos(b), sp = std::sin(p), cp = std::cos(p), sq = std::sin(q), cq = std::cos(q);
+  const double dx = rough * (2.1 * ca * sb - 0.9 * sa * cb + 0.5 * (5.3 * cp * sq - 1.1 * sp * cq)), dy = rough * (1.3 * ca * sb + 1.7 * sa * cb + 0.5 * (0.7 * cp * sq + 4.7 * sp * cq));
+  up = unit({-dx, -dy, 1});
+  return rough * (sa * sb + 0.5 * sp * sq);
+}

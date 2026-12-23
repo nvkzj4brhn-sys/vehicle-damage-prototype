@@ -1,0 +1,193 @@
+// Realistic driving: each vehicle against what such a car really does, on each kind of ground, with and without driver aids.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { PRESETS, type Preset } from '../../web/src/presets.ts';
+import { nearestRoad } from '../../web/src/land.ts';
+import { DT, NO_INPUT, parkLand, Sim, type CarFile, type Controls } from '../../web/src/sim.ts';
+import { follow } from './robot.ts';
+import { adapt, GROUNDS, VEHICLES, vehicleOf, type Aids } from '../../web/src/vehicles.ts';
+
+const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
+const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], other: undefined };
+const ALL = VEHICLES.map(v => v.id), deg = 180 / Math.PI;
+interface Options { speed?: number; aids?: Aids; ground?: number; manual?: boolean; extra?: Partial<Preset> }
+async function make(vehicle: string, { speed = 0, aids = 'all', ground = 0, manual = false, extra = {} }: Options = {}) {
+  const s = await Sim.create(car, { ...flat, ...extra }, speed, DT, false, undefined, undefined, 0, { vehicle, aids, manual });
+  s.ground(ground); s.step(speed ? 800 : 2000);
+  return s;
+}
+function look(s: Sim) {
+  const f = s.forces(), ahead = f[3] * f[9] + f[4] * f[10], side = f[3] * f[12] + f[4] * f[13];
+  return { v: Math.hypot(f[3], f[4]), ahead, off: Math.abs(Math.atan2(side, ahead)) * deg, yaw: f[8], roll: Math.asin(f[14]) * deg, pitch: Math.asin(f[11]) * deg, x: f[0], y: f[1],
+    wheels: [0, 1, 2, 3].map(k => ({ load: f[25 + k * 20], slip: f[28 + k * 20], angle: Math.abs(f[29 + k * 20]) * deg, speed: f[30 + k * 20], pressed: f[31 + k * 20] })) };
+}
+const go = (s: Sim, c: Partial<Controls>, seconds: number, each?: (q: ReturnType<typeof look>) => void) => {
+  s.controls({ ...NO_INPUT, ...c });
+  for (let k = 0; k < Math.round(seconds * 50); k++) { s.step(40); each?.(look(s)); }
+};
+/** Steady cornering at that speed: g, roll angle and slip angles of the two axles. */
+function corner(s: Sim, kmh: number, steer: number) {
+  let g = 0, roll = 0, front = 0, rear = 0, n = 0, off = 0;
+  for (let k = 0; k < 200; k++) {
+    const q = look(s); off = Math.max(off, q.off);
+    go(s, { steer: steer * Math.min(1, k / 30), gas: Math.max(0, Math.min(1, (kmh / 3.6 - q.v) * 0.5 + 0.1)) }, 0.02);
+    if (k > 130) { g += Math.abs(q.yaw) * q.v / 9.81; roll += Math.abs(q.roll); front += (q.wheels[0].angle + q.wheels[1].angle) / 2; rear += (q.wheels[2].angle + q.wheels[3].angle) / 2; n++; }
+  }
+  return { g: g / n, roll: roll / n, front: front / n, rear: rear / n, off };
+}
+const whole = (s: Sim) => assert.equal(s.stats().brokenBeams, 0);
+const balanced = (s: Sim) => { const e = s.stats(); assert.ok(Math.abs(e.error) < 0.01 * e.startEnergy, `energy error ${(100 * e.error / e.startEnergy).toFixed(2)}%`); };
+
+test('every vehicle has the weight, balance and ride height of its file, and parks still', async t => {
+  for (const id of ALL) {
+    const v = vehicleOf(id), a = adapt(car, v), mass = a.nodes.reduce((s, n) => s + n.mass, 0), s = await make(id), q = look(s), sum = q.wheels.reduce((a, w) => a + w.load, 0);
+    const front = (q.wheels[0].load + q.wheels[1].load) / sum;
+    go(s, {}, 20); const b = look(s);
+    t.diagnostic(`${id}: ${mass.toFixed(0)} kg, ${(front * 100).toFixed(0)}% on the front wheels, moved ${(Math.hypot(b.x - q.x, b.y - q.y) * 1000).toFixed(1)} mm in 20 s`);
+    assert.ok(Math.abs(mass - v.body.mass) < 1 && Math.abs(front - v.body.front) < 0.02 && Math.abs(sum / 9.81 - mass) < 0.05 * mass);
+    assert.ok(Math.hypot(b.x - q.x, b.y - q.y) < 0.03 && Math.abs(q.roll) < 0.3); whole(s);
+    assert.ok(DT * s.maxFrequency() < 1.8, 'room below the limit of the time step');
+  }
+});
+
+test('acceleration and braking like the real thing', async t => {
+  const range: Record<string, number[]> = { sedan: [7, 9.5, 34, 41], sports: [3.8, 5, 29, 35], hatch: [9, 12, 34, 41], suv: [7, 9.5, 37, 46] }; // 0-100 in s, 100-0 in m
+  for (const id of ALL) {
+    const s = await make(id), start = look(s).pitch; let up = 0, squat = 0;
+    while (look(s).v < 27.8 && up < 20) { go(s, { gas: 1 }, 0.02); up += 0.02; squat = Math.max(squat, look(s).pitch - start); }
+    const from = look(s); let dive = 0, front = 0;
+    while (look(s).v > 0.5) go(s, { brake: 1 }, 0.02, q => { dive = Math.max(dive, start - q.pitch); front = Math.max(front, (q.wheels[0].load + q.wheels[1].load) / q.wheels.reduce((a, w) => a + w.load, 0)); });
+    const stop = look(s).x - from.x, [a, b, c, d] = range[id];
+    t.diagnostic(`${id}: 0-100 ${up.toFixed(1)} s, 100-0 ${stop.toFixed(1)} m, squats ${squat.toFixed(1)}, dives ${dive.toFixed(1)} degrees, up to ${(front * 100).toFixed(0)}% on the front wheels`);
+    assert.ok(up > a && up < b); assert.ok(stop > c && stop < d); assert.ok(dive > 1 && dive < 6 && front > vehicleOf(id).body.front + 0.12); whole(s); balanced(s);
+  }
+});
+
+test('cornering: real grip, body roll, and front tires that let go first and gradually', async t => {
+  const most: Record<string, number[]> = { sedan: [0.82, 0.98], sports: [0.95, 1.2], hatch: [0.8, 0.98], suv: [0.72, 0.88] };
+  for (const id of ALL) for (const kmh of [60, 120]) {
+    const half = corner(await make(id, { speed: kmh, aids: 'none' }), kmh, 0.5), s = await make(id, { speed: kmh, aids: 'none' }), full = corner(s, kmh, 1);
+    t.diagnostic(`${id} at ${kmh} km/h: ${half.g.toFixed(2)} and ${full.g.toFixed(2)} g with half and full steering, roll ${full.roll.toFixed(1)}, slip front ${full.front.toFixed(1)}, rear ${full.rear.toFixed(1)}`);
+    const best = Math.max(half.g, full.g);
+    assert.ok(best > most[id][0] && best < most[id][1]); assert.ok(Math.abs(full.g - half.g) < 0.2, 'no sudden loss of grip');
+    assert.ok(full.front > full.rear && full.off < 12); assert.ok(full.roll > (id === 'sports' ? 2 : 3.5) && full.roll < 7); whole(s); balanced(s);
+  }
+});
+
+test('the vehicles differ: too much gas in a bend pushes the front-wheel drive wide and turns the rear-wheel drive around', async t => {
+  const off: Record<string, number> = {};
+  for (const id of ['hatch', 'sports']) {
+    const s = await make(id, { speed: 45, aids: 'none' }); let most = 0;
+    go(s, { steer: 0.8, gas: 0.2 }, 1.2); go(s, { steer: 0.8, gas: 1 }, 2, q => { most = Math.max(most, q.off); });
+    off[id] = most; t.diagnostic(`${id}: ${most.toFixed(0)} degrees sideways`); whole(s);
+  }
+  assert.ok(off.hatch < 12 && off.sports > 25);
+});
+
+test('sudden lane change at 80 and 120 km/h: nothing rolls over, and with stability control nothing spins', async t => {
+  for (const id of ALL) for (const kmh of [80, 120]) for (const aids of ['all', 'none'] as Aids[]) {
+    const s = await make(id, { speed: kmh, aids }), y = look(s).y; let off = 0, roll = 0, moved = 0;
+    const see = (q: ReturnType<typeof look>) => { off = Math.max(off, q.v > 3 ? q.off : 0); roll = Math.max(roll, Math.abs(q.roll)); moved = Math.max(moved, Math.abs(q.y - y)); };
+    go(s, { steer: 1, gas: 0.15 }, 0.9, see); go(s, { steer: -1, gas: 0.15 }, 1.1, see); go(s, { gas: 0.15 }, 2.5, see);
+    t.diagnostic(`${id} at ${kmh} km/h, aids ${aids}: ${off.toFixed(0)} degrees sideways, roll ${roll.toFixed(1)}`);
+    assert.ok(roll < (aids === 'all' ? 12 : 30) && moved > 3); whole(s);
+    if (aids === 'all') { assert.ok(off < 14); assert.ok(Math.abs(look(s).yaw) < 0.15); }
+  }
+});
+
+test('grounds: grip falls from dry asphalt to ice, and wet is clearly different from dry', async t => {
+  const stop: number[] = [], bend: number[] = [];
+  for (let g = 0; g < GROUNDS.length; g++) {
+    const s = await make('sedan', { speed: 80, ground: g }), v = look(s).v; let metres = 0;
+    for (let k = 0; k < 1500 && look(s).v > 0.5; k++) { go(s, { brake: 1 }, 0.02); metres += look(s).v * 0.02; }
+    const c = await make('sedan', { speed: 50, ground: g }), q = corner(c, 50, 1);
+    stop.push(v * v / 2 / metres / 9.81); bend.push(q.g); whole(s); whole(c);
+    t.diagnostic(`${GROUNDS[g]}: brakes with ${stop[g].toFixed(2)} g, corners with ${q.g.toFixed(2)} g`);
+  }
+  assert.ok(stop[1] < 0.85 * stop[0] && stop[1] > 0.6 * stop[0]);
+  for (const g of [2, 3, 4, 5, 6, 7]) assert.ok(stop[g] < 0.85 * stop[0] && stop[g] > 2 * stop[8]);
+  assert.ok(stop[7] < stop[2] && stop[8] < 0.2 && stop[8] > 0.05 && bend[1] < bend[0] && bend[7] < 0.5 * bend[0]);
+});
+
+test('without ABS the wheels lock and the car no longer steers; with ABS it does. The handbrake locks the rear', async t => {
+  const turn = async (aids: Aids) => { const s = await make('sedan', { speed: 90, aids }); let locked = false; go(s, { steer: 1, brake: 1 }, 1.6, q => { if (q.v > 5) locked ||= Math.abs(q.wheels[0].speed) < 0.5; }); return { locked, y: Math.abs(look(s).y) }; };
+  const on = await turn('abs'), no = await turn('none');
+  t.diagnostic(`moved aside while braking: ${on.y.toFixed(1)} m with ABS, ${no.y.toFixed(1)} m without`);
+  assert.ok(!on.locked && no.locked && on.y > 3 * no.y);
+  const s = await make('sedan', { speed: 60 }); let still = false, off = 0;
+  go(s, { steer: 0.6 }, 0.4); go(s, { steer: 0.6, handbrake: 1 }, 1.2, q => { still ||= Math.abs(q.wheels[2].speed) < 0.5 && Math.abs(q.wheels[0].speed) > 3; off = Math.max(off, q.off); });
+  assert.ok(still && off > 20); whole(s);
+});
+
+test('a drift can be held with gas and countersteering, and released', async t => {
+  const s = await make('sports', { speed: 50, aids: 'none' }); let sum = 0, n = 0, least = 90, most = 0, was = 0, rate = 0;
+  go(s, { steer: 1, gas: 0.3 }, 0.5); go(s, { steer: 1, gas: 1 }, 0.45);
+  for (let k = 0; k < 200; k++) { // a simple driver: steers and gives gas by how far the car is sideways, and how fast that changes
+    const f = s.forces(), off = -Math.atan2(f[3] * f[12] + f[4] * f[13], f[3] * f[9] + f[4] * f[10]) * deg, more = 25 - off;
+    if (k) rate += ((off - was) / 0.02 - rate) * 0.4;
+    was = off;
+    go(s, { steer: 0.3 + more * 0.03 - rate * 0.012, gas: Math.max(0, Math.min(1, 0.5 + more * 0.02 - rate * 0.006)) }, 0.02);
+    if (k > 40) { sum += off; n++; least = Math.min(least, off); most = Math.max(most, off); }
+  }
+  t.diagnostic(`${(sum / n).toFixed(0)} degrees sideways on average, ${least.toFixed(0)} to ${most.toFixed(0)}`);
+  go(s, {}, 2.5); assert.ok(sum / n > 12 && least > 5 && most < 45 && look(s).off < 8); whole(s);
+});
+
+test('manual gears, neutral, reverse and engine braking', async t => {
+  const s = await make('sedan', { manual: true });
+  assert.equal(s.stats().gear, 1);
+  go(s, { gas: 1 }, 4); const limited = look(s).v; assert.equal(s.stats().gear, 1); assert.ok(s.stats().rpm > 6000 && s.stats().rpm < 7300);
+  s.shift(1); go(s, { gas: 1 }, 3); assert.equal(s.stats().gear, 2); assert.ok(look(s).v > limited + 3);
+  const from = look(s).v; go(s, {}, 1); const inGear = from - look(s).v;
+  s.shift(-1); go(s, {}, 0.1); assert.equal(s.stats().gear, 2, 'refuses a gear that would destroy the engine');
+  t.diagnostic(`first gear ends at ${(limited * 3.6).toFixed(0)} km/h; off the gas in second it loses ${(inGear * 3.6).toFixed(1)} km/h in a second`);
+  assert.ok(inGear > 0.5);
+  go(s, { brake: 1 }, 4); for (const want of [1, 0, -1]) { s.shift(-1); go(s, { brake: 1 }, 0.4); assert.equal(s.stats().gear, want); }
+  go(s, { gas: 1 }, 2); assert.ok(look(s).ahead < -3); whole(s);
+  const auto = await make('hatch'); go(auto, { brake: 1 }, 2); assert.ok(auto.stats().gear === -1 && look(auto).ahead < -2); go(auto, { gas: 1 }, 3); assert.ok(look(auto).ahead > 3);
+});
+
+test('a jump off the ramp at 60 km/h: the springs take the landing and the car drives on', async t => {
+  for (const id of ALL) {
+    const s = await make(id, { speed: 60, extra: { ramps: [{ x: 15, y: 0, length: 6, halfWidth: 2.5, height: 0.8, yaw: 0 }] } }); let air = 0, press = 0, roll = 0;
+    go(s, { gas: 0.2 }, 3.5, q => { air += +(q.wheels.every(w => w.load < 1)) * 0.02; press = Math.max(press, ...q.wheels.map(w => w.pressed)); roll = Math.max(roll, Math.abs(q.roll)); });
+    t.diagnostic(`${id}: ${air.toFixed(2)} s in the air, springs pressed in up to ${(press * 1000).toFixed(0)} mm`);
+    assert.ok(air > 0.2 && press > 0.04 && roll < 20); assert.ok(s.parts().every((p, i) => p === 0 || !/^wheel/.test(car.parts[i].id)), 'wheels stay on'); go(s, { gas: 0.4 }, 1); assert.ok(look(s).ahead > 8);
+  }
+});
+
+test('stable at 200 km/h, and the same car whatever the picture rate', async () => {
+  for (const id of ['sedan', 'sports', 'suv']) { const s = await make(id, { speed: 200 }), y = look(s).y; go(s, { gas: 0.6 }, 4); assert.ok(Math.abs(look(s).y - y) < 1.5 && look(s).off < 2, id); whole(s); }
+  const a = await make('hatch', { speed: 70 }), b = await make('hatch', { speed: 70 });
+  for (const s of [a, b]) s.controls({ ...NO_INPUT, gas: 0.5, steer: 0.7 });
+  for (let k = 0; k < 60; k++) a.step(33 + (k % 2)); b.step(2010);
+  assert.deepEqual(a.positions(), b.positions());
+});
+
+test('a crash into the front corner bends the steering and suspension, so the front wheels no longer point ahead', async t => {
+  const hit = async (y: number) => {
+    const s = await make('sedan', { speed: 45, extra: { boxes: [{ x: 18, y, halfX: 0.5, halfY: 1, height: 1.5, yaw: 0 }] } });
+    go(s, {}, 1.6); go(s, { brake: 1 }, 1.2);
+    const f = s.forces(); return { s, toe: [0, 1].map(k => f[16 + k * 20 + 6] * f[12] + f[16 + k * 20 + 7] * f[13]), health: s.stats().engine };
+  };
+  const { s, toe, health } = await hit(1.45);
+  t.diagnostic(`front wheels point ${toe.map(v => (Math.asin(v) * deg).toFixed(1)).join(' and ')} degrees aside, engine ${(health * 100).toFixed(0)}%`);
+  assert.ok(Math.max(...toe.map(Math.abs)) > 0.03 || s.parts().some((p, i) => p > 0 && /^wheel/.test(car.parts[i].id)));
+});
+
+test('the park: every vehicle drives every sort of road, and the highway also in rain and snow', async t => {
+  const park = PRESETS.find(p => p.park)!, at = (id: string) => car.nodes.findIndex(n => n.id === id);
+  const start = (vehicle: string, place?: ReturnType<typeof nearestRoad>) => Sim.create(car, park, 0, DT, false, place, undefined, 0, { vehicle, aids: 'all', manual: false });
+  await start('sedan');
+  const land = parkLand()!;
+  const run = async (id: string, name: string, from: number, to: number, kmh: number, weather = 0) => {
+    const r = land.roads.find(q => q.name === name)!, i = Math.round(from / 2) * 3, p = r.points;
+    const s = await start(id, nearestRoad(land, p[i], p[i + 1], Math.atan2(p[i + 4] - p[i + 1], p[i + 3] - p[i])));
+    s.ground(weather); const w = follow(s, land, r, at(car.frame.front), at(car.frame.back), from, to, kmh);
+    t.diagnostic(`${id}, ${name}, weather ${weather}: up to ${w.top.toFixed(0)} km/h, off the road by ${Math.max(0, w.off).toFixed(1)} m`);
+    assert.ok(w.arrived && w.off < 1.5 && w.broken === 0 && w.impact < 0, `${id} on ${name}: ${JSON.stringify(w)}`);
+  };
+  for (const id of ALL) for (const [name, from, to, kmh] of [['Highway', 0, 800, 130], ['Summit road', 1500, 1900, 60], ['South ridge road', 100, 450, 50], ['Fox track', 100, 350, 35]] as const) await run(id, name, from, to, kmh);
+  await run('sedan', 'Highway', 0, 500, 90, 1); await run('suv', 'Highway', 0, 500, 60, 7);
+});

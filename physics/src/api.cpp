@@ -54,6 +54,11 @@ API void sim_controls(int car, double gas, double brake, double steer, double ha
   w->cars[car].controls = {gas, brake, steer, hand};
   if (gas > 0 && w->cars[car].asleep) { w->cars[car].asleep = false; w->cars[car].stillFor = 0; }
 }
+API const char* sim_tune_names() { return kTuneNames; }
+// One number of the car's tune, by its place in that list.
+API void sim_tune(int car, int field, double v) { reinterpret_cast<double*>(&w->cars[car].tune)[field] = v; }
+API void sim_ground(int kind) { w->ground = kind; }
+API void sim_shift(int car, int up) { w->cars[car].shifts = up; }
 API void sim_smooth(int car, int on) { w->cars[car].smooth = on; }
 API void sim_pole(double x, double y, double r) { w->addPole(x, y, r); }
 // Breakable obstacles: pieces, half their size in metres, and the bonds between them (b = -1: the ground), strength in N for each of four places at +-u +-v.
@@ -86,6 +91,34 @@ API double* sim_where(int car) {
   return out;
 }
 API float* sim_angles(int car) { static float a[4]; for (int k = 0; k < 4; k++) a[k] = float(w->cars[car].wheels[k].angle); return a; }
+// The forces at work on a car, for display: centre of mass, velocity, turning speed (all three xyz, along the car's own axes for the
+// turning: roll, pitch, yaw), acceleration without gravity is left to the page, clutch, brake temperatures and 20 numbers per wheel.
+API double* sim_forces(int car) {
+  const Car& c = w->cars[car];
+  static double out[100];
+  int n = 0;
+  auto add = [&](Vec3 v) { out[n++] = v.x; out[n++] = v.y; out[n++] = v.z; };
+  Vec3 at{}, go{};
+  for (int i = c.firstNode; i < c.endNode; i++) { at = at + w->pos[i] * w->nodes[i].mass; go = go + w->vel[i] * w->nodes[i].mass; }
+  at = at * (1 / c.mass); go = go * (1 / c.mass);
+  // Turning speed from the angular momentum of the frame and the four suspension mounts, which move as one while the car is whole.
+  const Vec3 ahead = unit(w->pos[c.frameFront] - w->pos[c.frameBack]), along = w->vel[c.frameFront] - w->vel[c.frameBack];
+  const Vec3 wide = w->pos[c.wheels[0].mountA] - w->pos[c.wheels[1].mountA], left = unit(wide - ahead * dot(wide, ahead)), up = cross(ahead, left);
+  const double reach = length(w->pos[c.frameFront] - w->pos[c.frameBack]);
+  add(at); add(go);
+  add({dot(w->vel[c.wheels[0].mountA] - w->vel[c.wheels[1].mountA], up) / length(wide), -dot(along, up) / reach, dot(along, left) / reach});
+  add(ahead); add(left);
+  out[n++] = c.drive.grab;
+  for (int k = 0; k < 4; k++) {
+    const Wheel& q = c.wheels[k];
+    const Beam* b = q.strut < 0 ? nullptr : &w->beams[q.strut];
+    double pressed = 0, push = 0;
+    if (b && b->alive) { pressed = b->originalLength - length(w->pos[b->b] - w->pos[b->a]); push = c.tune.real > 0 ? q.strutForce : b->stiffness * (b->restLength - b->originalLength + pressed); }
+    add(q.touch); add(q.normal); add(q.forward);
+    for (double v : {q.load, q.along, q.across, q.slip, q.slipAngle, q.spin * q.radius, pressed, push, q.heat, double(b && b->alive), dot(unit(w->pos[q.left] - w->pos[q.right]), q.normal)}) out[n++] = v;
+  }
+  return out;
+}
 API void sim_start() { w->start(); }
 API void sim_step(double dt, int n) { while (n-- > 0) w->step(dt); }
 API double sim_max_frequency() { return w->maxFrequency(); }

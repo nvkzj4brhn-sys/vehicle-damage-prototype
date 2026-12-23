@@ -1,0 +1,73 @@
+// Turns the sedan into the vehicles of cars/vehicles.json: same body, other weight, suspension, tires, drivetrain and air.
+import list from '../../cars/vehicles.json' with { type: 'json' };
+import type { CarFile } from './sim.ts';
+
+export type Vehicle = (typeof list)[number];
+export const VEHICLES: Vehicle[] = list;
+/** Which driver aids are on. */
+export type Aids = 'all' | 'abs' | 'none';
+/** In the order of kGrounds in physics/src/realistic.cpp. */
+export const GROUNDS = ['Dry asphalt', 'Wet asphalt', 'Gravel', 'Dirt', 'Mud', 'Grass', 'Sand', 'Snow', 'Ice'];
+/** The park has its own roads, so there it is weather that changes. */
+export const WEATHER: [string, number][] = [['Dry', 0], ['Rain', 1], ['Snow', 7], ['Frost', 8]];
+/** Share of its weight in the sedan that every part of the structure keeps: lighter ones would need smaller time steps. */
+const LIGHTEST = 0.7, LINKS = 2;
+export interface Setup { vehicle: string; aids: Aids; manual: boolean }
+
+/** The numbers for the physics, by the names in physics/src/tune.h. */
+export function tuneOf(v: Vehicle, aids: Aids, manual: boolean): Record<string, number> {
+  const { torque, ...engine } = v.engine, { gear, ...gearbox } = v.gearbox;
+  return {
+    real: 1, abs: +(aids !== 'none'), tc: +(aids === 'all'), esc: +(aids === 'all'), manual: +manual,
+    ...v.suspension, ...v.tires, ...engine, ...gearbox, ...v.drive, ...v.brakes, ...v.steering, ...v.air,
+    ...Object.fromEntries(torque.map((n, i) => [`torque${i}`, n])), gears: gear.length, ...Object.fromEntries(gear.map((n, i) => [`gear${i + 1}`, n])),
+  };
+}
+
+/** The car's structure with this vehicle's weight, ride height, track, camber, toe and springs. */
+export function adapt(car: CarFile, v: Vehicle): CarFile {
+  const G = 9.81, b = v.body, at = new Map(car.nodes.map((n, i) => [n.id, i]));
+  const hung = car.nodes.map(n => n.zone === 'suspension');
+  const pos = car.nodes.map((n, i) => (hung[i] ? [n.pos[0], n.pos[1] + Math.sign(n.pos[1]) * b.track / 2, n.pos[2] - b.lift] : [...n.pos]));
+  for (const [k, w] of car.wheels.entries()) { // tilt the axle: with negative camber the wheels lean in at the top
+    const right = at.get(w.right)!, left = at.get(w.left)!, lean = (k < 2 ? b.camberF : b.camberR) * Math.PI / 180 * Math.abs(pos[left][1] - pos[right][1]) / 2;
+    const outer = Math.abs(pos[left][1]) > Math.abs(pos[right][1]) ? left : right, inner = outer === left ? right : left;
+    pos[outer][2] -= lean; pos[inner][2] += lean;
+    const turn = (k < 2 ? b.toeF : b.toeR) * Math.PI / 180 * Math.abs(pos[left][1] - pos[right][1]) / 2; // toe-in: the fronts of the wheels point at each other
+    pos[outer][0] += turn; pos[inner][0] -= turn;
+  }
+  for (const p of pos) p[2] += b.lift; // the wheels stand on the ground again
+  const frontX = pos[at.get(car.wheels[0].left)!][0], rearX = pos[at.get(car.wheels[2].left)!][0];
+  // Weights: the body's are scaled and tilted, linearly from front to rear and from low to high, until the centre of mass is where it should be.
+  const wheels = car.nodes.reduce((s, n, i) => s + (hung[i] ? n.mass : 0), 0), body = b.mass - wheels;
+  const moment = (k: number) => car.nodes.reduce((s, n, i) => s + (hung[i] ? n.mass * pos[i][k] : 0), 0);
+  const want = [(b.mass * (rearX + (frontX - rearX) * b.front) - moment(0)) / body, (b.mass * b.cog - moment(2)) / body];
+  const scale = body / (car.nodes.reduce((s, n) => s + n.mass, 0) - wheels), mass = car.nodes.map(n => n.mass);
+  const held = new Set(car.beams.flatMap(q => (q.material === 'arm' || q.material === 'steering' ? [q.a, q.b] : []))); // where the suspension is bolted on
+  const least = (i: number) => (held.has(car.nodes[i].id) ? 1 : LIGHTEST) * car.nodes[i].mass;
+  for (let round = 0; round < 40; round++) {
+    let m = 0, x = 0, z = 0, xx = 0, xz = 0, zz = 0;
+    car.nodes.forEach((_, i) => { if (!hung[i]) { m += mass[i]; x += mass[i] * pos[i][0]; z += mass[i] * pos[i][2]; } });
+    x /= m; z /= m;
+    car.nodes.forEach((_, i) => { if (!hung[i]) { const p = pos[i][0] - x, q = pos[i][2] - z; xx += mass[i] * p * p; xz += mass[i] * p * q; zz += mass[i] * q * q; } });
+    const dx = (want[0] - x) * m, dz = (want[1] - z) * m, det = xx * zz - xz * xz, a = (dx * zz - dz * xz) / det, c = (dz * xx - dx * xz) / det;
+    car.nodes.forEach((n, i) => { if (!hung[i]) mass[i] = Math.max(least(i), mass[i] * (1 + a * (pos[i][0] - x) + c * (pos[i][2] - z))); });
+    const spare = mass.reduce((s, n, i) => s + (hung[i] ? 0 : n - least(i)), 0), bottom = mass.reduce((s, _, i) => s + (hung[i] ? 0 : least(i)), 0);
+    mass.forEach((n, i) => { if (!hung[i]) { const low = least(i); mass[i] = low + (n - low) * (body - bottom) / spare; } });
+  }
+  let sum = 0, sx = 0;
+  mass.forEach((n, i) => { if (!hung[i]) { sum += n; sx += n * pos[i][0]; } });
+  const share = (sx / sum - rearX) / (frontX - rearX), tops = car.wheels.map(w => w.top);
+  return {
+    ...car, name: v.id, nodes: car.nodes.map((n, i) => ({ ...n, pos: pos[i], mass: mass[i] })),
+    // The full force of the tires needs stiffer links, and a heavier car stronger ones.
+    beams: car.beams.map(q => (q.material === 'arm' || q.material === 'upright' || q.material === 'steering' ? { ...q, k: LINKS * (q.k ?? 1), yield: 1.2 * Math.max(1, b.mass / 1400) * (q.yield ?? 1) } : q)),
+    struts: car.struts.map(t => {
+      const w = tops.indexOf(t.a);
+      if (w < 0) return t;
+      const front = w < 2, s = v.suspension;
+      return { ...t, k: front ? s.springF : s.springR, damping: front ? s.compressF : s.compressR, preload: Math.round(sum * G * (front ? share : 1 - share) / 2 * 1.04) };
+    }),
+  };
+}
+export const vehicleOf = (id: string) => VEHICLES.find(v => v.id === id) ?? VEHICLES[0];

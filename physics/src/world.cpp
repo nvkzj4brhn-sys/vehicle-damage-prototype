@@ -183,6 +183,7 @@ void World::setTumble(int car, Vec3 spin) {
 }
 
 void World::start() {
+  for (Car& c : cars) for (Wheel& w : c.wheels) for (int i = c.firstBeam; i < c.endBeam && w.strut < 0; i++) if (beams[i].travel > 0 && beams[i].a == w.top) w.strut = i;
   for (const Car& c : cars) for (const Wheel& w : c.wheels) nodes[nodes[w.left].shell > nodes[w.right].shell ? w.left : w.right].axle = nodes[w.left].shell > nodes[w.right].shell ? w.right : w.left;
   for (const Car& c : cars) for (const Wheel& w : c.wheels) if (partOf_[w.left] != c.body) parts[partOf_[w.left]].isWheel = true;
   int rows = 0;

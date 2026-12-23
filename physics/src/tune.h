@@ -1,0 +1,39 @@
+// What makes one vehicle drive differently from another. Filled in by name from cars/vehicles.json (see web/src/vehicles.ts).
+// F and R: front and rear axle.
+#pragma once
+
+#define TUNE_FIELDS(X) \
+  X(real)          /* 1: realistic driving, 0: the easy handling, which ignores everything below */ \
+  X(abs) X(tc) X(esc) X(manual) /* driver aids, and shifting by hand */ \
+  X(steerMax) X(steerTime) X(ackermann) /* rad; s from straight to as far as is useful; 0 parallel wheels, 1 both follow the same bend */ \
+  X(springF) X(springR) X(progressF) X(progressR) /* N/m at the strut, and N/m2 more the further it is pressed in */ \
+  X(compressF) X(compressR) X(reboundF) X(reboundR) /* dampers, N s/m */ \
+  X(barF) X(barR)  /* anti-roll bars, N/m between the two struts of an axle */ \
+  X(gripF) X(gripR) X(slide) /* friction at `loadRef`; share of it left when sliding fast */ \
+  X(loadSense) X(loadRef) /* share of grip lost per doubling of the load; N */ \
+  X(treadF) X(treadR) X(loose) /* stiffness of the tread, 1 = ordinary; 0 road tire, 1 off-road tire */ \
+  X(torque0) X(torque1) X(torque2) X(torque3) X(torque4) X(torque5) X(torque6) X(torque7) /* N m at full gas, evenly spaced from 0 to redline */ \
+  X(idle) X(redline) X(flywheel) X(clutch) X(engineBrake) /* rpm, rpm, kg m2, N m it can pass on, N m */ \
+  X(gears) X(gear1) X(gear2) X(gear3) X(gear4) X(gear5) X(gear6) X(gear7) X(gear8) X(reverse) X(final) X(shiftTime) \
+  X(driveF)        /* share of the torque that goes to the front: 1 front-, 0 rear-wheel drive */ \
+  X(preF) X(preR) X(preC) X(rampF) X(rampR) X(rampC) /* limited slip front, rear and between the axles: N m always, and share of the torque; 0 = open */ \
+  X(brakes) X(brakeF) X(handbrake) /* N m of all four together, share of the front, N m of both rear */ \
+  X(drag) X(liftF) X(liftR) /* N per (m/s)2; negative lift presses the car down */
+
+struct Tune {
+#define X(name) double name = 0;
+  TUNE_FIELDS(X)
+#undef X
+};
+inline constexpr char kTuneNames[] =
+#define X(name) #name " "
+    TUNE_FIELDS(X)
+#undef X
+    ;
+
+// How the ground grips. All relative to dry asphalt.
+struct Surface {
+  double grip = 1, slide = 1, stiff = 1;  // most grip; what sliding keeps of it, times the tire's own; how soon it builds up
+  double roll = 1, dig = 0;               // rolling resistance; extra side force of tires that plow through it
+  double water = 0, rough = 0;            // 0..1; height of its bumps, m
+};

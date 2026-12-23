@@ -5,6 +5,7 @@ import { FAST } from './generated/skin.ts';
 import { buildLand, CELL, groundAt, HALF, SIDE, TREE_CELL, TREE_SIDE, WATER, type Land } from './land.ts';
 import { build } from './breakable.ts';
 import type { Preset } from './presets.ts';
+import { adapt, tuneOf, vehicleOf, type Setup } from './vehicles.ts';
 
 /** Whether this browser knows vector instructions (all since 2023 do). The skin's small module is a ready example. */
 const createPhysics = WebAssembly.validate(Uint8Array.from(atob(FAST), c => c.charCodeAt(0))) ? createFast : createPlain;
@@ -59,9 +60,12 @@ export class Sim {
   private measureDent: (pos: Float32Array, strain: Float32Array) => number;
   private dents: number[] = [];
   private turnOf = 0;
+  /** Realistic driving with one of the vehicles; without it the player drives the sedan with the easy handling. */
+  private setup?: Setup;
 
-  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, extra?: CarFile, slots = 0) {
-    this.p = p; this.extra = extra; this.slots = slots;
+  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, extra?: CarFile, slots = 0, setup?: Setup) {
+    this.p = p; this.setup = setup;
+    const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle)); this.extra = extra; this.slots = slots;
     this.nodeCount = car.nodes.length;
     this.beamCount = car.beams.length + car.struts.length; // struts follow the beams
     this.partCount = car.parts.length;
@@ -72,7 +76,7 @@ export class Sim {
     if (land) {
       p._sim_land();
       const at = place ?? land.start;
-      load(p, car, stand(car, land, at), 0, 0); load(p, car, stand(car, land, land.parked), 0, 0);
+      load(p, car, stand(car, land, at), 0, 0); load(p, plain, stand(plain, land, land.parked), 0, 0);
       p._sim_velocity(0, v * Math.cos(at.heading), v * Math.sin(at.heading));
       p._sim_controls(1, 0, 0, 0, 1);
       for (let i = 0; i < slots; i++) load(p, extra!, extra!.nodes.map(n => n.pos), 1e5 + i * 1000, 0);
@@ -84,11 +88,11 @@ export class Sim {
       });
       p._sim_each();
     } else if (preset.other) {
-      const o = preset.other, there = turn(car, o.heading);
+      const o = preset.other, there = turn(plain, o.heading);
       // In a crash test the other car's nearest point is at x = 0. In free drive its position is given directly.
       const x = preset.drive ? o.x : -Math.min(...there.map(n => n[0]));
       const start = preset.drive ? 0 : -Math.max(...own.map(n => n[0])) - preset.gap;
-      load(p, car, own, start, 0); load(p, car, there, x, o.y);
+      load(p, car, own, start, 0); load(p, plain, there, x, o.y);
       p._sim_velocity(0, v, 0);
       if (o.moving) p._sim_velocity(1, -v, 0);
       else p._sim_controls(1, 0, 0, 0, 1);
@@ -110,16 +114,34 @@ export class Sim {
       for (const b of bonds) p._sim_bond(first + b.a, b.b < 0 ? -1 : first + b.b, ...b.at, ...b.u, ...b.v, b.strength);
       this.pieceCount += pieces.length;
     }
+    if (setup) this.aids(setup);
     p._sim_start();
     for (let i = 0; i < slots; i++) p._sim_away(this.carCount + i);
     this.measureDent = dentMeter(car);
   }
 
-  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, extra?: CarFile, slots = 0) {
+  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, extra?: CarFile, slots = 0, setup?: Setup) {
     physics ??= createPhysics();
     const p = await physics;
-    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place, extra, slots);
+    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place, extra, slots, setup);
   }
+  /** Driver aids and manual shifting can change while driving. */
+  aids(s: Pick<Setup, 'aids' | 'manual'>) {
+    if (!this.setup) return;
+    this.setup = { ...this.setup, aids: s.aids, manual: s.manual };
+    names ??= text(this.p, this.p._sim_tune_names()).trim().split(' ');
+    for (const [k, v] of Object.entries(tuneOf(vehicleOf(this.setup.vehicle), s.aids, s.manual))) {
+      const i = names.indexOf(k);
+      if (i < 0) throw new Error(`Vehicle file: unknown setting "${k}"`);
+      this.p._sim_tune(0, i, v);
+    }
+  }
+  /** What the ground is made of: a place in GROUNDS. */
+  ground(kind: number) { this.p._sim_ground(kind); }
+  /** One gear up (1) or down (-1), with manual shifting. */
+  shift(up: number) { this.p._sim_shift(0, up); }
+  /** Forces on the player's car. */
+  forces(): Forces { const o = this.p._sim_forces(0) >> 3; return this.p.HEAPF64.slice(o, o + 96) as Forces; }
 
   /** Throws the player's car: all of it moves at this velocity, m/s. For tests. */
   push(vx: number, vy: number) { this.p._sim_velocity(0, vx, vy); }
@@ -186,6 +208,11 @@ export class Sim {
   maxFrequency(): number { return this.p._sim_max_frequency(); }
   private copy(ptr: number, n: number) { return this.p.HEAPF32.slice(ptr >> 2, (ptr >> 2) + n) as Float32Array; }
 }
+/** See `sim_forces` in physics/src/api.cpp: 0 centre of mass, 3 velocity, 6 roll, pitch and yaw speed, 9 ahead, 12 left, 15 clutch, then per wheel from 16 on, 20 numbers each:
+ *  0 touching point, 3 normal, 6 forward, 9 load, 10 force along and 11 across, 12 slip, 13 slip angle, 14 tread speed, 15 how far the spring is pressed in, 16 its force, 17 brake temperature, 18 attached, 19 lean. */
+export type Forces = Float64Array;
+let names: string[] | undefined;
+function text(p: any, at: number) { let s = ''; for (; p.HEAPU8[at]; at++) s += String.fromCharCode(p.HEAPU8[at]); return s; }
 let physics: Promise<any> | undefined, made: Land | undefined;
 
 /** The park, built on first use and then handed to the physics. */
