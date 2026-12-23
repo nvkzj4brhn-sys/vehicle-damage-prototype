@@ -33,7 +33,7 @@ for (const id of ['headon', 'rearend', 'tbone']) for (const speed of id === 'hea
   const sim = await Sim.create(car, preset(id), speed, DT, true) as any;
   sim.step(1600);
   const broken = sim.stats().brokenBeams;
-  sim.p._sim_velocity(0, -3, 0); sim.p._sim_velocity(1, 3, 0); // pull them apart on ice
+  sim.p._sim_velocity(0, -3, 0, 0); sim.p._sim_velocity(1, 3, 0, 0); // pull them apart on ice
   sim.step(1200);
   const s = sim.stats(), apart = s.px / 1400 - 2 * s.vx;
   t.diagnostic(`pulled at 6 m/s, still ${apart.toFixed(1)} m/s after 0.6 s, ${s.brokenBeams - broken} more beams broken`);

@@ -46,8 +46,8 @@ Realistic handling is in `physics/src/realistic.cpp`. Every number that makes on
 | Stage | Built |
 | --- | --- |
 | 2 Chassis, suspension | Full weight transfer through the suspension. Per axle: spring rate, stiffening spring, separate compression and rebound damping, anti-roll bar, camber, toe. Per vehicle: mass, balance, centre of mass, ride height, track. Drag, lift and downforce per axle |
-| 3 Tires, ground | Grip grows less than the load, tread stiffness by axle, a little more grip along than across, less grip on the tire's edge, road and off-road tires. Nine kinds of ground, each with grip, sliding grip, build-up, rolling drag, plowing and bumps. Tires start to float on standing water above about 75 km/h |
-| 4 Drivetrain, brakes, steering | Flywheel, idle control, slipping clutch, engine braking, five to seven gears, automatic or manual. Front-, rear- and all-wheel drive with open or limited-slip differentials. Front and rear brake shares, ABS that finds each wheel's best slip, locking without it, discs that heat up and fade. The inner wheel turns further than the outer one. Traction and stability control. Each aid can be off |
+| 3 Tires, ground | Grip grows less than the load, tread stiffness by axle, 22% more grip when braking than across (not when driven, so that drifts stay possible), less grip on the tire's edge, road and off-road tires. Nine kinds of ground, each with grip, sliding grip, build-up, rolling drag, plowing and bumps. Tires start to float on standing water above about 75 km/h |
+| 4 Drivetrain, brakes, steering | Flywheel, idle control, slipping clutch, engine braking, five to seven gears, automatic or manual. Front-, rear- and all-wheel drive with open or limited-slip differentials. Front and rear brake shares, ABS that finds each wheel's best slip and eases off in a bend, most at the rear, locking without it, discs that heat up and fade. The inner wheel turns further than the outer one. Traction and stability control. Each aid can be off |
 | 5 Damage | Bent rods and arms change toe and camber, and so the handling; a torn strut, arm or wheel stops carrying, driving and braking; torn mounts cost engine power. All of it follows from the same beams that crumple |
 | 6 Checking | Forces display (F), `physics/tests/real.test.ts` for all vehicles on both structures, cost measured |
 
@@ -61,24 +61,24 @@ The player can change the driven wheels and the steering lock of each vehicle, a
 | --- | --- | --- | --- | --- |
 | Weight, on the front wheels | 1450 kg, 52% | 1380 kg, 47% | 1200 kg, 57% | 2100 kg, 53% |
 | Drive | Rear | Rear, limited slip | Front | All, limited slip |
-| 0 to 100 km/h | 8.2 s | 4.2 s | 10.7 s | 7.9 s |
-| 100 to 0 km/h | 39 m | 35 m | 41 m | 42 m |
-| Most cornering | 0.9 g | 1.1 g | 0.9 g | 0.8 g |
-| Body roll there | 5.7° | 3.3° | 5.0° | 5.4° |
+| 0 to 100 km/h | 8.1 s | 4.0 s | 10.5 s | 7.9 s |
+| 100 to 0 km/h | 29 m | 27 m | 32 m | 31 m |
+| Most cornering | 1.2 g | 1.4 g | 1.15 g | 1.0 g |
+| Body roll there | 4.9° | 3.4° | 4.5° | 4.3° |
 
-The ranges the tests hold these to are typical figures for such cars, set from general knowledge. They are not measurements of particular models.
+The first version was tuned to typical road cars (39 m, 0.9 g for the sedan). On request it now has the grip of very sticky tires, a centre of mass 6 to 13 cm lower than before, so that this grip does not tip them over, and some downforce. That is more than real cars of these kinds manage. The ranges in the tests are set from general knowledge, not from measurements of particular models.
 
 | Ground | Braking | Cornering |
 | --- | --- | --- |
-| Dry asphalt | 1.06 g | 0.85 g |
-| Wet asphalt | 0.80 g | 0.69 g |
-| Gravel, dirt | 0.76, 0.81 g | 0.65, 0.68 g |
-| Grass, sand | 0.62 g | 0.54, 0.45 g |
-| Mud | 0.51 g | 0.40 g |
-| Snow | 0.37 g | 0.33 g |
-| Ice | 0.14 g | 0.11 g |
+| Dry asphalt | 1.4 g | 1.1 g |
+| Wet asphalt | 1.1 g | 0.84 g |
+| Gravel, dirt | 1.06, 1.13 g | 0.76, 0.87 g |
+| Grass, sand | 0.88, 0.87 g | 0.68, 0.59 g |
+| Mud | 0.73 g | 0.46 g |
+| Snow | 0.52 g | 0.42 g |
+| Ice | 0.14 g | 0.19 g |
 
-Sedan, braking from 80 km/h, steady bend at 50 km/h. Computing time is the same as with easy handling, 12% of real time for one fine car on the test machine. Easy handling moves the car as before to within 0.004 mm after two seconds.
+Sedan, braking from 80 km/h, steady bend at 50 km/h. Computing time is the same as with easy handling, 12% of real time for one fine car on the test machine. In the park, wheels roll on a smooth surface through the corners of the ground's triangles, about a centimetre from what is drawn, and wild ground steeper than about 27° gives way.
 
 ### Still missing
 

@@ -97,3 +97,13 @@ test('a loose part lands on the car instead of falling through it', async t => {
   t.diagnostic(`hood rests ${((hood - roof) * 100).toFixed(0)} cm above the roof structure`);
   assert.ok(hood > roof + 0.05 && hood < roof + 0.5);
 });
+
+test('an engine that has come off lands with a thud and stays, instead of bouncing', async t => {
+  const ids = car.nodes.flatMap((n, i) => (car.engine!.includes(n.id) ? [i] : []));
+  for (const [drop, kmh] of [[1, 0], [2, 0], [1, 50], [0.5, 100]]) {
+    const s = await Sim.create(car, { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], other: undefined }, 0); s.step(200); s.tossEngine([0, 5, drop], [kmh / 3.6, 0, 0]);
+    let low = 9, hop = 0, z = 0;
+    for (let k = 0; k < 300; k++) { s.step(20); const p = s.positions(); z = ids.reduce((a, i) => a + p[i * 3 + 2] / ids.length, 0); low = Math.min(low, z); hop = Math.max(hop, z - low); }
+    t.diagnostic(`dropped ${drop} m at ${kmh} km/h: comes up again by ${(hop * 100).toFixed(0)} cm`); assert.ok(hop < 0.15 && z < 0.4);
+  }
+});

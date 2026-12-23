@@ -113,6 +113,7 @@ function start() {
     document.body.classList.toggle('park', !!preset.park);
     if (preset.park && !land) $('status').textContent = 'Building the nature park';
     if (!preset.center) scene.setPreset(preset);
+    showFlying();
     crash(false);
   };
   const setRate = (r: number) => { rate = r; tell(); sync(); };
@@ -232,7 +233,8 @@ function start() {
   $('crash').onclick = () => crash();
   $('pause').onclick = pause;
   $('change').onclick = () => edit();
-  $('camera').onclick = () => scene.switchCamera();
+  $('camera').onclick = () => { scene.switchCamera(); showFlying(); };
+  $('fly').onclick = () => setFlying(!scene.flying);
   auto.onchange = () => send({ type: 'autoSlow', on: auto.checked && !preset.drive });
   speed.oninput = sync;
   speed.onchange = () => crash();
@@ -250,14 +252,15 @@ function start() {
     else if (k === 'p') pause();
     else if (k === 't') setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length]);
     else if (k === 'b') setView(view === 'body' ? 'both' : view === 'both' ? 'beams' : 'body');
-    else if (k === 'c') { if (planner.editing) planner.tilt(); else scene.switchCamera(); }
+    else if (k === 'c') { if (planner.editing) planner.tilt(); else { scene.switchCamera(); showFlying(); } }
+    else if (k === 'z' && preset.park) setFlying(!scene.flying);
     else if (k === 'm') mute();
     else if (k === 'v') setSteering(STEERINGS[(STEERINGS.indexOf(steering) + 1) % STEERINGS.length]);
     else if (k === 'h' && preset.drive) pick('handling', picks.handling === 'easy' ? 'realistic' : 'easy');
     else if (k === 'g' && preset.drive) openTune();
     else if (k === 'escape' && tune.open) { e.preventDefault(); tune.close(); }
     else if (k === 'f' && preset.drive) showForces(!forces);
-    else if ((k === 'e' || k === 'q') && preset.drive && !e.repeat) send({ type: 'shift', up: k === 'e' ? 1 : -1 });
+    else if ((k === 'e' || k === 'q') && preset.drive && !scene.flying && !e.repeat) send({ type: 'shift', up: k === 'e' ? 1 : -1 });
     else if (k === 'escape' && !menu.open && !e.repeat) { e.preventDefault(); openMenu(); }
   });
 
@@ -297,8 +300,38 @@ function start() {
     }
     $('rim').style.transform = `rotate(${(-180 * hand.turn).toFixed(1)}deg)`;
   };
-  const release = () => { letGo(); for (const k in held) held[k as keyof typeof held] = false; steerCar(); };
+  // The free camera in the park: W A S D fly it, Q and E sink and climb, Shift is fast. The arrow keys still drive the car.
+  const AIR: Record<string, [number, number, number]> = { KeyW: [1, 0, 0], KeyS: [-1, 0, 0], KeyD: [0, 1, 0], KeyA: [0, -1, 0], KeyE: [0, 0, 1], KeyQ: [0, 0, -1] };
+  const air = { keys: new Set<string>(), fast: false, pace: 15, at: 0, speed: [0, 0, 0], fingers: new Map<number, [number, number]>() }; // pace: m/s
+  const showFlying = () => {
+    const on = scene.flying; air.keys.clear(); air.fingers.clear(); air.speed = [0, 0, 0]; document.body.classList.toggle('flying', on); document.body.dataset.flying = String(on);
+    $('fly').setAttribute('aria-pressed', String(on)); sync();
+  };
+  const setFlying = (on: boolean) => { if (on === scene.flying || (on && !preset.park)) return; release(); $('fly').blur(); if (on) scene.setFlying(true); else scene.resetCamera(); showFlying(); };
+  const flyOn = (now: number) => {
+    const dt = Math.min(0.1, (now - air.at) / 1000); air.at = now;
+    if (!scene.flying) return;
+    const want = [0, 0, 0]; if (!menu.open) for (const k of air.keys) AIR[k].forEach((v, i) => { want[i] += v * air.pace * (air.fast ? 5 : 1); });
+    air.speed = air.speed.map((v, i) => v + (want[i] - v) * (1 - Math.exp(-dt * 9))); // starts and stops softly
+    scene.fly(air.speed[0] * dt, air.speed[1] * dt, air.speed[2] * dt);
+  };
+  const view3d = $('view'), LOOK = 0.0032; // radians per pixel
+  view3d.addEventListener('pointerdown', e => { if (!scene.flying || air.fingers.size > 1) return; view3d.setPointerCapture(e.pointerId); air.fingers.set(e.pointerId, [e.clientX, e.clientY]); });
+  view3d.addEventListener('pointermove', e => {
+    const was = air.fingers.get(e.pointerId); if (!was || !scene.flying) return;
+    const dx = e.clientX - was[0], dy = e.clientY - was[1], other = [...air.fingers].find(([id]) => id !== e.pointerId)?.[1];
+    air.fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (!other) return scene.turnFlight(dx * LOOK, -dy * LOOK);
+    // Two fingers: apart flies ahead, together back, and both the same way slides the picture.
+    const apart = Math.hypot(e.clientX - other[0], e.clientY - other[1]) - Math.hypot(was[0] - other[0], was[1] - other[1]);
+    scene.fly(apart * 0.15, -dx * 0.03, dy * 0.03);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) view3d.addEventListener(type, e => air.fingers.delete(e.pointerId));
+  view3d.addEventListener('wheel', e => { if (!scene.flying) return; e.preventDefault(); air.pace = Math.max(3, Math.min(120, air.pace * Math.exp(-Math.sign(e.deltaY) * 0.2))); }, { passive: false });
+  const release = () => { air.keys.clear(); air.fast = false; letGo(); for (const k in held) held[k as keyof typeof held] = false; steerCar(); };
   const key = (e: KeyboardEvent, down: boolean) => {
+    if (e.key === 'Shift') air.fast = down;
+    if (scene.flying && AIR[e.code] && !menu.open && !e.ctrlKey && !e.metaKey && !e.altKey) { if (/^(INPUT|SELECT)$/.test((e.target as HTMLElement).tagName) && down) (e.target as HTMLElement).blur(); e.preventDefault(); if (down) air.keys.add(e.code); else air.keys.delete(e.code); return; }
     const k = KEYS[e.code];
     if (!k || !preset.drive || e.ctrlKey || e.metaKey || e.altKey) return;
     if (menu.open) { if (!/^Key/.test(e.code)) return; menu.close(); } // W A S D drive off; arrows and Space work the menu
@@ -321,7 +354,7 @@ function start() {
     for (const id of ['steering', 'steeringMenu']) press(id, steering);
     document.body.classList.toggle('smooth', steering !== 'direct'); document.body.classList.toggle('mouse', steering === 'mouse');
     scene.setLift(steering === 'mouse' && preset.drive && !matchMedia('(pointer:coarse)').matches ? 0.1 : 0);
-    $('hint').textContent = steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' : 'Drive with W A S D or the arrow keys. Space is the handbrake.'; document.body.classList.toggle('realistic', picks.handling === 'realistic');
+    $('hint').textContent = scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' : 'Drive with W A S D or the arrow keys. Space is the handbrake.'; document.body.classList.toggle('realistic', picks.handling === 'realistic');
     for (const s of document.querySelectorAll<HTMLSelectElement>('[data-pick]')) s.value = picks[s.dataset.pick as keyof typeof picks];
     press('handlingMenu', picks.handling); press('vehicleMenu', picks.vehicle);
     if (!preset.drive) tune.close(); showTuning();
@@ -370,6 +403,7 @@ function start() {
       if (chart && preset.park) place(pos);
       if (now - shown > 90) { shown = now; readout(b); }
     }
+    flyOn(now);
     scene.render(now);
   }
 

@@ -60,6 +60,7 @@ struct Terrain {
   double water = -1e9;
   struct Spot { double height; Vec3 up; double firm; };
   Spot at(double x, double y) const;
+  Spot smoothAt(double x, double y) const;  // the same ground without the edges of its triangles, for wheels to roll on
   double highest(double x0, double y0, double x1, double y1) const;
 };
 struct Triangle { int a, b, c; f4 lo{}, hi{}; Vec3 facing{}; double size = 0; };  // piece of a car's outer surface, front side out
@@ -235,6 +236,7 @@ class World {
   double impactTime = -1;  // first contact with an obstacle or another car, or -1
   int brokenBeams = 0;
 
+  void tossEngine(int car, Vec3 by, Vec3 v);  // for tests: tears it out and throws it
  private:
   void beamForces(const Car& c, double dt);
   void specialForces(const Car& c, double dt);
@@ -243,6 +245,8 @@ class World {
   double reachBefore(const Part& a, const Part& b) const;
   void settleParts(double dt);
   void groundForces(Car& c, double dt);
+  bool looseBlock(int node) const { const Part& p = parts[partOf_[node]]; return p.isBlock && p.state == PartState::off; }
+  void deadContact(int node, Vec3 n, double depth, double k, double dt);
   void solidForces(Car& c, double dt);
   Vec3 velocityOf(const Car& c) const;
   void vehicleForces(Car& c, double dt);

@@ -90,7 +90,7 @@ async function driveTest() {
   await turnedTo(-90); await page.waitForTimeout(500); assert.ok(Math.abs(await angle() + 90) < 3, 'a quarter turn to the left, and held'); await page.screenshot({ path: `${out}/mouse.png` });
   for (let d = 80; d >= -250; d -= 10) await page.mouse.move(...at(-d)); await turnedTo(180); // full lock is half a turn
   await page.mouse.up(); await turnedTo(0); // let go, it springs back
-  await page.keyboard.down('a'); await turnedTo(-180); // the keys turn it too await page.keyboard.up('a');
+  await page.keyboard.down('a'); await turnedTo(-180); await page.keyboard.up('a'); // the keys turn it too
   await page.keyboard.press('v'); assert.ok(!await page.locator('#wheel').isVisible(), 'V switches back to direct steering');
   await page.keyboard.press('r'); // back to the start, then straight into the wall
   await page.waitForFunction(() => document.body.dataset.run === 'drive-2');
@@ -169,6 +169,23 @@ async function parkTest() {
   await page.waitForFunction(() => Number(document.getElementById('v').textContent) > 25, null, { timeout: 60000 });
   await page.screenshot({ path: `${out}/park-drive.png` });
   await page.keyboard.up('w');
+  // The free camera: leaves the car, flies, looks around, and the arrow keys still drive.
+  const pixels = async () => (await page.screenshot({ clip: { x: 0, y: 120, width: 500, height: 400 } })).toString('base64');
+  await page.click('#fly'); assert.equal(await page.evaluate(() => document.body.dataset.flying), 'true');
+  assert.match(await page.locator('#hint').textContent(), /Free camera/);
+  await page.keyboard.down('e'); await page.keyboard.down('s'); await page.waitForTimeout(1500); await page.keyboard.up('e'); await page.keyboard.up('s'); await page.waitForTimeout(600);
+  await page.screenshot({ path: `${out}/park-fly.png` });
+  const before = await pixels();
+  await page.mouse.move(300, 300); await page.mouse.down(); await page.mouse.move(420, 340, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(300);
+  assert.notEqual(await pixels(), before, 'dragging looks around');
+  await page.waitForFunction(() => Number(document.getElementById('v').textContent) < 15, null, { timeout: 60000 });
+  await page.keyboard.down('w'); await page.waitForTimeout(1200); assert.ok(Number(await page.locator('#v').textContent()) < 15, 'W flies the camera, not the car'); await page.keyboard.up('w');
+  const rolled = await page.evaluate(() => document.body.dataset.run); await page.keyboard.press('r'); // it has rolled on without a driver, perhaps into the trees
+  await page.waitForFunction(r => document.body.dataset.run !== r && Number(document.body.dataset.time) > 0.2, rolled, { timeout: 60000 });
+  assert.equal(await page.evaluate(() => document.body.dataset.flying), 'true', 'repairing the car leaves the camera alone');
+  await page.keyboard.down('ArrowUp'); await page.waitForFunction(() => Number(document.getElementById('v').textContent) > 20, null, { timeout: 60000 }); await page.keyboard.up('ArrowUp');
+  await page.keyboard.press('z'); assert.equal(await page.evaluate(() => document.body.dataset.flying), 'false');
+  await page.waitForTimeout(500); await page.screenshot({ path: `${out}/park-flown.png` });
   const run = await page.evaluate(() => document.body.dataset.run);
   await page.keyboard.press('r');
   await page.waitForFunction(r => document.body.dataset.run !== r && Number(document.body.dataset.time) > 0.2, run, { timeout: 60000 });

@@ -427,7 +427,7 @@ export class Traffic {
     c.gas = clamp(c.gas + (c.a - c.acc) * 0.5 * dt, 0, 0.8);
     const go = c.a > -0.4 && !(c.v < 0.5 && c.a <= 0) && !sliding, stop = c.v > 0.4 && (sliding ? c.panic && c.hurt : c.a < -0.4);
     if (!go) c.gas = 0;
-    c.foot = { gas: go ? clamp(0.04 + c.v * 0.006 + c.a * 0.12 + c.gas, 0, 0.9) : 0, brake: stop ? (sliding ? 0.45 : clamp((-c.a - 0.3) / 23, 0, 1)) : 0 }; // the whole pedal would be 23 m/s2, far more than the tires hold
+    c.foot = { gas: go ? clamp(0.04 + c.v * 0.006 + c.a * 0.12 + c.gas, 0, 0.9) : 0, brake: stop ? (sliding ? 0.45 : clamp((-c.a - 0.3) / 31, 0, 1)) : 0 }; // the whole pedal would be 31 m/s2, far more than the tires hold
     sim.drive(c.slot, { ...c.foot, steer: c.steer, handbrake: c.v < 0.4 && (c.a <= 0 || c.v < -0.5) ? 1 : 0 });
     // Back to gliding: undamaged and nothing near, or out of sight.
     c.calm = loose.some(t => t.car !== c && soon(c, t, 1.4)) ? 0 : c.calm + dt;

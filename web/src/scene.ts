@@ -11,7 +11,7 @@ import clothNormal from './textures/cloth-normal.webp';
 import grainNormal from './textures/grain-normal.webp';
 import tireColor from './textures/tire-color.webp';
 import tireNormal from './textures/tire-normal.webp';
-import { WATER, type Land } from './land.ts';
+import { HALF, WATER, type Land } from './land.ts';
 import { HAZE, Nature } from './nature.ts';
 import { ForceView } from './forces.ts';
 import type { Forces } from './sim.ts';
@@ -623,6 +623,7 @@ export class Scene {
   }
 
   resetCamera() {
+    this.setFlying(false);
     this.chase = this.driving; this.hood = this.follow = false;
     if (this.driving) { this.snap = true; return; }
     const far = this.camera.aspect < 1.2 ? 1.35 : 1, [x, y, z] = this.eye;
@@ -646,6 +647,7 @@ export class Scene {
     this.camera.updateProjectionMatrix();
   }
   switchCamera() {
+    if (this.flight) return this.resetCamera();
     if (this.center) { // the whole crash, then along with one car, then from above
       if (this.look3 === 2) { this.look3 = 0; this.resetCamera(); return; }
       if (++this.look3 === 1) { this.follow = this.jump = true; return; }
@@ -691,6 +693,29 @@ export class Scene {
     const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
     return at ? [at.x, -at.z] : undefined;
   }
+  private flight?: { yaw: number; pitch: number };
+  get flying() { return !!this.flight; }
+  /** The free camera: it stays where it is, whatever the car does, and is flown around. Off: whoever calls this picks another camera. */
+  setFlying(on: boolean) {
+    if (on === this.flying) return;
+    this.controls.enabled = !on;
+    if (!on) { this.flight = undefined; return; }
+    const d = this.camera.getWorldDirection(new THREE.Vector3());
+    this.flight = { yaw: Math.atan2(d.z, d.x), pitch: Math.asin(d.y) }; this.chase = this.hood = this.follow = false;
+  }
+  /** Looks around, by angles in radians. */
+  turnFlight(right: number, up: number) {
+    if (!this.flight) return;
+    this.flight.yaw += right; this.flight.pitch = Math.max(-1.5, Math.min(1.5, this.flight.pitch + up));
+  }
+  /** Moves the free camera by metres: the way it looks, to its right, and straight up. */
+  fly(ahead: number, right: number, up: number) {
+    if (!this.flight) return;
+    const d = this.lookingAt(), p = this.camera.position;
+    p.addScaledVector(d, ahead); p.x -= Math.sin(this.flight.yaw) * right; p.z += Math.cos(this.flight.yaw) * right; p.y += up;
+    const edge = HALF - 5; p.set(Math.max(-edge, Math.min(edge, p.x)), Math.min(p.y, 600), Math.max(-edge, Math.min(edge, p.z)));
+  }
+  private lookingAt() { const { yaw, pitch } = this.flight!; return new THREE.Vector3(Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)); }
   private freeCamera() {
     this.chase = this.hood = false; this.follow = true;
     this.controls.target.copy(this.carAt);
@@ -719,7 +744,8 @@ export class Scene {
     this.sun.target.position.set(this.driving || this.trails ? this.carAt.x : -1, 0, this.driving || this.trails ? this.carAt.z : 0);
     if (this.park) { // moves in whole shadow pixels, or the shadows of the trees would flicker
       const step = 92 / 2048, t = this.sun.target.position, z = SUN.clone().normalize(), x = new THREE.Vector3(0, 1, 0).cross(z).normalize(), y = z.clone().cross(x);
-      t.y = this.carAt.y; const a = Math.round(t.dot(x) / step) * step, b = Math.round(t.dot(y) / step) * step, c = Math.round(t.dot(z));
+      if (this.flight && this.nature) { const p = this.camera.position, d = this.lookingAt(); t.x = p.x + d.x * 30; t.z = p.z + d.z * 30; t.y = this.nature.heightAt(t.x, -t.z); } else t.y = this.carAt.y; // around whoever looks
+      const a = Math.round(t.dot(x) / step) * step, b = Math.round(t.dot(y) / step) * step, c = Math.round(t.dot(z));
       t.copy(x).multiplyScalar(a).addScaledVector(y, b).addScaledVector(z, c);
     } else this.sun.target.position.y = 0;
     if (this.jump) { // the camera goes to the other car
@@ -850,6 +876,7 @@ export class Scene {
   private chaseCar() {
     const now = performance.now(), ease = this.snap ? 1 : 1 - Math.exp(-(now - this.lastFrame) / 170);
     this.lastFrame = now;
+    if (this.flight) { this.controls.target.copy(this.camera.position).addScaledVector(this.lookingAt(), 10); return; }
     if (this.hood) {
       this.camera.position.copy(this.carAt).addScaledVector(this.carDir, 0.8); this.camera.position.y += 0.62;
       this.controls.target.copy(this.camera.position).addScaledVector(this.carDir, 10); this.controls.target.y += (this.park ? this.climb * 10 : 0) - 0.7;
@@ -895,10 +922,11 @@ export class Scene {
     this.adapt(now);
     this.chaseCar();
     this.grid.position.set(Math.round(this.camera.position.x / 10) * 10, Math.round(-this.camera.position.z / 10) * 10, 0);
-    if (!this.hood) this.controls.update(); // orbit limits would push the hood camera away
+    if (!this.hood && !this.flight) this.controls.update(); // orbit limits would push the hood camera away
     if (this.park && this.nature) {
       const at = this.camera.position;
       at.y = Math.max(at.y, this.nature.heightAt(at.x, -at.z) + 0.7, WATER + 0.5);
+      if (this.flight) this.controls.target.copy(at).addScaledVector(this.lookingAt(), 10);
       if (!this.hood) this.camera.lookAt(this.controls.target);
       this.nature.update(at.x, -at.z, at.y, now / 1000, this.warm > 0 || this.lookedFrom.distanceTo(at) > 60); // after a jump: everything at once
       this.lookedFrom.copy(at);

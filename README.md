@@ -4,13 +4,13 @@ A browser-based car crash simulator. Damage comes from a node-beam (soft-body) p
 
 **Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a rear-wheel-drive sedan with a smooth body that dents, crumples and cracks its windows around walls, poles, a ramp and a parked second car, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
 
-Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, V switches the steering (keys, smooth keys, mouse), M switches the sound.
+Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, C changes the camera, Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
 
 H switches between two kinds of handling, F shows the forces on the car, G opens the window for the driven wheels (FWD, RWD, AWD with adjustable share) and the largest steering angle (15 to 55 degrees). It is remembered for each car and works with realistic handling.
 
 | Handling | What it is |
 | --- | --- |
-| Realistic (default) | Four vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 450 hp sports car, a front-wheel drive hatchback and an all-wheel drive SUV. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
+| Realistic (default) | Four vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 500 hp sports car, a front-wheel drive hatchback and an all-wheel drive SUV. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
 | Easy | The sedan with extra grip and power, and help with drifting. The table below describes it |
 
 [How the vehicle physics works, and how close it comes](docs/VEHICLE-PHYSICS.md). Vehicles are described in `cars/vehicles.json`; copy an entry to make another.

@@ -64,10 +64,10 @@ const wayOf = (c: Car) => ({ x: [...c.x], y: [...c.y] });
 test('a slower or standing player is overtaken without stopping behind', async t => {
   for (const [kind, kmh] of [[HIGHWAY, 0], [HIGHWAY, 50], [HIGHWAY, 80], [1, 0], [1, 30]]) {
     const { t: traffic, c } = single(kind), way = wayOf(c), sim = await start(near(c, kmh ? 90 : 150), kmh);
-    let slowest = 99, least = 99, passed = 0, time = 0;
-    run(sim, traffic, 20, () => { time += 0.01; const q = drive(sim, c, way, kmh / 3.6, 0, kmh ? {} : { gas: 0, handbrake: 1 }); least = Math.min(least, Math.hypot(q.ahead, q.left)); if (!passed) { slowest = Math.min(slowest, c.v); if (q.ahead > 6) passed = time; } });
+    let slowest = 99, least = 99, passed = 0, time = 0, touched = false;
+    run(sim, traffic, 20, () => { time += 0.01; const q = drive(sim, c, way, kmh / 3.6, 0, kmh ? {} : { gas: 0, handbrake: 1 }); least = Math.min(least, Math.hypot(q.ahead, q.left)); if (!passed) { slowest = Math.min(slowest, c.v); if (q.ahead > 6) passed = time; } if (!passed || time < passed + 1.5) touched ||= sim.stats().impactTime >= 0; }); // later the player's way, which was laid down at the start, may have ended
     t.diagnostic(`${name(c).name}, player at ${kmh} km/h: passed after ${passed.toFixed(1)} s, never slower than ${(slowest * 3.6).toFixed(0)} km/h, ${least.toFixed(1)} m between the middles`);
-    assert.ok(passed > 0 && !c.hurt && slowest * 3.6 > Math.max(25, kmh)); assert.equal(sim.stats().impactTime, -1); assert.ok(Math.abs(c.aside) < 0.5, 'back in its lane');
+    assert.ok(passed > 0 && !c.hurt && slowest * 3.6 > Math.max(25, kmh)); assert.ok(!touched); assert.ok(Math.abs(c.aside) < 0.5, 'back in its lane');
   }
 });
 

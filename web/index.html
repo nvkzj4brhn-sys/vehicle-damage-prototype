@@ -57,7 +57,7 @@ dialog [aria-pressed=true] small{color:#dedad0}#menuClose{width:100%}
 .keys{margin:0;font-size:14px;color:var(--soft)}
 body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.drive) #pedals,#pedals{display:none}
 #hint{position:absolute;left:16px;top:14px;margin:0;font-size:17px}body.park #hint{max-width:calc(100% - 246px)}body.park :is(#hint,#status){background:#f4f2ecd9;padding:3px 10px;border-radius:4px}
-#map{display:none;position:absolute;right:14px;top:14px;width:200px;height:200px;border:2px solid var(--ink);border-radius:4px;background:#d6dbb4}body.park #map{display:block}body:not(.park) .traffic.park{display:none}dialog .traffic{margin-top:18px}dialog .traffic label{font-size:18px}body.park #stuck{top:max(16%,228px)}
+#map{display:none;position:absolute;right:14px;top:14px;width:200px;height:200px;border:2px solid var(--ink);border-radius:4px;background:#d6dbb4}body.park #map{display:block}body:not(.park) :is(.traffic.park,#fly){display:none}dialog .traffic{margin-top:18px}dialog .traffic label{font-size:18px}body.park #stuck{top:max(16%,228px)}
 #wheel{display:none;position:absolute;right:14px;bottom:14px;width:104px;height:104px;pointer-events:none}body.drive.smooth #wheel{display:block}#rim{fill:none;stroke:var(--ink);stroke-width:9;transform-origin:0 0}#rim .back{stroke:#f4f2ecb3;stroke-width:15}#rim path{stroke:inherit;stroke-width:inherit;transition:none}#rim .top{stroke:var(--hi)}
 body.drive.mouse #wheel{pointer-events:auto;touch-action:none;cursor:grab;width:min(230px,34vh);height:min(230px,34vh);right:50%;bottom:10px;transform:translateX(50%);border-radius:50%}body.mouse.turning #wheel{cursor:grabbing}body.mouse #rim{stroke-width:7}body.mouse #rim .back{stroke-width:11}
 #steering,#steeringMenu{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -65,7 +65,7 @@ body.drive.mouse #wheel{pointer-events:auto;touch-action:none;cursor:grab;width:
 #pedals div{display:flex;gap:10px}
 #pedals button{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;width:74px;height:74px;background:#f4f2ecd9;border-color:var(--ink);font-weight:700}
 #pedals button:active{background:var(--hi)}#pedals svg{width:34px;fill:none;stroke:currentColor;stroke-width:3;display:block;margin:auto}
-@media(pointer:coarse){#hint{display:none}body.drive #pedals{display:flex}#wheel{right:50%;margin-right:-36px;bottom:130px;width:72px;height:72px}body.drive.mouse #wheel{right:auto;left:10px;bottom:36px;margin:0;transform:none;width:136px;height:136px}body.mouse #pedals div:first-child{visibility:hidden}}
+@media(pointer:coarse){body:not(.flying) #hint{display:none}body.drive #pedals{display:flex}#wheel{right:50%;margin-right:-36px;bottom:130px;width:72px;height:72px}body.drive.mouse #wheel{right:auto;left:10px;bottom:36px;margin:0;transform:none;width:136px;height:136px}body.mouse #pedals div:first-child{visibility:hidden}}
 @media(max-width:640px){#map{width:104px;height:104px}#go{grid-template-columns:1fr}body{grid-template:minmax(240px,46%) minmax(0,1fr)/minmax(0,1fr)}aside{padding:14px 16px}aside .keys{display:none}dialog{padding:16px}dialog h1{font-size:32px}}
 body.center .preset,body:not(.center) .center:not(body),body:not(.editing) .planning,body.editing .running,body.editing #cars,#plan,#planHint{display:none}
 body.editing #plan{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}body.editing #planHint{display:block;position:absolute;left:14px;top:12px;max-width:520px;margin:0;font-size:15px;background:#f4f2ecd9;padding:4px 10px;border-radius:4px;pointer-events:none}
@@ -152,13 +152,13 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
     <div class="bar">Still moving<i><b id="moving"></b></i><output id="movingOut">0%</output></div>
     <div class="bar">Bent metal<i><b id="bent"></b></i><output id="bentOut">0%</output></div>
     <div class="bar">Heat, friction<i><b id="heat"></b></i><output id="heatOut">0%</output></div></section>
-  <div class="set"><button id="camera" class="running" type="button">Switch camera</button><button class="mute" type="button">Sound on</button></div>
+  <div class="set"><button id="camera" class="running" type="button">Switch camera</button><button id="fly" class="park" type="button" aria-pressed="false">Free camera</button><button class="mute" type="button">Sound on</button></div>
   <section class="driving"><h2>Steering</h2><div class="set" id="steering"></div></section>
   <section><h2>Crash detail</h2><div class="set" id="detail"></div></section>
   <section><h2>Graphics</h2><div class="set" id="quality"></div></section>
   <section><h2>Speed check</h2><p id="noCard" role="alert" hidden><b>This browser is not using your graphics card, so it shows simple graphics and may stutter.</b> Turn on hardware (or graphics) acceleration in the browser's settings, then restart the browser.</p><p id="pace">Measuring</p><button id="test" type="button">Run speed test</button><p id="result" role="status"></p></section>
   <p class="keys planning">Keys: arrows move (with Shift 1 m), Q and E turn, Delete removes, Ctrl+Z undoes, Enter starts.</p>
-  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, X crash test center, 1–9 crash tests, R repair, P pause, T playback speed, B show, C camera, V steering, H handling, G drive and steering, F forces, E and Q gear up and down (manual gears), M sound.</p>
+  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, X crash test center, 1–9 crash tests, R repair, P pause, T playback speed, B show, C camera, Z free camera (nature park), V steering, H handling, G drive and steering, F forces, E and Q gear up and down (manual gears), M sound.</p>
 </aside>
 <dialog id="tune" aria-labelledby="tuneTitle">
   <header><h1 id="tuneTitle">Drive and steering</h1><button id="tuneClose" type="button">Close</button></header>

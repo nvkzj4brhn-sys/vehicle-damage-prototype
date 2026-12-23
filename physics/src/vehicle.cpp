@@ -4,7 +4,8 @@
 
 namespace {
 constexpr double kTireStiffness = 2e5, kTireDamping = 900;   // vertical
-constexpr double kLongGrip = 0.04;                         // realistic driving: tires grip a little better along than across
+constexpr double kLeverGrip = 0.04;                       // realistic driving: share of the rear tires' grip that a pulled handbrake costs, so that it swings the tail out
+constexpr double kLongGrip = 0.22;                         // realistic driving: tires grip better when braking than across, not when driven, so that a car can still drift with gas
 constexpr double kTreadStiffness = 3e5, kTreadDamping = 2500, kRelaxLength = 0.3;
 // How the car handles. Driving is tuned to be quick and forgiving; crash tests keep ordinary values, so tuning never changes them.
 struct Handling {
@@ -341,7 +342,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   };
   double firm = 1;  // 1 asphalt, about 0.6 gravel, 0.16 grass
   if (terrain) {
-    Terrain::Spot s = terrain->at(hub.x, hub.y);
+    Terrain::Spot s = terrain->smoothAt(hub.x, hub.y);
     touch(s.up, (hub.z - s.height) * s.up.z, false);
     firm = s.firm;
   } else if (const double rough = kReal ? surfaceAt(1).rough : 0; rough > 0) {
@@ -393,6 +394,8 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   if (w.handbrake && !coasting && !kReal) grip *= 1 - (1 - kLockedGrip) * std::clamp((std::fabs(w.slip) - 0.3) / 0.5, 0.0, 1.0);
   if (!kReal) grip *= (kSoftGrip + (1 - kSoftGrip) * firm) * car.stick * (1 + kBrakeGrip * w.bite * firm * (2 - car.stick));
   if (ground && !kReal && !coasting) grip *= on.grip / Surface(terrain ? surfaceIn(0, firm) : Surface{}).grip;
+  // Steep earth gives way under the wheels, so that the hills around the park keep everyone in. Roads are never that steep.
+  if (terrain && firm < 0.5) grip *= std::clamp((normal.z - 0.78) / 0.1, 0.25, 1.0);
   const double rolling = kRollingResistance * (kReal ? on.roll : 1 + kSoftDrag * (1 - firm));
   Vec3 forward = unit(cross(axis, normal));
   if (const double off = car.aim - car.steer; w.steered && off != 0 && beams[w.steerRod].alive) forward = forward * std::cos(off) + cross(normal, forward) * std::sin(off);
@@ -418,8 +421,10 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     const double fade = coasting ? kSlideSpeed : std::max(kSlideSpeed, kSlideShare * roll);
     double mu = tires.slide + (tires.peak - tires.slide) / (1 + (sliding / fade) * (sliding / fade));
     mu *= grip;
+    const double lever = kReal && !w.steered ? car.lever : 0;
+    mu *= 1 - kLeverGrip * lever;
     double bend = std::hypot(w.slipLong, w.slipLat);
-    if (kReal && bend > 1e-9) mu *= 1 + kLongGrip * std::fabs(w.slipLong) / bend;
+    if (kReal && bend > 1e-9 && w.slipLong * dot(v, forward) > 0) mu *= 1 + kLongGrip * (1 - lever) * std::min(1.0, on.grip / 0.3) * std::fabs(w.slipLong) / bend;
     double full = 3 * mu * load / tread;
     if (bend > full) { w.slipLong *= full / bend; w.slipLat *= full / bend; bend = full; }
     double q = bend / full, f = bend > 1e-12 ? mu * load * (1 - (1 - q) * (1 - q) * (1 - q)) / bend : 0;

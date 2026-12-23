@@ -140,9 +140,10 @@ test('the lake slows the car and stops its engine', async () => {
 
 test('the hills around the park cannot be crossed', async t => {
   let far = 0;
-  for (let a = 0; a < 6.2; a += Math.PI / 3) {
-    let x = 0, y = 0; for (let d = 1500; d < 2400; d += 10) { x = d * Math.cos(a); y = d * Math.sin(a); if (h(x, y) > 190) break; } // start halfway up, past most trees
-    const s = await start(60, { x, y, heading: a });
+  for (let a = 0; a < 6.2; a += Math.PI / 6) { // with a run-up from the foot of the hills, and from halfway up, past most trees
+    const at = (d: number) => h(d * Math.cos(a), d * Math.sin(a));
+    let d = 1500; while (d < 2400 && (a % (Math.PI / 3) < 0.1 ? at(d) < 190 : at(d + 25) - at(d + 15) < 3)) d += 5;
+    const s = await start(a % (Math.PI / 3) < 0.1 ? 60 : 110, { x: d * Math.cos(a), y: d * Math.sin(a), heading: a });
     s.controls({ gas: 1, brake: 0, steer: 0, handbrake: 0 }); s.step(24000);
     const p = s.positions(); far = Math.max(far, Math.abs(p[0]), Math.abs(p[1]));
   }

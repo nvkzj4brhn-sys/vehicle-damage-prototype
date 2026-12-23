@@ -82,14 +82,15 @@ export class Sim {
       p._sim_land();
       const at = place ?? land.start;
       load(p, car, stand(car, land, at), 0, 0); load(p, plain, stand(plain, land, land.parked), 0, 0);
-      p._sim_velocity(0, v * Math.cos(at.heading), v * Math.sin(at.heading));
+      const ground = groundAt(land.height, at.x, at.y), cos = Math.cos(at.heading), sin = Math.sin(at.heading);
+      p._sim_velocity(0, v * cos, v * sin, v * (ground[1] * cos + ground[2] * sin)); // along the slope, or a fast car would start in the air
       p._sim_controls(1, 0, 0, 0, 1);
       for (let i = 0; i < slots; i++) load(p, extra!, extra!.nodes.map(n => n.pos), 1e5 + i * 1000, 0);
       for (const b of land.buildings) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.base + b.height, b.yaw);
     } else if (preset.cars) {
       preset.cars.forEach((c, k) => {
         load(p, car, turn(car, c.heading), c.x, c.y);
-        p._sim_velocity(k, c.speed / 3.6 * Math.cos(c.way), c.speed / 3.6 * Math.sin(c.way)); p._sim_rolls(k, +c.rolls);
+        p._sim_velocity(k, c.speed / 3.6 * Math.cos(c.way), c.speed / 3.6 * Math.sin(c.way), 0); p._sim_rolls(k, +c.rolls);
       });
       p._sim_each();
     } else if (preset.other) {
@@ -98,12 +99,12 @@ export class Sim {
       const x = preset.drive ? o.x : -Math.min(...there.map(n => n[0]));
       const start = preset.drive ? 0 : -Math.max(...own.map(n => n[0])) - preset.gap;
       load(p, car, own, start, 0); load(p, plain, there, x, o.y);
-      p._sim_velocity(0, v, 0);
-      if (o.moving) p._sim_velocity(1, -v, 0);
+      p._sim_velocity(0, v, 0, 0);
+      if (o.moving) p._sim_velocity(1, -v, 0, 0);
       else p._sim_controls(1, 0, 0, 0, 1);
     } else {
       load(p, car, own, (preset.drive ? 0 : nearestX(preset, own)) - preset.gap, 0);
-      p._sim_velocity(0, v, 0);
+      p._sim_velocity(0, v, 0, 0);
       if (preset.tumble) p._sim_tumble(0, 0, preset.tumble.spin);
     }
     if (!preset.drive && !preset.cars) p._sim_coast();
@@ -158,7 +159,9 @@ export class Sim {
   forces(): Forces { const o = this.p._sim_forces(0) >> 3; return this.p.HEAPF64.slice(o, o + 96) as Forces; }
 
   /** Throws the player's car: all of it moves at this velocity, m/s. For tests. */
-  push(vx: number, vy: number) { this.p._sim_velocity(0, vx, vy); }
+  push(vx: number, vy: number) { this.p._sim_velocity(0, vx, vy, 0); }
+  /** Tears the player's engine out, moves it by `by` and throws it at `v`. For tests. */
+  tossEngine(by: number[], v: number[]) { (this.p as any)._sim_toss_engine(0, ...by, ...v); }
   /** Steer through a steering wheel that takes time to turn, instead of at once. */
   /** Off: the keys turn the front wheels. On: they turn a steering wheel. 'mouse': the steering is where that wheel stands. */
   smooth(how: boolean | 'mouse') { this.p._sim_smooth(0, how === 'mouse' ? 2 : +how); }

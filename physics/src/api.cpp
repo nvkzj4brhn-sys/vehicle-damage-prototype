@@ -79,7 +79,8 @@ API float* sim_pieces() {
 }
 API int sim_torn() { return w->torn; }
 API int sim_moving() { int n = 0; for (const Piece& p : w->pieces) n += !p.asleep; return n; }
-API void sim_velocity(int car, double vx, double vy) { w->setVelocity(car, {vx, vy, 0}); }
+API void sim_velocity(int car, double vx, double vy, double vz) { w->setVelocity(car, {vx, vy, vz}); }
+API void sim_toss_engine(int car, double x, double y, double z, double vx, double vy, double vz) { w->tossEngine(car, {x, y, z}, {vx, vy, vz}); }
 API void sim_tumble(int car, double wx, double wy) { w->setTumble(car, {wx, wy, 0}); }
 // Traffic: fill in xyz per node, then place the car there.
 API float* sim_spot(int car) { static std::vector<float> at; at.resize((w->cars[car].endNode - w->cars[car].firstNode) * 3); return at.data(); }

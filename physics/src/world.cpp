@@ -8,6 +8,8 @@ namespace {
 constexpr double kGravity = 9.81;
 constexpr double kGroundStiffness = 2e5, kGroundDamping = 600, kGroundFriction = 0.5;
 constexpr double kSolidStiffness = 1e6, kSolidPerKg = 4e5, kPoleStiffness = 3e5, kPolePerKg = 3.5e4, kObstacleFriction = 0.4;
+// An engine that has come off is a lump of cast iron: it lands with a thud, digs in and stays. As damping per kg of each corner.
+constexpr double kBlockThud = 220, kBlockDrag = 0.75, kBlockOnMetal = 260;
 constexpr double kHardening = 0.8;        // yield force gain at 100% permanent strain
 // Steel gives way more easily when bent slowly: the share of its yield force it keeps then, what a very fast hit adds, and the
 // rate (lengths per second) halfway. At the 56 km/h of most crash tests this comes to about 1.
@@ -102,6 +104,20 @@ Terrain::Spot Terrain::at(double x, double y) const {
   else { double d = height[o + side + 1]; sx = d - c; sy = d - b; h = d - sx * (1 - u) - sy * (1 - v); }
   double f = (1 - v) * ((1 - u) * firm[o] + u * firm[o + 1]) + v * ((1 - u) * firm[o + side] + u * firm[o + side + 1]);
   return {h, unit({-sx / cell, -sy / cell, 1}), f / 255};
+}
+// A quadratic B-spline through the heights. On the flat triangles a fast wheel would hit an edge about every metre and hop.
+Terrain::Spot Terrain::smoothAt(double x, double y) const {
+  const double gx = std::clamp((x + half) / cell, 1.0, side - 2.001), gy = std::clamp((y + half) / cell, 1.0, side - 2.001);
+  const int i = int(gx + 0.5), j = int(gy + 0.5);
+  const double u = gx - i, v = gy - j;
+  const double wx[] = {0.5 * (0.5 - u) * (0.5 - u), 0.75 - u * u, 0.5 * (0.5 + u) * (0.5 + u)}, dx[] = {u - 0.5, -2 * u, u + 0.5};
+  const double wy[] = {0.5 * (0.5 - v) * (0.5 - v), 0.75 - v * v, 0.5 * (0.5 + v) * (0.5 + v)}, dy[] = {v - 0.5, -2 * v, v + 0.5};
+  double h = 0, sx = 0, sy = 0;
+  for (int b = 0; b < 3; b++) for (int a = 0; a < 3; a++) {
+    const double z = height[(j + b - 1) * side + i + a - 1];
+    h += z * wx[a] * wy[b]; sx += z * dx[a] * wy[b]; sy += z * wx[a] * dy[b];
+  }
+  return {h, unit({-sx / cell, -sy / cell, 1}), at(x, y).firm};
 }
 double Terrain::highest(double x0, double y0, double x1, double y1) const {
   auto to = [&](double v, int up) { return std::clamp(int(std::floor((v + half) / cell)) + up, 0, side - 1); };
@@ -532,6 +548,7 @@ void World::partForces(double dt) {
     }
     else e_.contact += 0.5 * k * depth * depth - normal * vn * dt;
     double damp = vn < 0 ? -partDamping(light) * vn : 0;  // only while closing, so parts never stick
+    if (c.firm && (looseBlock(c.a) || looseBlock(c.b))) damp = std::max(-kBlockOnMetal * light * vn, -normal);  // nor throw a loose engine back
     e_.damping -= damp * vn * dt;
     Vec3 t = v - n * vn;
     double speed = length(t);
@@ -612,7 +629,7 @@ void World::blockForces(double dt) {
       Vec3 speed = vel[i];
       for (int k = 0; k < 8; k++) { part[k] = (k & 4 ? u : 1 - u) * (k & 2 ? v : 1 - v) * (k & 1 ? w : 1 - w); speed = speed - vel[b.nodes[k]] * part[k]; }
       const Vec3 n = f.x * c.side;
-      const double vn = dot(speed, n), normal = press(c.held, depth, c.k, vn, dt), damp = vn < 0 && depth > 0 ? -partDamping(nodes[i].mass) * vn : 0;
+      const double vn = dot(speed, n), normal = press(c.held, depth, c.k, vn, dt), damp = b.state == PartState::off ? std::max(-kBlockOnMetal * nodes[i].mass * vn, -normal) : vn < 0 && depth > 0 ? -partDamping(nodes[i].mass) * vn : 0;
       settle(c.held, c.k, dt);
       e_.damping -= damp * vn * dt;
       const Vec3 push1 = n * (normal + damp);
@@ -885,6 +902,26 @@ void World::contactAt(int i, Vec3 n, double depth, double k, double mu, double d
   f.x += normal * n.x - s * t.x; f.y += normal * n.y - s * t.y; f.z += normal * n.z - s * t.z;
 }
 
+void World::tossEngine(int car, Vec3 by, Vec3 v) {
+  for (Part& p : parts) if (p.car == car && p.isBlock) {
+    for (int l : p.links) if (beams[l].alive) breakBeam(beams[l]);
+    for (int i : p.nodes) { pos[i] = pos[i] + by; vel[i] = v; }
+  }
+  updateParts();
+}
+
+// A contact that swallows the blow instead of giving it back. It never pulls.
+void World::deadContact(int i, Vec3 n, double depth, double k, double dt) {
+  const double vn = dot(vel[i], n), damp = std::max(-kBlockThud * nodes[i].mass * vn, -k * depth), normal = k * depth + damp;
+  contactAt(i, n, depth, k, 0, dt);
+  force[i] = force[i] + n * damp;
+  e_.damping -= damp * vn * dt;
+  const Vec3 t = vel[i] - n * vn;
+  const double speed = length(t), fr = std::min(kBlockDrag * normal, 0.5 * nodes[i].mass * speed / dt);
+  if (speed > 1e-9) force[i] = force[i] - t * (fr / speed);
+  e_.friction += fr * speed * dt;
+}
+
 void World::groundForces(Car& c, double dt) {
   for (int i = c.firstNode; i < c.endNode; i++) {
     force[i].z -= nodes[i].mass * kGravity;
@@ -899,6 +936,7 @@ void World::groundForces(Car& c, double dt) {
       Terrain::Spot s = t.at(pos[i].x, pos[i].y);
       double depth = nodes[i].radius - (pos[i].z - s.height) * s.up.z;
       if (depth <= 0) continue;
+      if (!ice && looseBlock(i)) { deadContact(i, s.up, depth, groundStiffness(nodes[i].mass), dt); continue; }
       contactAt(i, s.up, depth, groundStiffness(nodes[i].mass), ice ? 0 : kGroundFriction, dt);
       double damping = groundDamping(nodes[i].mass), rate = dot(vel[i], s.up);
       force[i] = force[i] - s.up * (damping * rate);
@@ -907,6 +945,7 @@ void World::groundForces(Car& c, double dt) {
     }
     double depth = nodes[i].radius - pos[i].z;
     if (depth <= 0) continue;
+    if (!ice && looseBlock(i)) { deadContact(i, {0, 0, 1}, depth, groundStiffness(nodes[i].mass), dt); continue; }
     Vec3 was = force[i];
     contactAt(i, {0, 0, 1}, depth, groundStiffness(nodes[i].mass), ice ? 0 : kGroundFriction, dt);
     double damping = groundDamping(nodes[i].mass);
@@ -938,6 +977,7 @@ void World::solidForces(Car& c, double dt) {
       c.hit = c.hit + (force[i] - was);
       continue;
     }
+    if (!ice && looseBlock(i)) { deadContact(i, face->n, -best, std::min(kSolidStiffness, kSolidPerKg * nodes[i].mass), dt); continue; }
     // Light panel nodes get a softer push: a stiffer one would swing faster than the time step can follow.
     contactAt(i, face->n, -best, std::min(kSolidStiffness, kSolidPerKg * nodes[i].mass), kObstacleFriction, dt);
     if (!o.isRamp || (each && std::fabs(face->n.z) < 0.1)) c.hit = c.hit + (force[i] - was);

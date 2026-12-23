@@ -12,12 +12,13 @@ constexpr double kHandLag = 0.5;   // a hand on the wheel already takes its time
 constexpr double kRoomGrows = 0.06, kRoomShrinks = 0.6;  // s
 constexpr double kFarthest = 62 * M_PI / 180;            // the inner front wheel; further, the steering rod would lose its hold
 constexpr double kWheelbaseLeast = 1.5;
-constexpr double kPedalRate = 7, kLeverRate = 8;        // 1/s: a foot, or a key, needs a moment
+constexpr double kPedalRate = 12, kLeverRate = 8;        // 1/s: a foot, or a key, needs a moment
 constexpr double kClutchRate = 9;                       // 1/s, how fast the clutch closes
 constexpr double kTwistStiffness = 1500, kTwistDamping = 4;  // of the driveline seen from the gearbox input, N m/rad and N m s/rad
 constexpr double kSlipLock = 250;                       // N m s/rad, how a limited slip differential resists a difference in speed
 constexpr double kValveCalm = 0.03;                      // s
 constexpr double kHoldSlip = 3.5, kBestSlip = 0.92;        // ABS: share of the load it adds per unit of slip still to go; aims a little below the slip with the most grip
+constexpr double kBendFront = 0.6, kBendRear = 0.3;      // ABS: the least share of that slip it leaves in a bend
 constexpr double kKeySlip = 0.65;                        // a held key turns the wheels to this share of the slip angle with the most grip
 constexpr double kDiscHeat = 3700;                      // J/K of one brake disc
 constexpr double kFadeFrom = 420, kFadeRange = 380, kFadeMost = 0.55;  // degrees Celsius; share of the brake lost when glowing
@@ -201,7 +202,9 @@ void World::realForces(Car& car, double dt) {
       const double calm = std::min(1.0, dt / kValveCalm);
       w.bearing += (w.load - w.bearing) * calm; w.holding += (-w.along * (car.forwardSpeed > 0 ? 1 : -1) - w.holding) * calm;
       const double load = std::max(w.bearing, 300.0), most = std::clamp(3 * mu * load / (kTreadBase * t.treadF * std::max(w.ground.stiff, 0.2) * std::sqrt(load / t.loadRef)), 0.05, 0.2);
-      const double braking = std::copysign(1.0, car.forwardSpeed), hold = std::max(0.0, w.holding + kHoldSlip * load * (kBestSlip * most - w.slip * braking)) * w.radius;
+      // In a bend the tire also has to hold the car sideways, at the rear above all, or braking would make it slide.
+      const double across = std::min(1.0, std::fabs(w.slipAngle) / most), left = std::max(front ? kBendFront : kBendRear, std::sqrt(1 - across * across));
+      const double braking = std::copysign(1.0, car.forwardSpeed), hold = std::max(0.0, w.holding + kHoldSlip * load * (kBestSlip * most * left - w.slip * braking)) * w.radius;
       w.valve = press > hold ? hold / press : 1;
     } else w.valve = 1;
     press *= w.valve;
@@ -241,7 +244,7 @@ constexpr Surface kGrounds[] = {{1,    1,    1,    1,    0,    0,    0},        
                                 {0.52, 1.02, 0.5,  3.5,  0.2,  0,    0.014},    // grass
                                 {0.5,  1.2,  0.3,  11,   0.5,  0,    0.014},    // sand
                                 {0.3,  1.05, 0.45, 2.5,  0.25, 0,    0.008},    // snow
-                                {0.12, 0.9,  0.7,  1,    0,    0,    0}};       // ice
+                                {0.097,0.9,  0.7,  1,    0,    0,    0}};       // ice
 Surface mix(const Surface& a, const Surface& b, double u) {
   auto m = [u](double p, double q) { return p + (q - p) * u; };
   return {m(a.grip, b.grip), m(a.slide, b.slide), m(a.stiff, b.stiff), m(a.roll, b.roll), m(a.dig, b.dig), m(a.water, b.water), m(a.rough, b.rough)};
