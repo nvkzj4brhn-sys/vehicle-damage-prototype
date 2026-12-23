@@ -140,6 +140,8 @@ struct Car {
   double ready = 0;                 // s left in which a slide counts as a drift, after a pull on the handbrake
   double pulled = 0;                // s it has been held
   double pulledAt = 0;              // speed when it was pulled, m/s
+  double room = 0;                  // rad, how much further the front wheels may turn because the car slides, smoothed
+  bool byHand = false;              // the steering wheel stands where the player's hand holds it; needs `smooth`
   bool smooth = false;              // steer through a simulated steering wheel that takes time to turn
   double wheel = 0, wheelRate = 0;  // its position, -1..1, and how fast it turns
   double slide = 0, slideRate = 0;  // angle between nose and path, rad, and its smoothed change

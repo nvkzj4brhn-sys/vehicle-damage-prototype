@@ -8,6 +8,8 @@
 
 namespace {
 constexpr double kGravity = 9.81;
+constexpr double kHandLag = 0.5;   // a hand on the wheel already takes its time, so the front wheels follow it more closely than a key
+constexpr double kRoomGrows = 0.06, kRoomShrinks = 0.6;  // s
 constexpr double kFarthest = 62 * M_PI / 180;            // the inner front wheel; further, the steering rod would lose its hold
 constexpr double kWheelbaseLeast = 1.5;
 constexpr double kPedalRate = 7, kLeverRate = 8;        // 1/s: a foot, or a key, needs a moment
@@ -95,11 +97,16 @@ void World::realForces(Car& car, double dt) {
   double wish = std::clamp(c.steer, -1.0, 1.0);
   if (car.smooth) { turnWheel(car, wish, speed, dt); wish = car.wheel; } else car.wheel = car.wheelRate = 0;
   double useful = std::min(t.steerMax, wheelbase * mu * kGravity / std::max(speed * speed, 1.0) + kKeySlip * best);
-  if (wish * heading > 0) useful = std::min(t.steerMax, useful + std::fabs(heading));
+  // It grows at once and shrinks slowly: else the wheels would swing to and fro with every small movement of the nose.
+  const double room = wish * heading > 0 ? std::fabs(heading) : 0;
+  car.room = wish * car.aim < 0 ? room : car.room + (room - car.room) * std::min(1.0, dt / (room > car.room ? kRoomGrows : kRoomShrinks));
+  useful = std::min(t.steerMax, useful + car.room);
   // Let go, the wheels trail behind their steering axis: they turn to where the car is heading.
-  const double loose = (1 - std::fabs(wish)) * heading * std::clamp((std::fabs(heading) - 0.02) / 0.06, 0.0, 1.0);
+  // A hand that holds the wheel off its middle holds the front wheels too.
+  const double free = car.byHand ? std::max(0.0, 1 - std::fabs(wish) / 0.08) : 1 - std::fabs(wish);
+  const double loose = free * heading * std::clamp((std::fabs(heading) - 0.02) / 0.06, 0.0, 1.0);
   const double goal = std::clamp(wish * useful + loose, -t.steerMax, t.steerMax);
-  car.steer = car.aim = toward(car.steer, goal, std::max({useful, std::fabs(goal), 0.12}) / std::max(t.steerTime, 0.02) * dt);
+  car.steer = car.aim = toward(car.steer, goal, std::max({useful, std::fabs(goal), 0.12}) / std::max(t.steerTime * (car.byHand ? kHandLag : 1), 0.02) * dt);
   const double wide = 0.5 * length(pos[car.wheels[0].left] - pos[car.wheels[1].right]), bend = std::tan(car.steer) / wheelbase;
   double angle[2];
   for (int k = 0; k < 2; k++) angle[k] = std::atan(wheelbase * bend / (1 - (k ? -1 : 1) * t.ackermann * wide * bend));

@@ -637,6 +637,14 @@ export class Scene {
   }
 
   /** While driving: chase, then hood, then free. Otherwise back to the test's viewpoint. */
+  /** Moves the whole picture up by this share of its height and shows a little more of the road, to make room for the steering wheel. */
+  setLift(share: number) { if (share === this.lift) return; this.lift = share; this.setFrame(this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight); }
+  private lift = 0;
+  private setFrame(w: number, h: number) {
+    this.camera.zoom = this.lift ? 0.82 : 1;
+    if (this.lift && h) this.camera.setViewOffset(w, h, 0, this.lift * h, w, h); else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
+  }
   switchCamera() {
     if (this.center) { // the whole crash, then along with one car, then from above
       if (this.look3 === 2) { this.look3 = 0; this.resetCamera(); return; }
@@ -882,7 +890,7 @@ export class Scene {
     if (this.warm === 2 || (this.warm === 1 && pictures.every(t => t.image))) { this.warm--; this.getReady(); } // again once the pictures have loaded
     if (w && h && (el.width !== Math.floor(w * r) || el.height !== Math.floor(h * r))) {
       this.renderer.setSize(w, h, false);
-      this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+      this.camera.aspect = w / h; this.setFrame(w, h);
     }
     this.adapt(now);
     this.chaseCar();

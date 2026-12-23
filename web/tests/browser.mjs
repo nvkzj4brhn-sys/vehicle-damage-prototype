@@ -81,6 +81,16 @@ async function driveTest() {
   await next.waitForFunction(() => document.body.dataset.time); await next.click('[data-v=drive]');
   await next.keyboard.down('d'); await next.waitForFunction(() => /\(1[01]\d/.test(document.getElementById('rim').style.transform), null, { timeout: 20000 });
   await next.close();
+  // Mouse steering: a bigger wheel at the bottom in the middle, turned around its hub, that stays where it is held and springs back when let go.
+  await page.keyboard.press('v'); const rim = await page.locator('#wheel').boundingBox(), view = await page.locator('#stage').boundingBox(), hub = [rim.x + rim.width / 2, rim.y + rim.height / 2];
+  assert.ok(Math.abs(hub[0] - view.x - view.width / 2) < 3 && rim.width > 180 && rim.y + rim.height < view.y + view.height);
+  const turnedTo = deg => page.waitForFunction(d => Math.abs(Number(/-?[\d.]+/.exec(document.getElementById('rim').style.transform)?.[0] ?? 999) - d) < 3, deg, { timeout: 15000 });
+  const at = deg => [hub[0] + rim.width * 0.4 * Math.sin(deg / 57.3), hub[1] - rim.width * 0.4 * Math.cos(deg / 57.3)];
+  await page.mouse.move(...at(0)); await page.mouse.down(); for (let d = 10; d <= 90; d += 10) await page.mouse.move(...at(-d));
+  await turnedTo(-90); await page.waitForTimeout(500); assert.ok(Math.abs(await angle() + 90) < 3, 'a quarter turn to the left, and held'); await page.screenshot({ path: `${out}/mouse.png` });
+  for (let d = 80; d >= -250; d -= 10) await page.mouse.move(...at(-d)); await turnedTo(180); // full lock is half a turn
+  await page.mouse.up(); await turnedTo(0); // let go, it springs back
+  await page.keyboard.down('a'); await turnedTo(-180); // the keys turn it too await page.keyboard.up('a');
   await page.keyboard.press('v'); assert.ok(!await page.locator('#wheel').isVisible(), 'V switches back to direct steering');
   await page.keyboard.press('r'); // back to the start, then straight into the wall
   await page.waitForFunction(() => document.body.dataset.run === 'drive-2');
@@ -271,6 +281,7 @@ const touch = await phone.context().newCDPSession(phone);
 await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: gas.x + 30, y: gas.y + 30 }] });
 await phone.waitForFunction(() => Number(document.getElementById('v').textContent) > 8, null, { timeout: 30000 });
 await phone.screenshot({ path: `${out}/phone.png` });
+await phone.locator('#steering [data-v=mouse]').tap(); await phone.evaluate(() => scrollTo(0, 0)); await phone.screenshot({ path: `${out}/phone-wheel.png` });
 await phone.locator('.picks .tuneOpen').tap(); await phone.screenshot({ path: `${out}/phone-tune.png` }); await phone.locator('#tuneClose').tap();
 assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll on a phone');
 }

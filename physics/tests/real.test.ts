@@ -106,6 +106,33 @@ test('the player can change the driven wheels and the steering angle, also while
   }
 });
 
+test('steering with the mouse: the front wheels follow the hand, a part of a turn is a part of a bend, and a held wheel stays', async t => {
+  for (const id of [undefined, ...ALL]) for (const kmh of [50, 100]) { // the first is easy handling
+    const g: number[] = [];
+    for (const turn of [0.25, 0.5, 1]) {
+      const s = await Sim.create(car, flat, kmh, DT, false, undefined, undefined, 0, id ? { vehicle: id, aids: 'all', manual: false } : undefined); s.smooth('mouse'); s.step(800);
+      const h: number[] = []; const see = () => { const f = s.forces(); h.push(Math.abs(f[8]) * Math.hypot(f[3], f[4]) / 9.81); };
+      for (let k = 1; k <= 10; k++) go(s, { steer: turn * k / 10, gas: 0.3 }, 0.02);
+      go(s, { steer: turn, gas: 0.3 }, 1.3); go(s, { steer: turn, gas: 0.3 }, 0.7, see);
+      const mean = h.reduce((a, b) => a + b) / h.length, fifths = [0, 7, 14, 21, 28].map(k => h.slice(k, k + 7).reduce((a, b) => a + b) / 7); g.push(mean); // the body's own shaking averages out
+      if (turn < 1) assert.ok(Math.max(...fifths) - Math.min(...fifths) < 0.2 * mean + 0.05, `${id} ${kmh} ${turn}: steady, ${fifths.map(x => x.toFixed(2))} g`);
+      for (const [steer, sec] of [[-1, 0.4], [1, 0.4], [-1, 0.4], [0, 1.5]]) go(s, { steer, gas: 0.3 }, sec); // thrown from side to side
+      whole(s);
+    }
+    t.diagnostic(`${id ?? 'easy'} at ${kmh} km/h: a quarter, half and all of the wheel's way: ${g.map(x => x.toFixed(2)).join(', ')} g`);
+    assert.ok(g[0] < g[1] * 0.8 && g[1] < g[2] * 1.2); // turned too far, the front tires slide and grip a little less
+  }
+});
+
+test('with the steering key held, the front wheels stay turned and do not swing to and fro', async t => {
+  for (const id of ALL) for (const aids of ['all', 'none'] as Aids[]) {
+    const s = await make(id, { speed: 50, aids }); go(s, { steer: 1, gas: 0.35 }, 0.7);
+    let back = 0, was = 0;
+    for (let k = 0; k < 75; k++) { s.step(40); const f = s.forces(), now = Math.asin(f[22] * f[12] + f[23] * f[13] + f[24] * f[14]) * deg; if (k) back += Math.max(0, was - now); was = now; }
+    t.diagnostic(`${id}, aids ${aids}: swings back ${back.toFixed(0)} degrees in all, within 1.5 s`); assert.ok(back < 80);
+  }
+});
+
 test('sudden lane change at 80 and 120 km/h: nothing rolls over, and with stability control nothing spins', async t => {
   for (const id of ALL) for (const kmh of [80, 120]) for (const aids of ['all', 'none'] as Aids[]) {
     const s = await make(id, { speed: kmh, aids }), y = look(s).y; let off = 0, roll = 0, moved = 0;

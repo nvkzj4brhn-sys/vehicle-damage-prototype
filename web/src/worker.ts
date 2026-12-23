@@ -13,7 +13,7 @@ export type ToWorker =
   | { type: 'rate'; rate: number }       // 1 = real time, 0 = paused
   | { type: 'autoSlow'; on: boolean }
   | { type: 'controls'; controls: Controls }
-  | { type: 'smooth'; on: boolean }
+  | { type: 'smooth'; how: boolean | 'mouse' }
   | { type: 'aids' } & Omit<Setup, 'vehicle'>
   | { type: 'ground'; kind: number }     // see GROUNDS
   | { type: 'shift'; up: number }        // 1 or -1
@@ -35,7 +35,7 @@ const FINE_LOAD: Record<number, number> = { 1: 0.4, 2: 0.25 };  // most of real 
 const BEHIND = 12;                   // rounds in one run that came too late before the basic car is used next time
 const wall = () => performance.timeOrigin + performance.now();
 
-let sim: Sim | undefined, preset: Preset | undefined, run = 0, rate = 1, autoSlow = true, last = 0, pace = new Pace(DT, 0.06), sinceImpact = -1, controls = NO_INPUT, stamp = 0, fine = true, late = 0, cost: number | undefined, landSent = false, smooth = false, traffic: Traffic | undefined, settled: Float32Array | undefined, crowd = 0;
+let sim: Sim | undefined, preset: Preset | undefined, run = 0, rate = 1, autoSlow = true, last = 0, pace = new Pace(DT, 0.06), sinceImpact = -1, controls = NO_INPUT, stamp = 0, fine = true, late = 0, cost: number | undefined, landSent = false, smooth: boolean | 'mouse' = false, traffic: Traffic | undefined, settled: Float32Array | undefined, crowd = 0;
 const tooSlow = new Set<number>(); // numbers of cars this device could not keep up with
 
 /** Share of real time one fine car takes on this device. */
@@ -61,7 +61,7 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
 self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   if (data.type === 'rate') rate = data.rate;
   else if (data.type === 'autoSlow') autoSlow = data.on;
-  else if (data.type === 'smooth') { smooth = data.on; sim?.smooth(smooth); } // remembered for a car that is still being built
+  else if (data.type === 'smooth') { smooth = data.how; sim?.smooth(smooth); } // remembered for a car that is still being built
   else if (data.type === 'traffic') { crowd = Math.min(MOST, data.count); if (preset?.park) traffic?.setCount(crowd, sim); }
   else if (data.type === 'aids') sim?.aids(data);
   else if (data.type === 'ground') sim?.ground(data.kind);

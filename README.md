@@ -4,7 +4,7 @@ A browser-based car crash simulator. Damage comes from a node-beam (soft-body) p
 
 **Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a rear-wheel-drive sedan with a smooth body that dents, crumples and cracks its windows around walls, poles, a ramp and a parked second car, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
 
-Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, V switches the steering, M switches the sound.
+Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, V switches the steering (keys, smooth keys, mouse), M switches the sound.
 
 H switches between two kinds of handling, F shows the forces on the car, G opens the window for the driven wheels (FWD, RWD, AWD with adjustable share) and the largest steering angle (15 to 55 degrees). It is remembered for each car and works with realistic handling.
 
@@ -20,6 +20,7 @@ H switches between two kinds of handling, F shows the forces on the car, G opens
 | Handbrake off the gas | Above about 50 km/h it slows the car, with the tail held in line. Slower than that it swings the car round |
 | Handbrake with gas and steering | Starts a drift (easy handling). Keep holding steering and gas to stay in it. Holding the handbrake for more than a second turns the car across the road, and from about 120 km/h it then rolls over |
 | Direct steering | The front wheels turn at once (default) |
+| Mouse steering | Grab the steering wheel at the bottom of the screen with the mouse and turn it around its middle: half a turn is full lock. It stays where it is held and springs back when let go. Gas, brakes and handbrake stay on the keyboard |
 | Smooth steering | A and D turn a simulated steering wheel, shown on the screen. It takes about half a second to turn fully and springs back when let go |
 
 ## The nature park

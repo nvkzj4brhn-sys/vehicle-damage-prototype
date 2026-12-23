@@ -114,6 +114,7 @@ void World::couple(int a, int b, Vec3 moment) {
 
 // The keys turn a simulated steering wheel.
 void World::turnWheel(Car& car, double goal, double speed, double dt) {
+  if (car.byHand) { car.wheel = goal; car.wheelRate = 0; return; }
   const bool back = goal == 0 || goal * car.wheel < 0;
   double most = (back ? kWheelBack : kWheelRate) / (1 + speed / kWheelCalm), ease = (back ? kWheelLet : kWheelEase) * dt;
   double rate = std::clamp((goal - car.wheel) * 10, -most, most);

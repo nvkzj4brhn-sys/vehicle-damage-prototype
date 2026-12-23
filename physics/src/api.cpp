@@ -61,7 +61,8 @@ API void sim_tune(int car, int field, double v) { reinterpret_cast<double*>(&w->
 API void sim_travel(int beam, double travel) { w->beams[beam].travel = travel; }
 API void sim_ground(int kind) { w->ground = kind; }
 API void sim_shift(int car, int up) { w->cars[car].shifts = up; }
-API void sim_smooth(int car, int on) { w->cars[car].smooth = on; }
+// 0: the keys turn the front wheels, 1: they turn a steering wheel, 2: the steering is the position of that wheel.
+API void sim_smooth(int car, int how) { w->cars[car].smooth = how > 0; w->cars[car].byHand = how > 1; }
 API void sim_pole(double x, double y, double r) { w->addPole(x, y, r); }
 // Breakable obstacles: pieces, half their size in metres, and the bonds between them (b = -1: the ground), strength in N for each of four places at +-u +-v.
 API int sim_piece(double x, double y, double z, double hx, double hy, double hz, double yaw, double mass, int round) { return w->addPiece({x, y, z}, {hx, hy, hz}, yaw, mass, round); }

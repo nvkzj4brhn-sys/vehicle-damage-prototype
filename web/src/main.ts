@@ -24,8 +24,9 @@ function start() {
   let scene: Scene;
   let quality: Quality = 'auto', detail: Detail = 'auto', fine = true, car = fineJson as CarFile;
   try { const d = localStorage.getItem('detail'); if (d === 'fine' || d === 'basic') detail = d; } catch { /* private window */ }
-  let smooth = false;
-  try { smooth = localStorage.getItem('steering') === 'smooth'; } catch { /* private window */ }
+  const STEERINGS = ['direct', 'smooth', 'mouse'] as const; type Steering = typeof STEERINGS[number];
+  let steering: Steering = 'direct'; // the keys turn the front wheels, or a steering wheel, or the mouse holds that wheel
+  try { steering = STEERINGS.find(s => s === localStorage.getItem('steering')) ?? 'direct'; } catch { /* private window */ }
   try { const q = localStorage.getItem('graphics'); if (q === 'full' || q === 'simple') quality = q; } catch { /* private window */ }
   try { scene = new Scene($<HTMLCanvasElement>('view'), car, bodyJson, look, quality); }
   catch { return fail('This browser could not start 3D graphics. Turn on hardware acceleration or try another browser.'); }
@@ -133,9 +134,9 @@ function start() {
   $('views').append(...(['body', 'both', 'beams'] as View[]).map(v => button({ body: 'Body', both: 'X-ray', beams: 'Beams' }[v], () => setView(v), v)));
   const setQuality = (q: Quality) => { quality = q; scene.setQuality(q); try { localStorage.setItem('graphics', q); } catch { /* private window */ } sync(); };
   $('quality').append(...(['auto', 'full', 'simple'] as Quality[]).map(q => button({ auto: 'Auto', full: 'Full', simple: 'Simple' }[q], () => setQuality(q), q)));
-  const setSmooth = (on: boolean) => { smooth = on; send({ type: 'smooth', on }); try { localStorage.setItem('steering', on ? 'smooth' : 'direct'); } catch { /* private window */ } sync(); };
-  for (const id of ['steering', 'steeringMenu']) $(id).append(button('Direct', () => setSmooth(false), 'direct', id === 'steering' ? '' : 'The wheels turn at once'), button('Smooth', () => setSmooth(true), 'smooth', id === 'steering' ? '' : 'The keys turn a steering wheel'));
-  send({ type: 'smooth', on: smooth });
+  const setSteering = (how: Steering) => { steering = how; hand.grab = -1; hand.turn = 0; send({ type: 'smooth', how: how === 'mouse' ? how : how === 'smooth' }); steerCar(); try { localStorage.setItem('steering', how); } catch { /* private window */ } sync(); };
+  for (const id of ['steering', 'steeringMenu']) $(id).append(button('Direct', () => setSteering('direct'), 'direct', id === 'steering' ? '' : 'The wheels turn at once'), button('Smooth', () => setSteering('smooth'), 'smooth', id === 'steering' ? '' : 'The keys turn a steering wheel'), button('Mouse', () => setSteering('mouse'), 'mouse', id === 'steering' ? '' : 'Turn the wheel with the mouse'));
+  send({ type: 'smooth', how: steering === 'mouse' ? steering : steering === 'smooth' });
   // What the player drives, and on what. Remembered from visit to visit, except the ground.
   const LISTS: Record<keyof typeof picks, [string, string, string?][]> = {
     handling: [['realistic', 'Realistic', 'Real grip, weight and suspension'], ['easy', 'Easy', 'Extra grip and power, and help with drifting']],
@@ -251,7 +252,7 @@ function start() {
     else if (k === 'b') setView(view === 'body' ? 'both' : view === 'both' ? 'beams' : 'body');
     else if (k === 'c') { if (planner.editing) planner.tilt(); else scene.switchCamera(); }
     else if (k === 'm') mute();
-    else if (k === 'v') setSmooth(!smooth);
+    else if (k === 'v') setSteering(STEERINGS[(STEERINGS.indexOf(steering) + 1) % STEERINGS.length]);
     else if (k === 'h' && preset.drive) pick('handling', picks.handling === 'easy' ? 'realistic' : 'easy');
     else if (k === 'g' && preset.drive) openTune();
     else if (k === 'escape' && tune.open) { e.preventDefault(); tune.close(); }
@@ -267,10 +268,36 @@ function start() {
   const held = { gas: false, brake: false, left: false, right: false, hand: false };
   let sent = JSON.stringify(NO_INPUT);
   const steerCar = () => {
-    const c: Controls = { gas: +held.gas, brake: +held.brake, steer: +held.left - +held.right, handbrake: +held.hand };
+    const c: Controls = { gas: +held.gas, brake: +held.brake, steer: steering === 'mouse' ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand };
     if (JSON.stringify(c) !== sent) { sent = JSON.stringify(c); send({ type: 'controls', controls: c }); }
   };
-  const release = () => { for (const k in held) held[k as keyof typeof held] = false; steerCar(); };
+  // Steering with the mouse: grab the wheel on the screen and turn it around its middle. Let go, it springs back.
+  const wheel = document.getElementById('wheel') as unknown as SVGSVGElement, hand = { grab: -1, turn: 0, angle: 0, at: 0 }; // turn: 1 is full lock to the left
+  const HALF_TURN = Math.PI; // of the wheel, from the middle to full lock
+  const around = (e: PointerEvent) => { const r = wheel.getBoundingClientRect(), x = e.clientX - r.x - r.width / 2, y = e.clientY - r.y - r.height / 2; return Math.hypot(x, y) < r.width * 0.07 ? undefined : Math.atan2(y, x); };
+  wheel.onpointerdown = e => {
+    if (steering !== 'mouse' || e.button || hand.grab >= 0) return;
+    e.preventDefault(); (document.activeElement as HTMLElement)?.blur(); wheel.setPointerCapture(e.pointerId); hand.grab = e.pointerId; hand.angle = around(e) ?? NaN; document.body.classList.add('turning');
+  };
+  wheel.onpointermove = e => {
+    if (e.pointerId !== hand.grab) return;
+    const angle = around(e);
+    if (angle === undefined) { hand.angle = NaN; return; } // too close to the middle to tell; carries on from where the mouse comes out
+    if (!Number.isNaN(hand.angle)) hand.turn = Math.max(-1, Math.min(1, hand.turn - Math.atan2(Math.sin(angle - hand.angle), Math.cos(angle - hand.angle)) / HALF_TURN));
+    hand.angle = angle; steerCar();
+  };
+  const letGo = () => { hand.grab = -1; document.body.classList.remove('turning'); };
+  wheel.onpointerup = wheel.onpointercancel = wheel.onlostpointercapture = letGo; wheel.oncontextmenu = e => e.preventDefault();
+  /** Once per picture: the wheel springs back when nobody holds it, or follows the keys. */
+  const turnHand = (now: number) => {
+    const dt = Math.min(0.05, (now - hand.at) / 1000); hand.at = now;
+    if (hand.grab < 0 && !paused && !menu.open) {
+      const goal = +held.left - +held.right, most = (goal ? 2.2 : 3.5) * dt;
+      hand.turn += Math.max(-most, Math.min(most, goal - hand.turn)); steerCar();
+    }
+    $('rim').style.transform = `rotate(${(-180 * hand.turn).toFixed(1)}deg)`;
+  };
+  const release = () => { letGo(); for (const k in held) held[k as keyof typeof held] = false; steerCar(); };
   const key = (e: KeyboardEvent, down: boolean) => {
     const k = KEYS[e.code];
     if (!k || !preset.drive || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -291,8 +318,10 @@ function start() {
   function sync() {
     const press = (id: string, on: string) => { for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === on)); };
     for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(rate)); press('views', view); press('quality', quality); press('detail', detail);
-    for (const id of ['steering', 'steeringMenu']) press(id, smooth ? 'smooth' : 'direct');
-    document.body.classList.toggle('smooth', smooth); document.body.classList.toggle('realistic', picks.handling === 'realistic');
+    for (const id of ['steering', 'steeringMenu']) press(id, steering);
+    document.body.classList.toggle('smooth', steering !== 'direct'); document.body.classList.toggle('mouse', steering === 'mouse');
+    scene.setLift(steering === 'mouse' && preset.drive && !matchMedia('(pointer:coarse)').matches ? 0.1 : 0);
+    $('hint').textContent = steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' : 'Drive with W A S D or the arrow keys. Space is the handbrake.'; document.body.classList.toggle('realistic', picks.handling === 'realistic');
     for (const s of document.querySelectorAll<HTMLSelectElement>('[data-pick]')) s.value = picks[s.dataset.pick as keyof typeof picks];
     press('handlingMenu', picks.handling); press('vehicleMenu', picks.vehicle);
     if (!preset.drive) tune.close(); showTuning();
@@ -336,7 +365,8 @@ function start() {
       const { stats, rate } = snaps.at(-1)!;
       if (paused || menu.open) sound.hush();
       else sound.update(stats, !!preset.drive, Math.max(+held.gas, +(held.brake && stats.gear < 0)), rate, scene.glassDamage);
-      if (smooth && preset.drive) $('rim').style.transform = `rotate(${(-120 * (was.wheel + (t.wheel - was.wheel) * u)).toFixed(1)}deg)`;
+      if (steering === 'mouse' && preset.drive) turnHand(now);
+      else if (steering === 'smooth' && preset.drive) $('rim').style.transform = `rotate(${(-120 * (was.wheel + (t.wheel - was.wheel) * u)).toFixed(1)}deg)`;
       if (chart && preset.park) place(pos);
       if (now - shown > 90) { shown = now; readout(b); }
     }

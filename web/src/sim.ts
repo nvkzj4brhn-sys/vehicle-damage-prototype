@@ -153,7 +153,8 @@ export class Sim {
   /** Throws the player's car: all of it moves at this velocity, m/s. For tests. */
   push(vx: number, vy: number) { this.p._sim_velocity(0, vx, vy); }
   /** Steer through a steering wheel that takes time to turn, instead of at once. */
-  smooth(on: boolean) { this.p._sim_smooth(0, +on); }
+  /** Off: the keys turn the front wheels. On: they turn a steering wheel. 'mouse': the steering is where that wheel stands. */
+  smooth(how: boolean | 'mouse') { this.p._sim_smooth(0, how === 'mouse' ? 2 : +how); }
   /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
   controls(c: Controls) { this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); }
   step(n: number, dt = DT) { this.p._sim_step(dt, n); }
