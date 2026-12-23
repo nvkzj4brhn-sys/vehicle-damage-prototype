@@ -5,7 +5,7 @@ import { FAST } from './generated/skin.ts';
 import { buildLand, CELL, groundAt, HALF, SIDE, TREE_CELL, TREE_SIDE, WATER, type Land } from './land.ts';
 import { build } from './breakable.ts';
 import type { Preset } from './presets.ts';
-import { adapt, tuneOf, vehicleOf, type Setup } from './vehicles.ts';
+import { adapt, stopOf, tuneOf, vehicleOf, type Setup } from './vehicles.ts';
 
 /** Whether this browser knows vector instructions (all since 2023 do). The skin's small module is a ready example. */
 const createPhysics = WebAssembly.validate(Uint8Array.from(atob(FAST), c => c.charCodeAt(0))) ? createFast : createPlain;
@@ -62,6 +62,8 @@ export class Sim {
   private turnOf = 0;
   /** Realistic driving with one of the vehicles; without it the player drives the sedan with the easy handling. */
   private setup?: Setup;
+  /** End stops of the front wheels' steering. */
+  private stops: number[] = [];
 
   private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, extra?: CarFile, slots = 0, setup?: Setup) {
     this.p = p; this.setup = setup;
@@ -114,7 +116,11 @@ export class Sim {
       for (const b of bonds) p._sim_bond(first + b.a, b.b < 0 ? -1 : first + b.b, ...b.at, ...b.u, ...b.v, b.strength);
       this.pieceCount += pieces.length;
     }
-    if (setup) this.aids(setup);
+    if (setup) { // the player's car comes first: its struts follow its beams
+      const tops = car.wheels.map(w => w.top);
+      this.stops = car.struts.flatMap((t, i) => (tops.includes(t.a) || i >= 4 ? [] : [car.beams.length + i]));
+      this.aids(setup);
+    }
     p._sim_start();
     for (let i = 0; i < slots; i++) p._sim_away(this.carCount + i);
     this.measureDent = dentMeter(car);
@@ -125,12 +131,13 @@ export class Sim {
     const p = await physics;
     return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place, extra, slots, setup);
   }
-  /** Driver aids and manual shifting can change while driving. */
-  aids(s: Pick<Setup, 'aids' | 'manual'>) {
+  /** Driver aids, manual shifting, driven wheels and the lock of the steering can change while driving. */
+  aids(s: Omit<Setup, 'vehicle'>) {
     if (!this.setup) return;
-    this.setup = { ...this.setup, aids: s.aids, manual: s.manual };
+    this.setup = { ...s, vehicle: this.setup.vehicle };
+    for (const i of this.stops) this.p._sim_travel(i, stopOf(vehicleOf(this.setup.vehicle), s.lock));
     names ??= text(this.p, this.p._sim_tune_names()).trim().split(' ');
-    for (const [k, v] of Object.entries(tuneOf(vehicleOf(this.setup.vehicle), s.aids, s.manual))) {
+    for (const [k, v] of Object.entries(tuneOf(vehicleOf(this.setup.vehicle), s))) {
       const i = names.indexOf(k);
       if (i < 0) throw new Error(`Vehicle file: unknown setting "${k}"`);
       this.p._sim_tune(0, i, v);

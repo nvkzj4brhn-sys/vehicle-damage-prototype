@@ -12,7 +12,7 @@ import { NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
 import { MOST, PACK } from './traffic.ts';
 import { writeForces } from './forces.ts';
-import { GROUNDS, VEHICLES, WEATHER, type Aids, type Setup } from './vehicles.ts';
+import { GROUNDS, LOCK, standard, vehicleOf, VEHICLES, WEATHER, type Tuning, type Aids, type Setup } from './vehicles.ts';
 import type { Detail, FromWorker, Snapshot, ToWorker } from './worker.ts';
 import PhysicsWorker from './worker.ts?worker&inline';
 
@@ -45,7 +45,8 @@ function start() {
   };
   learn();
   const picks = { handling: 'realistic', vehicle: 'sedan', aids: 'all', gears: 'automatic', ground: '0', weather: '0' };
-  const setup = (): Setup => ({ vehicle: picks.vehicle, aids: picks.aids as Aids, manual: picks.gears === 'manual' });
+  const setup = (): Setup => ({ vehicle: picks.vehicle, aids: picks.aids as Aids, manual: picks.gears === 'manual', ...tuned[picks.vehicle] });
+  let tuned: Record<string, Tuning> = {}; // what the player changed, for each car
   const ground = () => Number(preset.park ? picks.weather : picks.ground), showGround = () => scene.setGround(Number(picks.ground), Number(picks.weather));
   let forces = false, felt: { f: Float64Array; time: number } | undefined;
   const planner = new Planner(scene, PRESETS.find(p => p.center)!, () => car);
@@ -147,7 +148,7 @@ function start() {
     picks[id] = v;
     if (id !== 'ground' && id !== 'weather') try { localStorage.setItem(id, v); } catch { /* private window */ }
     if (id === 'ground' || id === 'weather') { send({ type: 'ground', kind: ground() }); showGround(); }
-    else if (id === 'aids' || id === 'gears') send({ type: 'aids', aids: setup().aids, manual: setup().manual });
+    else if (id === 'aids' || id === 'gears') sendTuning();
     else if (preset.drive) return crash();
     sync();
   };
@@ -159,6 +160,37 @@ function start() {
   }
   for (const [box, id] of [['handlingMenu', 'handling'], ['vehicleMenu', 'vehicle']] as const) $(box).append(...LISTS[id].map(([v, n, about]) => button(n, () => pick(id, v), v, about)));
   for (const id of ['handling', 'vehicle', 'aids', 'gears'] as const) try { const v = localStorage.getItem(id); if (LISTS[id].some(o => o[0] === v)) picks[id] = v!; } catch { /* private window */ }
+  // The window for the driven wheels and the steering angle. The car stays drivable while it is open.
+  const tune = $<HTMLDialogElement>('tune'), share = $<HTMLInputElement>('share'), lock = $<HTMLInputElement>('lock'), DRIVES = [['fwd', 'FWD', 'Front wheels'], ['rwd', 'RWD', 'Rear wheels'], ['awd', 'AWD', 'All wheels']];
+  try {
+    const kept = JSON.parse(localStorage.getItem('tuning') ?? '{}'), number = (v: unknown, a: number, b: number) => (typeof v === 'number' && v >= a && v <= b ? v : undefined);
+    for (const v of VEHICLES) if (kept?.[v.id]) tuned[v.id] = { front: number(kept[v.id].front, 0, 1), lock: number(kept[v.id].lock, LOCK.least, LOCK.most) };
+  } catch { /* private window, or not ours */ }
+  const now = () => { const s = standard(vehicleOf(picks.vehicle)), t = tuned[picks.vehicle]; return { front: t?.front ?? s.front, lock: t?.lock ?? s.lock }; };
+  const sendTuning = () => { const { vehicle: _, ...rest } = setup(); send({ type: 'aids', ...rest }); };
+  const change = (t?: Tuning) => {
+    if (t) tuned[picks.vehicle] = { ...tuned[picks.vehicle], ...t }; else delete tuned[picks.vehicle];
+    try { localStorage.setItem('tuning', JSON.stringify(tuned)); } catch { /* private window */ }
+    sendTuning(); showTuning();
+  };
+  const showTuning = () => {
+    const { front, lock: angle } = now(), all = front > 0 && front < 1, v = vehicleOf(picks.vehicle);
+    $('tuneCar').textContent = `${v.name}. Changes work at once, also while driving.`;
+    for (const b of $('driven').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === (front === 1 ? 'fwd' : front === 0 ? 'rwd' : 'awd')));
+    $('sharing').hidden = !all; if (all) share.value = String(Math.round(front * 100));
+    $('shareOut').textContent = `${Math.round(front * 100)}%`; lock.value = String(angle); $('lockOut').textContent = `${angle}°`;
+    $<HTMLButtonElement>('tuneReset').disabled = JSON.stringify(now()) === JSON.stringify(standard(v));
+  };
+  lock.min = String(LOCK.least); lock.max = String(LOCK.most);
+  $('driven').append(...DRIVES.map(([v, n, about]) => button(n, () => { const own = standard(vehicleOf(picks.vehicle)).front; change({ front: v === 'fwd' ? 1 : v === 'rwd' ? 0 : own > 0 && own < 1 ? own : 0.4 }); }, v, about)));
+  share.oninput = () => change({ front: Number(share.value) / 100 });
+  lock.oninput = () => change({ lock: Number(lock.value) });
+  $('tuneReset').onclick = () => change();
+  $('tuneReal').onclick = () => pick('handling', 'realistic');
+  const openTune = () => { if (tune.open) return tune.close(); if (!preset.drive) choose(0); if (menu.open) menu.close(); showTuning(); tune.show(); (document.activeElement as HTMLElement)?.blur(); };
+  tune.addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail) b.blur(); }); // else Space, the handbrake, would press it again
+  $('tuneClose').onclick = () => tune.close();
+  for (const b of document.querySelectorAll<HTMLElement>('.tuneOpen')) b.onclick = openTune;
   // The forces on the car.
   const cells = new Map<string, HTMLElement>();
   for (const [id, name] of [['load', 'Load, kN'], ['grip', 'Grip force, kN'], ['slip', 'Slip, %'], ['angle', 'Slip angle, °'], ['speed', 'Wheel speed, km/h'], ['travel', 'Spring pressed in, mm'], ['heat', 'Brake disc, °C']]) {
@@ -221,6 +253,8 @@ function start() {
     else if (k === 'm') mute();
     else if (k === 'v') setSmooth(!smooth);
     else if (k === 'h' && preset.drive) pick('handling', picks.handling === 'easy' ? 'realistic' : 'easy');
+    else if (k === 'g' && preset.drive) openTune();
+    else if (k === 'escape' && tune.open) { e.preventDefault(); tune.close(); }
     else if (k === 'f' && preset.drive) showForces(!forces);
     else if ((k === 'e' || k === 'q') && preset.drive && !e.repeat) send({ type: 'shift', up: k === 'e' ? 1 : -1 });
     else if (k === 'escape' && !menu.open && !e.repeat) { e.preventDefault(); openMenu(); }
@@ -261,6 +295,7 @@ function start() {
     document.body.classList.toggle('smooth', smooth); document.body.classList.toggle('realistic', picks.handling === 'realistic');
     for (const s of document.querySelectorAll<HTMLSelectElement>('[data-pick]')) s.value = picks[s.dataset.pick as keyof typeof picks];
     press('handlingMenu', picks.handling); press('vehicleMenu', picks.vehicle);
+    if (!preset.drive) tune.close(); showTuning();
     const seen = forces && !!preset.drive; $('forces').hidden = !seen; scene.showForces(seen); $('forcesOn').setAttribute('aria-pressed', String(forces));
     $('speedOut').textContent = `${speed.value} km/h`;
     $('now').textContent = preset.name; $('crash').textContent = planner.editing ? 'Start the crash' : preset.drive ? 'Repair car' : 'Crash again';
@@ -333,6 +368,7 @@ function start() {
     s.cars?.forEach((c, k) => { const hit = c.hitAt >= 0; [hit ? (c.hitSpeed * 3.6).toFixed(0) : '–', hit ? (c.change * 3.6).toFixed(0) : '–', hit ? c.peakG.toFixed(0) : '–', dentCm(c.dent)].forEach((v, i) => { const d = rows[k]?.children[i + 1]; if (d) d.textContent = v; }); });
     $('mine').textContent = `${mine ? COLORS[preset.cars![focus].paint][0] : 'Red'} car`;
     $('gear').textContent = t.gear < 0 ? 'R' : t.gear === 0 ? 'N' : String(t.gear);
+    if (tune.open && s.forces) { const f = s.forces, a = [0, 1].map(k => Math.asin(Math.max(-1, Math.min(1, f[22 + k * 20] * f[12] + f[23 + k * 20] * f[13] + f[24 + k * 20] * f[14]))) * 57.3); $('turned').textContent = `${Math.abs((a[0] + a[1]) / 2).toFixed(0)}°`; }
     if (forces && s.forces) { writeForces(s.forces, felt, t.time, cells); felt = { f: s.forces, time: t.time }; }
     $('rpm').textContent = String(Math.round(t.rpm / 50) * 50);
     $('engine').textContent = `${Math.round(t.engine * 100)}%`;

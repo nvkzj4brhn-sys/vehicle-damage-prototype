@@ -12,14 +12,31 @@ export const GROUNDS = ['Dry asphalt', 'Wet asphalt', 'Gravel', 'Dirt', 'Mud', '
 export const WEATHER: [string, number][] = [['Dry', 0], ['Rain', 1], ['Snow', 7], ['Frost', 8]];
 /** Share of its weight in the sedan that every part of the structure keeps: lighter ones would need smaller time steps. */
 const LIGHTEST = 0.7, LINKS = 2;
-export interface Setup { vehicle: string; aids: Aids; manual: boolean }
+/** What the player changed on a vehicle. `front`: share of the engine's force that goes to the front wheels: 1 front-, 0 rear-wheel drive. `lock`: how far the front wheels turn, degrees. */
+export interface Tuning { front?: number; lock?: number }
+export interface Setup extends Tuning { vehicle: string; aids: Aids; manual: boolean }
+export const LOCK = { least: 15, most: 55 };
+export const standard = (v: Vehicle) => ({ front: v.drive.driveF, lock: Math.round(v.steering.steerMax * 180 / Math.PI) });
+/** The differentials that go with a change of the driven wheels: a limited slip one stays, on whichever axle is driven. */
+function driveOf(v: Vehicle, front = v.drive.driveF) {
+  const d = v.drive;
+  if (front === d.driveF) return d;
+  const pre = Math.max(d.preF, d.preR), ramp = Math.max(d.rampF, d.rampR), all = front > 0 && front < 1;
+  return { driveF: front, preF: front === 1 ? pre : 0, rampF: front === 1 ? ramp : 0, preR: front < 1 ? pre : 0, rampR: front < 1 ? ramp : 0, preC: all ? d.preC || 100 : 0, rampC: all ? d.rampC || 0.3 : 0 };
+}
+/** How far the end stops of the steering must let its rods move, m. */
+export function stopOf(v: Vehicle, lock?: number) {
+  if (!lock) return 0.2;
+  const bend = Math.tan(lock * Math.PI / 180) / 2.7, inner = Math.atan(2.7 * bend / Math.max(0.1, 1 - v.steering.ackermann * 0.8 * bend));
+  return Math.max(0.2, 0.3 * Math.sin(Math.min(inner, 62 * Math.PI / 180)) + 0.02);
+}
 
 /** The numbers for the physics, by the names in physics/src/tune.h. */
-export function tuneOf(v: Vehicle, aids: Aids, manual: boolean): Record<string, number> {
+export function tuneOf(v: Vehicle, { aids, manual, front, lock }: Omit<Setup, 'vehicle'>): Record<string, number> {
   const { torque, ...engine } = v.engine, { gear, ...gearbox } = v.gearbox;
   return {
     real: 1, abs: +(aids !== 'none'), tc: +(aids === 'all'), esc: +(aids === 'all'), manual: +manual,
-    ...v.suspension, ...v.tires, ...engine, ...gearbox, ...v.drive, ...v.brakes, ...v.steering, ...v.air,
+    ...v.suspension, ...v.tires, ...engine, ...gearbox, ...driveOf(v, front), ...v.brakes, ...v.steering, ...(lock ? { steerMax: lock * Math.PI / 180 } : {}), ...v.air,
     ...Object.fromEntries(torque.map((n, i) => [`torque${i}`, n])), gears: gear.length, ...Object.fromEntries(gear.map((n, i) => [`gear${i + 1}`, n])),
   };
 }

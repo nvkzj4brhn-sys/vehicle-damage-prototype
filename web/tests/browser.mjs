@@ -125,7 +125,15 @@ async function realTest() {
   await page.screenshot({ path: `${out}/forces.png` }); await page.keyboard.up('w');
   await page.selectOption('[data-pick=ground]', '8'); await page.keyboard.down('s'); await page.waitForTimeout(1500);
   assert.ok(await num(page, 'v') > 5, 'ice: the brakes hardly work'); await page.screenshot({ path: `${out}/ice.png` }); await page.keyboard.up('s');
+  await page.selectOption('[data-pick=ground]', '0'); await page.locator('[data-pick=ground]').blur(); await page.keyboard.press('r');
+  await page.keyboard.press('g'); await page.click('#driven [data-v=rwd]'); await page.locator('#lock').fill('50');
+  assert.equal(await page.locator('#lockOut').textContent(), '50°'); assert.ok(!await page.locator('#sharing').isVisible());
+  await page.keyboard.down('a'); await page.keyboard.down('w'); await page.waitForFunction(() => parseInt(document.getElementById('turned').textContent) > 42, null, { timeout: 20000 });
+  await page.keyboard.press(' '); assert.ok(await page.locator('#tune').isVisible(), 'the handbrake leaves the window open');
+  await page.screenshot({ path: `${out}/tune.png` }); await page.keyboard.up('a'); await page.keyboard.up('w'); await page.click('#driven [data-v=awd]'); assert.ok(await page.locator('#sharing').isVisible());
+  await page.keyboard.press('Escape'); assert.ok(!await page.locator('#tune').isVisible());
   await page.reload(); await settle(page, 0.3);
+  await page.click('#menu .tuneOpen'); assert.equal(await page.locator('#lockOut').textContent(), '50°'); await page.click('#tuneReset'); assert.ok(await page.locator('#tuneReset').isDisabled()); await page.click('#tuneClose'); await page.keyboard.press('Escape');
   assert.equal(await page.locator('[data-pick=vehicle]').inputValue(), 'suv'); assert.equal(await page.locator('[data-pick=ground]').inputValue(), '0');
   await page.click('#handlingMenu [data-v=easy]'); assert.ok(!await page.locator('#vehicleMenu').isVisible(), 'easy handling has one car');
   await page.close();
@@ -263,6 +271,7 @@ const touch = await phone.context().newCDPSession(phone);
 await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: gas.x + 30, y: gas.y + 30 }] });
 await phone.waitForFunction(() => Number(document.getElementById('v').textContent) > 8, null, { timeout: 30000 });
 await phone.screenshot({ path: `${out}/phone.png` });
+await phone.locator('.picks .tuneOpen').tap(); await phone.screenshot({ path: `${out}/phone-tune.png` }); await phone.locator('#tuneClose').tap();
 assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll on a phone');
 }
 assert.deepEqual(errors, []);

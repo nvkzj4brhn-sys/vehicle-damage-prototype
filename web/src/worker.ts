@@ -14,7 +14,7 @@ export type ToWorker =
   | { type: 'autoSlow'; on: boolean }
   | { type: 'controls'; controls: Controls }
   | { type: 'smooth'; on: boolean }
-  | { type: 'aids'; aids: Setup['aids']; manual: boolean }
+  | { type: 'aids' } & Omit<Setup, 'vehicle'>
   | { type: 'ground'; kind: number }     // see GROUNDS
   | { type: 'shift'; up: number }        // 1 or -1
   | { type: 'traffic'; count: number }; // cars driving in the park

@@ -53,6 +53,8 @@ Realistic handling is in `physics/src/realistic.cpp`. Every number that makes on
 
 A held key asks for as much steering as the front tires can use at that speed, on that ground, plus a little. In a slide the wheels follow the direction of travel when the keys are let go, as a real steering wheel does. Nothing else steers for the driver.
 
+The player can change the driven wheels and the steering lock of each vehicle, also while driving (`Tuning` in `web/src/vehicles.ts`). A limited slip differential moves to the axle that is driven. The end stops in the front suspension move with the lock. The angle is the average of both front wheels; the inner one turns further, up to 62 degrees. Weight and balance stay the same: a converted car does not get other parts.
+
 ### Measured
 
 | | Sedan | Sports car | Hatchback | SUV |

@@ -77,6 +77,8 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
 #results{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}#results th{font-size:14px;line-height:1.15;font-weight:500;color:var(--soft);text-align:right;vertical-align:bottom;padding:0 0 4px 4px}#results th small{display:block;font-size:13px}#results th:first-child{text-align:left;padding-left:0}#results td{border-top:1px solid var(--line);text-align:right;padding:0 2px 0 4px;font-weight:700}#results td:first-child{padding:0}
 #results button{width:100%;border:0;border-radius:0;background:none;text-align:left;display:flex;align-items:center;gap:6px;min-height:38px;padding:2px 4px}#results button[aria-pressed=true]{background:var(--ink)}#results [aria-pressed=true] i{border-color:#fff}
 #go button:nth-child(3){grid-column:1/-1}
+#tune{position:fixed;inset:14px auto auto 14px;margin:0;width:min(400px,calc(100vw - 28px));padding:16px 18px;border:2px solid var(--ink);border-radius:4px;z-index:5}#tune h1{font-size:26px}#tune p{margin:8px 0;font-size:15px}#tune h2{margin:14px 0 6px;font-size:16px}#driven{grid-template-columns:repeat(3,minmax(0,1fr))}
+#tune output{font-size:20px;font-variant-numeric:tabular-nums}#sharing{margin-top:10px}#tuneReset,#tuneReal,dialog .tuneOpen{width:100%}dialog .tuneOpen{margin-top:8px;text-align:left;padding:8px 12px;font-weight:700}body.realistic #tuneEasy,body:not(.realistic) #tuneParts{display:none}
 .picks{display:grid;gap:6px}.picks label{gap:10px}.picks select{width:178px;flex:none;min-height:38px}body:not(.realistic) .real,body.park #groundPick,body:not(.park) #weatherPick{display:none}
 #forces{position:absolute;left:14px;top:52px;background:#f4f2ecea;padding:8px 12px;border-radius:4px;font-size:14px;pointer-events:none;font-variant-numeric:tabular-nums}#forces[hidden]{display:none}
 #forces th{font-weight:500;color:var(--soft);text-align:right;padding:0 0 2px 10px}#forces tbody th{text-align:left;padding-left:0}#forces td{text-align:right;font-weight:700;padding-left:10px}#forces dl{grid-template-columns:repeat(7,auto);margin-top:6px;gap:2px 14px}#forces dd{font-size:18px}
@@ -140,7 +142,7 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
     <label>Handling<select data-pick="handling"></select></label><label class="real">Car<select data-pick="vehicle"></select></label>
     <label class="real">Driver aids<select data-pick="aids"></select></label><label class="real">Gears<select data-pick="gears"></select></label>
     <label id="groundPick">Ground<select data-pick="ground"></select></label><label id="weatherPick">Weather<select data-pick="weather"></select></label>
-    <button id="forcesOn" type="button">Show forces</button></section>
+    <button class="tuneOpen" type="button">Drive and steering</button><button id="forcesOn" type="button">Show forces</button></section>
   <section class="running"><h2>Playback</h2><div class="set" id="rates"></div>
     <label class="check testing"><input id="auto" type="checkbox" checked> Slow down at impact</label></section>
   <section class="running"><h2>Show</h2><div class="set" id="views"></div></section>
@@ -154,13 +156,26 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
   <section><h2>Graphics</h2><div class="set" id="quality"></div></section>
   <section><h2>Speed check</h2><p id="noCard" role="alert" hidden><b>This browser is not using your graphics card, so it shows simple graphics and may stutter.</b> Turn on hardware (or graphics) acceleration in the browser's settings, then restart the browser.</p><p id="pace">Measuring</p><button id="test" type="button">Run speed test</button><p id="result" role="status"></p></section>
   <p class="keys planning">Keys: arrows move (with Shift 1 m), Q and E turn, Delete removes, Ctrl+Z undoes, Enter starts.</p>
-  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, X crash test center, 1–9 crash tests, R repair, P pause, T playback speed, B show, C camera, V steering, H handling, F forces, E and Q gear up and down (manual gears), M sound.</p>
+  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, X crash test center, 1–9 crash tests, R repair, P pause, T playback speed, B show, C camera, V steering, H handling, G drive and steering, F forces, E and Q gear up and down (manual gears), M sound.</p>
 </aside>
+<dialog id="tune" aria-labelledby="tuneTitle">
+  <header><h1 id="tuneTitle">Drive and steering</h1><button id="tuneClose" type="button">Close</button></header>
+  <p id="tuneCar"></p>
+  <div id="tuneEasy"><p>This works with realistic handling only.</p><button id="tuneReal" type="button">Switch to realistic</button></div>
+  <div id="tuneParts">
+    <h2>Driven wheels</h2><div class="set" id="driven"></div>
+    <div id="sharing"><label for="share">Force to the front wheels<output id="shareOut"></output></label><input id="share" type="range" min="10" max="90" step="5"></div>
+    <h2><label for="lock">Most steering angle<output id="lockOut"></output></label></h2><input id="lock" type="range" step="1">
+    <p>Now: <b id="turned">0°</b>. At speed the keys turn the wheels less, because more would only make them slide. When you catch a slide, they turn as far as set here.</p>
+    <button id="tuneReset" type="button">Back to this car's standard</button>
+  </div>
+</dialog>
 <dialog id="menu" aria-labelledby="title">
   <header><h1 id="title">Crash test lab</h1><button class="mute" type="button">Sound on</button></header>
   <div id="go" class="set"></div>
   <h2>Handling</h2><div class="set" id="handlingMenu"></div>
   <div class="real"><h2>Car</h2><div class="set" id="vehicleMenu"></div></div>
+  <button class="tuneOpen" type="button">Drive and steering: driven wheels, steering angle</button>
   <h2>Steering</h2><div class="set" id="steeringMenu"></div>
   <div class="traffic"><label>Traffic in the nature park<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"></div>
   <h2>One car</h2><div class="set" id="walls"></div>

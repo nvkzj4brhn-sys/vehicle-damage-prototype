@@ -11,9 +11,9 @@ import { adapt, GROUNDS, VEHICLES, vehicleOf, type Aids } from '../../web/src/ve
 const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
 const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], other: undefined };
 const ALL = VEHICLES.map(v => v.id), deg = 180 / Math.PI;
-interface Options { speed?: number; aids?: Aids; ground?: number; manual?: boolean; extra?: Partial<Preset> }
-async function make(vehicle: string, { speed = 0, aids = 'all', ground = 0, manual = false, extra = {} }: Options = {}) {
-  const s = await Sim.create(car, { ...flat, ...extra }, speed, DT, false, undefined, undefined, 0, { vehicle, aids, manual });
+interface Options { speed?: number; aids?: Aids; ground?: number; manual?: boolean; extra?: Partial<Preset>; front?: number; lock?: number }
+async function make(vehicle: string, { speed = 0, aids = 'all', ground = 0, manual = false, extra = {}, front, lock }: Options = {}) {
+  const s = await Sim.create(car, { ...flat, ...extra }, speed, DT, false, undefined, undefined, 0, { vehicle, aids, manual, front, lock });
   s.ground(ground); s.step(speed ? 800 : 2000);
   return s;
 }
@@ -83,6 +83,27 @@ test('the vehicles differ: too much gas in a bend pushes the front-wheel drive w
     off[id] = most; t.diagnostic(`${id}: ${most.toFixed(0)} degrees sideways`); whole(s);
   }
   assert.ok(off.hatch < 12 && off.sports > 25);
+});
+
+test('the player can change the driven wheels and the steering angle, also while driving', async t => {
+  for (const id of ALL) {
+    const s = await make(id, { aids: 'none', ground: 8 }); // on ice the driven wheels spin
+    for (const [front, driven] of [[1, [1, 0]], [0, [0, 1]], [0.5, [1, 1]]] as const) {
+      s.aids({ aids: 'none', manual: false, front }); go(s, { gas: 1 }, 1.5);
+      const q = look(s), spins = [0, 2].map(k => (q.wheels[k].speed + q.wheels[k + 1].speed) / 2 - q.v > 1.5);
+      assert.deepEqual(spins, driven.map(Boolean), `${id}, ${front} to the front`); go(s, { brake: 1 }, 1);
+    }
+    whole(s);
+    const turned: number[] = [], radius: number[] = [];
+    for (const lock of [15, 35, 55]) {
+      const c = await make(id, { aids: 'none', lock }); go(c, { gas: 0.25, steer: 1 }, 1.6);
+      const f = c.forces(); turned.push([0, 1].reduce((a, k) => a + Math.abs(Math.asin(f[22 + k * 20] * f[12] + f[23 + k * 20] * f[13] + f[24 + k * 20] * f[14])) * deg / 2, 0));
+      let v = 0, yaw = 0; go(c, { gas: 0.15, steer: 1 }, 1, q => { v += q.v; yaw += Math.abs(q.yaw); }); radius.push(v / yaw);
+      go(c, { gas: 1, steer: -1 }, 1.5); go(c, { gas: 1, steer: 1, handbrake: 1 }, 1); go(c, { brake: 1, steer: -1 }, 1); whole(c);
+    }
+    t.diagnostic(`${id}: 15, 35, 55 degrees asked, ${turned.map(x => x.toFixed(0)).join(', ')} reached, bends of ${radius.map(x => x.toFixed(1)).join(', ')} m`);
+    turned.forEach((x, k) => assert.ok(Math.abs(x - [15, 35, 55][k]) < 6)); assert.ok(radius[0] > radius[1] * 1.5 && radius[1] > radius[2]);
+  }
 });
 
 test('sudden lane change at 80 and 120 km/h: nothing rolls over, and with stability control nothing spins', async t => {

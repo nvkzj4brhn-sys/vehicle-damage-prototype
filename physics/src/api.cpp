@@ -57,6 +57,8 @@ API void sim_controls(int car, double gas, double brake, double steer, double ha
 API const char* sim_tune_names() { return kTuneNames; }
 // One number of the car's tune, by its place in that list.
 API void sim_tune(int car, int field, double v) { reinterpret_cast<double*>(&w->cars[car].tune)[field] = v; }
+// How far a strut can move before it meets its stop, m.
+API void sim_travel(int beam, double travel) { w->beams[beam].travel = travel; }
 API void sim_ground(int kind) { w->ground = kind; }
 API void sim_shift(int car, int up) { w->cars[car].shifts = up; }
 API void sim_smooth(int car, int on) { w->cars[car].smooth = on; }

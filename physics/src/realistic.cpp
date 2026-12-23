@@ -8,6 +8,7 @@
 
 namespace {
 constexpr double kGravity = 9.81;
+constexpr double kFarthest = 62 * M_PI / 180;            // the inner front wheel; further, the steering rod would lose its hold
 constexpr double kWheelbaseLeast = 1.5;
 constexpr double kPedalRate = 7, kLeverRate = 8;        // 1/s: a foot, or a key, needs a moment
 constexpr double kClutchRate = 9;                       // 1/s, how fast the clutch closes
@@ -102,6 +103,7 @@ void World::realForces(Car& car, double dt) {
   const double wide = 0.5 * length(pos[car.wheels[0].left] - pos[car.wheels[1].right]), bend = std::tan(car.steer) / wheelbase;
   double angle[2];
   for (int k = 0; k < 2; k++) angle[k] = std::atan(wheelbase * bend / (1 - (k ? -1 : 1) * t.ackermann * wide * bend));
+  for (double& a : angle) a = std::clamp(a, -kFarthest, kFarthest);
   steerWheels(car, angle, false);
 
   // How the car turns against how the driver wants it to turn.
