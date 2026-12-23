@@ -118,7 +118,7 @@ void World::realForces(Car& car, double dt) {
   const double turning = dot(vel[car.frameFront] - vel[car.frameBack], left) / length(pos[car.frameFront] - pos[car.frameBack]);
   car.yaw += (turning - car.yaw) * std::min(1.0, dt * 40);
   double tooMuch = 0, tooLittle = 0;
-  if (t.esc > 0 && car.forwardSpeed > 6 && car.lever == 0) {
+  if (t.esc > 0 && car.forwardSpeed > 6 && car.lever == 0 && car.shoved == 0 && !car.pushing) {
     const double most = 0.95 * mu * kGravity / car.forwardSpeed;
     const double want = std::clamp(car.forwardSpeed * car.steer / (wheelbase + 0.0025 * wheelbase * speed * speed), -most, most), off = car.yaw - want;
     const double much = std::clamp((std::fabs(off) - std::min(kStabilityYaw, 0.4 * most)) / kStabilityFull, 0.0, 1.0);

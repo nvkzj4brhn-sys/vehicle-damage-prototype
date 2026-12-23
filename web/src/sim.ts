@@ -51,7 +51,7 @@ export const TRAFFIC: Setup = { vehicle: 'sedan', aids: 'abs', manual: false };
 
 /** Police cars: the same body with a much stronger engine, stability control and a little more grip. */
 export const PURSUIT: Setup = { vehicle: 'sedan', aids: 'all', manual: false };
-const POWER = 1.9;
+const POWER = 2.5;
 
 export class Sim {
   readonly carCount: number;
@@ -157,6 +157,10 @@ export class Sim {
   }
   /** What the ground is made of: a place in GROUNDS. */
   ground(kind: number) { this.p._sim_ground(kind); }
+  /** Share of the grip the player's rear tires lose while the tail is pushed sideways. */
+  shove(share: number) { this.p._sim_shove(0, share); }
+  /** Whether this car is pushing another one's tail round; its stability control stays out of it then. */
+  pushing(car: number, on: boolean) { this.p._sim_push(car, on ? 1 : 0); }
   /** One gear up (1) or down (-1), with manual shifting. */
   shift(up: number) { this.p._sim_shift(0, up); }
   /** Forces on the player's car. */
@@ -177,7 +181,7 @@ export class Sim {
     const k = this.carCount + slot;
     this.p.HEAPF32.set(at, this.p._sim_spot(k) >> 2);
     this.p._sim_place(k, v[0], v[1], v[2], yaw);
-    if (police) this.tune(k, PURSUIT, t => ({ ...Object.fromEntries(Object.entries(t).map(([n, q]) => [n, n.startsWith('torque') || n === 'clutch' ? q * POWER : q])), shiftTime: 0.12, gripF: t.gripF * 1.05, gripR: t.gripR * 1.08 }));
+    if (police) this.tune(k, PURSUIT, t => ({ ...Object.fromEntries(Object.entries(t).map(([n, q]) => [n, n.startsWith('torque') || n === 'clutch' ? q * POWER : q])), shiftTime: 0.12, gripF: t.gripF * 1.15, gripR: t.gripR * 1.2 }));
   }
   away(slot: number) { this.p._sim_away(this.carCount + slot); }
   /** `steer`: the angle of the front wheels, rad. */

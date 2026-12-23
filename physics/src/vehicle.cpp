@@ -222,6 +222,7 @@ void World::vehicleForces(Car& car, double dt) {
         + (1 - turned) * heading * std::max(car.lever, std::clamp((std::fabs(heading) - 0.2) / 0.3, 0.0, 1.0)) - std::max(0.0, 1 - 4 * turned) * kCalm * car.yaw;
     else if (c.steer == 0 && !coasting) target = heading * std::max(car.lever, std::clamp((std::fabs(heading) - 0.2) / 0.3, 0.0, 1.0)) - kCalm * car.yaw;
     if (extra > 0 && (c.handbrake == 0 || slowing)) target -= std::copysign(extra * kYawAid * (1 - slide), yaw);
+    if (car.shoved > 0) target = c.steer * most;  // pushed round by another car: only the driver can catch that
     double best = std::clamp(target, heading - most, heading + most);
     target = std::clamp(best * (1 - kOwnWay * slide), -feel.steerMax, feel.steerMax);
     if (c.steer == 0) target *= 1 - 0.7 * car.trip;  // nor does the steering catch such a skid by itself
@@ -395,6 +396,8 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   if (!kReal) grip *= (kSoftGrip + (1 - kSoftGrip) * firm) * car.stick * (1 + kBrakeGrip * w.bite * firm * (2 - car.stick));
   if (ground && !kReal && !coasting) grip *= on.grip / Surface(terrain ? surfaceIn(0, firm) : Surface{}).grip;
   // Steep earth gives way under the wheels, so that the hills around the park keep everyone in. Roads are never that steep.
+  // The tail that is pushed lets go. The easy tires hold on much harder, and would trip the car over once it is across the road: there all four slide.
+  if (car.shoved > 0 && (!w.steered || (!kReal && car.slide > 0.6))) grip *= 1 - car.shoved * (kReal ? 1 : 1.2);
   if (terrain && firm < 0.5) grip *= std::clamp((normal.z - 0.78) / 0.1, 0.25, 1.0);
   const double rolling = kRollingResistance * (kReal ? on.roll : 1 + kSoftDrag * (1 - firm));
   Vec3 forward = unit(cross(axis, normal));

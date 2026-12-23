@@ -13,7 +13,8 @@ const NEAR = 900, SEES = 170, KEEPS = 260;               // m: how far they noti
 const STEP = 2, TRAIL = 220, AHEAD = 60;                 // m between points, and how many points are kept
 const HEAT = [0, 14, 38, 85];                            // seconds of chase until the next level
 const CARS = [1, 2, 3, 4];                               // chasing at once, by level
-const CORNER = 7.8, BRAKING = 6;                         // m/s2: how hard they drive
+const CORNER = 8.8, BRAKING = 7;                         // m/s2: how hard they drive
+const HIT = -3.2, BESIDE = 2.05;                         // m: where a PIT starts, their front beside the player's rear wheel
 const CAUGHT = 3.5;                                      // s standing still next to them
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -42,6 +43,7 @@ export class Police {
   private me = { x: 1e9, y: 1e9, v: 0, dx: 1, dy: 0, hx: 1, hy: 0, node: 0, off: 99, left: 0 };
   private seen = { x: 0, y: 0, v: 0 };
   private unseen = 0; private fast = 0; private still = 0; private after = 0; private call = 0; private wait = 0; private tick = 0; private noteFor = 0;
+  private shove = 0;
   private barrier?: { x: number; y: number; reached: boolean; age: number };
 
   constructor(land: Land, traffic: Traffic, junctions: { i: number; other: number; j: number }[][]) {
@@ -182,7 +184,9 @@ export class Police {
   /** Once per round, before the drivers. */
   step(dt: number, me: Thing | undefined, sim?: Sim) {
     if (!me) return;
-    this.follow(me); this.tick++; this.noteFor -= dt;
+    this.follow(me); this.tick++;
+    if (sim && this.shove > 0) { const w = sim.of(0), across = Math.abs(w.vx * w.hy - w.vy * w.hx) / Math.hypot(w.hx, w.hy); if (across > 7) this.shove = Math.max(this.shove, 0.7); this.shove = this.chasing ? this.shove - dt / 1.5 : 0; sim.shove(Math.min(1, Math.max(0, this.shove) * 1.5) * 0.6); } // the tail stays loose for a moment
+ this.noteFor -= dt;
     if (this.tick % 5) return;
     const h = dt * 5, m = this.me; Object.assign(m, this.nearest(m.x, m.y));
     const cops = this.cops(); if (!cops.length) { if (this.state !== 'calm') this.stop('calm'); return; }
@@ -227,7 +231,7 @@ export class Police {
   private lead(units: Driver[], h: number) {
     const m = this.me, w = this.full, moving = m.v > 2.5, spun = Math.abs(m.dx * m.hx + m.dy * m.hy) < 0.75 && m.v > 3;
     for (const c of units) {
-      const p = c.cop!; p.since += h; p.rest -= h;
+      const p = c.cop!; p.rest -= h; if (p.tactic !== 'pit' || p.far > -14) p.since += h; // catching up doesn't count
       const l = this.locate(c, w);
       const ahead = l.at - this.mark;
       p.joined = l.k >= 0 && l.best < (p.joined ? 16 : 9) && ahead < (m.v < 2.5 ? 11 : 105) && (ahead < 4 || p.joined || c.hx * m.dx + c.hy * m.dy > 0.3);
@@ -252,7 +256,7 @@ export class Police {
       if (mine && !used.has(t)) { used.add(t); continue; }
       if (p.rest > 0 || (this.level === 1 && this.time < 5)) { give(c, 'tail'); continue; }
       if (t !== 'tail' && p.rest <= 0) { p.rest = t === 'pit' ? 2.5 : 1.5; give(c, 'tail'); continue; }
-      const pick: Tactic[] = m.v < 7 ? ['block'] : this.level === 1 ? (this.dice() < 0.5 ? ['block', 'pit'] : ['pit', 'block']) : ['pit', 'block', 'side'];
+      const pick: Tactic[] = m.v < 7 ? ['block'] : this.level === 1 ? (this.dice() < 0.25 ? ['block', 'pit'] : ['pit', 'block']) : ['pit', 'block', 'side'];
       give(c, pick.find(q => !used.has(q) && !close.some(o => o !== c && o.cop!.tactic === q)) ?? 'tail');
     }
     let k = 0; for (const c of units) c.cop!.want = this.place(c, c.cop!.tactic === 'tail' ? k++ : 0, h);
@@ -264,14 +268,8 @@ export class Police {
     if (this.unseen > 2.5) { c.goal = 0; return 20; }
     switch (p.tactic) {
       case 'pit': {
-        if (p.ram > 0) { // turn into the rear wheel and push
-          p.ram -= h; p.quick = true; p.over = 4; c.goal = p.side * 0.1;
-          if (p.ram <= 0) { p.rest = 3; p.tactic = 'tail'; p.since = 0; }
-          return -3;
-        }
-        c.goal = p.side * 2.05;
-        if (Math.abs(p.far + 3.6) < 0.8 && Math.abs(c.aside - c.goal) < 0.5 && Math.abs(c.v - m.v) < 3) { p.ram = 1.6; this.say('PIT manoeuvre'); }
-        return -3.6;
+        if (p.ram > 0) { p.quick = true; p.over = 4; c.goal = p.side * 0.1; } else c.goal = p.side * BESIDE; // `push` does the fine work
+        return HIT;
       }
       case 'block': {
         const ahead = p.far > 5.6; c.goal = ahead ? 0 : p.side * 2.7;
@@ -368,6 +366,18 @@ export class Police {
     }
     return v;
   }
+  /** A PIT, from where both cars are right now: draw level with the rear wheel, then turn into it and keep pushing until the tail goes. Returns the speed for it. */
+  private push(c: Driver, dt: number, sim: Sim) {
+    const p = c.cop!, m = this.me, dx = c.px - m.x, dy = c.py - m.y, on = dx * m.dx + dy * m.dy, left = m.dx * dy - m.dy * dx, slip = Math.abs(Math.atan2(m.hx * m.dy - m.hy * m.dx, m.hx * m.dx + m.hy * m.dy));
+    if (p.ram > 0) {
+      p.ram -= dt; p.quick = true;
+      if (left * p.side < 2 && sim.of(0).g > 0.03) this.shove = 1;
+      if (slip > 0.7 || p.ram <= 0 || left * p.side < -0.8 || on < -6.5) { p.ram = 0; p.quick = false; p.rest = slip > 0.7 ? 5 : 2; p.tactic = 'tail'; p.since = 0; }
+      return m.v + clamp((HIT + 0.5 - on) * 4, -1, 10);
+    }
+    if (Math.abs(on - HIT) < 0.8 && Math.abs(left - p.side * BESIDE) < 0.55 && Math.abs(c.v - m.v) < 3.5 && m.v > 5 && slip < 0.3) { p.ram = 2.4; p.quick = true; this.say('PIT manoeuvre'); }
+    return m.v + clamp((HIT - on) * 1.1, -6, 8);
+  }
   /** Moves a car that takes part in a chase. */
   drive(c: Driver, dt: number, things: Thing[], sim?: Sim) {
     const p = c.cop!, away = Math.hypot(c.px - this.me.x, c.py - this.me.y);
@@ -378,7 +388,7 @@ export class Police {
     }
     if (c.wreck) { if (c.slot >= 0 && sim) sim.drive(c.slot, { gas: 0, brake: 0, steer: c.steer, handbrake: Math.abs(c.v) < 0.6 ? 1 : 0.3 }); return; }
     if ((this.tick + c.id) % 3 === 0) c.a = this.pace(c, things); // here: the speed it wants
-    const want = c.a;
+    const want = p.tactic === 'pit' && p.joined && c.slot >= 0 && away < 9 && this.unseen === 0 ? this.push(c, dt, sim!) : c.a;
     if (c.slot < 0) {
       c.v += clamp(want - c.v, -BRAKING * dt, (c.v < 25 ? 5 : 2.5) * dt); c.v = Math.max(0, c.v); c.at += c.v * dt; c.spin += c.v * dt / 0.31;
       c.aside += clamp(c.goal - c.aside, -1, 1) * Math.min(3, c.v * 0.3) * dt; this.traffic.pose(c);
@@ -410,10 +420,11 @@ export class Police {
     }
     p.turning = 0; p.spin = false;
     let angle = Math.atan(5.4 * Math.sin(clamp(turn, -1.5, 1.5)) / Math.max(4, Math.hypot(dx, dy)));
-    if (p.quick) angle = -p.side * clamp(0.05 + 22 / (c.v * c.v + 1), 0, 0.4); // hard into the other car
+    if (p.quick) angle = -p.side * clamp(0.07 + 31 / (c.v * c.v + 1), 0, 0.5); // hard into the other car
     c.steer += clamp(clamp(angle, -0.58, 0.58) - c.steer, -3.5 * dt, 3.5 * dt);
     const e = want - c.v, stay = want < 0.6 && c.v < 1;
-    sim.drive(c.slot, { gas: e > -0.3 && !stay ? clamp(0.12 + c.v * 0.006 + e * 0.35, 0, 1) : 0, brake: e < -0.6 && c.v > 0.5 ? clamp((-e - 0.4) * 0.09, 0, 0.6) : 0, steer: c.steer, handbrake: stay ? 1 : 0 });
+    sim.pushing(c.slot, p.ram > 0);
+    sim.drive(c.slot, { gas: e > -0.3 && !stay ? clamp(0.12 + c.v * 0.006 + e * 0.35, 0, 1) : 0, brake: e < (p.tactic === 'pit' ? -0.3 : -0.6) && c.v > 0.5 ? clamp(p.tactic === 'pit' && away < 9 ? (-e - 0.2) * 0.2 : (-e - 0.4) * 0.09, 0, 0.6) : 0, steer: c.steer, handbrake: stay ? 1 : 0 });
     if (away > 190 && !c.hurt) this.traffic.free(c, sim);
   }
   /** Whether a car with its siren on comes up behind this one. */

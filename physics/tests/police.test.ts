@@ -77,3 +77,23 @@ test('out of sight for long enough, the player gets away', () => {
   go(far.x, far.y, 30, 20); assert.equal(traffic.police.state, 'away'); assert.ok(traffic.cars.every(c => c.cop!.job === 'patrol' || c.gone));
   go(far.x, far.y, 20, 5); assert.equal(traffic.police.state, 'calm');
 });
+
+test('a PIT turns the player round, with every car and with both kinds of handling', async t => {
+  let spins = 0, all = 0; const row: string[] = [];
+  for (const [vehicle, kmh, side] of [['sedan', 80, 1], ['sedan', 110, -1], ['suv', 110, 1], ['sports', 80, 1], ['sports', 150, -1], ['easy', 60, 1], ['easy', 80, -1]] as const) {
+    const s = lane('Highway', 300), sim = await Sim.create(mine, park, kmh, DT, false, { x: s.x, y: s.y, heading: Math.atan2(s.hy, s.hx) }, basic, SLOTS, vehicle === 'easy' ? undefined : { vehicle, aids: 'all', manual: false });
+    const traffic = new Traffic(land, basic, settled, 1), police = traffic.police; traffic.restart(s.x, s.y); traffic.setPolice(1);
+    const cop = traffic.cars[0], late: number[] = []; let i = 300, slide = 0, started = false;
+    for (let k = 0; k < 800; k++) {
+      const w = sim.of(0), l = Math.hypot(w.hx, w.hy), hx = w.hx / l, hy = w.hy / l, go = w.vx * hx + w.vy * hy;
+      for (let q = 0; q < 60; q++) { const a = lane('Highway', i + 1); if ((a.x - w.x) * a.hx + (a.y - w.y) * a.hy < 0) i++; else break; }
+      const a = lane('Highway', i + 3 + Math.round(go * 0.22)); late.push(Math.max(-1, Math.min(1, 3 * Math.atan2(hx * (a.y - w.y) - hy * (a.x - w.x), hx * (a.x - w.x) + hy * (a.y - w.y))))); // countersteers a moment late, like a person
+      sim.controls({ ...NO_INPUT, gas: Math.max(0, Math.min(1, (kmh / 3.6 - go) * 0.4 + 0.15)), steer: late.length > (vehicle === 'easy' ? 12 : 30) ? late.shift()! : 0 });
+      sim.step(20); traffic.step(0.01, sim);
+      if (k === 3) { Object.assign(cop, { px: w.x - hx * 10 - hy * side * 2, py: w.y - hy * 10 + hx * side * 2, hx, hy, v: go }); police['start'](cop, 'x'); police.time = 6; Object.assign(cop.cop!, { tactic: 'pit', side, since: 0 }); }
+      started ||= cop.cop!.ram > 0; if (started && Math.hypot(w.vx, w.vy) > 3) slide = Math.max(slide, Math.abs(Math.atan2(hx * w.vy - hy * w.vx, go)) * 57.3);
+    }
+    all++; if (slide > 60) spins++; row.push(`${vehicle} ${kmh}: ${slide.toFixed(0)}`);
+  }
+  t.diagnostic(`furthest sideways, degrees: ${row.join(', ')}`); assert.ok(spins >= all - 1, `${spins} of ${all} turned round`);
+});

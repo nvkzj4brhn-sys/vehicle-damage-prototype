@@ -130,6 +130,8 @@ struct Car {
   Drivetrain drive;
   Tune tune;
   double gas = 0, brake = 0, held = 1;  // realistic driving: the pedals as they move, and what traction control leaves of the gas
+  double shoved = 0;                    // share of the rear tires' grip that is gone because another car pushes the tail sideways, see `sim_shove`
+  bool pushing = false;                 // it is the one that pushes: its own stability control would brake it out of the PIT
   int shifts = 0;                       // gears asked for by hand
   Surface ground{};                     // under the front wheels
   int frameFront = 0, frameBack = 0;  // cabin nodes that define "forward"
