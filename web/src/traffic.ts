@@ -351,6 +351,7 @@ export class Traffic {
       const w = sim.of(k), l = Math.hypot(w.hx, w.hy) || 1, t = { x: w.x, y: w.y, vx: w.vx, vy: w.vy, hx: w.hx / l, hy: w.hy / l, player: !k, id: k };
       things.push(t); if (!k) { me = t; this.me = t; }
     }
+    for (const c of this.cars) if (!Number.isFinite(c.px + c.py + c.hx + c.hy + c.v + c.steer + c.at + c.aside)) this.renew(c, sim); // must not happen, but one lost car must not spoil the rest
     this.police.step(dt, me, sim);
     for (const c of this.cars.filter(c => c.gone && this.gap(c) > 170)) this.remove(c, sim);
     if (this.patrols && !this.police.chasing && this.tick % 100 === 0) this.fit2(sim);
@@ -377,6 +378,11 @@ export class Traffic {
       this.keep(c);
     });
   }
+  /** Puts a car whose numbers are broken back on a road somewhere else. */
+  private renew(c: Driver, sim?: Sim) {
+    this.lost++; this.letGo(c); this.free(c, sim); Object.assign(c, new Driver(), { id: c.id, real: c.real, replaced: c.replaced, paint: c.paint, cop: c.cop && newCop() }); this.send(c, 300);
+  }
+  lost = 0;
   /** After a chase there are more police cars than usual: the far ones leave. */
   private fit2(sim?: Sim) { const all = this.cars.filter(c => c.cop); if (all.length > this.patrols) { const c = all.reduce((a, b) => (this.gap(b) > this.gap(a) ? b : a)); if (this.gap(c) > 250) this.remove(c, sim); } else if (all.length < this.patrols) this.fit(true, this.patrols, sim, 300); }
   /** Forgets what lies behind and plans on. */
@@ -387,6 +393,7 @@ export class Traffic {
     if (c.d[c.d.length - 1] < c.at + REACH - 60) this.plan(c);
   }
   spot(c: Driver, d: number) {
+    if (c.d.length < 2) return { k: 0, x: c.px + c.hx * (d - c.at), y: c.py + c.hy * (d - c.at) }; // no way to follow: straight on
     let k = c.near; while (k < c.d.length - 2 && c.d[k + 1] <= d) k++; while (k > 0 && c.d[k] > d) k--;
     const l = c.d[k + 1] - c.d[k], u = (d - c.d[k]) / l, ex = (c.x[k + 1] - c.x[k]) / l, ey = (c.y[k + 1] - c.y[k]) / l;
     return { k, x: c.x[k] + (d - c.d[k]) * ex - c.aside * ey, y: c.y[k] + u * l * ey + c.aside * ex };

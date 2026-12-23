@@ -390,6 +390,10 @@ function start() {
   }
   $('noCard').hidden = !scene.noCard;
 
+  /** Sound, map and numbers must never keep the picture from being drawn. */
+  const told = new Set<string>();
+  const safely = (f: () => void) => { try { f(); } catch (e) { const m = String(e); if (!told.has(m)) { told.add(m); console.error(e); } } };
+
   function frame(now: number) {
     requestAnimationFrame(frame);
     pace(now);
@@ -411,12 +415,12 @@ function start() {
       if (preset.park) scene.updateTraffic(a, b, u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
-      if (paused || menu.open) sound.hush();
-      else { sound.update(stats, !!preset.drive, Math.max(+held.gas, +(held.brake && stats.gear < 0)), rate, scene.glassDamage); sound.siren(preset.park ? scene.siren(pos) : 0, rate); }
+      if (paused || menu.open) safely(() => sound.hush());
+      else safely(() => { sound.update(stats, !!preset.drive, Math.max(+held.gas, +(held.brake && stats.gear < 0)), rate, scene.glassDamage); sound.siren(preset.park ? scene.siren(pos) : 0, rate); });
       if (steering === 'mouse' && preset.drive) turnHand(now);
       else if (steering === 'smooth' && preset.drive) $('rim').style.transform = `rotate(${(-120 * (was.wheel + (t.wheel - was.wheel) * u)).toFixed(1)}deg)`;
-      if (chart && preset.park) place(pos);
-      if (now - shown > 90) { shown = now; readout(b); }
+      if (chart && preset.park) safely(() => place(pos));
+      if (now - shown > 90) { shown = now; safely(() => readout(b)); }
     }
     flyOn(now);
     scene.render(now);

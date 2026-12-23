@@ -619,7 +619,7 @@ export class Scene {
 
   /** How loud the nearest siren is for the player, 0 to 1. */
   siren(pos: Float32Array) {
-    let near = 0; if (this.crowd && this.park) for (const { p, on } of this.crowd.police()) if (on) near = Math.max(near, 1 - Math.hypot(p[0] - pos[0], p[1] - pos[1]) / 260);
+    let near = 0; if (this.crowd && this.park) for (const { p, on } of this.crowd.police()) if (on && Number.isFinite(p[0] + p[1])) near = Math.max(near, 1 - Math.hypot(p[0] - pos[0], p[1] - pos[1]) / 260);
     return near;
   }
 

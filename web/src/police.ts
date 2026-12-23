@@ -87,9 +87,10 @@ export class Police {
   }
   private sees(c: Driver, far: number) { const d = Math.hypot(c.px - this.me.x, c.py - this.me.y); return !c.wreck && d < far && (d < 25 || this.open(c.px, c.py, this.me.x, this.me.y)); }
   private point(node: number) { const p = this.land.roads[this.road[node]].points, i = (node - this.first[this.road[node]]) * 3; return [p[i], p[i + 1]]; }
-  private nearest(x: number, y: number) {
+  /** `only`: look at this road alone. */
+  private nearest(x: number, y: number, only = -1) {
     let best = 1e18, at = 0;
-    this.land.roads.forEach((r, k) => { const p = r.points, f = this.first[k]; for (let i = 0; i < p.length; i += 3) { const dx = p[i] - x, dy = p[i + 1] - y, d = dx * dx + dy * dy; if (d < best) { best = d; at = f + i / 3; } } });
+    this.land.roads.forEach((r, k) => { if (only >= 0 && k !== only) return; const p = r.points, f = this.first[k]; for (let i = 0; i < p.length; i += 3) { const dx = p[i] - x, dy = p[i + 1] - y, d = dx * dx + dy * dy; if (d < best) { best = d; at = f + i / 3; } } });
     return { node: at, off: Math.sqrt(best) };
   }
   /** Another point of the same road, `by` further on. */
@@ -160,14 +161,17 @@ export class Police {
     }
     const k = w.x.length - 1; if (k > 1 && Math.hypot(this.seen.x - w.x[k], this.seen.y - w.y[k]) < 60) this.put(w, this.seen.x, this.seen.y, w.on[k], w.way[k]); // the last bit to the player
     if (w.x.length < 3) { const l = far || 1; for (let k = 1; k * STEP < Math.max(8, far); k++) this.put(w, c.px + (this.seen.x - c.px) / l * k * STEP, c.py + (this.seen.y - c.py) / l * k * STEP, -1, 1); }
+    for (let k = 1; w.x.length < 3; k++) this.put(w, c.px + c.hx * k * STEP, c.py + c.hy * k * STEP, -1, 1); // it is right there
     this.bends(w, false);
     Object.assign(c, w); c.near = 0; c.at = 0; c.aside = 0;
   }
   /** Straight on along its own road. */
   private cruise(c: Driver) {
-    const w = newWay(), { node } = this.nearest(c.px, c.py), r = this.road[node], kind = this.land.roads[r].kind, [tx, ty] = this.direction(node), way = tx * c.hx + ty * c.hy > 0 ? 1 : -1, side = kind === HIGHWAY ? 5.9 : kind === ASPHALT ? 1.7 : 0;
+    const mine = this.road[this.me.node], same = this.nearest(c.px, c.py, mine), w = newWay(); // where a side road ends, the player's road is meant
+    const { node } = same.off < HALF_WIDTH[this.land.roads[mine].kind] + 3 ? same : this.nearest(c.px, c.py), r = this.road[node], kind = this.land.roads[r].kind, [tx, ty] = this.direction(node), way = tx * c.hx + ty * c.hy > 0 ? 1 : -1, side = kind === HIGHWAY ? 5.9 : kind === ASPHALT ? 1.7 : 0;
     this.put(w, c.px, c.py, r, way);
     for (let k = 4; k < 90; k++) { const n = this.along(node, way * k), [x, y] = this.point(n), [ux, uy] = this.direction(n); if (!this.land.roads[r].closed && n === this.along(node, way * (k - 1))) break; this.put(w, x + uy * way * side, y - ux * way * side, r, way); }
+    for (let k = 1; w.x.length < 3; k++) this.put(w, c.px + c.hx * k * STEP, c.py + c.hy * k * STEP, r, way); // the road ends here
     this.bends(w, false); Object.assign(c, w); c.near = 0; c.at = 0; c.aside = 0;
   }
   /** Where a car is on its path. */

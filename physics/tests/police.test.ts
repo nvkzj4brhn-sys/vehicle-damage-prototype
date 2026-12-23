@@ -97,3 +97,13 @@ test('a PIT turns the player round, with every car and with both kinds of handli
   }
   t.diagnostic(`furthest sideways, degrees: ${row.join(', ')}`); assert.ok(spins >= all - 1, `${spins} of ${all} turned round`);
 });
+
+test('no police car loses its place: at every junction of the highway, and one with broken numbers is put back', () => {
+  const traffic = new Traffic(land, basic, settled, 3), a = lane('Highway', 10); traffic.restart(a.x, a.y); traffic.setPolice(PATROLS);
+  const cop = traffic.cars[0], points = land.roads.find(r => r.name === 'Highway')!.points.length / 3;
+  for (let i = 0; i < points; i++) { // where a side road ends, its last point is the nearest one: a way with a single point once froze the picture
+    const q = lane('Highway', i); Object.assign(cop, { px: q.x, py: q.y, hx: q.hx, hy: q.hy, v: 30 }); traffic.police['cruise'](cop); traffic.pose(cop);
+    assert.ok(cop.d.length > 2 && Number.isFinite(cop.px + cop.py + cop.hx + cop.hy), `point ${i}`);
+  }
+  traffic.rejoin(cop); cop.px = NaN; traffic.step(0.01); assert.ok(traffic.pack().every(Number.isFinite)); assert.equal(traffic.cars.length, PATROLS);
+});
