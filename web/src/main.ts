@@ -22,7 +22,7 @@ const DELAY = 20; // ms: draw slightly in the past so there is always a snapshot
 function start() {
   let scene: Scene;
   let quality: Quality = 'auto', detail: Detail = 'auto', structure: Structure = 'current', build: Build = 'fine', car = BUILDS.fine;
-  try { const d = localStorage.getItem('detail'); if (d === 'fine' || d === 'basic') detail = d; const s = localStorage.getItem('structure'); if (s === 'nodes' || s === 'zones') structure = s; } catch { /* private window */ }
+  try { const d = localStorage.getItem('detail'); if (d === 'fine' || d === 'basic') detail = d; const s = localStorage.getItem('structure'); if (s && s in STRUCTURES) structure = s as Structure; } catch { /* private window */ }
   const STEERINGS = ['direct', 'smooth', 'mouse'] as const; type Steering = typeof STEERINGS[number];
   let steering: Steering = 'direct'; // the keys turn the front wheels, or a steering wheel, or the mouse holds that wheel
   try { steering = STEERINGS.find(s => s === localStorage.getItem('steering')) ?? 'direct'; } catch { /* private window */ }
@@ -245,7 +245,7 @@ function start() {
     setTimeout(() => { // let that text appear first
       const t = scene.measure(), load = snaps.at(-1)?.load ?? 0, ms = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)} ms`;
       const help = scene.noCard ? 'The browser does not use a graphics card: turning on hardware acceleration will help most.' : t.simple < t.now * 0.8 ? 'Simple graphics will help.' : 'A smaller window will help.';
-      const why = load > 0.8 ? 'The physics is the bottleneck: the processor is too slow or busy.' + (build === 'nodes' ? ' The car structure with more nodes needs the most: choose another one.' : build === 'basic' ? '' : structure === 'current' ? ' Basic crash detail will help.' : '')
+      const why = load > 0.8 ? 'The physics is the bottleneck: the processor is too slow or busy.' + (build === 'nodes' || build === 'both' ? ' The car structure with more nodes needs the most: choose another one.' : build === 'basic' ? '' : structure === 'current' ? ' Basic crash detail will help.' : '')
         : t.now < 12 ? 'The graphics are fast enough. If it stutters, something else is using this computer.'
         : t.quarter < t.now * 0.6 ? 'The graphics are the bottleneck, mainly the number of pixels. ' + help
         : 'The graphics are the bottleneck, mainly the detail. ' + help;
@@ -392,7 +392,7 @@ function start() {
   function pace(now: number) {
     count++; slowest = Math.max(slowest, now - previous); previous = now;
     if (now - since < 2000) return;
-    if (now - since < 4000) $('pace').textContent = `${(count * 1000 / (now - since)).toFixed(0)} pictures a second, longest wait ${slowest.toFixed(0)} ms, physics ${((snaps.at(-1)?.load ?? 0) * 100).toFixed(0)}%, sharpness ${scene.sharpness}, ${scene.graphics}, ${{ fine: 'fine crash detail', basic: 'basic crash detail', nodes: 'car with more nodes', zones: 'car with crumple zones' }[build]}`;
+    if (now - since < 4000) $('pace').textContent = `${(count * 1000 / (now - since)).toFixed(0)} pictures a second, longest wait ${slowest.toFixed(0)} ms, physics ${((snaps.at(-1)?.load ?? 0) * 100).toFixed(0)}%, sharpness ${scene.sharpness}, ${scene.graphics}, ${{ fine: 'fine crash detail', basic: 'basic crash detail', nodes: 'car with more nodes', zones: 'car with crumple zones', both: 'car with more nodes and crumple zones' }[build]}`;
     count = slowest = 0; since = now;
   }
   $('noCard').hidden = !scene.noCard;

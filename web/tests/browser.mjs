@@ -117,7 +117,7 @@ async function driveTest() {
     await page.waitForFunction(r => document.body.dataset.run !== r, run);
     if (d !== 'auto') await page.waitForFunction(n => document.querySelector('#pace').textContent.includes(n), `${d} crash detail`);
   }
-  for (const [k, name] of [['nodes', 'car with more nodes'], ['zones', 'car with crumple zones'], ['current', 'crash detail']]) { // the builds to compare: each repeats the run
+  for (const [k, name] of [['nodes', 'car with more nodes'], ['zones', 'car with crumple zones'], ['both', 'more nodes and crumple zones'], ['current', 'crash detail']]) { // the builds to compare: each repeats the run
     const run = await page.evaluate(() => document.body.dataset.run);
     await page.click(`aside .structure [data-v=${k}]`);
     await page.waitForFunction(r => document.body.dataset.run !== r, run);

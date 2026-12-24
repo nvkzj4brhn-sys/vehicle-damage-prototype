@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:car": "node tools/make-sedan.ts && node tools/make-sedan.ts basic && node tools/make-sedan.ts nodes && node tools/make-sedan.ts zones && node tools/make-body.ts && node tools/fit-shell.ts && node tools/fit-shell.ts basic && node tools/fit-shell.ts nodes && node tools/fit-shell.ts zones",
+    "build:car": "node tools/make-sedan.ts && node tools/make-sedan.ts basic && node tools/make-sedan.ts nodes && node tools/make-sedan.ts zones && node tools/make-sedan.ts both && node tools/make-body.ts && node tools/fit-shell.ts && node tools/fit-shell.ts basic && node tools/fit-shell.ts nodes && node tools/fit-shell.ts zones && node tools/fit-shell.ts both",
     "build:physics": "bash physics/build.sh",
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
-    "test": "for c in sedan sedan-basic sedan-nodes sedan-zones; do CAR=$c node --test physics/tests/*.test.ts || exit 1; done",
+    "test": "for c in sedan sedan-basic sedan-nodes sedan-zones sedan-both; do CAR=$c node --test physics/tests/*.test.ts || exit 1; done",
     "test:browser": "node web/tests/browser.mjs"
   },
   "dependencies": {

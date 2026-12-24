@@ -1,13 +1,13 @@
 // Generates cars/sedan.json, or with the word `basic` the lighter cars/sedan-basic.json for slow devices: a block-shaped sedan on a 0.3 m lattice shaped to the body, with suspension built from beams
 // and detachable panels held on by hinges, latches and mounts.
-// Two more kinds of the fine car, to compare: `nodes` has more points in the outer metal, `zones` has the same points but folds along set lines.
+// More kinds of the fine car, to compare: `nodes` has more points in the outer metal, `zones` has the same points but folds along set lines, `both` has the two together.
 import { writeFileSync } from 'node:fs';
 import { belt, halfWidthAt, ROOF } from './shape.ts';
 
 const DX = 0.3, MASS = 1400, HUB_MASS = 7, G = 9.81;
 const YS = [0, 1, 2, 3, 4, 5].map(i => -0.8 + i * 0.32);
 const ZS = [0.2, 0.5, 0.8, 1.1];
-const KIND = process.argv[2] ?? 'fine', FINE = KIND !== 'basic', DENSE = KIND === 'nodes', ZONES = KIND === 'zones';
+const KIND = process.argv[2] ?? 'fine', FINE = KIND !== 'basic', DENSE = KIND === 'nodes' || KIND === 'both', ZONES = KIND === 'zones' || KIND === 'both';
 // The fine car has twice as many layers in the front and rear, where the metal folds up, and finer panels.
 const XS = Array.from({ length: 14 }, (_, i) => -1.95 + i * DX).flatMap(x => (FINE && x < 1.94 && (x > 0.74 || x < -0.76) ? [x, x + DX / 2] : [x]));
 /** Share of a full lattice step that belongs to a layer: 1, or less where the layers are close together. */
@@ -121,7 +121,7 @@ for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++
 }
 
 // Crumple zones: along the car, sections that fold easily take turns with stiff ones, and the stiffness grows toward the cabin. On average as strong as without.
-const WEAK = 0.72, STIFF = 1.4;
+const WEAK = 0.72, STIFF = DENSE ? 1.55 : 1.4;
 if (ZONES) for (const b of beams) if (['front', 'crashBox', 'rail', 'rear'].includes(b.material)) {
   const [p, q] = [b.a, b.b].map(i => XS[cell[+i.slice(1)][0]]), middle = Math.abs((p + q) / 2);
   if (Math.abs(p - q) < 0.01 || middle < 0.75) continue;
