@@ -144,8 +144,9 @@ function treeShape(kind: number): THREE.BufferGeometry {
 }
 
 /** Leaves so close that they would cover the view are thinned out. */
-function thinned(s: { fragmentShader: string }) {
-  s.fragmentShader = s.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n  if (vViewPosition.z < 5.0 && fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))) > (vViewPosition.z - 0.8) / 4.2) discard;')
+function thinned(s: { fragmentShader: string; uniforms: Record<string, THREE.IUniform> }) {
+  s.uniforms.seeThrough = seeThrough; s.fragmentShader = 'uniform float seeThrough;\n' + s.fragmentShader;
+  s.fragmentShader = s.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n  if (seeThrough > 0.5 && vViewPosition.z < 5.0 && fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))) > (vViewPosition.z - 0.8) / 4.2) discard;')
     // Both sides of a leaf get the light of the crown's outside.
     .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
 }
@@ -188,6 +189,8 @@ function lodge(b: Land['buildings'][number]) {
 // --- Everything together -------------------------------------------------------------------------------------------------
 interface Piece { size: number; x: number; y: number; low: number; high: number; mesh?: THREE.Mesh; used: number; parts?: Piece[] }
 
+/** Whether trees right in front of the camera let one look through them: for the camera behind the car, not for the driver. */
+export const seeThrough = { value: 1 };
 export class Nature {
   readonly group = new THREE.Group();
   readonly environment: THREE.Texture;

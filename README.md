@@ -4,7 +4,7 @@ A browser-based car crash simulator. Damage comes from a node-beam (soft-body) p
 
 **Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a sedan, a sports car, a hatchback, an SUV or a large European cab-over truck, each with its own body and its own structure of points and beams, that dent, crumple and crack their windows around walls, poles, a ramp and a parked second vehicle, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
 
-Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, C changes the camera, Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
+Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
 
 H switches between two kinds of handling, F shows the forces on the car, G opens the window for the driven wheels (FWD, RWD, AWD with adjustable share) and the largest steering angle (15 to 55 degrees). It is remembered for each car and works with realistic handling. The "Braking power" slider in the side panel and the menu goes from 25 to 200% and works with both kinds of handling, also while driving.
 
@@ -28,6 +28,8 @@ Pick one in the menu under Vehicles, for driving, for the crash tests and, one b
 | Truck | 7.6 t | 6.10 m | 369 nodes, 1,924 beams |
 
 The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder frame, a cab on four mounts with the engine under it, a bumper, steps, tanks, wind panels and a fifth wheel. A frontal crash pushes the cab's front wall toward the driver, as there is no hood to crush. It has one structure, whatever the settings under Crash detail and Car structure say.
+
+**Driver's seat.** Under Camera, or with C, you sit inside and drive from there; drag to look around. Every vehicle has its own seats, a bench or bunks, a dashboard with working speed and rev needles, a steering wheel that turns with the front wheels, sun visors, door panels and a lining. All of it hangs on the same structure as the body, so it bends along in a crash. The five interiors share one picture sheet of 2048 x 1024 (about 260 KB with its relief) and one material. Only the cars you drive or crash have them; traffic keeps plain seats. The mirrors, the map and the fuel gauge are painted on and show nothing real, and nobody sits in the seats.
 
 `web/src/garage/forms.ts` describes the four cars by their outline and measures; `car.ts` makes the points and beams from that and `body.ts` the metal. `truck.ts` is the truck. To make another car, copy an entry in `forms.ts`.
 
@@ -131,6 +133,7 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 | `physics/tests` | Physics tests, run against the same WebAssembly build the page uses |
 | `maps` | Course of the nature park's roads |
 | `web/src/police.ts`, `web/src/patrol.ts` | Police: patrols and chases; their markings and lights |
+| `web/src/garage/cabin.ts`, `web/src/garage/sheet.ts`, `tools/cabin.py` | The interiors: their shapes, where each picture lies on the sheet, and the script that paints it (Python with numpy and Pillow, no Blender) |
 | `web/src/traffic.ts`, `web/src/crowd.ts` | The traffic in the park: its drivers, and how many cars are drawn at once |
 | `web/src/fleet.ts` | Which cars drive in the traffic: how many of each kind, how big they are and how people drive them |
 | `web/src/land.ts`, `web/src/nature.ts` | The nature park: its ground, roads and trees, and how they are drawn |

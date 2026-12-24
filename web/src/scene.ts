@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import cabinColor from './textures/cabin-color.webp';
+import cabinNormal from './textures/cabin-normal.webp';
 import clothColor from './textures/cloth-color.webp';
 import clothNormal from './textures/cloth-normal.webp';
 import grainNormal from './textures/grain-normal.webp';
@@ -10,9 +12,10 @@ import tireColor from './textures/tire-color.webp';
 import tireNormal from './textures/tire-normal.webp';
 import { LOOKS } from './looks.ts';
 import { truckRim } from './rims.ts';
+import { ANCHORS, cabinOf, wheelShape, type Cabin, type CabinMesh } from './garage/cabin.ts';
 import { bodyOf, sizeOf } from './structures.ts';
 import { HALF, WATER, type Land } from './land.ts';
-import { HAZE, Nature } from './nature.ts';
+import { HAZE, Nature, seeThrough } from './nature.ts';
 import { ForceView } from './forces.ts';
 import type { Forces } from './sim.ts';
 import { build, type PieceDef, type Stuff } from './breakable.ts';
@@ -45,13 +48,13 @@ function chevrons() {
 /** Colors of the flat ground, in the order of GROUNDS. */
 const FLOORS = ['#b9b5ac', '#7f8388', '#a8a29a', '#a98a63', '#6b5338', '#86955c', '#dcc594', '#d3dae0', '#a9c6d4'];
 const ORDER = { body: 0, wheels: 1, obstacles: 2, inside: 3, ground: 4, marks: 5, glass: 6 };
-const INSIDE = new Set(['interior', 'liner', 'plastic', 'metal', 'seam']);
+const INSIDE = new Set(['cabin', 'lining', 'interior', 'liner', 'plastic', 'metal', 'seam']);
 const SUN = new THREE.Vector3(-5, 11, 7);
 
 /** What one of the cars is. */
 export interface Model { vehicle: string; car: CarFile }
 /** Everything that all cars of one kind share. */
-interface Kit { body: BodyMesh[]; ao: number[][]; maps: { map: THREE.Texture; aoMap: THREE.Texture; normalMap: THREE.Texture }; own: Record<string, string>; makeWheel(k: number): THREE.Group }
+interface Kit { rich: BodyMesh[]; cabin: Cabin; body: BodyMesh[]; ao: number[][]; maps: { map: THREE.Texture; aoMap: THREE.Texture; normalMap: THREE.Texture }; own: Record<string, string>; makeWheel(k: number): THREE.Group }
 /** Parts whose pictures are painted for one kind of car. */
 const PAINTED = ['trim', 'plate', 'lamp', 'tail'];
 
@@ -121,10 +124,16 @@ function wheelMaker(vehicle: string, wheels: CarFile['wheels']) {
 /** Soft shadow per point, 0-100, as a grey colour. */
 const shade = (ao: number[]) => new THREE.Float32BufferAttribute(ao.flatMap(v => { const c = (v / 100) ** 1.4; return [c, c, c]; }), 3);
 
+/** The rigid things in the cabin: the steering wheel and the needles of speed and revs. They follow three points each of the skin (cabin.ts). */
+interface Inside { cabin: Cabin; anchor: number; hand: THREE.Mesh; needles: THREE.Mesh[]; turn: number; at: number }
+export const SEATS = ['chase', 'seat', 'hood', 'free'] as const;
+export type Place = typeof SEATS[number];
+
 /** Everything drawn for one car. */
 interface CarView {
   model: Model; frame: [number, number]; beams: [number, number][];
   skin: Skin; body: THREE.Group; meshes: THREE.Mesh[]; paint: THREE.Material;
+  inside?: Inside; // only the cars that one drives or crashes have an interior
   wheels: { group: THREE.Group; right: number; left: number; top: number; bottom: number }[];
   beamGeo: THREE.BufferGeometry; beamLines: THREE.LineSegments;
   use?: string;   // which traffic car it shows
@@ -245,6 +254,11 @@ function baseMaterials() {
     tail: new THREE.MeshStandardMaterial({ map: color, roughness: 0.12, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.3, side: THREE.DoubleSide }),
     metal: std('#9a9ea3', 0.5, { ...inside, metalness: 0.6 }), plastic: std('#1b1c1e', 0.65, inside), liner: std('#141516', 0.95, inside),
     interior: std('#ffffff', 0.95, { map: cloth, normalMap: weave, vertexColors: true }),
+    cabin: std('#ffffff', 0.72, { map: picture(cabinColor, true), normalMap: picture(cabinNormal), vertexColors: true }), lining: std('#fffaf2', 0.95, { ...inside, normalScale: new THREE.Vector2(0.3, 0.3) }),
+    needle: new THREE.MeshBasicMaterial({ color: '#ff4a2e' }) as THREE.Material as THREE.MeshStandardMaterial,
+    // The same glass for whoever looks out of the car: hardly tinted, or driving would be like wearing sunglasses.
+    clear: new THREE.MeshStandardMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false }),
+    clearCracked: new THREE.MeshStandardMaterial({ map: cracks(), roughness: 0.4, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }),
     glass: new THREE.MeshStandardMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),
     cracked: new THREE.MeshStandardMaterial({ map: cracks(), roughness: 0.4, transparent: true, side: THREE.DoubleSide, depthWrite: false }),
   } as Record<string, THREE.MeshStandardMaterial>;
@@ -331,6 +345,9 @@ export class Scene {
   private snap = false;       // jump to the chase position instead of gliding there
   private chase = false;      // camera trails the car
   private hood = false;       // camera rides on the hood
+  private seat = false;       // camera sits where the driver does
+  private wish: Place = 'chase'; // what the viewer picked, for the next start
+  private head = { yaw: 0, pitch: 0, held: false, turn: new THREE.Quaternion(), fresh: true };
   private follow = false;     // camera moves with the car but the viewer picks the angle
   private carAt = new THREE.Vector3();
   private carDir = new THREE.Vector3(1, 0, 0);
@@ -339,6 +356,7 @@ export class Scene {
   private rise = 0;                     // how much the car points up, per metre ahead
   private back = 0;                     // extra distance of the chase camera
   private lastFrame = performance.now();
+  private sinceLast = 0;
   private lookedFrom = new THREE.Vector3(1e9, 0, 0);
 
   constructor(canvas: HTMLCanvasElement, models: Model[], quality: Quality) {
@@ -407,6 +425,7 @@ export class Scene {
     const c = this.cars[i]; delete (this.cars as (CarView | undefined)[])[i];
     this.world.remove(c.body, c.beamLines);
     for (const m of c.meshes) m.geometry.dispose();
+    if (c.inside) for (const m of [c.inside.hand, ...c.inside.needles]) m.geometry.dispose();
     c.beamGeo.dispose(); (c.beamLines.material as THREE.Material).dispose();
     for (const w of c.wheels) w.group.visible = false;
   }
@@ -416,7 +435,9 @@ export class Scene {
       const maps = outsideOf(vehicle), own: Kit['own'] = {};
       if (vehicle !== 'sedan') for (const kind of PAINTED) own[kind] = this.dress(kind, vehicle, maps);
       this.styled = undefined; this.warm = Math.max(this.warm, 1);
-      this.kits.set(vehicle, k = { body: bodyOf(vehicle), ao: LOOKS[vehicle].ao, maps, own, makeWheel: wheelMaker(vehicle, car.wheels) });
+      const body = bodyOf(vehicle), cabin = cabinOf(vehicle, body);
+      const rich = [...body.map(m => { const idx = cabin.bare(m); return idx.length === m.idx.length ? m : { ...m, idx }; }), ...cabin.meshes];
+      this.kits.set(vehicle, k = { rich, cabin, body, ao: LOOKS[vehicle].ao, maps, own, makeWheel: wheelMaker(vehicle, car.wheels) });
     }
     return k;
   }
@@ -445,14 +466,14 @@ export class Scene {
       let wheels = this.wheels.get(key);
       if (!wheels) this.wheels.set(key, wheels = model.car.wheels.map((_, k) => { const g = kit.makeWheel(k); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; }));
       this.repaint(paint, kit.maps);
-      const c = this.cars[i] = this.makeCar(model, paint, wheels);
+      const c = this.cars[i] = this.makeCar(model, paint, wheels, true);
       if (this.preset) c.skin.setObstacles(this.preset, this.park ? this.land : undefined);
       this.warm = Math.max(this.warm, 1);
     }
   }
 
-  private makeCar(model: Model, paint: THREE.Material, groups: THREE.Group[]): CarView {
-    const { car } = model, { body, ao, own } = this.kit(model), index = new Map(car.nodes.map((n, i) => [n.id, i]));
+  private makeCar(model: Model, paint: THREE.Material, groups: THREE.Group[], rich = false): CarView {
+    const { car } = model, kit = this.kit(model), { ao, own, cabin } = kit, body = rich ? kit.rich : kit.body, index = new Map(car.nodes.map((n, i) => [n.id, i]));
     const beams = [...car.beams, ...car.struts].map(b => [index.get(b.a)!, index.get(b.b)!] as [number, number]);
     const wheels = car.wheels.map((w, i) => {
       return { group: groups[i], right: index.get(w.right)! * 3, left: index.get(w.left)! * 3, top: index.get(w.top)! * 3, bottom: index.get(w.bottom)! * 3 };
@@ -463,26 +484,64 @@ export class Scene {
       geo.setAttribute('position', dyn(m.pos, 3)); geo.setAttribute('normal', dyn(m.normal, 3)); geo.setAttribute('crush', dyn(m.crush, 1)); geo.setIndex(dyn(m.idx, 1));
       if (m.kind === 'paint') geo.setAttribute('rest', new THREE.Float32BufferAttribute(m.rest.slice(), 3));
       if (body[i].uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(body[i].uv, 2));
-      if (ao[i]?.length) geo.setAttribute('color', shade(ao[i]));
+      const soft = (body[i] as Partial<CabinMesh>).shade;
+      if (soft) geo.setAttribute('color', new THREE.Float32BufferAttribute(soft.flatMap(v => [v, v, v]), 3)); else if (ao[i]?.length) geo.setAttribute('color', shade(ao[i]));
       if (m.kind === 'glass') { // crack picture mapped flat across the window
         const along = /Window|windscreen/.test(m.pane) ? 1 : 0, uv = new Float32Array(m.pos.length / 3 * 2);
         for (let v = 0; v < uv.length / 2; v++) { uv[v * 2] = m.rest[v * 3 + along] + 0.5; uv[v * 2 + 1] = m.rest[v * 3 + 2] * 1.4; }
         geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       }
       const mesh = new THREE.Mesh(geo, m.kind === 'paint' ? paint : this.materials[own[m.kind] ?? m.kind] ?? paint);
+      if (m.kind === 'anchor') { mesh.material = this.materials.cabin; mesh.visible = false; }
       mesh.castShadow = m.kind === 'paint' || m.kind === 'trim'; mesh.receiveShadow = m.kind !== 'glass'; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
       mesh.renderOrder = m.kind === 'glass' ? ORDER.glass : INSIDE.has(m.kind) ? ORDER.inside : ORDER.body;
       group.add(mesh);
       return mesh;
     });
+    const inside = rich ? this.furnish(group, cabin, body.length - 1) : undefined;
     const beamGeo = new THREE.BufferGeometry(), buf = (n: number) => new THREE.BufferAttribute(new Float32Array(n), 3).setUsage(THREE.DynamicDrawUsage);
     beamGeo.setAttribute('position', buf(beams.length * 6));
     beamGeo.setAttribute('color', buf(beams.length * 6));
     const beamLines = new THREE.LineSegments(beamGeo, new THREE.LineBasicMaterial({ vertexColors: true }));
     beamLines.frustumCulled = false;
     this.world.add(group, beamLines);
-    return { model, beams, frame: [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3], skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false };
+    return { model, inside, beams, frame: [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3], skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false };
   }
+
+  /** Puts the steering wheel and the needles into a car. */
+  private furnish(group: THREE.Group, cabin: Cabin, anchor: number): Inside {
+    const w = wheelShape(cabin.wheel.radius), g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(w.pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(w.uv, 2)); g.setIndex(w.idx); g.computeVertexNormals();
+    g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(w.pos.length).fill(0.95), 3));
+    const long = 76 / 512 * cabin.dials.wide, n = new THREE.BoxGeometry(long, 0.0022, 0.001).translate(long * 0.4, 0, 0);
+    const hand = new THREE.Mesh(g, this.materials.cabin), needles = [0, 1].map(() => new THREE.Mesh(n, this.materials.needle));
+    for (const m of [hand, ...needles]) { m.matrixAutoUpdate = false; m.frustumCulled = false; m.receiveShadow = m === hand; m.renderOrder = ORDER.inside; group.add(m); }
+    return { cabin, anchor, hand, needles, turn: 0, at: 0 };
+  }
+  /** Where a rigid thing in the cabin is: x to the driver's right, y up, z toward the driver. In physics space. */
+  private frameOf(c: CarView, which: typeof ANCHORS[number]): THREE.Matrix4 {
+    const m = c.skin.meshes[c.inside!.anchor], M = new THREE.Matrix4().fromArray(m.matrix), k = ANCHORS.indexOf(which) * 9, p = (i: number) => new THREE.Vector3(m.pos[k + i], m.pos[k + i + 1], m.pos[k + i + 2]).applyMatrix4(M);
+    const at = p(0), z = at.clone().sub(p(3)).normalize(), y = p(6).sub(at), x = y.cross(z).normalize();
+    return new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z).setPosition(at);
+  }
+  /** Turns the steering wheel as the front wheels point, and sets the needles. */
+  private moveInside(c: CarView, pos: Float32Array) {
+    const s = c.inside!, eye = this.frameOf(c, 'eye'), right = new THREE.Vector3().setFromMatrixColumn(eye, 0), back = new THREE.Vector3().setFromMatrixColumn(eye, 2), now = performance.now();
+    let sum = 0, n = 0;
+    for (const w of c.wheels.slice(0, 2)) { const a = new THREE.Vector3(pos[w.left] - pos[w.right], pos[w.left + 1] - pos[w.right + 1], pos[w.left + 2] - pos[w.right + 2]), t = Math.atan2(a.dot(back), -a.dot(right)); if (Math.abs(t) < 0.95) { sum += t; n++; } }
+    if (n) s.turn += (sum / n * 8 - s.turn) * (1 - Math.exp(-(now - s.at) / 60)); s.at = now; // a wheel that is torn off or bent away says nothing
+    s.hand.matrix.copy(this.frameOf(c, 'wheel')).multiply(new THREE.Matrix4().makeRotationZ(s.turn)); s.hand.matrixWorldNeedsUpdate = true;
+    const dials = this.frameOf(c, 'dials'), { wide, speed, rpm } = s.cabin.dials, own = c === this.cars[0];
+    [this.gauges[0] / speed, this.gauges[1] / rpm].forEach((v, k) => {
+      const a = (-30 + 240 * Math.min(1.02, Math.max(0, own ? v : 0))) * Math.PI / 180;
+      s.needles[k].matrix.copy(dials).multiply(new THREE.Matrix4().makeRotationZ(Math.PI - a).setPosition((k ? 0.25 : -0.25) * wide, 0, 0.003)); s.needles[k].matrixWorldNeedsUpdate = true;
+    });
+  }
+  private gauges = [0, 0];
+  /** What the player's dials show: km/h and revs per minute. */
+  setGauges(speed: number, rpm: number) { this.gauges = [speed, rpm]; }
+  /** The right glass for this window: whole or cracked, seen from outside or by the driver. */
+  private pane(c: CarView, damage: number) { const own = this.seat && c === this.cars[0]; return this.materials[damage ? (own ? 'clearCracked' : 'cracked') : own ? 'clear' : 'glass']; }
 
   /** Cracks and breaks in all windows so far. */
   get glassDamage() { let n = 0; for (const c of [...this.cars.slice(0, this.count), ...this.real]) for (const m of c.skin.meshes) n += m.damage; return n; }
@@ -533,9 +592,9 @@ export class Scene {
     });
     for (const c of this.real) this.showReal(c, !!c.use);
     if (v !== this.styled) for (const [kind, m] of Object.entries(this.materials)) {
-      const glass = kind.startsWith('glass') || kind === 'cracked';
+      const glass = /^(glass|clear|cracked)/.test(kind);
       m.transparent = v === 'both' || glass;
-      m.opacity = v === 'both' ? 0.22 : kind.startsWith('glass') ? 0.62 : 1;
+      m.opacity = v === 'both' ? 0.22 : kind.startsWith('glass') ? 0.62 : kind.startsWith('clearCracked') ? 0.6 : kind.startsWith('clear') ? 0.1 : 1;
       m.depthWrite = v !== 'both' && !glass;
       m.needsUpdate = true;
     }
@@ -725,7 +784,7 @@ export class Scene {
     this.scene.environmentIntensity = on ? 0.55 : 0.38;
     this.scene.fog = on ? new THREE.Fog(HAZE, 120, 3400) : this.center ? new THREE.Fog(lab.fog.color, 260, 790) : lab.fog;
     this.scene.background = on ? new THREE.Color(HAZE) : lab.sky;
-    Object.assign(this.camera, { near: on ? 0.3 : 0.2, far: on ? 7000 : 800 }); this.camera.updateProjectionMatrix();
+    this.camera.far = on ? 7000 : 800; this.lens();
     Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: wide ? -90 : -20, far: wide ? 110 : 50 }); sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.normalBias = wide ? 0.05 : 0.03;
     this.setGround(...this.surface);
@@ -733,7 +792,7 @@ export class Scene {
 
   resetCamera() {
     this.setFlying(false);
-    this.chase = this.driving; this.hood = this.follow = false;
+    this.hood = this.driving && this.wish === 'hood'; this.sit(this.driving && this.wish === 'seat'); this.chase = this.driving && !this.hood && !this.seat; this.follow = false;
     if (this.driving) { this.snap = true; return; }
     const biggest = this.center ? 1 : Math.max(1, ...this.models.slice(0, this.count).map(m => sizeOf(m.vehicle).view)), far = (this.camera.aspect < 1.2 ? 1.35 : 1) * biggest, [x, y, z] = this.eye;
     this.spread = 1; this.seen = [...this.aim];
@@ -746,7 +805,7 @@ export class Scene {
     this.controls.update();
   }
 
-  /** While driving: chase, then hood, then free. Otherwise back to the test's viewpoint. */
+  /** While driving: chase, then the driver's seat, then hood, then free. Otherwise back to the test's viewpoint. */
   /** Moves the whole picture up by this share of its height and shows a little more of the road, to make room for the steering wheel. */
   setLift(share: number) { if (share === this.lift) return; this.lift = share; this.setFrame(this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight); }
   private lift = 0;
@@ -764,10 +823,31 @@ export class Scene {
       this.controls.target.set(this.aim[0], 0, -this.aim[1]); this.camera.position.set(this.aim[0], Math.hypot(...this.eye) * 1.5, -this.aim[1] + 0.01);
       return;
     }
-    if (this.driving && this.chase) { this.chase = false; this.hood = true; }
-    else if (this.driving && this.hood) { this.freeCamera(); this.camera.position.copy(this.carAt).addScaledVector(this.carDir, -0.5).add(new THREE.Vector3(-this.carDir.z * 6, 1.5, this.carDir.x * 6).multiplyScalar(this.view1)); }
-    else this.resetCamera();
+    if (this.driving) this.setCamera(SEATS[(SEATS.indexOf(this.camera1) + 1) % SEATS.length]); else this.resetCamera();
   }
+  /** Where the camera is while driving. */
+  get camera1(): Place { return this.seat ? 'seat' : this.hood ? 'hood' : this.chase ? 'chase' : 'free'; }
+  setCamera(to: Place) {
+    if (!this.driving) return;
+    this.setFlying(false);
+    if (to !== 'free') { this.wish = to; this.resetCamera(); return; }
+    this.freeCamera(); this.camera.position.copy(this.carAt).addScaledVector(this.carDir, -0.5).add(new THREE.Vector3(-this.carDir.z * 6, 1.5, this.carDir.x * 6).multiplyScalar(this.view1));
+  }
+  private sit(on: boolean) {
+    this.head.fresh = true; this.head.yaw = this.head.pitch = 0; this.head.held = false;
+    if (on === this.seat) return;
+    this.seat = on; seeThrough.value = on ? 0 : 1; this.controls.enabled = !on; this.lens(); this.last = undefined;
+    const c = this.cars[0]; if (!c) return; c.still = false;
+    c.skin.meshes.forEach((m, i) => { if (m.kind === 'glass') c.meshes[i].material = this.pane(c, m.damage); });
+  }
+  /** The driver sees more at once, and things that are much closer. */
+  private lens() {
+    Object.assign(this.camera, { fov: this.seat ? this.cars[0]?.inside?.cabin.look.view ?? 60 : 38, near: this.seat ? 0.1 : this.park ? 0.3 : 0.2 }); this.camera.updateProjectionMatrix();
+  }
+  get seated() { return this.seat; }
+  /** The driver turns their head, by angles in radians. Let go, and they look ahead again. */
+  turnHead(right: number, up: number) { const h = this.head; h.held = true; h.yaw = Math.max(-2.6, Math.min(2.6, h.yaw - right)); h.pitch = Math.max(-1, Math.min(1, h.pitch + up)); }
+  releaseHead() { this.head.held = false; }
   /** Cars that have been hit so far: the picture of the whole crash moves along with them. */
   setHits(cars: number[]) { this.hits = cars; }
   private pan(dx: number, dy: number) {
@@ -780,7 +860,7 @@ export class Scene {
   /** For planning: `middle` and `reach` in metres. From above, dragging the ground moves the plan; at an angle it turns it. */
   planCamera(above: boolean, middle?: [number, number], reach = 0) {
     const { camera, controls } = this, t = controls.target;
-    this.chase = this.hood = this.follow = false; this.look3 = 0;
+    this.sit(false); this.chase = this.hood = this.follow = false; this.look3 = 0;
     const tan = Math.tan(camera.fov * Math.PI / 360), away = middle ? Math.max(12, reach / tan / Math.min(1, camera.aspect) * 1.12) : camera.position.distanceTo(t);
     if (middle) t.set(middle[0], 0, -middle[1]); else t.y = 0;
     camera.position.copy(t).add(above ? new THREE.Vector3(0, away, 0.001) : new THREE.Vector3(0, away * 0.6, away * 0.8));
@@ -807,9 +887,9 @@ export class Scene {
   /** The free camera: it stays where it is, whatever the car does, and is flown around. Off: whoever calls this picks another camera. */
   setFlying(on: boolean) {
     if (on === this.flying) return;
+    const d = this.camera.getWorldDirection(new THREE.Vector3()); this.sit(false);
     this.controls.enabled = !on;
     if (!on) { this.flight = undefined; return; }
-    const d = this.camera.getWorldDirection(new THREE.Vector3());
     this.flight = { yaw: Math.atan2(d.z, d.x), pitch: Math.asin(d.y) }; this.chase = this.hood = this.follow = false;
   }
   /** Looks around, by angles in radians. */
@@ -826,7 +906,7 @@ export class Scene {
   }
   private lookingAt() { const { yaw, pitch } = this.flight!; return new THREE.Vector3(Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)); }
   private freeCamera() {
-    this.chase = this.hood = false; this.follow = true;
+    this.sit(false); this.chase = this.hood = false; this.follow = true;
     this.controls.target.copy(this.carAt);
   }
 
@@ -836,7 +916,7 @@ export class Scene {
     if (this.center && !this.look3) this.pan(this.aim[0] - this.seen[0], this.aim[1] - this.seen[1]);
     for (const c of this.cars) {
       c.skin.reset(); c.still = false;
-      c.skin.meshes.forEach((m, i) => { if (m.kind === 'glass') c.meshes[i].material = this.materials.glass; });
+      c.skin.meshes.forEach((m, i) => { if (m.kind === 'glass') c.meshes[i].material = this.pane(c, 0); });
     }
   }
 
@@ -904,8 +984,9 @@ export class Scene {
 
   private draw(c: CarView, pos: Float32Array, strain: Float32Array, spin: number[]) {
     this.placeWheels(c, pos, spin);
-    if (c.body.visible) {
+    if (c.body.visible || (this.seat && c === this.cars[0])) {
       c.skin.update(pos, strain, true);
+      if (c.inside) this.moveInside(c, pos);
       c.skin.meshes.forEach((m, i) => {
         const mesh = c.meshes[i], g = mesh.geometry;
         mesh.matrix.fromArray(m.matrix); mesh.matrixWorldNeedsUpdate = true;
@@ -913,7 +994,7 @@ export class Scene {
         g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = g.attributes.crush.needsUpdate = true;
         if (m.hidden || m.damage === 2 || mesh.userData.torn) g.index!.needsUpdate = true;
         mesh.userData.torn = m.hidden > 0;
-        if (m.damage === 1) mesh.material = this.materials.cracked;
+        if (m.damage === 1) mesh.material = this.pane(c, 1);
       });
     }
     if (!c.beamLines.visible) return;
@@ -987,8 +1068,19 @@ export class Scene {
 
   private chaseCar() {
     const now = performance.now(), ease = this.snap ? 1 : 1 - Math.exp(-(now - this.lastFrame) / 170);
-    this.lastFrame = now;
+    this.sinceLast = now - this.lastFrame; this.lastFrame = now;
     if (this.flight) { this.controls.target.copy(this.camera.position).addScaledVector(this.lookingAt(), 10); return; }
+    if (this.seat) {
+      const c = this.cars[0], h = this.head; if (!c?.inside) return;
+      const eye = this.world.matrixWorld.clone().multiply(this.frameOf(c, 'eye')), to = new THREE.Quaternion().setFromRotationMatrix(eye);
+      // The head stays exactly in its place in the cabin, but turns with the car a little softly: the shaking of the road would blur everything.
+      h.turn.slerp(to, h.fresh ? 1 : 1 - Math.exp(-this.sinceLast / 45)); h.fresh = false;
+      if (!h.held) { const k = Math.exp(-this.sinceLast / 140); h.yaw *= k; h.pitch *= k; }
+      this.camera.position.setFromMatrixPosition(eye);
+      this.camera.quaternion.copy(h.turn).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(h.pitch - c.inside.cabin.look.down, h.yaw, 0, 'YXZ')));
+      this.controls.target.copy(this.camera.position).add(this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(10));
+      return;
+    }
     if (this.hood) {
       const tall = this.view1 > 1.5; // from the truck's driver's seat, just in front of the windscreen
       this.camera.position.copy(this.carAt).addScaledVector(this.carDir, tall ? 3.2 : 0.8); this.camera.position.y += tall ? 1.4 : 0.62 * this.view1;
@@ -1036,12 +1128,12 @@ export class Scene {
     this.adapt(now);
     this.chaseCar();
     this.grid.position.set(Math.round(this.camera.position.x / 10) * 10, Math.round(-this.camera.position.z / 10) * 10, 0);
-    if (!this.hood && !this.flight) this.controls.update(); // orbit limits would push the hood camera away
+    if (!this.hood && !this.seat && !this.flight) this.controls.update(); // orbit limits would push the hood camera away
     if (this.park && this.nature) {
       const at = this.camera.position;
-      at.y = Math.max(at.y, this.nature.heightAt(at.x, -at.z) + 0.7, WATER + 0.5);
+      at.y = Math.max(at.y, this.nature.heightAt(at.x, -at.z) + (this.seat ? 0.12 : 0.7), WATER + (this.seat ? 0.1 : 0.5));
       if (this.flight) this.controls.target.copy(at).addScaledVector(this.lookingAt(), 10);
-      if (!this.hood) this.camera.lookAt(this.controls.target);
+      if (!this.hood && !this.seat) this.camera.lookAt(this.controls.target);
       this.nature.update(at.x, -at.z, at.y, now / 1000, this.warm > 0 || this.lookedFrom.distanceTo(at) > 60); // after a jump: everything at once
       this.lookedFrom.copy(at);
       if (this.crowd) { const d = this.camera.getWorldDirection(new THREE.Vector3()), l = Math.hypot(d.x, d.z) || 1; this.crowd.draw(at.x, -at.z, d.x / l, -d.z / l); }

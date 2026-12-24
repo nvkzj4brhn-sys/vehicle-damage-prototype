@@ -56,10 +56,11 @@ dialog [aria-pressed=true] small{color:#dedad0}#menuClose{width:100%}
 #quality,#detail{grid-template-columns:repeat(3,1fr)}#test{width:100%;margin-top:8px}.structure{grid-template-columns:1fr!important}.structureAbout,.only,#pace,#noCard,#result{margin:6px 0 0;font-size:14px;overflow-wrap:anywhere}
 .keys{margin:0;font-size:14px;color:var(--soft)}
 body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.drive) #pedals,#pedals{display:none}
-#hint{position:absolute;left:16px;top:14px;margin:0;font-size:17px}body.park #hint{max-width:calc(100% - 246px)}body.park :is(#hint,#status){background:#f4f2ecd9;padding:3px 10px;border-radius:4px}
+#hint{position:absolute;left:16px;top:14px;margin:0;font-size:17px}body.park #hint{max-width:calc(100% - 246px)}body:is(.park,.seated) :is(#hint,#status){background:#f4f2ecd9;padding:3px 10px;border-radius:4px}
 #map{display:none;position:absolute;right:14px;top:14px;width:200px;height:200px;border:2px solid var(--ink);border-radius:4px;background:#d6dbb4}body.park #map{display:block}body:not(.park) :is(.traffic.park,#fly){display:none}dialog :is(.traffic,.slide){margin-top:18px}dialog :is(.traffic,.slide) label{font-size:18px}body.park #stuck{top:max(16%,228px)}
 #wheel{display:none;position:absolute;right:14px;bottom:14px;width:104px;height:104px;pointer-events:none}body.drive.smooth #wheel{display:block}#rim{fill:none;stroke:var(--ink);stroke-width:9;transform-origin:0 0}#rim .back{stroke:#f4f2ecb3;stroke-width:15}#rim path{stroke:inherit;stroke-width:inherit;transition:none}#rim .top{stroke:var(--hi)}
 body.drive.mouse #wheel{pointer-events:auto;touch-action:none;cursor:grab;width:min(230px,34vh);height:min(230px,34vh);right:50%;bottom:10px;transform:translateX(50%);border-radius:50%}body.mouse.turning #wheel{cursor:grabbing}body.mouse #rim{stroke-width:7}body.mouse #rim .back{stroke-width:11}
+#cameras{grid-template-columns:repeat(2,minmax(0,1fr))}
 #steering,#steeringMenu{grid-template-columns:repeat(3,minmax(0,1fr))}
 #pedals{position:absolute;inset:auto 14px 44px;justify-content:space-between;pointer-events:none}
 #pedals div{display:flex;gap:10px}
@@ -164,6 +165,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
     <div class="bar">Bent metal<i><b id="bent"></b></i><output id="bentOut">0%</output></div>
     <div class="bar">Heat, friction<i><b id="heat"></b></i><output id="heatOut">0%</output></div></section>
   <div class="set"><button id="camera" class="running" type="button">Switch camera</button><button id="fly" class="park" type="button" aria-pressed="false">Free camera</button><button class="mute" type="button">Sound on</button></div>
+  <section class="driving"><h2>Camera</h2><div class="set" id="cameras"></div></section>
   <section class="driving"><h2>Steering</h2><div class="set" id="steering"></div></section>
   <section><h2>Car structure</h2><div class="set structure"></div><p class="structureAbout"></p></section>
   <section><h2>Crash detail</h2><div class="set" id="detail"></div><p class="only">Counts for the current structure only.</p></section>

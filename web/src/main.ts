@@ -4,7 +4,7 @@ import { COLORS } from './center.ts';
 import { DamageMap } from './damage.ts';
 import { PRESETS } from './presets.ts';
 import { Planner } from './planner.ts';
-import { Scene, type View, type Quality } from './scene.ts';
+import { Scene, type View, type Quality, SEATS } from './scene.ts';
 import { NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
 import { KINDS } from './fleet.ts';
@@ -269,6 +269,7 @@ function start() {
   $('pause').onclick = pause;
   $('change').onclick = () => edit();
   $('camera').onclick = () => { scene.switchCamera(); showFlying(); };
+  $('cameras').append(...SEATS.map(p => button({ chase: 'Behind', seat: 'Driver’s seat', hood: 'Hood', free: 'Free' }[p], () => { scene.setCamera(p); showFlying(); }, p)));
   $('fly').onclick = () => setFlying(!scene.flying);
   auto.onchange = () => send({ type: 'autoSlow', on: auto.checked && !preset.drive });
   speed.oninput = sync;
@@ -351,17 +352,18 @@ function start() {
     scene.fly(air.speed[0] * dt, air.speed[1] * dt, air.speed[2] * dt);
   };
   const view3d = $('view'), LOOK = 0.0032; // radians per pixel
-  view3d.addEventListener('pointerdown', e => { if (!scene.flying || air.fingers.size > 1) return; view3d.setPointerCapture(e.pointerId); air.fingers.set(e.pointerId, [e.clientX, e.clientY]); });
+  view3d.addEventListener('pointerdown', e => { if (!(scene.flying || scene.seated) || air.fingers.size > 1) return; view3d.setPointerCapture(e.pointerId); air.fingers.set(e.pointerId, [e.clientX, e.clientY]); });
   view3d.addEventListener('pointermove', e => {
-    const was = air.fingers.get(e.pointerId); if (!was || !scene.flying) return;
+    const was = air.fingers.get(e.pointerId); if (!was || !(scene.flying || scene.seated)) return;
     const dx = e.clientX - was[0], dy = e.clientY - was[1], other = [...air.fingers].find(([id]) => id !== e.pointerId)?.[1];
     air.fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (scene.seated) return scene.turnHead(dx * LOOK, -dy * LOOK);
     if (!other) return scene.turnFlight(dx * LOOK, -dy * LOOK);
     // Two fingers: apart flies ahead, together back, and both the same way slides the picture.
     const apart = Math.hypot(e.clientX - other[0], e.clientY - other[1]) - Math.hypot(was[0] - other[0], was[1] - other[1]);
     scene.fly(apart * 0.15, -dx * 0.03, dy * 0.03);
   });
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) view3d.addEventListener(type, e => air.fingers.delete(e.pointerId));
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) view3d.addEventListener(type, e => { air.fingers.delete(e.pointerId); if (!air.fingers.size) scene.releaseHead(); if (preset.drive) sync(); });
   view3d.addEventListener('wheel', e => { if (!scene.flying) return; e.preventDefault(); air.pace = Math.max(3, Math.min(120, air.pace * Math.exp(-Math.sign(e.deltaY) * 0.2))); }, { passive: false });
   const release = () => { air.keys.clear(); air.fast = false; letGo(); for (const k in held) held[k as keyof typeof held] = false; steerCar(); };
   const key = (e: KeyboardEvent, down: boolean) => {
@@ -385,11 +387,12 @@ function start() {
 
   function sync() {
     const press = (id: string, on: string) => { for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === on)); };
-    for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(rate)); press('views', view); press('quality', quality); press('detail', detail);
+    for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(rate)); press('views', view); press('quality', quality); press('detail', detail); press('cameras', scene.flying ? '' : scene.camera1);
+    document.body.classList.toggle('seated', scene.seated);
     for (const id of ['steering', 'steeringMenu']) press(id, steering);
     document.body.classList.toggle('smooth', steering !== 'direct'); document.body.classList.toggle('mouse', steering === 'mouse');
     scene.setLift(steering === 'mouse' && preset.drive && !matchMedia('(pointer:coarse)').matches ? 0.1 : 0);
-    $('hint').textContent = scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' : 'Drive with W A S D or the arrow keys. Space is the handbrake.'; document.body.classList.toggle('realistic', picks.handling === 'realistic');
+    $('hint').textContent = scene.seated && steering !== 'mouse' ? 'Drive with W A S D or the arrow keys. Drag to look around, C changes the camera.' : scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' : 'Drive with W A S D or the arrow keys. Space is the handbrake.'; document.body.classList.toggle('realistic', picks.handling === 'realistic');
     for (const s of document.querySelectorAll<HTMLSelectElement>('[data-pick]')) s.value = picks[s.dataset.pick as keyof typeof picks];
     press('handlingMenu', picks.handling); press('vehicleMenu', picks.vehicle); $('otherPick').hidden = !preset.other; showStructure();
     if (!preset.drive) tune.close(); showTuning();
@@ -428,6 +431,7 @@ function start() {
         pos = a.pos.map((v, i) => v + (b.pos[i] - v) * u);
       }
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
+      scene.setGauges(Math.hypot(was.vx + (t.vx - was.vx) * u, was.vy + (t.vy - was.vy) * u) * 3.6, was.rpm + (t.rpm - was.rpm) * u);
       scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy);
       if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u);
       if (b.cars) scene.setHits(b.cars.flatMap((c, k) => (c.hitAt >= 0 ? [k] : [])));

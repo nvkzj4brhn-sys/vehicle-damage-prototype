@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { BODY, KIND, TRUCK } from './which.ts';
+import { ANCHORS, cabinOf, wheelShape } from '../../web/src/garage/cabin.ts';
 import { sizeOf } from '../../web/src/garage/index.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { NO_INPUT, Sim, type CarFile } from '../../web/src/sim.ts';
@@ -131,4 +132,39 @@ test('metal wrinkles from a light crash on, and not from hard driving', async t 
   const bump = await Sim.create(car, PRESETS.find(p => p.id === 'wall')!, 15); bump.step(2000);
   t.diagnostic(`most bent point after 6 s of hard driving ${driven.toFixed(4)}, after 15 km/h into the wall ${most(bump).toFixed(3)}`);
   assert.ok(driven <= 0.004 && most(bump) > (TRUCK ? 0.03 : 0.05)); // the picture shows wrinkles from 0.004 on
+});
+
+const cabin = cabinOf(KIND, body);
+test('the interior fits into the car and its pictures', t => {
+  let n = 0;
+  for (const m of cabin.meshes) {
+    const count = m.pos.length / 3, where = `${m.kind} ${m.part}`; n += count;
+    assert.ok(car.nodes.some(q => q.part === m.part), where); assert.equal(m.uv.length, count * 2, where); assert.equal(m.shade.length, count, where);
+    assert.ok(m.idx.every(i => i < count) && [...m.pos, ...m.uv, ...m.shade].every(Number.isFinite), where);
+    if (m.kind === 'cabin') assert.ok(m.uv.every(v => v >= 0 && v <= 1), where);
+    // Nothing sticks out through the sides, the roof or the floor.
+    const all = body.filter(b => b.kind === 'paint' && b.part !== 'frontBumper').flatMap(b => b.pos), top = Math.max(...all.filter((_, i) => i % 3 === 2));
+    if (m.kind !== 'anchor') for (let v = 0; v < m.pos.length; v += 3) assert.ok(Math.abs(m.pos[v + 1]) < sizeOf(KIND).wide / 2 && m.pos[v + 2] < top && m.pos[v + 2] > 0.1, `${where} at ${m.pos.slice(v, v + 3)}`);
+  }
+  const w = wheelShape(cabin.wheel.radius); n += w.pos.length / 3; assert.ok(w.uv.every(v => v >= 0 && v <= 1) && w.idx.every(i => i < w.pos.length / 3));
+  t.diagnostic(`${n} points, the body has ${body.reduce((s, m) => s + m.pos.length / 3, 0)}`);
+  assert.ok(n + body.reduce((s, m) => s + m.pos.length / 3, 0) < 26000, 'light enough');
+});
+
+for (const [id, speed] of [['wall', 64], ['pole', 50], ['roll', 0]] as const) test(`${id}: the interior stays whole and the driver's eyes stay in the car`, async t => {
+  const p = PRESETS.find(p => p.id === id)!, sim = await Sim.create(car, p, speed || p.speed), all = [...body, ...cabin.meshes], skin = new Skin(car, all); skin.setObstacles(p);
+  const at = skin.meshes.length - 1, m = skin.meshes[at], n = car.nodes.length * 3, index = new Map(car.nodes.map((v, i) => [v.id, i * 3])), [f, b] = [index.get(car.frame.front)!, index.get(car.frame.back)!];
+  const turned = (q: Float32Array) => { const M = m.matrix; return ANCHORS.map((_, a) => [0, 1, 2].map(k => { const o = a * 9 + k * 3; return [0, 1, 2].map(r => M[r] * q[o] + M[r + 4] * q[o + 1] + M[r + 8] * q[o + 2] + M[r + 12]); })); };
+  const far = (a: number[], b: number[]) => Math.hypot(...a.map((v, k) => v - b[k]));
+  let squeezed = 0, moved = 0, step = 0, last: number[] | undefined, was = 0;
+  const pos0 = sim.positions(); skin.update(pos0.slice(0, n), sim.strain().slice(0, car.beams.length + car.struts.length), true);
+  const toward = (q: number[][][], pos: Float32Array) => far(q[0][0], [0, 1, 2].map(k => (pos[f + k] + pos[b + k]) / 2)); was = toward(turned(m.pos), pos0);
+  for (let i = 0; i < 100; i++) {
+    sim.step(33); const pos = sim.positions().slice(0, n); skin.update(pos, sim.strain().slice(0, car.beams.length + car.struts.length), true);
+    const q = turned(m.pos); assert.ok(q.flat(2).every(Number.isFinite));
+    for (const [o, x, y] of q) squeezed = Math.max(squeezed, Math.abs(far(o, x) - 0.2), Math.abs(far(o, y) - 0.2)); // the wheel, the dials and the view keep their directions
+    moved = Math.max(moved, Math.abs(toward(q, pos) - was)); if (last) step = Math.max(step, far(q[0][0], last)); last = q[0][0];
+  }
+  t.diagnostic(`eyes moved ${(moved * 100).toFixed(1)} cm within the car, at most ${(step * 100).toFixed(0)} cm between two pictures; directions stretched ${(squeezed * 1000).toFixed(0)} mm of 200`);
+  assert.ok(moved < 0.35 && squeezed < 0.12 && step < 0.6);
 });

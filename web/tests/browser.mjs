@@ -99,11 +99,17 @@ async function driveTest() {
   await page.waitForTimeout(500); await page.keyboard.up('w');
   await page.screenshot({ path: `${out}/drive-crash.png` });
   console.log('drive: hit the wall, dent', await num(page, 'dent'), 'cm, engine', await page.locator('#engine').textContent());
-  await page.keyboard.press('c'); await page.waitForTimeout(200); await page.keyboard.press('c'); // chase, hood, free
+  const camera = () => page.locator('#cameras [aria-pressed=true]').getAttribute('data-v');
+  for (const next of ['seat', 'hood', 'free']) { await page.keyboard.press('c'); await page.waitForTimeout(200); assert.equal(await camera(), next); if (next === 'seat') { await page.waitForTimeout(400); await page.screenshot({ path: `${out}/seat-crashed.png` }); } }
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${out}/drive-damage.png` });
-  await page.keyboard.press('r'); await page.waitForTimeout(700); await page.keyboard.press('c');
-  await page.keyboard.press('c'); await page.waitForTimeout(300); await page.screenshot({ path: `${out}/hood.png` });
+  await page.click('#cameras [data-v=seat]'); await page.locator('#cameras [data-v=seat]').blur(); await page.keyboard.press('r'); await page.waitForTimeout(700);
+  assert.equal(await camera(), 'seat', 'still in the seat after a repair');
+  await page.keyboard.down('w'); await page.keyboard.down('a'); await page.waitForTimeout(900); await page.screenshot({ path: `${out}/seat.png` }); await page.keyboard.up('w'); await page.keyboard.up('a'); // drives and steers from there
+  assert.ok(await num(page, 'v') > 0, 'the car drives');
+  await page.mouse.move(400, 300); await page.mouse.down(); await page.mouse.move(700, 320, { steps: 4 }); await page.waitForTimeout(200); await page.screenshot({ path: `${out}/seat-look.png` }); await page.mouse.up(); // a look to the side does not leave the seat
+  assert.equal(await camera(), 'seat');
+  await page.click('#cameras [data-v=hood]'); await page.locator('#cameras [data-v=hood]').blur(); await page.waitForTimeout(300); await page.screenshot({ path: `${out}/hood.png` });
   await page.waitForFunction(() => /pictures a second/.test(document.querySelector('#pace').textContent)); // the speed check
   await page.click('#test'); // the speed test, and both kinds of graphics
   await page.waitForFunction(() => /One picture takes [\d.]+ ms/.test(document.querySelector('#result').textContent));

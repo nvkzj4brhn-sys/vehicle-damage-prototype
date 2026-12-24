@@ -176,7 +176,11 @@ export class Skin {
       const c = Math.cos(r.yaw), s = Math.sin(r.yaw);
       this.solids.push({ x: r.x, y: r.y, reach: Math.hypot(r.length, r.halfWidth), close: (px, py) => { const x = c * (px - r.x) + s * (py - r.y); return x > -NEAR && x < r.length + NEAR && Math.abs(c * (py - r.y) - s * (px - r.x)) < r.halfWidth + NEAR; }, push: (q, i) => {
         const dx = q[i] - r.x, dy = q[i + 1] - r.y, x = c * dx + s * dy, y = -s * dx + c * dy;
-        if (x > 0 && x < r.length && Math.abs(y) < r.halfWidth) q[i + 2] = Math.max(q[i + 2], x / r.length * r.height);
+        const up = x / r.length * r.height - q[i + 2], end = r.length - x, side = r.halfWidth - Math.abs(y);
+        if (x <= 0 || end <= 0 || side <= 0 || up <= 0) return;
+        if (up < end && up < side) q[i + 2] += up; // onto the slope, or out through the nearer wall
+        else if (end < side) { q[i] += c * end; q[i + 1] += s * end; }
+        else { const m = y > 0 ? side : -side; q[i] -= s * m; q[i + 1] += c * m; }
       } });
     }
     this.fixed = this.solids.length;
