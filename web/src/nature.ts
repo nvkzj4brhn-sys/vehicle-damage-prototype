@@ -1,6 +1,7 @@
 // Draws the nature park: ground, roads, forests, grass, lake, sky and the lodge. Works in the physics' z-up space.
 // Ground comes in square pieces of equal detail that get larger with distance. Pieces are made one per picture, so driving never stutters.
 import * as THREE from 'three';
+import { sendFirst } from './crowd.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ASPHALT, BIRCH, CELL, dice, FAR, groundAt, HALF, HALF_WIDTH, HIGHWAY, OAK, PINE, ROCK, SIDE, SIZE, SPRUCE, TILE, TILES, TREE_CELL, TREE_SIDE, TRACK, DIRT, WATER, type Land } from './land.ts';
 
@@ -188,6 +189,10 @@ function lodge(b: Land['buildings'][number]) {
 
 // --- Everything together -------------------------------------------------------------------------------------------------
 interface Piece { size: number; x: number; y: number; low: number; high: number; mesh?: THREE.Mesh; used: number; parts?: Piece[] }
+
+/** Whether a ball at x, y, z (physics axes) could be in the picture. */
+type InView = (x: number, y: number, z: number, radius: number) => boolean;
+const send = (l: THREE.InstancedMesh) => { if (!l.count) return; sendFirst(l.instanceMatrix, l.count); if (l.instanceColor) sendFirst(l.instanceColor, l.count); };
 
 /** Whether trees right in front of the camera let one look through them: for the camera behind the car, not for the driver. */
 export const seeThrough = { value: 1 };
@@ -403,7 +408,22 @@ export class Nature {
       m.set(c, -e, 0, tx, e, c, 0, ty, 0, 0, up, rock ? h : h, 0, 0, 0, 1);
       list.setMatrixAt(list.count, m); list.setColorAt(list.count, tint.setScalar(rock ? 0.8 + 0.4 * dice(i, j, 9) : 0.78 + 0.4 * dice(q, 9))); list.count++;
     }
-    for (const l of lists) { l.instanceMatrix.needsUpdate = true; if (l.instanceColor) l.instanceColor.needsUpdate = true; }
+    for (const l of [...this.near, this.rocks]) send(l);
+    this.standing = this.mid.map(l => ({ at: (l.instanceMatrix.array as Float32Array).slice(0, l.count * 16), tint: (l.instanceColor!.array as Float32Array).slice(0, l.count * 3) }));
+  }
+  private standing: { at: Float32Array; tint: Float32Array }[] = []; // all trees at a middle distance, by kind
+  /** Of those, only the ones in the picture are drawn. They throw no shadows, so nothing of the others can be seen. */
+  private pickTrees(inView: InView) {
+    this.standing.forEach(({ at, tint }, k) => {
+      const l = this.mid[k], M = l.instanceMatrix.array, C = l.instanceColor!.array; let n = 0;
+      for (let i = 0; i * 16 < at.length; i++) {
+        const o = i * 16, tall = at[o + 10]; if (!inView(at[o + 12], at[o + 13], at[o + 14] + tall / 2, tall)) continue;
+        for (let q = 0; q < 16; q++) M[n * 16 + q] = at[o + q];
+        for (let q = 0; q < 3; q++) C[n * 3 + q] = tint[i * 3 + q];
+        n++;
+      }
+      l.count = n; l.visible = n > 0; send(l);
+    });
   }
 
   private tuft() {
@@ -440,7 +460,7 @@ export class Nature {
       m.set(Math.cos(a) * s, -Math.sin(a) * s, 0, gx, Math.sin(a) * s, Math.cos(a) * s, 0, gy, (Math.cos(a) * g[1] + Math.sin(a) * g[2]) * s, (-Math.sin(a) * g[1] + Math.cos(a) * g[2]) * s, up, g[0], 0, 0, 0, 1);
       grass.setMatrixAt(grass.count, m); const l = 0.62 + 0.3 * dice(i, j, 25); grass.setColorAt(grass.count++, c.setRGB(l, l, fern ? 0.99 : l * 0.8));
     }
-    grass.instanceMatrix.needsUpdate = true; if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
+    send(grass);
   }
 
   private sky(spots: THREE.Texture) {
@@ -465,7 +485,7 @@ export class Nature {
   }
 
   /** Once per picture, with the viewer's place. `all`: make everything now instead of bit by bit. */
-  update(x: number, y: number, z: number, time: number, all = false) {
+  update(x: number, y: number, z: number, time: number, inView: InView, all = false) {
     this.tick++; this.missing = undefined;
     for (const m of this.shown) m.visible = false;
     this.shown = [];
@@ -476,6 +496,7 @@ export class Nature {
     if (Math.hypot(x - this.around.treesAt.value.x, -y - this.around.treesAt.value.y) > 9 || all) this.gather(x, y);
     else if (this.rich && Math.hypot(x - this.grassAt.x, y - this.grassAt.y) > 5) this.sow(x, y);
     else if (this.missing) this.build(this.missing);
+    this.pickTrees(inView);
     if (this.made.length > 420) { // forget what has not been seen for longest
       this.made.sort((a, b) => b.used - a.used);
       for (const p of this.made.splice(360)) if (p.used < this.tick && p !== this.root) { this.group.remove(p.mesh!); p.mesh!.geometry.dispose(); p.mesh = undefined; } else this.made.push(p);

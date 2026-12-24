@@ -20,7 +20,7 @@ const FULL: Record<string, number> = { front: 0.12, cabin: 0.03, rear: 0.12 }; /
 const COLORS = ['#ffffff', '#ffe27a', '#f59a23', '#d8261c'];
 
 export class DamageMap {
-  private groups: { path: SVGPathElement; beams: number[]; full: number; part: number }[];
+  private groups: { path: SVGPathElement; beams: number[]; full: number; part: number; now?: string }[];
 
   constructor(svg: SVGSVGElement, car: CarFile) {
     svg.replaceChildren(); svg.setAttribute('viewBox', '4 2 92 204');
@@ -43,8 +43,9 @@ export class DamageMap {
       let sum = 0;
       for (const b of g.beams) sum += strain[b] < 0 ? 0.4 : Math.min(strain[b], 0.4);
       const state = g.part < 0 ? 0 : parts[g.part];
-      g.path.setAttribute('class', ['', 'loose', 'off'][state]);
-      g.path.style.fill = state === 2 ? 'none' : shade(sum / Math.max(1, g.beams.length) / g.full);
+      const fill = state === 2 ? 'none' : shade(sum / Math.max(1, g.beams.length) / g.full), now = state + fill;
+      if (now === g.now) continue;
+      g.now = now; g.path.setAttribute('class', ['', 'loose', 'off'][state]); g.path.style.fill = fill;
     }
   }
 }

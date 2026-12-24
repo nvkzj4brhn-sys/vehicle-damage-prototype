@@ -1,6 +1,7 @@
 import { carOf, STRUCTURES, type Build, type Structure } from './structures.ts';
 import { ASPHALT, HALF, HIGHWAY, SIDE, SIZE, WATER, type Land } from './land.ts';
 import { COLORS } from './center.ts';
+import { blendAngle } from './crowd.ts';
 import { DamageMap } from './damage.ts';
 import { PRESETS } from './presets.ts';
 import { Planner } from './planner.ts';
@@ -38,11 +39,11 @@ function start() {
   let snaps: Snapshot[] = [];
   const ages: number[] = []; // how old the latest snapshots were on arrival. The physics has its own clock, which can drift from the page's.
   const sound = new Sound(), menu = $<HTMLDialogElement>('menu');
-  let maps: DamageMap[], roof: number, floor: number;
+  let maps: DamageMap[], roof: number, floor: number, nose = 0, tail = 0; // places in the list of positions
   const learn = () => {
     maps = [...document.querySelectorAll<SVGSVGElement>('#cars svg')].map((s, i) => new DamageMap(s, cars[i ? 1 : focus] ?? car));
     roof = car.nodes.reduce((m, n, i) => (n.pos[2] > car.nodes[m].pos[2] ? i : m), 0) * 3 + 2;
-    floor = car.nodes.findIndex(n => n.id === car.frame.front) * 3 + 2;
+    nose = car.nodes.findIndex(n => n.id === car.frame.front) * 3; tail = car.nodes.findIndex(n => n.id === car.frame.back) * 3; floor = nose + 2;
   };
   /** Shows these cars, if they are others than now. */
   const wear = (list: string[], as: Build) => {
@@ -95,7 +96,8 @@ function start() {
     sync();
   };
   /** How fast the physics should run. */
-  const tell = () => send({ type: 'rate', rate: paused || planner.editing || menu.open ? 0 : rate });
+  const tell = () => send({ type: 'rate', rate: paused || planner.editing || menu.open || document.hidden ? 0 : rate });
+  document.addEventListener('visibilitychange', tell); // nobody watches: the car waits, and the processor rests
   /** The setup screen of the crash test center. */
   const edit = () => {
     run++; snaps = []; paused = false; sound.hush(); $('status').textContent = ''; // whatever still runs belongs to the past
@@ -278,7 +280,7 @@ function start() {
     const typing = (e.target as HTMLElement).matches?.('input:not([type=range],[type=checkbox]),select'), sliding = (e.target as HTMLElement).matches?.('input[type=range]') && /^(Arrow|Page|Home|End)/.test(e.key);
     if (typing || sliding) return;
     if (planner.editing && !menu.open && planner.key(e)) return e.preventDefault();
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; // held down, a key counts once
     if (e.key === 'Enter' && preset.center && !menu.open && !(e.target as HTMLElement).matches?.('button')) return planner.editing ? crash() : edit();
     const k = e.key.toLowerCase(), i = Number(k); // 0 is free drive
     if (/^\d$/.test(k) && PRESETS[i]) choose(i);
@@ -368,12 +370,17 @@ function start() {
   const release = () => { air.keys.clear(); air.fast = false; letGo(); for (const k in held) held[k as keyof typeof held] = false; steerCar(); };
   const key = (e: KeyboardEvent, down: boolean) => {
     if (e.key === 'Shift') air.fast = down;
-    if (scene.flying && AIR[e.code] && !menu.open && !e.ctrlKey && !e.metaKey && !e.altKey) { if (/^(INPUT|SELECT)$/.test((e.target as HTMLElement).tagName) && down) (e.target as HTMLElement).blur(); e.preventDefault(); if (down) air.keys.add(e.code); else air.keys.delete(e.code); return; }
+    if (!down) { // letting go always counts, also while the menu is open or after another test was chosen
+      const k = KEYS[e.code];
+      if (!air.keys.delete(e.code) && k && held[k]) { held[k] = false; steerCar(); if (preset.drive && !menu.open) e.preventDefault(); }
+      return;
+    }
+    if (scene.flying && AIR[e.code] && !menu.open && !e.ctrlKey && !e.metaKey && !e.altKey) { if (/^(INPUT|SELECT)$/.test((e.target as HTMLElement).tagName)) (e.target as HTMLElement).blur(); e.preventDefault(); air.keys.add(e.code); return; }
     const k = KEYS[e.code];
     if (!k || !preset.drive || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (menu.open) { if (!/^Key/.test(e.code)) return; menu.close(); } // W A S D drive off; arrows and Space work the menu
+    if (menu.open) { if (e.repeat || !/^Key/.test(e.code)) return; menu.close(); } // W A S D drive off; arrows and Space work the menu
     e.preventDefault(); // Space would press the focused button, arrows would scroll or move the slider
-    held[k] = down; steerCar();
+    held[k] = true; steerCar();
   };
   addEventListener('keydown', e => key(e, true));
   addEventListener('keyup', e => key(e, false));
@@ -404,7 +411,7 @@ function start() {
   }
 
   // Speed check: how many pictures a second, and the longest wait between two, over the last two seconds.
-  let shown = 0, count = 0, slowest = 0, since = 0, previous = 0;
+  let shown = 0, placed = 0, count = 0, slowest = 0, since = 0, previous = 0;
   function pace(now: number) {
     count++; slowest = Math.max(slowest, now - previous); previous = now;
     if (now - since < 2000) return;
@@ -443,7 +450,7 @@ function start() {
       else safely(() => { sound.update(stats, !!preset.drive, Math.max(+held.gas, +(held.brake && stats.gear < 0)), rate, scene.glassDamage); sound.siren(preset.park ? scene.siren(pos) : 0, rate); });
       if (steering === 'mouse' && preset.drive) turnHand(now);
       else if (steering === 'smooth' && preset.drive) $('rim').style.transform = `rotate(${(-120 * (was.wheel + (t.wheel - was.wheel) * u)).toFixed(1)}deg)`;
-      if (chart && preset.park) safely(() => place(pos));
+      if (chart && preset.park && now - placed > 45) { placed = now; safely(() => place(pos)); }
       if (now - shown > 90) { shown = now; safely(() => readout(b)); }
     }
     flyOn(now);
@@ -454,7 +461,7 @@ function start() {
   function place(pos: Float32Array) {
     const c = $<HTMLCanvasElement>('map'), size = Math.round(c.clientWidth * Math.min(devicePixelRatio, 2)); if (!size) return;
     if (c.width !== size) c.width = c.height = size;
-    const g = c.getContext('2d')!, across = 1500, scale = size / across, f = car.nodes.findIndex(n => n.id === car.frame.front) * 3, b = car.nodes.findIndex(n => n.id === car.frame.back) * 3;
+    const g = c.getContext('2d')!, across = 1500, scale = size / across, f = nose, b = tail;
     const edge = HALF - across / 2, x = pos[f], y = pos[f + 1], cx = Math.max(-edge, Math.min(edge, x)), cy = Math.max(-edge, Math.min(edge, y));
     const k = chart!.width / SIZE;
     g.drawImage(chart!, (cx - across / 2 + HALF) * k, (HALF - cy - across / 2) * k, across * k, across * k, 0, 0, size, size);
@@ -466,45 +473,47 @@ function start() {
     g.fillStyle = '#d8261c'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = size / 110; g.stroke(); g.restore();
   }
 
+  /** Writes a text only when it has changed: every change makes the browser lay out the page again. */
+  const say = (id: string, text: string) => { const e = $(id); if (e.textContent !== text) e.textContent = text; };
   function readout(s: Snapshot) {
     const t = s.stats, e = t.startEnergy || 1, mine = s.cars?.[focus];
-    $('v').textContent = ((mine ? mine.speed : Math.hypot(t.vx, t.vy)) * 3.6).toFixed(0);
-    $('dent').textContent = dentCm(mine ? mine.dent : maxDent);
-    $('g').textContent = (mine ?? t).peakG.toFixed(0);
-    $('broken').textContent = String(mine ? mine.broken : t.brokenBeams);
+    say('v', ((mine ? mine.speed : Math.hypot(t.vx, t.vy)) * 3.6).toFixed(0));
+    say('dent', dentCm(mine ? mine.dent : maxDent));
+    say('g', (mine ?? t).peakG.toFixed(0));
+    say('broken', String(mine ? mine.broken : t.brokenBeams));
     const rows = $('results').querySelectorAll('tbody tr');
-    s.cars?.forEach((c, k) => { const hit = c.hitAt >= 0; [hit ? (c.hitSpeed * 3.6).toFixed(0) : '–', hit ? (c.change * 3.6).toFixed(0) : '–', hit ? c.peakG.toFixed(0) : '–', dentCm(c.dent)].forEach((v, i) => { const d = rows[k]?.children[i + 1]; if (d) d.textContent = v; }); });
-    $('mine').textContent = `${mine ? COLORS[preset.cars![focus].paint][0] : 'Red'} car`;
-    $('gear').textContent = t.gear < 0 ? 'R' : t.gear === 0 ? 'N' : String(t.gear);
-    if (tune.open && s.forces) { const f = s.forces, a = [0, 1].map(k => Math.asin(Math.max(-1, Math.min(1, f[22 + k * 20] * f[12] + f[23 + k * 20] * f[13] + f[24 + k * 20] * f[14]))) * 57.3); $('turned').textContent = `${Math.abs((a[0] + a[1]) / 2).toFixed(0)}°`; }
+    s.cars?.forEach((c, k) => { const hit = c.hitAt >= 0; [hit ? (c.hitSpeed * 3.6).toFixed(0) : '–', hit ? (c.change * 3.6).toFixed(0) : '–', hit ? c.peakG.toFixed(0) : '–', dentCm(c.dent)].forEach((v, i) => { const d = rows[k]?.children[i + 1]; if (d && d.textContent !== v) d.textContent = v; }); });
+    say('mine', `${mine ? COLORS[preset.cars![focus].paint][0] : 'Red'} car`);
+    say('gear', t.gear < 0 ? 'R' : t.gear === 0 ? 'N' : String(t.gear));
+    if (tune.open && s.forces) { const f = s.forces, a = [0, 1].map(k => Math.asin(Math.max(-1, Math.min(1, f[22 + k * 20] * f[12] + f[23 + k * 20] * f[13] + f[24 + k * 20] * f[14]))) * 57.3); say('turned', `${Math.abs((a[0] + a[1]) / 2).toFixed(0)}°`); }
     if (forces && s.forces) { writeForces(s.forces, felt, t.time, cells); felt = { f: s.forces, time: t.time }; }
-    $('rpm').textContent = String(Math.round(t.rpm / 50) * 50);
-    $('engine').textContent = `${Math.round(t.engine * 100)}%`;
+    say('rpm', String(Math.round(t.rpm / 50) * 50));
+    say('engine', `${Math.round(t.engine * 100)}%`);
     const partsLine = (which: number) => {
       const car = cars[which];
       const named = (state: number) => car.parts.filter((p, i) => s.parts[which][i] === state && p.id !== 'engine').map(p => p.label).join(', ');
       const loose = named(1), off = named(2);
       return [off && `Came off: ${off}.`, loose && `Hanging loose: ${loose}.`, ['', 'Engine partly torn from its mounts.', 'Engine torn from its mounts.'][s.parts[which][car.parts.findIndex(p => p.id === 'engine')]]].filter(Boolean).join(' ') || 'All parts attached.';
     };
-    $('parts').textContent = partsLine(mine ? focus : 0);
+    say('parts', partsLine(mine ? focus : 0));
     const at = [0]; for (const c of cars) at.push(at.at(-1)! + c.beams.length + c.struts.length);
     if (mine) maps[0].update(s.strain.subarray(at[focus], at[focus + 1]), s.parts[focus]);
     else s.parts.forEach((p, c) => maps[c].update(s.strain.subarray(at[c], at[c + 1]), p));
     $('other').hidden = s.parts.length < 2 || !!mine;
-    if (s.parts.length > 1 && !mine) $('otherCar').textContent = `Dent ${dentCm(otherDent)} cm. ${partsLine(1)}`;
+    if (s.parts.length > 1 && !mine) say('otherCar', `Dent ${dentCm(otherDent)} cm. ${partsLine(1)}`);
     const front = car.parts.flatMap((p, i) => (/^wheelF/.test(p.id) ? [s.parts[0][i]] : []));
     const over = s.pos[roof] - s.pos[floor] < 0.3;
     const wet = !!preset.park && s.pos[floor] < WATER - 0.2;
     $('stuck').hidden = !preset.drive || !(over || wet || t.engine < 0.05 || front.every(v => v === 2));
-    $('stuck').textContent = `${wet ? 'The car is in the lake.' : over ? 'The car is on its side or roof.' : 'The car cannot drive any more.'} ${preset.park ? 'Press R to go on from the nearest road.' : 'Repair it to go on.'}`;
+    say('stuck', `${wet ? 'The car is in the lake.' : over ? 'The car is on its side or roof.' : 'The car cannot drive any more.'} ${preset.park ? 'Press R to go on from the nearest road.' : 'Repair it to go on.'}`);
     const energy = { moving: t.kinetic, bent: t.plastic + t.fracture, heat: t.damping + t.friction + Math.max(t.stored, 0) };
     for (const [id, v] of Object.entries(energy)) {
       const pct = Math.min(100, Math.max(0, v / e * 100));
-      $(id).style.width = `${pct}%`; $(id + 'Out').textContent = `${pct.toFixed(0)}%`;
+      $(id).style.width = `${pct}%`; say(id + 'Out', `${pct.toFixed(0)}%`);
     }
-    $('status').textContent = paused ? 'Paused'
+    say('status', paused ? 'Paused'
       : s.behind ? 'Playing slower than real time: this device is at its limit'
-      : `${s.rate === 1 ? 'Real time' : `Slow motion, 1/${Math.round(1 / s.rate)}`}. Physics uses ${(s.load * 100).toFixed(0)}% of real time`;
+      : `${s.rate === 1 ? 'Real time' : `Slow motion, 1/${Math.round(1 / s.rate)}`}. Physics uses ${(s.load * 100).toFixed(0)}% of real time`);
     let civil = 0; if (s.traffic) for (let o = 15; o < s.traffic.length; o += PACK) if (!s.traffic[o]) civil++;
     document.body.dataset.traffic = String(civil); showChase(s);
     document.body.dataset.time = t.time.toFixed(3);
@@ -552,10 +561,6 @@ function drawChart(land: Land) {
 /** Whole centimetres. Settling on its springs and full gas also move a car's structure by up to 2 cm: that is no dent. */
 const dentCm = (m: number) => (m < 0.02 ? '0' : (m * 100).toFixed(0));
 
-function blendAngle(a: number, b: number, u: number) {
-  const d = ((b - a + 3 * Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
-  return a + d * u;
-}
 function button(label: string, act: () => void, v: string, about = '') {
   const b = document.createElement('button');
   b.type = 'button'; b.textContent = label; b.dataset.v = v; b.onclick = act;

@@ -23,7 +23,7 @@ import { COLORS } from './center.ts';
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
-import { Crowd, type KindLook, type Piece, type WheelPiece } from './crowd.ts';
+import { blendAngle, Crowd, type KindLook, type Piece, type WheelPiece } from './crowd.ts';
 import { carOf } from './garage/index.ts';
 import { fleet, KINDS, SEDAN, SLOT_KINDS } from './fleet.ts';
 import { PAINTS, WHITE } from './traffic.ts';
@@ -137,7 +137,7 @@ interface CarView {
   wheels: { group: THREE.Group; right: number; left: number; top: number; bottom: number }[];
   beamGeo: THREE.BufferGeometry; beamLines: THREE.LineSegments;
   use?: string;   // which traffic car it shows
-  still: boolean; // drawn since it fell asleep, so there is nothing to redo
+  still: boolean; fresh: boolean; unseen: number; drawn: boolean; // drawn since it fell asleep, so there is nothing to redo
 }
 
 // Wrinkles finer than the points of the body: zigzag waves laid over the undamaged car, bent by slower waves so that they never line up. They only change
@@ -505,7 +505,7 @@ export class Scene {
     const beamLines = new THREE.LineSegments(beamGeo, new THREE.LineBasicMaterial({ vertexColors: true }));
     beamLines.frustumCulled = false;
     this.world.add(group, beamLines);
-    return { model, inside, beams, frame: [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3], skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false };
+    return { model, inside, beams, frame: [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3], skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false, fresh: true, unseen: 0, drawn: true };
   }
 
   /** Puts the steering wheel and the needles into a car. */
@@ -596,6 +596,7 @@ export class Scene {
       m.transparent = v === 'both' || glass;
       m.opacity = v === 'both' ? 0.22 : kind.startsWith('glass') ? 0.62 : kind.startsWith('clearCracked') ? 0.6 : kind.startsWith('clear') ? 0.1 : 1;
       m.depthWrite = v !== 'both' && !glass;
+      if (glass) m.forceSinglePass = true; // a window is one thin sheet: drawing its back and front one after the other looks the same and costs twice
       m.needsUpdate = true;
     }
     this.styled = v; this.last = undefined;
@@ -728,7 +729,8 @@ export class Scene {
   private showReal(c: CarView, on: boolean) {
     c.body.visible = on && this.view !== 'beams'; c.beamLines.visible = on && this.view !== 'body';
     for (const w of c.wheels) w.group.visible = on;
-    c.still = false;
+    for (const m of c.meshes) m.visible = true;
+    c.still = false; c.drawn = true;
   }
   /** Traffic between two states of the physics, `u` of the way from `a` to `b`. */
   updateTraffic(a: { traffic?: Float32Array; slots: SlotState[] } | undefined, b: { traffic?: Float32Array; slots: SlotState[] }, u: number) {
@@ -744,17 +746,32 @@ export class Scene {
         const cop = s.paint === WHITE, wear = this.materials[cop ? 'police' : 'slot' + i];
         c.skin.meshes.forEach((m, k) => { if (m.kind === 'paint') c.meshes[k].material = wear; });
         const m = this.materials['slot' + i]; if (!cop) m.color.set(PAINTS[s.paint]); if (!cop) (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(PAINTS[s.paint]);
-        this.showReal(c, true);
+        this.showReal(c, true); c.fresh = true;
       }
       this.roofs[i] = s.pos;
       if (s.asleep && c.still) return;
       c.still = s.asleep;
+      // Behind the camera, where not even its shadow can be seen, every fourth picture will do. More seldom could lose track of how it has turned.
+      const seen = c.fresh || this.inView(s.pos[0], s.pos[1], s.pos[2], 10); c.fresh = false;
+      if (!seen && ++c.unseen < 4) { c.still = false; return; } c.unseen = 0;
       const was = a?.slots.find(o => o.slot === i && o.use === s.use), pos = was && u < 1 ? was.pos.map((v, k) => v + (s.pos[k] - v) * u) : s.pos;
-      this.draw(c, pos, s.strain, s.spin.map((v, k) => (was ? was.spin[k] + (v - was.spin[k]) * u : v)));
+      this.draw(c, pos, s.strain, s.spin.map((v, k) => (was ? blendAngle(was.spin[k], v, u) : v)));
       this.roofs[i] = pos;
     });
     this.bars!.set(this.crowd.police(), this.roofs, performance.now(), !this.plain);
   }
+  private view3 = new THREE.Frustum(); private ball = new THREE.Sphere();
+  /** Whether something of this size could be in the picture, as the camera stood last. In physics axes. */
+  private inView(x: number, y: number, z: number, radius: number) { this.ball.center.set(x, z, -y); this.ball.radius = radius; return this.view3.intersectsSphere(this.ball); }
+  /** Real traffic cars outside the picture are not handed to the graphics card. */
+  private hideUnseen() {
+    this.real.forEach((c, i) => {
+      const p = this.roofs[i]; if (!p) return;
+      const on = this.inView(p[0], p[1], p[2], 10); if (on === c.drawn) return;
+      c.drawn = on; for (const m of c.meshes) m.visible = on; for (const w of c.wheels) w.group.visible = on;
+    });
+  }
+  private aimView() { this.camera.updateMatrixWorld(); this.view3.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)); }
   /** Place and way of every traffic car, for the map. */
   *trafficSpots() { if (!this.crowd || !this.park) return; yield* this.crowd.spots(); }
 
@@ -993,7 +1010,7 @@ export class Scene {
         if (!m.fresh) return; // only moved: the graphics card still has the right shape
         g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = g.attributes.crush.needsUpdate = true;
         if (m.hidden || m.damage === 2 || mesh.userData.torn) g.index!.needsUpdate = true;
-        mesh.userData.torn = m.hidden > 0;
+        mesh.userData.torn = m.hidden > 0 || m.damage === 2; // a repaired window must come back
         if (m.damage === 1) mesh.material = this.pane(c, 1);
       });
     }
@@ -1134,9 +1151,11 @@ export class Scene {
       at.y = Math.max(at.y, this.nature.heightAt(at.x, -at.z) + (this.seat ? 0.12 : 0.7), WATER + (this.seat ? 0.1 : 0.5));
       if (this.flight) this.controls.target.copy(at).addScaledVector(this.lookingAt(), 10);
       if (!this.hood && !this.seat) this.camera.lookAt(this.controls.target);
-      this.nature.update(at.x, -at.z, at.y, now / 1000, this.warm > 0 || this.lookedFrom.distanceTo(at) > 60); // after a jump: everything at once
+      this.aimView();
+      this.nature.update(at.x, -at.z, at.y, now / 1000, (x, y, z, r) => this.inView(x, y, z, r), this.warm > 0 || this.lookedFrom.distanceTo(at) > 60); // after a jump: everything at once
       this.lookedFrom.copy(at);
       if (this.crowd) { const d = this.camera.getWorldDirection(new THREE.Vector3()), l = Math.hypot(d.x, d.z) || 1; this.crowd.draw(at.x, -at.z, d.x / l, -d.z / l); }
+      this.hideUnseen();
     }
     this.renderer.render(this.scene, this.camera);
   }

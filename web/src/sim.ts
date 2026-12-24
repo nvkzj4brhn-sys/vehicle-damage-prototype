@@ -232,14 +232,15 @@ export class Sim {
   /** What the picture needs of a traffic car. */
   slot(i: number) {
     const all = this.carCount, n = this.slotAt[i], b = this.slotBeamAt[i];
-    const at = (this.p._sim_positions() >> 2) + (this.nodeAt[all] + n) * 3, pos: Float32Array = this.p.HEAPF32.slice(at, at + (this.slotAt[i + 1] - n) * 3);
-    const from = (this.p._sim_strain() >> 2) + this.beamAt[all] + b, strain: Float32Array = this.p.HEAPF32.slice(from, from + this.slotBeamAt[i + 1] - b);
+    const pos = this.places(this.nodeAt[all] + n, this.nodeAt[all] + this.slotAt[i + 1]), strain = this.bent(this.beamAt[all] + b, this.beamAt[all] + this.slotBeamAt[i + 1]);
     const a = this.p._sim_angles(all + i) >> 2;
     return { pos, strain, spin: [...this.p.HEAPF32.slice(a, a + 4)] as number[], asleep: this.asleep(all + i) };
   }
-  positions(): Float32Array { return this.copy(this.p._sim_positions(), this.nodeAt[this.carCount] * 3); }
+  positions(): Float32Array { return this.places(0, this.nodeAt[this.carCount]); }
   /** Permanent strain per beam; -1 means broken. */
-  strain(): Float32Array { return this.copy(this.p._sim_strain(), this.beamAt[this.carCount]); }
+  strain(): Float32Array { return this.bent(0, this.beamAt[this.carCount]); }
+  private places(from: number, to: number): Float32Array { return this.copy(this.p._sim_positions(from, to) + from * 12, (to - from) * 3); }
+  private bent(from: number, to: number): Float32Array { return this.copy(this.p._sim_strain(from, to) + from * 4, to - from); }
   /** One state per entry of the car's `parts`: 0 fixed, 1 hanging loose, 2 off. */
   parts(car = 0): number[] {
     const at = (this.p._sim_parts() >> 2) + this.partAt[car] + 1;
@@ -247,9 +248,9 @@ export class Sim {
   }
   /** True while the car stands still and is not being calculated. */
   asleep(car: number): boolean { return !!this.p._sim_asleep(car); }
-  stats(pos = this.positions()): Stats {
-    const at = this.p._sim_stats() >> 3;
-    const strain = this.strain(), out: any = { dent: this.dentOf(0, pos, strain) };
+  /** `all`: false leaves out kinetic and stored energy, the error and px, py. Adding those up over all cars of the park takes longer than two steps of the physics. */
+  stats(pos = this.positions(), strain = this.strain(), all = true): Stats {
+    const at = this.p._sim_stats(+all) >> 3, out: any = { dent: this.dentOf(0, pos, strain) };
     out.otherDent = this.carCount > 1 ? this.dentOf(1, pos, strain) : 0;
     STATS.forEach((k, i) => { out[k] = this.p.HEAPF64[at + i]; });
     return out;
@@ -368,25 +369,32 @@ function dentMeter(car: CarFile) {
     const pick = (f: (p: number[]) => boolean) => cabin.filter(i => f(car.nodes[i].pos));
     const cab = car.nodes[cabin[0]].part !== 'body';
     const [front, back, left, right] = [pick(p => p[0] > (cab ? low + span / 2 : 0)), pick(p => p[0] < (cab ? low + span / 2 : -0.6)), pick(p => p[1] > 0), pick(p => p[1] < 0)];
-    const mean = (p: ArrayLike<number>, ids: number[]) => {
-      const m = [0, 0, 0];
+    const mean = (p: ArrayLike<number>, ids: number[], m: number[]) => {
+      m[0] = m[1] = m[2] = 0;
       for (const i of ids) for (let k = 0; k < 3; k++) m[k] += p[i * 3 + k] / ids.length;
       return m;
     };
-    const locals = (p: ArrayLike<number>) => {
-      const o = mean(p, cabin), x = unit(sub(mean(p, front), mean(p, back)));
-      const z = unit(cross(x, sub(mean(p, left), mean(p, right)))), y = cross(z, x);
-      return body.map(i => { const d = sub([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], o); return [dot(d, x), dot(d, y), dot(d, z)]; });
+    const O = [0, 0, 0], F = [0, 0, 0], B = [0, 0, 0], L = [0, 0, 0], R = [0, 0, 0], rest = new Float64Array(body.length * 3), at = new Float64Array(body.length * 3);
+    /** Where the nodes of `body` are, seen from the cabin. This runs with every snapshot, so it makes no lists for each node. */
+    const locals = (p: ArrayLike<number>, to: Float64Array) => {
+      const o = mean(p, cabin, O), x = unit(sub(mean(p, front, F), mean(p, back, B)));
+      const z = unit(cross(x, sub(mean(p, left, L), mean(p, right, R)))), y = cross(z, x);
+      for (let q = 0; q < body.length; q++) {
+        const i = body[q] * 3, a = p[i] - o[0], b = p[i + 1] - o[1], c = p[i + 2] - o[2];
+        to[q * 3] = a * x[0] + b * x[1] + c * x[2]; to[q * 3 + 1] = a * y[0] + b * y[1] + c * y[2]; to[q * 3 + 2] = a * z[0] + b * z[1] + c * z[2];
+      }
     };
-    const rest = locals(car.nodes.flatMap(n => n.pos));
+    locals(car.nodes.flatMap(n => n.pos), rest);
     return (pos: Float32Array, strain: Float32Array) => {
       let worst = 0;
-      locals(pos).forEach((l, i) => {
-        const beams = own[body[i]];
-        if (beams.filter(k => strain[k] >= 0).length < beams.length * 0.6) return;
-        const moved = Math.hypot(l[0] - rest[i][0], l[1] - rest[i][1], l[2] - rest[i][2]);
-        if (moved > slack || beams.some(k => Math.abs(strain[k]) > 0.03)) worst = Math.max(worst, moved);
-      });
+      locals(pos, at);
+      for (let q = 0; q < body.length; q++) {
+        const u = at[q * 3] - rest[q * 3], v = at[q * 3 + 1] - rest[q * 3 + 1], w = at[q * 3 + 2] - rest[q * 3 + 2], moved = Math.sqrt(u * u + v * v + w * w);
+        if (moved <= worst) continue;
+        const beams = own[body[q]]; let held = 0, bent = false;
+        for (const k of beams) { if (strain[k] >= 0) held++; if (Math.abs(strain[k]) > 0.03) bent = true; }
+        if (held >= beams.length * 0.6 && (moved > slack || bent)) worst = moved;
+      }
       return worst;
     };
   };

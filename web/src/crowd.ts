@@ -10,6 +10,14 @@ export interface WheelPiece { geometry: THREE.BufferGeometry; material: THREE.Ma
 export interface KindLook { pieces: Piece[]; wheels: WheelPiece[]; places: number[][]; tires: { radius: number; width: number }[] }
 interface Flock extends KindLook { near: THREE.InstancedMesh[]; rims: THREE.InstancedMesh[]; far: THREE.InstancedMesh; tint: THREE.InstancedBufferAttribute; tintFar: THREE.InstancedBufferAttribute; nears: number; fars: number }
 
+/** `u` of the way from angle `a` to `b`, the short way round. */
+export function blendAngle(a: number, b: number, u: number) {
+  const d = ((b - a + 3 * Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+  return a + d * u;
+}
+/** Sends only the first `n` entries of a list to the graphics card, not the room kept for more. */
+export function sendFirst(a: THREE.BufferAttribute, n: number) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
+
 /** Paint of each car, for materials that read `tint`. */
 const tints = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
 const FLAT: Record<string, string> = { paint: '#d0d0d0', trim: '#2a2c2e', plate: '#d8d8d2', tail: '#8e1210', lamp: '#dfe3e6', glass: '#1a2126', liner: '#101112', seam: '#0a0b0b' };
@@ -79,11 +87,11 @@ export class Crowd {
         f.wheels.forEach((w, k) => w.on.forEach((i, q) => f.rims[k].setMatrixAt(n * w.on.length + q, T.multiplyMatrices(this.turned[i], w.at[q]))));
       } else { f.far.setMatrixAt(f.fars, M); f.tintFar.setXYZ(f.fars++, c.r, c.g, c.b); }
     }
-    const show = (m: THREE.InstancedMesh, n: number) => { m.count = n; m.visible = n > 0; if (n) m.instanceMatrix.needsUpdate = true; };
+    const show = (m: THREE.InstancedMesh, n: number) => { m.count = n; m.visible = n > 0; if (n) sendFirst(m.instanceMatrix, n); };
     for (const f of this.kinds) {
       for (const m of f.near) show(m, f.nears);
       f.rims.forEach((m, k) => show(m, f.nears * f.wheels[k].on.length));
-      show(f.far, f.fars); if (f.nears) f.tint.needsUpdate = true; if (f.fars) f.tintFar.needsUpdate = true;
+      show(f.far, f.fars); if (f.nears) sendFirst(f.tint, f.nears); if (f.fars) sendFirst(f.tintFar, f.fars);
     }
   }
   private turned: THREE.Matrix4[] = [];

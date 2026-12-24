@@ -137,18 +137,18 @@ API void sim_start() { w->start(); }
 API void sim_step(double dt, int n) { while (n-- > 0) w->step(dt); }
 API double sim_max_frequency() { return w->maxFrequency(); }
 
-// xyz per node, float32
-API float* sim_positions() {
+// xyz per node, float32. Only the nodes from `from` up to `to` are brought up to date: the park holds 22 cars, and most are not shown.
+API float* sim_positions(int from, int to) {
   outPos.resize(w->pos.size() * 3);
-  for (size_t i = 0; i < w->pos.size(); i++) {
+  for (int i = from; i < to; i++) {
     outPos[i * 3] = float(w->pos[i].x); outPos[i * 3 + 1] = float(w->pos[i].y); outPos[i * 3 + 2] = float(w->pos[i].z);
   }
   return outPos.data();
 }
-// permanent strain per beam, or -1 if broken
-API float* sim_strain() {
+// permanent strain per beam, or -1 if broken. Only of the beams from `from` up to `to`.
+API float* sim_strain(int from, int to) {
   outStrain.resize(w->beams.size());
-  for (size_t i = 0; i < w->beams.size(); i++) outStrain[i] = w->beams[i].alive ? float(w->strainOf(int(i))) : -1;
+  for (int i = from; i < to; i++) outStrain[i] = w->beams[i].alive ? float(w->strainOf(i)) : -1;
   return outStrain.data();
 }
 // one state per part: 0 fixed, 1 loose, 2 off
@@ -159,9 +159,10 @@ API int* sim_parts() {
 }
 // 1 while a car is asleep: its positions are not changing
 API int sim_asleep(int car) { return w->cars[car].asleep; }
-// order must match STATS in web/src/sim.ts
-API double* sim_stats() {
-  Energy e = w->energy();
+// order must match STATS in web/src/sim.ts. `all`: also what has to be summed up over everything there is, which takes a while: kinetic and stored energy, the
+// error and the total momentum. Otherwise these stay 0.
+API double* sim_stats(int all) {
+  Energy e = all ? w->energy() : w->spent();
   auto momentum = [](const Car& c) {
     Vec3 p{};
     for (int i = c.firstNode; i < c.endNode; i++) p = p + w->vel[i] * w->nodes[i].mass;
@@ -169,13 +170,13 @@ API double* sim_stats() {
   };
   const Car& car = w->cars[0];
   Vec3 total{}, mine = momentum(car) * (1 / car.mass);
-  for (const Car& c : w->cars) total = total + momentum(c);
+  if (all) for (const Car& c : w->cars) total = total + momentum(c);
   double skid = 0;  // how hard the worst tire slides, m/s
   for (const Car& c : w->cars) if (Vec3 d = w->pos[c.frameFront] - w->pos[car.frameFront]; w->each || dot(d, d) < 3600) for (const Wheel& q : c.wheels) skid = std::max(skid, q.skid);
-  const int broken = car.broken + (w->cars.size() > 1 ? w->cars[1].broken : 0), all = w->brokenBeams;  // not traffic
-  double s[] = {w->time, w->impactTime, car.peakG, double(w->each ? all : broken), mine.x, mine.y, e.start + e.work, e.kinetic,
+  const int broken = car.broken + (w->cars.size() > 1 ? w->cars[1].broken : 0), everywhere = w->brokenBeams;  // not traffic
+  double s[] = {w->time, w->impactTime, car.peakG, double(w->each ? everywhere : broken), mine.x, mine.y, e.start + e.work, e.kinetic,
                 e.elastic + e.contact + e.gravity, e.plastic, e.damping + e.tires + e.brakes + e.drag, e.fracture, e.friction,
-                e.error(), car.forwardSpeed, car.drive.rpm, double(car.drive.gear), car.drive.health, total.x, total.y, skid, car.wheel};
+                all ? e.error() : 0, car.forwardSpeed, car.drive.rpm, double(car.drive.gear), car.drive.health, total.x, total.y, skid, car.wheel};
   int n = 0;
   for (double v : s) stats[n++] = v;
   for (int k = 0; k < 8; k++) stats[n++] = k / 4 < int(w->cars.size()) && k % 4 < int(w->cars[k / 4].wheels.size()) ? w->cars[k / 4].wheels[k % 4].angle : 0;

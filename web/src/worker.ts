@@ -53,7 +53,7 @@ async function measure() {
 }
 
 function post(at: number, currentRate: number, load: number, behind: boolean) {
-  const pos = sim!.positions(), strain = sim!.strain(), stats = sim!.stats(pos);
+  const pos = sim!.positions(), strain = sim!.strain(), stats = sim!.stats(pos, strain, !preset?.drive); // the energies are shown in crash tests only
   sinceImpact = stats.impactTime < 0 ? -1 : stats.time - stats.impactTime;
   const reports = preset?.cars && sim!.reports(pos, strain);
   if (reports) { const last = Math.max(...reports.map(c => c.hitAt)); sinceImpact = last < 0 ? -1 : stats.time - last; } // each car's first hit counts
@@ -64,7 +64,7 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 
-let brakes = 1;
+let brakes = 1, building = Promise.resolve();
 self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   if (data.type === 'rate') rate = data.rate;
   else if (data.type === 'autoSlow') autoSlow = data.on;
@@ -79,8 +79,10 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   else {
     const old = data.here ? sim : undefined;
     sim = undefined;
-    const mine = (run = data.run);
+    const mine = (run = data.run), before = building; let done = () => {};
+    building = new Promise(r => { done = r; }); await before; // one at a time: there is only one world, and building it can pause while the physics is still being loaded
     try {
+      if (mine !== run) return;
       const chosen: Preset = { ...PRESETS.find(p => p.id === data.preset)!, ...data.layout }, count = chosen.cars?.length ?? (chosen.other ? 2 : 1);
       const picked = data.structure && data.structure !== 'current' ? data.structure : undefined; // a trial build is used whatever the crash detail says, or the comparison would mean nothing
       if (data.detail === 'auto' && !picked) cost ??= await measure();
@@ -110,7 +112,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       post(stamp = last, rate, 0, false);
     } catch (e) {
       self.postMessage({ type: 'error', message: String((e as Error).message ?? e) });
-    }
+    } finally { done(); }
   }
 };
 

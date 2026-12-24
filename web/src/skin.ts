@@ -313,7 +313,7 @@ export class Skin {
 
   private deform(m: SkinMesh, p: Float32Array) {
     const at = m.bindNode[0] * 3; // any node of this part: loose parts can lie far from the car
-    const near = this.solids.filter(o => Math.hypot(o.x - p[at], o.y - p[at + 1]) < o.reach + 6); // the car is under 5 m long
+    const near = this.solids.filter(o => Math.hypot(o.x - p[at], o.y - p[at + 1]) < o.reach + 8); // the truck is over 6 m long
     const { pos, bindNode } = m, glass = m.kind === 'glass', count = pos.length / 3, corners = m.idx.length, ptr = (l: { byteOffset: number }) => l.byteOffset;
     this.native.place(count, ptr(m.rest), ptr(bindNode), ptr(m.bindWeight), ptr(this.moves), ptr(this.hold), ptr(m.wrinkle), glass ? 0 : 1, ptr(pos), ptr(m.crush), ptr(m.split));
     // Tears are judged on the car's own shape. Moving points out of an obstacle can stretch a triangle around its corner,

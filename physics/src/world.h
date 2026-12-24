@@ -220,6 +220,7 @@ class World {
   void putAway(int car);
   void step(double dt);
   Energy energy();
+  const Energy& spent() const { return e_; }  // only what has been put in and used up so far
   double strainOf(int beam) const { int l = lane_[beam]; return l < 0 ? beams[beam].strain : quads_[l / 4].strain[l % 4]; }
   double maxFrequency() const;  // highest natural frequency, rad/s; stable while dt < 2 / this
 

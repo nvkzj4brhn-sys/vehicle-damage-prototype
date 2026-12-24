@@ -134,6 +134,19 @@ async function driveTest() {
   await page.close();
 }
 // The nature park: starts, drives, shows its map, and repairs on the nearest road.
+// Keys that are let go of while the menu is open or in another test must not stay pressed, and holding one down counts once.
+async function keysTest() {
+  const page = await open({ width: 700, height: 500 }); await settle(page, 0.3);
+  const menu = () => page.evaluate(() => document.getElementById('menu').open), still = async why => { await page.waitForTimeout(300); const t = Number(await page.evaluate(() => document.body.dataset.time)); await settle(page, t + 1); assert.ok(await num(page, 'v') < 3, why); };
+  await page.click('[data-v=drive]'); await page.waitForTimeout(300);
+  await page.keyboard.down('w'); await page.keyboard.press('Escape'); await page.keyboard.up('w'); await page.waitForTimeout(100); assert.ok(await menu(), 'letting go of a key leaves the menu open');
+  await page.keyboard.press('Escape'); await page.keyboard.press('r'); await still('gas let go of in the menu (W)');
+  await page.keyboard.down('ArrowUp'); await page.keyboard.press('Escape'); await page.keyboard.up('ArrowUp'); await page.keyboard.press('Escape'); assert.ok(!await menu()); await page.keyboard.press('r'); await still('gas let go of in the menu (arrow)');
+  await page.keyboard.down('ArrowUp'); await page.keyboard.press('1'); await page.keyboard.up('ArrowUp'); await page.keyboard.press('0'); await still('gas let go of in another test');
+  const run = () => page.evaluate(() => Number(document.body.dataset.run.split('-').at(-1))), before = await run();
+  for (let i = 0; i < 12; i++) await page.keyboard.down('r'); await page.keyboard.up('r'); await page.waitForTimeout(500); assert.equal(await run(), before + 1, 'R held down repairs once');
+  console.log('keys: none stays pressed'); await page.close();
+}
 // Realistic driving: another car, the forces, manual gears, slippery ground; all but the ground is remembered.
 async function realTest() {
   const page = await open({ width: 1280, height: 800 });
@@ -326,7 +339,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });

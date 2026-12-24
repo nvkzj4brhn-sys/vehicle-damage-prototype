@@ -159,3 +159,12 @@ test('a repaired car goes to the nearest road, facing the way it went', () => {
     assert.ok(land.firm[Math.round((p.y + HALF) / CELL) * SIDE + Math.round((p.x + HALF) / CELL)] > 90 && Math.cos(p.heading - heading) > -1e-9);
   }
 });
+
+test('looking at the cars changes nothing, and looking at one of them shows the same as looking at all', async () => {
+  const run = async (look: (s: Sim) => void) => { const s = await start(50); s.controls({ gas: 1, brake: 0, steer: 0.4, handbrake: 0 }); for (let k = 0; k < 40; k++) { s.step(20); look(s); } return s; };
+  const plain = [...(await run(() => {})).positions()];
+  const seen = await run(s => { s.stats(); s.forces(); s.strain(); }); assert.deepEqual([...seen.positions()], plain);
+  const short = await run(s => { s.stats(undefined, undefined, false); }); assert.deepEqual([...short.positions()], plain);
+  const all = short.stats(), few = short.stats(undefined, undefined, false);
+  for (const [k, v] of Object.entries(few)) if (!['kinetic', 'stored', 'error', 'px', 'py'].includes(k)) assert.equal(v, all[k as keyof typeof all], k);
+});
