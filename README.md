@@ -21,15 +21,17 @@ Pick one in the menu under Vehicles, for driving, for the crash tests and, one b
 
 | Vehicle | Weight | Length | Structure (Fine) |
 | --- | --- | --- | --- |
-| Sedan | 1.4 t | 4.40 m | 864 nodes, 4,690 beams |
-| Sports car | 1.4 t | 4.44 m | 814 nodes, 4,474 beams |
-| Hatchback | 1.2 t | 4.04 m | 890 nodes, 4,824 beams |
-| SUV | 2.05 t | 4.72 m | 890 nodes, 4,788 beams |
-| Truck | 8.1 t | 6.10 m | 648 nodes, 3,575 beams |
+| Sedan | 1.4 t | 4.40 m | 864 nodes, 4,742 beams |
+| Sports car | 1.4 t | 4.44 m | 814 nodes, 4,508 beams |
+| Hatchback | 1.2 t | 4.04 m | 890 nodes, 4,876 beams |
+| SUV | 2.05 t | 4.72 m | 890 nodes, 4,840 beams |
+| Truck | 8.1 t | 6.10 m | 648 nodes, 3,611 beams |
 
 The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder frame with cross-members, a double-walled cab on four braced mounts with the engine under it, a bumper, steps, tanks, wind panels and a fifth wheel. Behind the cab everything gives way where it is hit: the frame's end folds, and the tanks, the side panels, the rear mudguards, the tail bar and the trailer plate have points and beams of their own. A frontal crash pushes the cab's front wall toward the driver, as there is no hood to crush. It has one structure, whatever the settings under Crash detail and Car structure say.
 
 **Driver's seat.** Under Camera, or with C, you sit inside and drive from there; drag to look around. Every vehicle has its own seats, a bench or bunks, a dashboard with working speed and rev needles, a steering wheel that turns with the front wheels, sun visors, door panels and a lining. All of it hangs on the same structure as the body, so it bends along in a crash. The five interiors share one picture sheet of 2048 x 1024 (about 260 KB with its relief) and one material. Only the cars you drive or crash have them; traffic keeps plain seats. The mirrors, the map and the fuel gauge are painted on and show nothing real, and nobody sits in the seats.
+
+**Doors.** A shut door hangs on its hinges and latch and is held against its frame all around by seals, so doors and windows stay within 3 cm in hard corners (`physics/tests/drive.test.ts`). The seals let go together with the latch in a crash.
 
 `web/src/garage/forms.ts` describes the four cars by their outline and measures; `car.ts` makes the points and beams from that and `body.ts` the metal. `truck.ts` is the truck. To make another car, copy an entry in `forms.ts`.
 
@@ -90,8 +92,8 @@ Until something hits a car, it keeps exactly the speed and direction it was give
 
 | Setting | Structure | Use |
 | --- | --- | --- |
-| Fine | 864 nodes, 4,690 beams (sedan): twice as fine in the front, rear, hood, trunk, doors and bumpers | Sharper dents. Needs about 1.3 times the computing time of the car before this setting existed |
-| Basic | 449 nodes, 2,543 beams | Slow devices: about half the load of Fine |
+| Fine | 864 nodes, 4,742 beams (sedan): twice as fine in the front, rear, hood, trunk, doors and bumpers | Sharper dents. Needs about 1.3 times the computing time of the car before this setting existed |
+| Basic | 463 nodes, 2,667 beams | Slow devices: about half the load of Fine |
 | Auto | Fine if a short trial on this device is fast enough, else Basic. Steps down if the physics falls behind | Default |
 
 ## Car structure
@@ -101,9 +103,9 @@ Four builds of the player's car to compare; the truck has only one. The numbers 
 | Setting | Structure | Difference | Computing time |
 | --- | --- | --- | --- |
 | Current | as set under Crash detail | | 1 |
-| 1: More nodes | 1,308 nodes, 6,856 beams | Hood, trunk, doors and bumpers three times instead of twice as fine as the basic car; extra points in the fenders, corners, nose and tail | about 1.6 |
-| 2: Crumple zones | 864 nodes, 4,690 beams, as Fine | Weak and stiff sections take turns along the front and rear; the lids have a fold line, the doors a bar | about 1 |
-| 3: Both together | 1,308 nodes, 6,856 beams | The finer metal of 1 with the weak and stiff sections of 2 | 1.4 to 1.9 |
+| 1: More nodes | 1,308 nodes, 6,900 beams | Hood, trunk, doors and bumpers three times instead of twice as fine as the basic car; extra points in the fenders, corners, nose and tail | about 1.6 |
+| 2: Crumple zones | 864 nodes, 4,742 beams, as Fine | Weak and stiff sections take turns along the front and rear; the lids have a fold line, the doors a bar | about 1 |
+| 3: Both together | 1,308 nodes, 6,900 beams | The finer metal of 1 with the weak and stiff sections of 2 | 1.4 to 1.9 |
 
 `web/src/garage/car.ts` makes all of them (`nodes`, `zones`, `both`); `web/src/structures.ts` lists them. The new builds pass the same tests as the current one, including the 56 km/h wall crash against measurements: 64, 66 and 65 cm of crush, 65 cm measured. One limit differs: with crumple zones one door latch less springs in the side and front crashes.
 

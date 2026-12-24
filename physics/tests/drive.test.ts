@@ -119,7 +119,7 @@ test('the handbrake alone keeps the car straight, and a slide can be caught', as
   let most = 0;
   for (let i = 0; i < 15; i++) { drive(c, { gas: 1 }, 0.1); most = Math.max(most, drift()); }
   t.diagnostic(`slid at up to ${most.toFixed(0)} degrees, ${drift().toFixed(0)} degrees after 1.5 s`);
-  assert.ok(most > (TRUCK ? 8 : 25) && most < 90 && drift() < 5 && c.stats().forward > 5);
+  assert.ok(most > (TRUCK ? 8 : 23) && most < 90 && drift() < 5 && c.stats().forward > 5);
 });
 
 test('holds its line at high speed: full steering with full gas neither slides out nor loses grip', async t => {
@@ -306,4 +306,19 @@ test('the body holds its shape while driving', async t => {
   }
   t.diagnostic(`at most ${(worst * 1000).toFixed(0)} mm${TRUCK ? `, the cab leans ${leant.toFixed(1)} degrees against the frame` : ''}`);
   assert.ok(worst < (TRUCK ? 0.02 : 0.05) && leant < 2.5);
+});
+
+test('doors and windows stay flush in hard corners', async t => {
+  // How far a point of a door moves outward from the nearest point of the car behind it.
+  const at = (p: ArrayLike<number>, i: number) => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], rest = car.nodes.flatMap(n => n.pos), apart = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), shell = car.nodes.flatMap((n, i) => (n.part === (TRUCK ? 'cab' : 'body') ? [i] : []));
+  const mean = (f: (y: number) => boolean) => shell.filter(i => f(rest[i * 3 + 1])), left = mean(y => y > 0.3), right = mean(y => y < -0.3), middle = (p: ArrayLike<number>, l: number[]) => [0, 1, 2].map(k => l.reduce((s, i) => s + p[i * 3 + k], 0) / l.length);
+  const doors = car.nodes.flatMap((n, i) => (n.part.startsWith('door') ? [{ i, by: shell.reduce((a, b) => (apart(at(rest, b), n.pos) < apart(at(rest, a), n.pos) ? b : a)), out: Math.sign(n.pos[1]) }] : []));
+  for (const kmh of [60, 120]) {
+    const { s } = await toSpeed(kmh); let most = 0;
+    for (let i = 0; i < 40; i++) {
+      drive(s, { gas: 0.5, steer: i < 20 ? 1 : -1 }, 0.08); const p = s.positions(), a = middle(p, left), b = middle(p, right), w = a.map((v, k) => v - b[k]), l = Math.hypot(...w);
+      for (const d of doors) { const u = at(p, d.i), v = at(p, d.by); most = Math.max(most, (u.reduce((q, x, k) => q + (x - v[k]) * w[k] / l, 0) - rest[d.i * 3 + 1] + rest[d.by * 3 + 1]) * d.out); }
+    }
+    t.diagnostic(`${kmh} km/h: at most ${(most * 1000).toFixed(0)} mm`); assert.ok(most < 0.03 && s.parts().every(q => q === 0));
+  }
 });

@@ -45,6 +45,7 @@ export function makeTruck(): CarFile {
     steering: { k: 8e6, damping: 12000, yield: 260000, break: 0.2 },
     hinge: { k: 6e5, damping: 90, yield: 22000, break: 0.35, wear: 0.4 },
     doorLatch: { k: 6e5, damping: 90, yield: 5000, break: 0.14 },
+    seal: { k: 4e5, damping: 120, yield: 300, break: 2 },               // holds a shut door against its frame, as in car.ts
     mount: { k: 7e5, damping: 90, yield: 11000, break: 0.12 },
   };
   const node = (pos: V, mass: number, part: string, zone: string) => nodes.push({ id: 'n' + nodes.length, pos: pos.map(r3), mass, part, zone, radius: 0.02 }) - 1;
@@ -188,6 +189,7 @@ export function makeTruck(): CarFile {
   for (const [side, s] of [['L', 1], ['R', -1]] as const) {
     const d = panel('doorF' + side, side === 'L' ? 'left door' : 'right door', range(DOOR.front - 0.04, DOOR.back + 0.04, 3).map(x => range(DOOR.low + 0.04, DOOR.high - 0.06, 4).map(z => [x - rake(z) * 0.3, s * (HALF - 0.075), z])), [0, -s * 0.06, 0], 60, 'panel');
     d.pin(d.outer[0][0], 'lower hinge', 'hinge', walls); d.pin(d.outer[0][3], 'upper hinge', 'hinge', walls); d.pin(d.outer[3][1], 'latch', 'doorLatch', walls); d.pin(d.outer[3][2], 'latch', 'doorLatch', walls);
+    d.outer.forEach((row, i) => row.forEach((n, j) => { if (i % 3 === 0 ? (i ? j % 3 === 0 : j % 3) : j % 3 === 0) { const p = nodes[n].pos, deep = (c: number) => (p[1] - nodes[c].pos[1]) * s, slant = (c: number) => (deep(c) > 0.08 && dist(c, n) < 1 ? dist(c, n) / deep(c) : 99); for (const c of [...walls, ...ribs.values()].sort((a, c) => slant(a) - slant(c)).slice(0, 2)) join(n, c, 'seal', { joint: `doorF${side} latch` }); } })); // the rest of its edge
   }
   {
     const b = panel('frontBumper', 'front bumper', [-1.165, -0.9, -0.45, 0, 0.45, 0.9, 1.165].map(y => [0.4, 0.72, 1.04].map(z => [bumperX(Math.abs(y)) - 0.03, y, z])), [-0.07, 0, 0], 65, 'bumper');

@@ -57,7 +57,8 @@ export function makeCar(id: string, KIND: Build): CarFile {
     steering: { k: 1.5e6, damping: 2000, yield: 16000, break: 0.2 },
     lidHinge: { k: 2e5, damping: 30, yield: 4000, break: FINE ? 0.1 : 0.25, wear: FINE ? 0.1 : 0.3 }, // hood and trunk: they fold up before the hinges tear, finer sheet more easily so that less pull gets there
     hinge: { k: 2e5, damping: 30, yield: 6000, break: 0.35, wear: 0.4 }, // doors: the latch pops first and the door swings open
-    doorLatch: { k: 2e5, damping: 30, yield: 2600, break: 0.14 },
+    doorLatch: { k: 2e5, damping: 30, yield: 2600, break: 0.11 },
+    seal: { k: 2e5, damping: 60, yield: 300, break: 2 }, // a shut door lies against its frame all around; that holds it in a bend, but not in a crash, and is gone once the latch springs
     latch: { k: 2e5, damping: 30, yield: 2600, break: 0.18 },
     mount: { k: 2e5, damping: 30, yield: 1800, break: 0.08 },
   };
@@ -239,9 +240,10 @@ export function makeCar(id: string, KIND: Build): CarFile {
       inner[i].push(n);
     } }
     for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j + 1 < w; j++) square([outer[i][j], outer[i + 1][j], outer[i + 1][j + 1], outer[i][j + 1]], inward.map(v => -v));
+    const frame: number[] = [];
     for (const p of extra) { // window supports: braced to the nearest nodes of the panel
       const near = [...nodes.keys()].slice(first).sort((a, b) => dist(nodes[a].pos, p) - dist(nodes[b].pos, p)).slice(0, 6), n = node(p);
-      near.forEach(m => join(n, m));
+      near.forEach(m => join(n, m)); frame.push(n);
     }
     if (ZONES) for (let k = beams.length - 1; k >= 0 && beams[k].material === material && nodes[+beams[k].a.slice(1)].part === id; k--) {
       const b = beams[k], m = [0, 1, 2].map(a => (nodes[+b.a.slice(1)].pos[a] + nodes[+b.b.slice(1)].pos[a]) / 2);
@@ -253,15 +255,17 @@ export function makeCar(id: string, KIND: Build): CarFile {
     const len = Math.hypot(...inward);
     const pin = (n: number, name: string, material: string) => {
       // A plate spreads the pull: without it a finer sheet folds right at the hinge.
-      if (finer > 1) for (const b of sheet) if ([b.a, b.b].some(i => dist(nodes[+i.slice(1)].pos, nodes[n].pos) < PLATE)) b.yield = PLATE_YIELD;
+      if (finer > 1 && material !== 'seal') for (const b of sheet) if ([b.a, b.b].some(i => dist(nodes[+i.slice(1)].pos, nodes[n].pos) < PLATE)) b.yield = PLATE_YIELD;
       const p = nodes[n].pos, depth = (i: number) => nodes[i].pos.reduce((s, v, k) => s + (v - p[k]) * inward[k] / len, 0);
       // Only to the layers that both cars have: shorter hinge beams would tear sooner.
       const near = [...nodes.keys()].slice(0, bodyCount).filter(i => { const steps = (XS[cell[i][0]] - XS[0]) / DX; return Math.abs(steps - Math.round(steps)) < 0.01; }).sort((a, b) => dist(nodes[a].pos, p) - dist(nodes[b].pos, p));
       const surface = near.slice(0, 4), low = near.filter(i => !surface.includes(i) && depth(i) > Math.max(...surface.map(depth)) + 0.12).slice(0, 2);
-      for (const b of [...surface, ...low]) beams.push({ a: nodes[n].id, b: nodes[b].id, material, joint: `${id} ${name}`, ...(DENSE ? { k: 0.6, damping: 0.6 } : {}) });
+      // A seal only presses the door inward: it goes to the point straight behind it. Held along its length too, the doors would stiffen the whole car.
+      const slant = (i: number) => dist(nodes[i].pos, p) / Math.max(0.001, depth(i)), behind = near.filter(i => depth(i) > 0.1 && dist(nodes[i].pos, p) < 1).sort((a, b) => slant(a) - slant(b)).slice(0, 1);
+      for (const b of material === 'seal' ? behind : [...surface, ...low]) beams.push({ a: nodes[n].id, b: nodes[b].id, material, joint: `${id} ${name}`, ...(DENSE ? { k: 0.6, damping: 0.6 } : {}) });
     };
     const last = outer.length - 1, side = w - 1;
-    return { outer, pin, last, side };
+    return { outer, pin, last, side, frame };
   }
   /** Crumple zones: how strong a panel is at a place. Lids fold in the middle, doors are held by the bar inside them and bend above it. */
   function crease(id: string, [x, , z]: number[]) {
@@ -300,6 +304,8 @@ export function makeCar(id: string, KIND: Build): CarFile {
     const name = `${d.label ? d.label + ' ' : ''}${side === 'L' ? 'left' : 'right'} door`;
     const door = panel(d.id + side, name, rows, [0, -sy * 0.045, 0], PANEL_KG.door, 'panel', d.glass.map(x => [x, sy * (ROOF.halfWidth + 0.04), ROOF.z - 0.08] as P3), PANEL);
     door.pin(door.outer[0][0], 'lower hinge', 'hinge'); door.pin(door.outer[0][door.side], 'upper hinge', 'hinge'); door.pin(door.outer[door.last][door.side / 2], 'latch', 'doorLatch');
+    const step = DENSE ? 2 : 1, edge = door.outer.flatMap((row, i) => row.filter((_, j) => (i === door.last ? j !== door.side / 2 && j % step === 0 : i === 0 ? j === door.side / 2 : i % step === 0 && (j === 0 || j === door.side))));
+    for (const n of [...door.frame, ...edge]) door.pin(n, 'latch', 'seal');
   }
   for (const [id, label, s] of [['frontBumper', 'front bumper', 1], ['rearBumper', 'rear bumper', -1]] as const) {
     const rows = (DENSE ? [-0.79, -0.7, -0.6, -0.5, -0.4, -0.27, -0.13, 0, 0.13, 0.27, 0.4, 0.5, 0.6, 0.7, 0.79] : FINE ? [-0.79, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.79] : [-0.79, -0.6, -0.3, 0, 0.3, 0.6, 0.79]).map(y => y * WIDE).map(y => (FINE ? [0.24, 0.36, 0.48] : [0.24, 0.48]).map(z => [s * (lengthAt(y) - 0.02), y, up(z)] as P3));
