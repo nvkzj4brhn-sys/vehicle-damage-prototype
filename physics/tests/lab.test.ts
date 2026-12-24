@@ -10,7 +10,8 @@ import { DT, Sim, type CarFile } from '../../web/src/sim.ts';
 
 const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
 const pick = (f: (p: number[]) => boolean) => car.nodes.flatMap((n, i) => (n.part === 'body' && f(n.pos) ? [i] : []));
-const cabin = pick(p => p[2] < 0.6 && p[0] < 0.5 && p[0] > -1.1), wallX = KIND === 'sedan' ? 0.75 : Math.max(...car.nodes.filter(n => n.part === 'body' && n.zone === 'cabin' && n.pos[2] < 0.9).map(n => n.pos[0])), firewall = pick(p => Math.abs(p[0] - wallX) < 0.02 && p[2] < 0.9);
+const rail = (p: number[]) => !TRUCK || Math.abs(p[1]) < 0.5; // of a truck its frame counts, not the thin panels and tanks on it
+const cabin = pick(p => p[2] < (TRUCK ? 0.7 : 0.6) && rail(p) && p[0] < 0.5 && p[0] > -1.1), wallX = KIND === 'sedan' ? 0.75 : Math.max(...car.nodes.filter(n => n.part === 'body' && n.zone === 'cabin' && n.pos[2] < 0.9).map(n => n.pos[0])), firewall = pick(p => Math.abs(p[0] - wallX) < 0.02 && p[2] < 0.9);
 const engine = car.engine.map(e => car.nodes.findIndex(n => n.id === e)), all = car.nodes.map((_, i) => i), mass = car.nodes.reduce((s, n) => s + n.mass, 0);
 
 async function lab(speed: number) {
@@ -63,7 +64,7 @@ test('the engine is pushed back and tears off its mounts in a very hard crash, n
 });
 
 test('the engine never passes through the car, however fast it hits', async t => {
-  const engine = car.engine.map(e => car.nodes.findIndex(n => n.id === e)), seat = pick(p => p[2] < 0.6 && p[0] < -0.8 && p[0] > -1.7), tail = pick(p => p[2] < 0.6 && p[0] < -1.7);
+  const engine = car.engine.map(e => car.nodes.findIndex(n => n.id === e)), seat = pick(p => p[2] < 0.6 && rail(p) && p[0] < -0.8 && p[0] > -1.7), tail = pick(p => p[2] < 0.6 && rail(p) && p[0] < -1.7);
   const mean = (p: Float32Array, l: number[]) => [0, 1, 2].map(k => l.reduce((s, i) => s + p[i * 3 + k], 0) / l.length);
   for (const [id, speed] of [['wall', 90], ['wall', 120], ['wall', 160], ['wall', 200], ['pole', 120], ['offset', 120], ['overlap', 120], ['angled', 120], ['headon', 120]] as const) {
     const s = await Sim.create(car, PRESETS.find(p => p.id === id)!, speed);
@@ -87,4 +88,22 @@ test('the impact forces fit the crash', async t => {
   assert.ok(f[6] > 0.9 * f[13] && f[7] < 0.2 * f[13], 'from the front'); assert.ok(f[24] < -0.9 * f[13], 'pushed back');
   const rear = (await hit('rear', 50)).f; assert.ok(rear[7] > 0.8 * rear[13] && rear[6] < 0.3 * rear[13], 'from the rear');
   const still = await Sim.create(car, { ...PRESETS.find(p => p.drive && !p.park)!, boxes: [], poles: [], ramps: [], other: undefined }, 50); still.step(4000); assert.equal(still.impacts()[30], 0, 'driving is no impact');
+});
+
+test('everything behind the cab of the truck gives way', { skip: !TRUCK && 'only the truck' }, async t => {
+  // How much the distances between nearby points of the same area change at most, in cm.
+  const areas = { tail: (p: number[]) => p[0] < -2.3, guards: (p: number[]) => p[0] < -1.2 && p[0] > -2.5 && Math.abs(p[1]) > 0.6, tanks: (p: number[]) => p[0] > -1 && p[0] < 0.8 && p[1] < -0.55 };
+  const bent = (p: Float32Array, at: number) => Object.fromEntries(Object.entries(areas).map(([k, f]) => {
+    const l = pick(f), gap = (a: number, b: number, q: (i: number) => number) => Math.hypot(q(a * 3) - q(b * 3), q(a * 3 + 1) - q(b * 3 + 1), q(a * 3 + 2) - q(b * 3 + 2)), rest = car.nodes.flatMap(n => n.pos); let most = 0;
+    for (const a of l) for (const b of l) if (b > a) { const r = gap(a, b, i => rest[i]); if (r < 1) most = Math.max(most, Math.abs(gap(a, b, i => p[at * 3 + i]) - r)); }
+    return [k, most * 100];
+  }));
+  const say = (what: string, b: Record<string, number>) => t.diagnostic(`${what}: ${Object.entries(b).map(([k, v]) => `${k} ${v.toFixed(0)}`).join(', ')} cm`);
+  const into = async (id: string, kmh: number, off?: number) => { const p = PRESETS.find(p => p.id === id)!, s = await Sim.create(car, off === undefined ? p : { ...p, poles: [{ x: 0.15, y: off, radius: 0.15 }] }, kmh); s.step(3000); const b = bent(s.positions(), 0); say(`${id} ${kmh}${off === undefined ? '' : ` at ${off}`}`, b); return b; };
+  const sedan: CarFile = JSON.parse(readFileSync(new URL('../../cars/sedan.json', import.meta.url), 'utf8')), h = await Sim.create(sedan, PRESETS.find(p => p.id === 'rearend')!, 60, undefined, false, undefined, undefined, undefined, [car]);
+  h.step(3000); const hit = bent(h.positions(), sedan.nodes.length); say('hit from behind by a car at 60', hit); assert.ok(hit.tail > 6);
+  const back = await into('rear', 56); assert.ok(back.tail > 15 && back.guards > 8);
+  const tank = await into('side', 30, -0.1); assert.ok(tank.tanks > 20 && tank.tail < 5, 'and only where it is hit');
+  const wheel = await into('side', 42, -2.6); assert.ok(wheel.tail > 15);
+  const front = await into('wall', 56); assert.ok(front.tail < 3 && front.tanks < 3);
 });

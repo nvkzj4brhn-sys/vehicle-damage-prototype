@@ -25,9 +25,9 @@ Pick one in the menu under Vehicles, for driving, for the crash tests and, one b
 | Sports car | 1.4 t | 4.44 m | 814 nodes, 4,474 beams |
 | Hatchback | 1.2 t | 4.04 m | 890 nodes, 4,824 beams |
 | SUV | 2.05 t | 4.72 m | 890 nodes, 4,788 beams |
-| Truck | 8.1 t | 6.10 m | 499 nodes, 2,564 beams |
+| Truck | 8.1 t | 6.10 m | 648 nodes, 3,575 beams |
 
-The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder frame with cross-members, a double-walled cab on four braced mounts with the engine under it, a bumper, steps, tanks, wind panels and a fifth wheel. A frontal crash pushes the cab's front wall toward the driver, as there is no hood to crush. It has one structure, whatever the settings under Crash detail and Car structure say.
+The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder frame with cross-members, a double-walled cab on four braced mounts with the engine under it, a bumper, steps, tanks, wind panels and a fifth wheel. Behind the cab everything gives way where it is hit: the frame's end folds, and the tanks, the side panels, the rear mudguards, the tail bar and the trailer plate have points and beams of their own. A frontal crash pushes the cab's front wall toward the driver, as there is no hood to crush. It has one structure, whatever the settings under Crash detail and Car structure say.
 
 **Driver's seat.** Under Camera, or with C, you sit inside and drive from there; drag to look around. Every vehicle has its own seats, a bench or bunks, a dashboard with working speed and rev needles, a steering wheel that turns with the front wheels, sun visors, door panels and a lining. All of it hangs on the same structure as the body, so it bends along in a crash. The five interiors share one picture sheet of 2048 x 1024 (about 260 KB with its relief) and one material. Only the cars you drive or crash have them; traffic keeps plain seats. The mirrors, the map and the fuel gauge are painted on and show nothing real, and nobody sits in the seats.
 
@@ -125,7 +125,7 @@ npm run dev
 
 ## Repaint the car
 
-Paint details, lamps, seat cloth, tires and wheels are modelled and baked in [Blender](https://www.blender.org) by `tools/textures.py`. The results are in the repository, so this is only needed after changing the car's body or the script. It needs Python 3.13 and takes several minutes.
+Paint details, lamps, seat cloth, tires and wheels are modelled and baked in [Blender](https://www.blender.org) by `tools/textures.py`. The results are in the repository, so this is only needed after changing the car's body or the script. It needs Python 3.13 and takes several minutes. After changing only the shape of a vehicle, add `--wheels`: that redoes just the soft shadows, in seconds. Without them its parts get the wrong shade.
 
 ```bash
 pip install bpy==5.3.1 pillow

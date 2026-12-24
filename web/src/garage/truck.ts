@@ -23,9 +23,14 @@ export function makeTruck(): CarFile {
     frameEnd: { k: 1.2e7, damping: 2000, yield: 80000, break: 0.45 },     // the very end always folds first, and the same way
     cross: { k: 1.2e7, damping: 1500, yield: 20000, break: 0.4 },
     flange: { k: 3e7, damping: 2500, yield: 40000, break: 0.4 },       // these two give way early: they are there against swaying, not for the crash
-    guard: { k: 3e6, damping: 400, yield: 95000, break: 0.4 },       // front and rear underrun guards, so that cars do not slide below
-    tank: { k: 1.2e6, damping: 300, yield: 26000, break: 0.5 },
-    plate: { k: 5e6, damping: 700, yield: 300000, break: 0.4 },        // what the trailer lies on
+    frameTail: { k: 1.8e7, damping: 2000, yield: 85000, break: 0.5 },    // behind the rear axle: folds when something hits the truck from behind
+    guard: { k: 3e6, damping: 400, yield: 95000, break: 0.4 },       // front underrun guard, so that cars do not slide below
+    tailGuard: { k: 1.6e6, damping: 250, yield: 26000, break: 0.6 },     // the one at the rear, with the lamps
+    tank: { k: 9e5, damping: 150, yield: 9000, break: 0.7 },
+    tankMount: { k: 5e6, damping: 600, yield: 90000, break: 0.6 },
+    skirt: { k: 4e5, damping: 60, yield: 2500, break: 0.8 },             // thin panels in front of the tanks and above the rear wheels
+    plate: { k: 3e6, damping: 500, yield: 110000, break: 0.5 },        // what the trailer lies on
+    plateMount: { k: 5e6, damping: 700, yield: 70000, break: 0.5 },
     cab: { k: 1.8e6, damping: 400, yield: 18000, break: 0.55 },
     cabFloor: { k: 3e6, damping: 500, yield: 110000, break: 0.45 },
     pillar: { k: 2e6, damping: 400, yield: 30000, break: 0.6 },
@@ -64,16 +69,16 @@ export function makeTruck(): CarFile {
   };
 
   // The frame: two rails, joined up, with towers for the springs. Where the arms of the suspension are bolted on it reaches lower.
-  const X = [-2.72, REAR - 0.45, REAR, REAR + 0.45, -0.95, -0.45, 0.05, 0.5, 0.95, FRONT - 0.45, FRONT, FRONT + 0.45, 2.68, 2.98];
+  const X = [-2.72, -2.51, REAR - 0.45, REAR, REAR + 0.45, -0.95, -0.45, 0.05, 0.5, 0.95, FRONT - 0.45, FRONT, FRONT + 0.45, 2.68, 2.98];
   const arm = (x: number) => [FRONT, REAR].some(a => Math.abs(Math.abs(x - a) - 0.45) < 0.01), axle = (x: number) => x === FRONT || x === REAR;
-  const frame = X.map(x => [-RAIL, RAIL].map(y => [arm(x) || axle(x) ? 0.38 : 0.62, arm(x) ? 0.78 : 0.96].map(z => node([x, y, z], axle(x) ? 30 : 24, 'body', x > 1 ? 'front' : x < -1.2 ? 'rear' : 'cabin'))));
+  const frame = X.map(x => [-RAIL, RAIL].map(y => [arm(x) || axle(x) ? 0.38 : 0.62, arm(x) ? 0.78 : 0.96].map(z => node([x, y, z], x < -2.4 ? 12 : (axle(x) ? 30 : 24) - (x < -1.3 ? 4 : 0) /* for the mudguards */, 'body', x > 1 ? 'front' : x < -1.2 ? 'rear' : 'cabin'))));
   const rails = frame.flat(2);
   frame.forEach((s, i) => {
-    const own = s.flat(), next = frame[i + 1]?.flat() ?? [], material = X[i] > 2.6 ? 'frameEnd' : X[i] > FRONT + 0.4 ? 'frameRoot' : 'frame';
-    own.forEach((a, k) => { for (const b of own.slice(k + 1)) join(a, b, 'frame'); for (const b of next) if (nodes[a].pos[1] === nodes[b].pos[1] || nodes[a].pos[2] === nodes[b].pos[2] || Math.abs(nodes[a].pos[2] - nodes[b].pos[2]) < 0.3) join(a, b, material); });
+    const own = s.flat(), next = frame[i + 1]?.flat() ?? [], material = X[i] > 2.6 ? 'frameEnd' : X[i] > FRONT + 0.4 ? 'frameRoot' : X[i] < REAR - 0.5 ? 'frameTail' : 'frame';
+    own.forEach((a, k) => { for (const b of own.slice(k + 1)) join(a, b, X[i] < REAR - 0.5 ? 'frameTail' : 'frame'); for (const b of next) if (nodes[a].pos[1] === nodes[b].pos[1] || nodes[a].pos[2] === nodes[b].pos[2] || Math.abs(nodes[a].pos[2] - nodes[b].pos[2]) < 0.3) join(a, b, material); });
   });
   // Cross-members between the rails, corner to corner, and long flanges over every second section: against twisting and bending.
-  frame.forEach((s, i) => { const next = frame[i + 1], after = frame[i + 2], end = X[i + 2] > 2.5; if (next) for (const j of [0, 1]) for (const k of [0, 1]) join(s[j][k], next[1 - j][1 - k], X[i + 1] > 2.6 ? 'frameEnd' : 'cross'); if (after && !end) for (const j of [0, 1]) for (const k of [0, 1]) join(s[j][k], after[j][k], 'flange'); });
+  frame.forEach((s, i) => { const next = frame[i + 1], after = frame[i + 2], end = X[i + 2] > 2.5 || X[i] < REAR - 0.5; if (next) for (const j of [0, 1]) for (const k of [0, 1]) join(s[j][k], next[1 - j][1 - k], X[i + 1] > 2.6 ? 'frameEnd' : 'cross'); if (after && !end) for (const j of [0, 1]) for (const k of [0, 1]) join(s[j][k], after[j][k], 'flange'); });
   hull([X.length, 2, 2], (i, j, k) => frame[i][j][k]);
   const towers = [FRONT, REAR].map(x => [-1, 1].map(s => {
     const n = node([x, s * 0.62, 1.08], 22, 'body', x > 0 ? 'front' : 'rear'), i = X.indexOf(x);
@@ -81,21 +86,39 @@ export function makeTruck(): CarFile {
     return n;
   }));
   /** A cross bar with two rows of points, held by the end of the frame. */
-  const guard = (x: number, low: number, high: number, wide: number, kg: number, zone: string, end: number[]) => {
-    const bar = [-wide, -RAIL, RAIL, wide].map(y => [low, high].map(z => node([x - (Math.abs(y) > 1 ? 0.06 * Math.sign(x) : 0), y, z], kg / 8, 'body', zone))), all = bar.flat();
-    all.forEach((a, i) => { for (const b of all.slice(i + 1)) if (dist(a, b) < 0.95) join(a, b, 'guard'); for (const b of near(a, end, 4)) join(a, b, 'guard'); });
-    for (let j = 0; j < 3; j++) for (const s of [-1, 1]) square([bar[j][0], bar[j + 1][0], bar[j + 1][1], bar[j][1]], [s, 0, 0]);
+  const guard = (x: number, low: number, high: number, ys: number[], kg: number, zone: string, end: number[], material: string) => {
+    const bar = ys.map(y => [low, high].map(z => node([x - (Math.abs(y) > 1 ? 0.06 * Math.sign(x) : 0), y, z], kg / ys.length / 2, 'body', zone))), all = bar.flat();
+    all.forEach((a, i) => { for (const b of all.slice(i + 1)) if (dist(a, b) < 0.95) join(a, b, material); for (const b of near(a, end, 4)) join(a, b, material); });
+    for (let j = 0; j + 1 < ys.length; j++) for (const s of [-1, 1]) square([bar[j][0], bar[j + 1][0], bar[j + 1][1], bar[j][1]], [s, 0, 0]);
     return all;
   };
-  const rearBar = guard(TAIL + 0.03, 0.42, 0.6, 1.12, 60, 'rear', frame.slice(0, 2).flat(2)), frontBar = guard(3.08, 0.46, 0.78, 1.02, 80, 'front', frame.slice(-2).flat(2));
-  const plate = [-2.15, -1.55].flatMap(x => [-0.4, 0.4].map(y => node([x, y, 1.17], 42, 'body', 'rear')));
-  plate.forEach((a, i) => { for (const b of plate.slice(i + 1)) join(a, b, 'plate'); for (const b of near(a, rails.filter(r => nodes[r].pos[2] > 0.7), 8)) join(a, b, 'plate'); });
-  square([plate[0], plate[2], plate[3], plate[1]], [0, 0, 1]);
-  for (const s of [-1, 1]) { // tanks, or on the right the batteries and the air tanks
-    const xs = [-0.8, -0.1, 0.62], box = xs.map(x => [0.6, 1.16].map(y => [0.42, 0.98].map(z => node([x, s * y, z], 13, 'body', 'cabin')))), all = box.flat(2);
-    box.forEach((b, i) => { const own = b.flat(), next = box[i + 1]?.flat() ?? []; own.forEach((a, k) => { for (const c of [...own.slice(k + 1), ...next]) join(a, c, 'tank'); }); });
-    for (const a of all) if (Math.abs(nodes[a].pos[1]) < 0.7) for (const b of near(a, rails, 4)) join(a, b, 'tank', { k: 2, yield: 2 });
-    hull([3, 2, 2], (i, j, k) => box[i][s > 0 ? j : 1 - j][k]);
+  const rearBar = guard(TAIL + 0.03, 0.44, 0.78, [-1.12, -0.78, -RAIL, 0, RAIL, 0.78, 1.12], 60, 'rear', frame.slice(0, 2).flat(2), 'tailGuard'), frontBar = guard(3.08, 0.46, 0.78, [-1.02, -RAIL, RAIL, 1.02], 80, 'front', frame.slice(-2).flat(2), 'guard');
+  const plate = [-2.2, -1.85, -1.5].flatMap(x => [-0.4, 0, 0.4].map(y => node([x, y, 1.17], 168 / 9, 'body', 'rear')));
+  plate.forEach((a, i) => { for (const b of plate.slice(i + 1)) join(a, b, 'plate'); for (const b of near(a, rails.filter(r => nodes[r].pos[2] > 0.7), 6)) join(a, b, 'plateMount'); });
+  for (const i of [0, 3]) for (const j of [0, 1]) square([plate[i + j], plate[i + j + 3], plate[i + j + 4], plate[i + j + 1]], [0, 0, 1]);
+  /** A thin panel: rows of points, each also held by the points behind it, so that it cannot flap. */
+  const sheet = (rows: V[][], kg: number, zone: string, behind: (n: number) => number[], out: (i: number, j: number) => V) => {
+    const at = rows.map(r => r.map(p => node(p, kg / (rows.length * r.length), 'body', zone)));
+    at.forEach((r, i) => r.forEach((n, j) => {
+      for (const o of [at[i][j + 1], at[i + 1]?.[j], at[i + 1]?.[j + 1], at[i + 1]?.[j - 1]]) if (o !== undefined) join(n, o, 'skirt');
+      for (const b of behind(n)) join(n, b, 'skirt');
+      if (i && j) square([at[i - 1][j - 1], at[i][j - 1], n, at[i - 1][j]], out(i, j));
+    }));
+  };
+  const upper = rails.filter(r => nodes[r].pos[2] > 0.7);
+  for (const s of [-1, 1]) { // tanks, or on the right the batteries and the air tanks: tubes of eight points around, with nothing but air and diesel inside
+    const ring: XY[] = [[0.6, 0.42], [0.88, 0.4], [1.13, 0.42], [1.15, 0.7], [1.13, 0.96], [0.88, 0.99], [0.6, 0.98], [0.6, 0.7]], tube = [-0.8, -0.45, -0.1, 0.26, 0.62].map(x => ring.map(([y, z]) => node([x, s * y, z], 130 / 40, 'body', 'cabin'))), all = tube.flat();
+    tube.forEach((r, i) => r.forEach((n, k) => {
+      join(n, r[(k + 1) % 8], 'tank'); join(n, r[(k + 2) % 8], 'tank'); if (k < 4) join(n, r[k + 4], 'tank');
+      const next = tube[i + 1]; if (next) { join(n, next[k], 'tank'); join(n, next[(k + 1) % 8], 'tank'); join(n, next[(k + 7) % 8], 'tank'); square([n, next[k], next[(k + 1) % 8], r[(k + 1) % 8]], [0, s * (ring[k][0] + ring[(k + 1) % 8][0] - 1.76), ring[k][1] + ring[(k + 1) % 8][1] - 1.4]); }
+      if (ring[k][0] < 0.7) for (const b of near(n, rails, 4)) join(n, b, 'tankMount');
+      if (k > 1 && (i === 0 || i === 4)) square([r[0], r[k - 1], r[k], r[k]], [i ? 1 : -1, 0, 0]);
+    }));
+    const skin = all.filter(n => Math.abs(nodes[n].pos[1]) > 1), core = all.filter(n => Math.abs(nodes[n].pos[1]) < 0.9);
+    sheet([0, 3, 6, 10, 13, 16].map(k => [0.38, 0.6, 0.92].map(z => [-0.98 + k * 0.1225 /* where the visible panel has points too */, s * 1.215, z])), 26, 'cabin', n => [...near(n, skin, 2), ...near(n, core, 2)], () => [0, s, 0]);
+    // The mudguard above the rear wheel.
+    const tower = towers[1][s > 0 ? 1 : 0], arc = range(0, Math.PI, 6).map(a => [REAR + 0.6 * Math.cos(a), RADIUS + 0.6 * Math.sin(a)]);
+    sheet(arc.map(([x, z]) => [0.64, 0.92, 1.195].map(y => [x, s * y, z])), 24, 'rear', n => [...near(n, upper.filter(r => nodes[r].pos[1] * s > 0), 2), tower, ...near(n, upper.filter(r => nodes[r].pos[1] * s < 0), 1)], i => [arc[i][0] - REAR, 0, arc[i][1] - RADIUS]);
   }
 
   // The engine between the rails: a solid block.
@@ -174,8 +197,8 @@ export function makeTruck(): CarFile {
   // Suspension and steering, as in car.ts.
   const HUB = [48, 68], /* each of 5 points of a front and of a rear wheel, with its share of the axle: twin tires and the drive weigh more */ sprung = nodes.reduce((s, n) => s + n.mass, 0);
   { // what is still missing up to the full weight sits on the frame
-    const rest = (MASS - 10 * (HUB[0] + HUB[1]) - sprung) / rails.length;
-    for (const i of rails) nodes[i].mass = r3(nodes[i].mass + rest);
+    const rest = (MASS - 10 * (HUB[0] + HUB[1]) - sprung) / (rails.length - 4), end = (i: number) => nodes[i].pos[0] < -2.4; // two sections share the end
+    for (const i of rails) nodes[i].mass = r3(nodes[i].mass + rest * (end(i) ? 0.5 : 1));
   }
   const body = nodes.reduce((s, n) => s + n.mass, 0), cg = nodes.reduce((s, n) => s + n.mass * n.pos[0], 0) / body, onFront = (cg - REAR) / (FRONT - REAR);
   for (const [name, ax, s] of [['FL', FRONT, 1], ['FR', FRONT, -1], ['RL', REAR, 1], ['RR', REAR, -1]] as [string, number, number][]) {
@@ -195,7 +218,7 @@ export function makeTruck(): CarFile {
       radius: RADIUS, width: front ? 0.32 : 0.6, inertia: front ? 11 : 20, brake: front ? 21000 : 6000, driven: !front, handbrake: !front, steerRod: front ? links[4] : -1, steerSign: -s, links,
     });
   }
-  return { name: 'truck', heft: r3(HEFT), power: 2.6, grip: 0.64, tail: 1.5, materials, nodes, beams, surface, struts, wheels, parts, frame: { front: 'n' + frame[8][1][0], back: 'n' + frame[4][1][0] }, engine: block.map(i => 'n' + i) };
+  return { name: 'truck', heft: r3(HEFT), power: 2.6, grip: 0.64, tail: 1.5, materials, nodes, beams, surface, struts, wheels, parts, frame: { front: 'n' + frame[X.indexOf(0.95)][1][0], back: 'n' + frame[X.indexOf(-0.95)][1][0] }, engine: block.map(i => 'n' + i) };
 }
 
 /** The bumper's front, at this distance from the middle. */
@@ -275,7 +298,7 @@ export function truckBody(): BodyMesh[] {
 
   // ---- The frame and what hangs on it
   const metal = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, kind = 'metal') => { for (const [a, b] of split(x0, x1)) box(a, b, y0, y1, z0, z1, 0, kind); };
-  function split(x0: number, x1: number): XY[] { const n = Math.max(1, Math.round((x1 - x0) / 0.45)), r = range(x0, x1, n); return r.slice(1).map((v, i) => [r[i], v]); }
+  function split(x0: number, x1: number): XY[] { const n = Math.max(1, Math.round((x1 - x0) / 0.24)), r = range(x0, x1, n); return r.slice(1).map((v, i) => [r[i], v]); }
   metal(TAIL + 0.02, 3, RAIL - 0.08, RAIL + 0.02, 0.7, 0.96); // rails
   for (const x of [TAIL + 0.02, -1.15, -0.2, 0.8]) metal(x, x + 0.08, 0, RAIL - 0.08, 0.74, 0.92);
   // The engine under the cab: seen from below, and once the cab is gone.
@@ -289,18 +312,18 @@ export function truckBody(): BodyMesh[] {
   }
   { // tanks: rounded boxes, behind painted skirts that leave them visible from above and below
     const at = (a: number): XY => { const c = Math.cos(a), s = Math.sin(a), e = (v: number) => Math.sign(v) * Math.abs(v) ** 0.5; return [0.88 + 0.29 * e(c), 0.7 + 0.29 * e(s)]; }, round = range(0, 2 * Math.PI, 24);
-    grid(range(-0.82, 0.64, 5).map(x => round.map(a => [x, ...at(a)] as P)), i => ({ kind: i === 1 || i === 3 ? 'plastic' : 'metal' }));
+    grid(range(-0.82, 0.64, 9).map(x => round.map(a => [x, ...at(a)] as P)), i => ({ kind: i % 4 > 1 ? 'plastic' : 'metal' }));
     for (const x of [-0.82, 0.64]) grid(round.map(a => [[x, ...at(a)], [x, 0.88, 0.7]] as P[]), () => ({ kind: 'metal' }));
-    grid(range(-0.98, 0.98, 6).map(x => [0.34, 0.38, 0.6, 0.84, 0.92, 0.95].map((z, k) => [x, HALF - [0.03, 0.005, 0, 0, 0.01, 0.05][k], z] as P)), (_i, j) => ({ kind: j < 2 ? 'trim' : 'paint' }));
+    grid(range(-0.98, 0.98, 16).map(x => [0.34, 0.38, 0.6, 0.84, 0.92, 0.95].map((z, k) => [x, HALF - [0.03, 0.005, 0, 0, 0.01, 0.05][k], z] as P)), (_i, j) => ({ kind: j < 2 ? 'trim' : 'paint' }));
   }
   // Mudguards: at the front they hang on the cab, at the rear on the frame.
   const guard = (x: number, y0: number, y1: number, r: number, from: number, to: number, part: string) => {
     const at = (a: number, y: number): P => [x + r * Math.cos(a), y, RADIUS + r * Math.sin(a)];
-    grid(range(from, to, 14).map(a => [at(a, y0), at(a, y1), [x + (r - 0.05) * Math.cos(a), y1 + 0.005, RADIUS + (r - 0.05) * Math.sin(a)] as P]), () => ({ kind: 'plastic', part }));
+    grid(range(from, to, 20).map(a => [at(a, y0), at(a, lerp(y0, y1, 0.33)), at(a, lerp(y0, y1, 0.67)), at(a, y1), [x + (r - 0.05) * Math.cos(a), y1 + 0.005, RADIUS + (r - 0.05) * Math.sin(a)] as P]), () => ({ kind: 'plastic', part }));
   };
   guard(FRONT, 0.8, HALF - 0.01, 0.6, 0.05, Math.PI + 0.35, 'cab'); guard(REAR, 0.6, HALF, 0.6, -0.1, Math.PI + 0.1, 'body');
   // Tail: lamps on a bar, the plate and the underrun guard.
-  metal(TAIL - 0.02, TAIL + 0.05, 0, 1.12, 0.42, 0.56, 'plastic');
+  for (let k = 0; k < 5; k++) metal(TAIL - 0.02, TAIL + 0.05, k * 0.224, (k + 1) * 0.224, 0.42, 0.56, 'plastic');
   const tail = (y0: number, y1: number, z0: number, z1: number, kind: string, x = TAIL - 0.03) => grid(range(y0, y1, 4).map(y => range(z0, z1, 2).map(z => [x, y, z] as P)), () => ({ kind }));
   metal(TAIL - 0.01, TAIL + 0.1, 0.5, 1.02, 0.64, 0.82, 'plastic'); tail(0.52, 1, 0.66, 0.8, 'tail'); tail(0, 0.26, 0.64, 0.76, 'plate');
 
