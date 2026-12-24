@@ -133,6 +133,20 @@ API double* sim_forces(int car) {
   }
   return out;
 }
+// What hits do to a car, for display. In N, 6 sides each (front, rear, left, right, roof, underneath): 0 now, 6 the hardest of the last hit; 12 together now, 13 the hardest;
+// 14 when the last hit began, 15 when it was last felt, 16 change of velocity m/s, 17 mass, 18 push now, 21 where, 24 the hardest push, 27 where that was, 30 hits so far.
+API double* sim_impact(int car) {
+  const Car& c = w->cars[car]; const Impact& m = c.felt;
+  static double out[32]; int n = 0;
+  for (double v : m.side) out[n++] = v;
+  for (double v : m.sidePeak) out[n++] = v;
+  for (double v : {length(m.push), m.peak, m.from, m.last, m.change, c.mass}) out[n++] = v;
+  Vec3 a = unit(w->pos[c.frameFront] - w->pos[c.frameBack]), wide = w->pos[c.wheels[0].mountA] - w->pos[c.wheels[1].mountA], l = unit(wide - a * dot(wide, a)), u = cross(a, l);
+  auto world = [&](Vec3 v) { return a * v.x + l * v.y + u * v.z; };
+  for (Vec3 v : {m.push, m.at, world(m.peakPush), world(m.peakAt) + (w->pos[c.frameFront] + w->pos[c.frameBack]) * 0.5}) { out[n++] = v.x; out[n++] = v.y; out[n++] = v.z; }
+  out[n++] = m.hits;
+  return out;
+}
 API void sim_start() { w->start(); }
 API void sim_step(double dt, int n) { while (n-- > 0) w->step(dt); }
 API double sim_max_frequency() { return w->maxFrequency(); }

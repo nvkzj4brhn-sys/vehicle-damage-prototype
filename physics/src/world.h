@@ -128,6 +128,19 @@ struct Drivetrain {
 };
 
 // One vehicle. Its nodes, beams and parts sit next to each other in the world's lists.
+// What a car feels from obstacles, other cars and the ground against its body: only for display, it changes nothing.
+struct Impact {
+  Vec3 axis[3];                         // ahead, left and up, of the step `axesAt`
+  unsigned axesAt = ~0u;
+  double raw[6]{}; Vec3 sum{}, where{}; double weight = 0;  // of this step: per side, together, and around which place
+  // Smoothed. Sides: front, rear, left, right, roof, underneath.
+  double side[6]{}, sidePeak[6]{}; Vec3 push{}, at{}; double peak = 0;
+  Vec3 peakPush{}, peakAt{};            // when it was hardest, along the car's axes, from the middle of its frame
+  double met = -1;                      // when something other than the ground was last touched
+  double from = -1, last = -1; int hits = 0;  // the hit going on or the last one: when it began and was last felt
+  Vec3 gained{}; double change = 0;     // how much it has changed the velocity, m/s
+};
+
 struct Car {
   int firstNode = 0, endNode = 0, firstBeam = 0, endBeam = 0, body = 0, endPart = 0;  // body = index of its body part, the first of its parts
   std::vector<Wheel> wheels;
@@ -162,6 +175,7 @@ struct Car {
   std::vector<int> special;  // beams with extras: suspension struts and steering rods
   std::vector<int> engineBeams;
   unsigned healthTick = 0;
+  Impact felt;
   Vec3 hit, filtered;      // force from obstacles and other cars, now and smoothed; ramps don't count
   double peakG = 0;        // peak of the smoothed force / weight
   double contact = 0;      // energy held in its contacts, kept while asleep
@@ -315,6 +329,9 @@ class World {
   float& reachOf(int i, int j);  // a part's node i and any node j of the same car
   double tireReach(int node, Vec3 n, double size) const;
   void breakBeam(Beam& b);
+  void feel(Car& c, Vec3 f, Vec3 at, bool road = false);
+  void impactStep(Car& c, double dt, double blend);
+  void aim(Car& c);
   void contactAt(int i, Vec3 normal, double depth, double stiffness, double friction, double dt);
 
   std::vector<Pole> posts_;       // the poles, then the upright edges of the blocks: beams could slip past those between two nodes

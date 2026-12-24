@@ -182,6 +182,8 @@ export class Sim {
   brakes(power: number) { this.p._sim_brakes(0, power); }
   /** One gear up (1) or down (-1), with manual shifting. */
   shift(up: number) { this.p._sim_shift(0, up); }
+  /** What hits do to each car, `IMPACT` numbers a car: see `sim_impact` in physics/src/api.cpp. */
+  impacts(): Float64Array { const all = new Float64Array(this.carCount * IMPACT); for (let c = 0; c < this.carCount; c++) { const o = this.p._sim_impact(c) >> 3; all.set(this.p.HEAPF64.subarray(o, o + IMPACT), c * IMPACT); } return all; }
   /** Forces on the player's car. */
   forces(): Forces { const o = this.p._sim_forces(0) >> 3; return this.p.HEAPF64.slice(o, o + 96) as Forces; }
 
@@ -261,6 +263,7 @@ export class Sim {
 /** See `sim_forces` in physics/src/api.cpp: 0 centre of mass, 3 velocity, 6 roll, pitch and yaw speed, 9 ahead, 12 left, 15 clutch, then per wheel from 16 on, 20 numbers each:
  *  0 touching point, 3 normal, 6 forward, 9 load, 10 force along and 11 across, 12 slip, 13 slip angle, 14 tread speed, 15 how far the spring is pressed in, 16 its force, 17 brake temperature, 18 attached, 19 lean. */
 export type Forces = Float64Array;
+export const IMPACT = 32;
 export const wheelbase = (car: CarFile) => { const x = (w: number) => car.nodes.find(n => n.id === car.wheels[w].left)!.pos[0]; return x(0) - x(2); };
 let names: string[] | undefined;
 function text(p: any, at: number) { let s = ''; for (; p.HEAPU8[at]; at++) s += String.fromCharCode(p.HEAPU8[at]); return s; }

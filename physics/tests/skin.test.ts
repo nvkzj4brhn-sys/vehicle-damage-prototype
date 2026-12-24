@@ -131,7 +131,7 @@ test('metal wrinkles from a light crash on, and not from hard driving', async t 
   const driven = most(drive); // before the next car: the calculation is shared
   const bump = await Sim.create(car, PRESETS.find(p => p.id === 'wall')!, 15); bump.step(2000);
   t.diagnostic(`most bent point after 6 s of hard driving ${driven.toFixed(4)}, after 15 km/h into the wall ${most(bump).toFixed(3)}`);
-  assert.ok(driven <= 0.004 && most(bump) > (TRUCK ? 0.03 : 0.05)); // the picture shows wrinkles from 0.004 on
+  assert.ok(driven <= 0.004 && most(bump) > (TRUCK ? 0.02 : 0.05) /* its cab has double walls */); // the picture shows wrinkles from 0.004 on
 });
 
 const cabin = cabinOf(KIND, body);

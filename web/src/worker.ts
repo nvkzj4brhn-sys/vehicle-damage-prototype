@@ -30,7 +30,7 @@ export interface Snapshot {
   type: 'snapshot'; run: number; at: number; // wall-clock ms the positions belong to
   pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[][]; asleep: boolean[]; spin: number[]; cars?: CarReport[]; pieces?: Float32Array; rate: number; load: number; behind: boolean; build: Build; vehicles: string[]; // what the cars are
  
-  forces?: Forces; traffic?: Float32Array; slots: SlotState[]; police?: Chase; // see `pack` in traffic.ts
+  impacts: Float64Array; forces?: Forces; traffic?: Float32Array; slots: SlotState[]; police?: Chase; // see `pack` in traffic.ts
 }
 export type FromWorker = Snapshot | { type: 'land'; land: Land; settled: Float32Array[] } | { type: 'error'; message: string };
 
@@ -62,7 +62,7 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   const slots: SlotState[] = [], moving: ArrayBufferLike[] = [], cars = preset?.park ? traffic?.pack() : undefined;
   if (cars) moving.push(cars.buffer);
   if (cars) for (let i = 0; i < SLOT_KINDS.length; i++) { const c = traffic!.slotOf(i); if (!c) continue; const s = sim!.slot(i); moving.push(s.pos.buffer, s.strain.buffer); slots.push({ slot: i, use: `${c.id}-${c.replaced}-${c.real}`, paint: c.paint, ...s }); }
-  const msg: Snapshot = { vehicles, police: cars && police ? traffic!.police.report : undefined, forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
+  const msg: Snapshot = { vehicles, police: cars && police ? traffic!.police.report : undefined, impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 

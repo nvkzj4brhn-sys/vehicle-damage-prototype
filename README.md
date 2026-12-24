@@ -6,7 +6,7 @@ A browser-based car crash simulator. Damage comes from a node-beam (soft-body) p
 
 Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
 
-H switches between two kinds of handling, F shows the forces on the car, G opens the window for the driven wheels (FWD, RWD, AWD with adjustable share) and the largest steering angle (15 to 55 degrees). It is remembered for each car and works with realistic handling. The "Braking power" slider in the side panel and the menu goes from 25 to 200% and works with both kinds of handling, also while driving.
+H switches between two kinds of handling, F opens the window "Driving forces" and I the window "Impact forces", G opens the window for the driven wheels (FWD, RWD, AWD with adjustable share) and the largest steering angle (15 to 55 degrees). It is remembered for each car and works with realistic handling. The "Braking power" slider in the side panel and the menu goes from 25 to 200% and works with both kinds of handling, also while driving.
 
 | Handling | What it is |
 | --- | --- |
@@ -25,9 +25,9 @@ Pick one in the menu under Vehicles, for driving, for the crash tests and, one b
 | Sports car | 1.4 t | 4.44 m | 814 nodes, 4,474 beams |
 | Hatchback | 1.2 t | 4.04 m | 890 nodes, 4,824 beams |
 | SUV | 2.05 t | 4.72 m | 890 nodes, 4,788 beams |
-| Truck | 7.6 t | 6.10 m | 369 nodes, 1,924 beams |
+| Truck | 8.1 t | 6.10 m | 499 nodes, 2,564 beams |
 
-The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder frame, a cab on four mounts with the engine under it, a bumper, steps, tanks, wind panels and a fifth wheel. A frontal crash pushes the cab's front wall toward the driver, as there is no hood to crush. It has one structure, whatever the settings under Crash detail and Car structure say.
+The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder frame with cross-members, a double-walled cab on four braced mounts with the engine under it, a bumper, steps, tanks, wind panels and a fifth wheel. A frontal crash pushes the cab's front wall toward the driver, as there is no hood to crush. It has one structure, whatever the settings under Crash detail and Car structure say.
 
 **Driver's seat.** Under Camera, or with C, you sit inside and drive from there; drag to look around. Every vehicle has its own seats, a bench or bunks, a dashboard with working speed and rev needles, a steering wheel that turns with the front wheels, sun visors, door panels and a lining. All of it hangs on the same structure as the body, so it bends along in a crash. The five interiors share one picture sheet of 2048 x 1024 (about 260 KB with its relief) and one material. Only the cars you drive or crash have them; traffic keeps plain seats. The mirrors, the map and the fuel gauge are painted on and show nothing real, and nobody sits in the seats.
 
@@ -40,6 +40,12 @@ The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder f
 | Direct steering | The front wheels turn at once (default) |
 | Mouse steering | Grab the steering wheel at the bottom of the screen with the mouse and turn it around its middle: half a turn is full lock. It stays where it is held and springs back when let go. Gas, brakes and handbrake stay on the keyboard |
 | Smooth steering | A and D turn a simulated steering wheel, shown on the screen. It takes about half a second to turn fully and springs back when let go |
+
+## Impact forces
+
+I or the button under Show opens the window, in every mode and also in the replay. It gives the force now and at its hardest for each side of the car, and for the last hit the g, the change of speed and how long it lasted. A red arrow is the push at this moment; an orange one stays where the last hit was hardest. Both end where the car is hit.
+
+It counts obstacles, other cars and the ground against the body, but not the tires on the road. Forces are smoothed over a few milliseconds, as in crash tests. A hit begins at 0.3 g, one with the ground at 3 g, and another one counts as new after 0.4 s without. When a car is squeezed from two sides at once the total is small, but the sides still show it.
 
 ## Replay and slow motion
 

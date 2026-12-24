@@ -63,12 +63,12 @@ The player can change the driven wheels and the steering lock of each vehicle, a
 
 | | Sedan | Sports car | Hatchback | SUV | Truck |
 | --- | --- | --- | --- | --- | --- |
-| Weight, on the front wheels | 1450 kg, 52% | 1380 kg, 47% | 1200 kg, 57% | 2100 kg, 53% | 7600 kg, 62% |
+| Weight, on the front wheels | 1450 kg, 52% | 1380 kg, 47% | 1200 kg, 57% | 2100 kg, 53% | 8100 kg, 63% |
 | Drive | Rear | Rear, limited slip | Front | All, limited slip | Rear |
-| 0 to 100 km/h | 8.1 s | 4.0 s | 10.7 s | 7.8 s | 14.2 s |
+| 0 to 100 km/h | 8.1 s | 4.0 s | 10.7 s | 7.8 s | 14.8 s |
 | 100 to 0 km/h | 29 m | 23 m | 31 m | 34 m | 44 m |
-| Most cornering | 1.2 g | 1.3 g | 1.05 g | 1.0 g | 0.74 g |
-| Body roll there | 4.9° | 2.6° | 4.1° | 5.2° | 4.3° |
+| Most cornering | 1.2 g | 1.3 g | 1.05 g | 1.0 g | 0.76 g |
+| Body roll there | 4.9° | 2.6° | 4.1° | 5.2° | 3.9° |
 
 The first version was tuned to typical road cars (39 m, 0.9 g for the sedan). On request it now has the grip of very sticky tires, a centre of mass 6 to 13 cm lower than before, so that this grip does not tip them over, and some downforce. That is more than real cars of these kinds manage. The ranges in the tests are set from general knowledge, not from measurements of particular models.
 

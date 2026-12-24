@@ -352,7 +352,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     e_.contact += 0.5 * kTireStiffness * car.heft * depth * depth - (push0 * vn + dot(tip, turning)) * dt;
     e_.tires -= damp * vn * dt;
     push(w.right, n * (f / 2)); push(w.left, n * (f / 2));
-    if (obstacle) car.hit = car.hit + n * f;
+    if (obstacle) feel(car, n * f, hub - n * dist);
     if (f > best) { best = load = f; normal = n; reach = std::max(dist, 0.1); }
   };
   double firm = 1;  // 1 asphalt, about 0.6 gravel, 0.16 grass

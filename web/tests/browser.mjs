@@ -151,10 +151,10 @@ async function keysTest() {
 async function replayTest() {
   const page = await open({ width: 1100, height: 760 }); await settle(page, 0.3);
   const at = () => page.evaluate(() => Number(document.body.dataset.replay)), on = () => page.evaluate(() => document.body.classList.contains('replaying')), dent = () => num(page, 'dent');
-  await page.keyboard.press('1'); await page.waitForFunction(() => document.body.dataset.run.startsWith('wall-')); await settle(page, 0.6); const full = await dent(); assert.ok(full > 20);
+  await page.keyboard.press('1'); await page.waitForFunction(() => document.body.dataset.run.startsWith('wall-')); await page.click('#impactOn'); await settle(page, 0.6); const full = await dent(); const hardest = await page.locator('#impact td').nth(6).textContent().then(Number); assert.ok(hardest > 200, `front ${hardest} kN`); assert.ok(full > 20);
   await page.click('#replay'); assert.ok(await on()); await page.waitForTimeout(500); assert.equal(await page.locator('#track i').count(), 1, 'the hit is marked');
   await page.click('#tapePlay'); const a = await at(); assert.ok(a > 0); await page.waitForTimeout(400); assert.equal(await at(), a, 'stands still'); assert.match(await page.locator('#tapePlay').textContent(), /Play/);
-  await page.locator('#tapeSlide').evaluate(e => { e.value = '0'; e.dispatchEvent(new Event('input')); }); await page.waitForTimeout(300); assert.equal(await dent(), 0, 'whole again at the start'); await page.screenshot({ path: `${out}/replay-start.png` });
+  await page.locator('#tapeSlide').evaluate(e => { e.value = '0'; e.dispatchEvent(new Event('input')); }); await page.waitForTimeout(300); assert.equal(await dent(), 0, 'whole again at the start'); assert.match(await page.locator('#impactWhen').textContent(), /No hit/); await page.screenshot({ path: `${out}/replay-start.png` });
   await page.keyboard.press('ArrowRight'); await page.waitForTimeout(200); assert.ok(await at() > 0 && await at() < 0.05, 'a small step');
   await page.selectOption('#tapeSpeed', '0.002'); await page.keyboard.press('Space'); await page.waitForTimeout(200); const slow = await at(); await page.waitForTimeout(1000); const moved = await at() - slow; assert.ok(moved > 0.0005 && moved < 0.01, `1/500: ${moved}`);
   await page.keyboard.press('z'); await page.keyboard.down('w'); await page.waitForTimeout(400); await page.keyboard.up('w'); assert.equal(await page.evaluate(() => document.body.dataset.flying), 'true'); await page.screenshot({ path: `${out}/replay-fly.png` }); await page.keyboard.press('z');
@@ -176,7 +176,8 @@ async function realTest() {
   assert.equal(await page.locator('#handlingMenu [aria-pressed=true]').textContent().then(t => t.slice(0, 9)), 'Realistic');
   await page.click('#vehicleMenu [data-v=suv]'); await page.click('#menuClose');
   await page.selectOption('[data-pick=gears]', 'manual'); await page.keyboard.press('f');
-  assert.ok(await page.locator('#forces').isVisible());
+  assert.ok(await page.locator('#forces').isVisible()); assert.equal(await page.locator('#forcesTitle').textContent(), 'Driving forces');
+  await page.keyboard.press('i'); assert.ok(await page.locator('#impact').isVisible() && await page.locator('#forces').isVisible(), 'both windows at once'); assert.match(await page.locator('#impactWhen').textContent(), /No hit/); await page.keyboard.press('i'); assert.ok(!await page.locator('#impact').isVisible());
   await page.waitForFunction(() => Number(document.querySelector('#forces td').textContent) > 4.5, null, { timeout: 20000 }); // a heavy car
   await page.keyboard.down('w'); await page.waitForFunction(() => Number(document.getElementById('v').textContent) > 20, null, { timeout: 40000 });
   await page.keyboard.press('e'); await page.waitForFunction(() => document.getElementById('gear').textContent === '2', null, { timeout: 20000 });

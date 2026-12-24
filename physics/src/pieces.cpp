@@ -239,7 +239,7 @@ void World::piecesAndCars(double dt) {
       if (normal <= 0) continue;
       Vec3 f = rub(n, v, normal, std::min(60.0, 130 * light), light, 0.06, dt);
       push(o.node, f); meet(at, f * -1, v);
-      Car& c = cars[carOf_[o.node]]; c.hit = c.hit + f;
+      feel(cars[carOf_[o.node]], f, at);
     }
     if (p.firstFace == p.endFace) continue;
     const double step = 0.004 + 1.3 * dt * p.pace;
@@ -279,7 +279,7 @@ void World::piecesAndCars(double dt) {
       Vec3 f = rub(n, v, normal, std::min(60.0, 130 * light), light, 0.06, dt);
       meet(at, f, v);
       for (int j = 0; j < 3; j++) push(id[j], f * -part[j]);
-      Car& c = cars[carOf_[id[0]]]; c.hit = c.hit - f;
+      feel(cars[carOf_[id[0]]], f * -1, at);
     }
   }
 }

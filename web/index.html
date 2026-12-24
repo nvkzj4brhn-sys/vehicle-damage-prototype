@@ -83,14 +83,15 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
 #tune{position:fixed;inset:14px auto auto 14px;margin:0;width:min(400px,calc(100vw - 28px));padding:16px 18px;border:2px solid var(--ink);border-radius:4px;z-index:5}#tune h1{font-size:26px}#tune p{margin:8px 0;font-size:15px}#tune h2{margin:14px 0 6px;font-size:16px}#driven{grid-template-columns:repeat(3,minmax(0,1fr))}
 #tune output{font-size:20px;font-variant-numeric:tabular-nums}#sharing{margin-top:10px}#tuneReset,#tuneReal,dialog .tuneOpen{width:100%}dialog .tuneOpen{margin-top:8px;text-align:left;padding:8px 12px;font-weight:700}body.realistic #tuneEasy,body:not(.realistic) #tuneParts{display:none}
 .picks{display:grid;gap:6px}.picks label{gap:10px}.picks select{width:178px;flex:none;min-height:38px}body:not(.realistic) .real,body.park #groundPick,body:not(.park) #weatherPick{display:none}
-#forces{position:absolute;left:14px;top:52px;background:#f4f2ecea;padding:8px 12px;border-radius:4px;font-size:14px;pointer-events:none;font-variant-numeric:tabular-nums}#forces[hidden]{display:none}
-#forces th{font-weight:500;color:var(--soft);text-align:right;padding:0 0 2px 10px}#forces tbody th{text-align:left;padding-left:0}#forces td{text-align:right;font-weight:700;padding-left:10px}#forces dl{grid-template-columns:repeat(7,auto);margin-top:6px;gap:2px 14px}#forces dd{font-size:18px}
-#forces p{margin:6px 0 0;display:flex;align-items:center;gap:5px;flex-wrap:wrap}#forces i{width:12px;height:12px;border-radius:50%;margin-left:8px}#forces i:first-child{margin-left:0}
-@media(max-width:640px){#forces{left:6px;right:6px;top:6px;font-size:12px;overflow:hidden}body.park #forces{top:116px}#forces p{display:none}#forces dl{grid-template-columns:repeat(4,auto)}}
+#windows{position:absolute;left:14px;top:52px;right:14px;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;pointer-events:none}body.park #windows{right:228px}#windows h2{font-size:15px;margin:0 0 4px}#impactOn{width:100%;margin-top:6px}#impactWhen{margin-left:8px}
+#windows section{background:#f4f2ecea;padding:8px 12px;border-radius:4px;font-size:14px;pointer-events:none;font-variant-numeric:tabular-nums}#windows section[hidden]{display:none}
+#windows th{font-weight:500;color:var(--soft);text-align:right;padding:0 0 2px 10px}#windows tbody th{text-align:left;padding-left:0}#windows td{text-align:right;font-weight:700;padding-left:10px}#windows dl{grid-template-columns:repeat(7,auto);margin-top:6px;gap:2px 14px}#windows dd{font-size:18px}
+#windows p{margin:6px 0 0;display:flex;align-items:center;gap:5px;flex-wrap:wrap}#windows i{width:12px;height:12px;border-radius:50%;margin-left:8px}#windows i:first-child{margin-left:0}
+@media(max-width:640px){#windows,body.park #windows{left:6px;right:6px;top:6px}#windows section{font-size:12px;overflow:hidden}body.park #windows{top:116px}#windows p{display:none}#windows dl{grid-template-columns:repeat(4,auto)}}
 #limit{position:absolute;right:14px;top:226px;width:58px;height:58px;border-radius:50%;background:#fff;border:7px solid var(--red);font-size:21px;font-weight:700;line-height:44px;text-align:center;font-variant-numeric:tabular-nums}#limit.over{background:var(--hi)}#limit[hidden],#police[hidden]{display:none}
 #police{position:absolute;left:16px;top:14px;display:flex;align-items:stretch;gap:0;background:var(--ink);color:#fff;border-radius:4px;overflow:hidden;max-width:calc(100% - 246px)}#police p{margin:0;padding:8px 14px 9px 12px}#police b{display:block;font-size:22px;line-height:1.1}#police span{font-size:15px}
 #police i{width:12px;background:#d8261c}#police i+i{background:#0b63ce}#police.on i{animation:blink .7s steps(1) infinite}#police.on i+i{animation-delay:-.35s}@keyframes blink{50%{opacity:.15}}#police em{align-self:center;font-style:normal;letter-spacing:3px;padding-right:12px;color:var(--hi)}
-body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}body.wanted #forces{top:84px}
+body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}body.wanted #windows{top:84px}
 @media(max-width:640px){#limit{top:128px;width:44px;height:44px;border-width:5px;line-height:34px;font-size:16px}#police{left:8px;top:8px;max-width:calc(100% - 134px)}#police b{font-size:18px}#police em{display:none}}
 @media(prefers-reduced-motion:reduce){#police.on i{animation:none}}
 #replay{grid-column:1/-1}#tape{display:none;position:absolute;inset:auto 14px 14px;background:#f4f2ecf2;border:2px solid var(--ink);border-radius:4px;padding:8px 12px 10px}body.replaying #tape{display:block}body.replaying :is(#status,#pedals,#wheel,#stuck){display:none!important}
@@ -115,11 +116,18 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
     <div><button type="button" data-k="left" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8"/></svg></button><button type="button" data-k="right" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8"/></svg></button></div>
     <div><button type="button" data-k="brake">Brake</button><button type="button" data-k="gas">Gas</button></div>
   </div>
-  <section id="forces" hidden aria-label="Forces on the car">
+  <div id="windows"><section id="forces" hidden aria-labelledby="forcesTitle">
+    <h2 id="forcesTitle">Driving forces</h2>
     <table><thead><tr><th></th><th>Front left</th><th>Front right</th><th>Rear left</th><th>Rear right</th></tr></thead><tbody></tbody></table>
     <dl></dl>
     <p><i style="background:#0b63ce"></i>Load <i style="background:#1d8a4e"></i>Grip <i style="background:#d8261c"></i>Sliding <i style="background:#f7c600"></i>Spring <i style="background:#ff7a00"></i>Centre of mass <i style="background:#1b1b1b"></i>Direction</p>
   </section>
+  <section id="impact" hidden aria-labelledby="impactTitle">
+    <h2 id="impactTitle">Impact forces</h2>
+    <table><thead><tr><th></th></tr></thead><tbody></tbody></table>
+    <dl></dl>
+    <p><i style="background:#d8261c"></i>Now <i style="background:#ff7a00"></i>Hardest <span id="impactWhen">No hit yet.</span></p>
+  </section></div>
   <div id="tape" role="group" aria-label="Replay">
     <div id="track"><span></span><input id="tapeSlide" type="range" min="0" max="1" step="any" value="0" aria-label="Moment of the replay"></div>
     <div><button id="tapePlay" type="button">Play</button><button id="tapeBack" type="button" aria-label="A little back"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8"/></svg></button><button id="tapeOn" type="button" aria-label="A little forward"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8"/></svg></button><span id="tapeAt"></span><label><span id="tapeSpeedName">Speed</span><select id="tapeSpeed" aria-label="Speed of the replay"></select></label><button id="tapeClose" type="button">Close</button></div>
@@ -165,10 +173,10 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
     <label>Handling<select data-pick="handling"></select></label>
     <label class="real">Driver aids<select data-pick="aids"></select></label><label class="real">Gears<select data-pick="gears"></select></label>
     <label id="groundPick">Ground<select data-pick="ground"></select></label><label id="weatherPick">Weather<select data-pick="weather"></select></label>
-    <button class="tuneOpen" type="button">Drive and steering</button><button id="forcesOn" type="button">Show forces</button></section>
+    <button class="tuneOpen" type="button">Drive and steering</button><button id="forcesOn" type="button">Driving forces</button></section>
   <section class="running"><h2>Playback</h2><div class="set" id="rates"></div>
     <label class="check testing"><input id="auto" type="checkbox" checked> Slow down at impact</label></section>
-  <section class="running"><h2>Show</h2><div class="set" id="views"></div></section>
+  <section class="running"><h2>Show</h2><div class="set" id="views"></div><button id="impactOn" type="button">Impact forces</button></section>
   <section class="testing running"><h2>Where the crash energy goes</h2>
     <div class="bar">Still moving<i><b id="moving"></b></i><output id="movingOut">0%</output></div>
     <div class="bar">Bent metal<i><b id="bent"></b></i><output id="bentOut">0%</output></div>
@@ -181,7 +189,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <section><h2>Graphics</h2><div class="set" id="quality"></div></section>
   <section><h2>Speed check</h2><p id="noCard" role="alert" hidden><b>This browser is not using your graphics card, so it shows simple graphics and may stutter.</b> Turn on hardware (or graphics) acceleration in the browser's settings, then restart the browser.</p><p id="pace">Measuring</p><button id="test" type="button">Run speed test</button><p id="result" role="status"></p></section>
   <p class="keys planning">Keys: arrows move (with Shift 1 m), Q and E turn, Delete removes, Ctrl+Z undoes, Enter starts.</p>
-  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, X crash test center, 1–9 crash tests, R repair, P pause, K replay (Space plays, left and right step), T playback speed, B show, C camera, Z free camera (nature park), V steering, H handling, G drive and steering, F forces, E and Q gear up and down (manual gears), M sound.</p>
+  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, X crash test center, 1–9 crash tests, R repair, P pause, K replay (Space plays, left and right step), T playback speed, B show, C camera, Z free camera (nature park), V steering, H handling, G drive and steering, F driving forces, I impact forces, E and Q gear up and down (manual gears), M sound.</p>
 </aside>
 <dialog id="tune" aria-labelledby="tuneTitle">
   <header><h1 id="tuneTitle">Drive and steering</h1><button id="tuneClose" type="button">Close</button></header>
@@ -207,7 +215,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <div class="traffic"><label>Traffic in the nature park<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></div>
   <h2>One car</h2><div class="set" id="walls"></div>
   <h2>Two cars</h2><div class="set" id="others"></div>
-  <p class="keys">Drive with W A S D or the arrow keys. Space is the handbrake: off the gas it slows the car, with gas and steering it swings the tail out. H switches the handling, F shows the forces, V switches the steering, R repairs the car (in the park on the nearest road), Esc opens this menu.</p>
+  <p class="keys">Drive with W A S D or the arrow keys. Space is the handbrake: off the gas it slows the car, with gas and steering it swings the tail out. H switches the handling, F shows the driving forces and I the impact forces, V switches the steering, R repairs the car (in the park on the nearest road), Esc opens this menu.</p>
   <button id="menuClose" type="button">Close menu</button>
 </dialog>
 <script type="module" src="./src/main.ts"></script>

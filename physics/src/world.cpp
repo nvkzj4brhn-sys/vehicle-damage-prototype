@@ -42,6 +42,8 @@ constexpr double kStillEnergy = 0.05, kStillTime = 0.3;  // a car this quiet (J)
 constexpr int kTreePlaces = 48;            // trees that can be near the cars at once
 constexpr double kTreeSide = 2.5;         // a tree gets a place when this close to a part, m, trunk included
 constexpr double kWaterDrag = 2.5, kFloat = 0.45;  // 1/s, and the share of its weight a car loses under water
+constexpr double kLanding = 3;             // g from which hitting the ground is one too: a wreck that scrapes along must not replace the crash
+constexpr double kFelt = 0.3, kHitApart = 0.4;  // g from which a push counts as an impact, and s without one after which the next is another hit
 constexpr double kFilterHz = 60;          // low-pass for the deceleration reading
 
 // A light node cannot take the full push: it would swing faster than the time step can follow.
@@ -562,7 +564,7 @@ void World::partForces(double dt) {
     e_.friction += fr * speed * dt;
     Vec3 f = n * (normal + damp) - t * (speed > 1e-9 ? fr / speed : 0);
     push(c.a, f); push(c.b, f * -1);
-    if (c.cars) { Car &p = cars[carOf_[c.a]], &q = cars[carOf_[c.b]]; p.hit = p.hit + f; q.hit = q.hit - f; }
+    if (c.cars) { feel(cars[carOf_[c.a]], f, pos[c.a]); feel(cars[carOf_[c.b]], f * -1, pos[c.a]); }
   }
 }
 
@@ -721,8 +723,7 @@ void World::surfaceForces(double dt) {
     Vec3 f = n * (normal + damp) - t * (speed > 1e-9 ? fr / speed : 0);
     push(c.node, f);
     for (int i = 0; i < 3; i++) push(id[i], f * -w[i]);
-    Car &one = cars[carOf_[c.node]], &two = cars[carOf_[id[0]]];
-    one.hit = one.hit + f; two.hit = two.hit - f;
+    feel(cars[carOf_[c.node]], f, pos[c.node]); feel(cars[carOf_[id[0]]], f * -1, pos[c.node]);
   }
 }
 
@@ -956,10 +957,12 @@ void World::groundForces(Car& c, double dt) {
       double depth = nodes[i].radius - (pos[i].z - s.height) * s.up.z;
       if (depth <= 0) continue;
       if (!ice && looseBlock(i)) { deadContact(i, s.up, depth, groundStiffness(nodes[i].mass, c.heft), dt); continue; }
+      const Vec3 was = force[i];
       contactAt(i, s.up, depth, groundStiffness(nodes[i].mass, c.heft), ice ? 0 : kGroundFriction, dt);
       double damping = groundDamping(nodes[i].mass), rate = dot(vel[i], s.up);
       force[i] = force[i] - s.up * (damping * rate);
       e_.damping += damping * rate * rate * dt;
+      feel(c, force[i] - was, pos[i], true);
       continue;
     }
     double depth = nodes[i].radius - pos[i].z;
@@ -970,7 +973,7 @@ void World::groundForces(Car& c, double dt) {
     double damping = groundDamping(nodes[i].mass);
     force[i].z -= damping * vel[i].z;
     e_.damping += damping * vel[i].z * vel[i].z * dt;
-    if (c.tumbles) c.hit = c.hit + (force[i] - was);
+    feel(c, force[i] - was, pos[i], !c.tumbles);
   }
 }
 
@@ -993,13 +996,13 @@ void World::solidForces(Car& c, double dt) {
       const double speed = length(slip), fr = std::min(kObstacleFriction * normal, 0.5 * m * speed / dt);
       e_.friction += fr * speed * dt;
       force[i] = force[i] + face->n * normal - slip * (speed > 1e-9 ? fr / speed : 0);
-      c.hit = c.hit + (force[i] - was);
+      feel(c, force[i] - was, pos[i]);
       continue;
     }
     if (!ice && looseBlock(i)) { deadContact(i, face->n, -best, solidStiffness(i), dt); continue; }
     // Light panel nodes get a softer push: a stiffer one would swing faster than the time step can follow.
     contactAt(i, face->n, -best, solidStiffness(i), kObstacleFriction, dt);
-    if (!o.isRamp || (each && std::fabs(face->n.z) < 0.1)) c.hit = c.hit + (force[i] - was);
+    if (!o.isRamp || (each && std::fabs(face->n.z) < 0.1)) feel(c, force[i] - was, pos[i]);
   }
 }
 
@@ -1051,10 +1054,47 @@ void World::poleForces(Car& c, double dt) {
     double fr = -std::copysign(std::min(kObstacleFriction * normal, 0.5 * mass * std::fabs(vt) / dt), vt);
     e_.friction -= fr * vt * dt;
     double fx = normal * nx + fr * tx, fy = normal * ny + fr * ty;
-    c.hit.x += fx; c.hit.y += fy;
+    feel(c, {fx, fy, 0}, pos[b.a] * w + pos[b.b] * u);
     force[b.a].x += w * fx; force[b.a].y += w * fy;
     force[b.b].x += u * fx; force[b.b].y += u * fy;
   }
+}
+
+// A push on the car's body at a place. `road`: from the ground, which does not count as a crash but is shown.
+void World::feel(Car& c, Vec3 f, Vec3 at, bool road) {
+  Impact& m = c.felt;
+  if (!road) { c.hit = c.hit + f; m.met = time; }
+  if (m.axesAt != partTick_) { m.axesAt = partTick_; aim(c); }
+  const double much = length(f), a = dot(f, m.axis[0]), l = dot(f, m.axis[1]), u = dot(f, m.axis[2]);
+  m.raw[a < 0 ? 0 : 1] += std::fabs(a); m.raw[l < 0 ? 2 : 3] += std::fabs(l); m.raw[u < 0 ? 4 : 5] += std::fabs(u);
+  m.sum = m.sum + f; m.where = m.where + at * much; m.weight += much;
+}
+void World::aim(Car& c) {
+  Impact& m = c.felt;
+  m.axis[0] = unit(pos[c.frameFront] - pos[c.frameBack]);
+  const Vec3 wide = pos[c.wheels[0].mountA] - pos[c.wheels[1].mountA];
+  m.axis[1] = unit(wide - m.axis[0] * dot(wide, m.axis[0])); m.axis[2] = cross(m.axis[0], m.axis[1]);
+}
+void World::impactStep(Car& c, double dt, double blend) {
+  Impact& m = c.felt;
+  if (m.weight == 0 && length(m.push) < 1) { m.push = {}; std::fill(std::begin(m.side), std::end(m.side), 0); return; }
+  m.push = m.push + (m.sum - m.push) * blend;
+  if (m.weight > 0) m.at = m.where * (1 / m.weight);
+  const double now = length(m.push);
+  const bool going = m.last >= 0 && time - m.last < kHitApart, met = m.met >= 0 && time - m.met < 0.05;
+  if (now > (going || met ? kFelt : kLanding) * c.mass * kGravity) {
+    if (!going) { m.hits++; m.from = time; m.peak = m.change = 0; m.gained = {}; std::fill(std::begin(m.sidePeak), std::end(m.sidePeak), 0); }
+    m.last = time;
+  }
+  const bool on = m.last >= 0 && time - m.last < kHitApart;
+  if (on) { m.gained = m.gained + m.sum * (dt / c.mass); m.change = std::max(m.change, length(m.gained)); }
+  for (int k = 0; k < 6; k++) { m.side[k] += (m.raw[k] - m.side[k]) * blend; if (on) m.sidePeak[k] = std::max(m.sidePeak[k], m.side[k]); m.raw[k] = 0; }
+  if (on && now > m.peak) {
+    if (m.axesAt != partTick_) { m.axesAt = partTick_; aim(c); }
+    const Vec3 off = m.at - (pos[c.frameFront] + pos[c.frameBack]) * 0.5; m.peak = now;
+    m.peakPush = {dot(m.push, m.axis[0]), dot(m.push, m.axis[1]), dot(m.push, m.axis[2])}; m.peakAt = {dot(off, m.axis[0]), dot(off, m.axis[1]), dot(off, m.axis[2])};
+  }
+  m.sum = m.where = {}; m.weight = 0;
 }
 
 void World::step(double dt) {
@@ -1085,6 +1125,7 @@ void World::step(double dt) {
     c.filtered.x += (c.hit.x - c.filtered.x) * blend;
     c.filtered.y += (c.hit.y - c.filtered.y) * blend;
     c.peakG = std::max(c.peakG, length(c.filtered) / (c.mass * kGravity));
+    impactStep(c, dt, blend);
     if (dot(c.hit, c.hit) > 1) {
       if (!c.touched) { c.touchedAt = time; c.before = velocityOf(c); }
       c.touched = true; if (impactTime < 0) impactTime = time;

@@ -6,12 +6,12 @@ import { DamageMap } from './damage.ts';
 import { PRESETS } from './presets.ts';
 import { Planner } from './planner.ts';
 import { Scene, type View, type Quality, SEATS } from './scene.ts';
-import { NO_INPUT, type CarFile, type Controls } from './sim.ts';
+import { IMPACT, NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
 import { Tape, type Moment } from './tape.ts';
 import { KINDS } from './fleet.ts';
 import { MOST, PACK } from './traffic.ts';
-import { writeForces } from './forces.ts';
+import { SIDES, writeForces, writeImpact } from './forces.ts';
 import { GROUNDS, LOCK, standard, vehicleOf, VEHICLES, WEATHER, type Tuning, type Aids, type Setup } from './vehicles.ts';
 import type { Detail, FromWorker, Snapshot, ToWorker } from './worker.ts';
 import PhysicsWorker from './worker.ts?worker&inline';
@@ -64,7 +64,7 @@ function start() {
   const setup = (): Setup => ({ vehicle: picks.vehicle, aids: picks.aids as Aids, manual: picks.gears === 'manual', ...tuned[picks.vehicle] });
   let tuned: Record<string, Tuning> = {}; // what the player changed, for each car
   const ground = () => Number(preset.park ? picks.weather : picks.ground), showGround = () => scene.setGround(Number(picks.ground), Number(picks.weather));
-  let forces = false, felt: { f: Float64Array; time: number } | undefined;
+  let forces = false, impact = false, felt: { f: Float64Array; time: number } | undefined;
   const planner = new Planner(scene, PRESETS.find(p => p.center)!, v => carOf(v, build));
 
   worker.onerror = () => fail('The physics could not start in this browser.');
@@ -243,8 +243,18 @@ function start() {
   for (const [id, name] of [['gLong', 'Speeding up, g'], ['gSide', 'Sideways, g'], ['roll', 'Roll, °'], ['pitch', 'Pitch, °'], ['yaw', 'Turning, °/s'], ['drift', 'Sliding, °']]) {
     const d = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = name; dd.textContent = '0'; d.append(dt, dd); $('forces').querySelector('dl')!.append(d); cells.set(id, dd);
   }
-  const showForces = (on: boolean) => { forces = on; sync(); };
-  $('forcesOn').onclick = () => showForces(!forces);
+  const blows = new Map<string, HTMLElement>([['when', $('impactWhen')]]);
+  for (const [id, name] of [['now', 'Now, kN'], ['most', 'Hardest, kN']]) {
+    const row = $('impact').querySelector('tbody')!.insertRow(), th = document.createElement('th'); th.textContent = name; row.append(th);
+    SIDES.forEach((_, k) => blows.set(id + k, row.insertCell()));
+  }
+  $('impact').querySelector('thead tr')!.append(...SIDES.map(s => { const th = document.createElement('th'); th.textContent = s; return th; }));
+  for (const [id, name] of [['gNow', 'Now, g'], ['gMost', 'Hardest, g'], ['knMost', 'Hardest, kN'], ['change', 'Speed change, km/h'], ['lasted', 'Lasted, ms'], ['hits', 'Hits']]) {
+    const d = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = name; dd.textContent = '0'; d.append(dt, dd); $('impact').querySelector('dl')!.append(d); blows.set(id, dd);
+  }
+  const small = matchMedia('(max-width:640px)'); // room for one of the two windows
+  const showForces = (on: boolean) => { forces = on; if (on && small.matches) impact = false; sync(); }, showImpact = (on: boolean) => { impact = on; if (on && small.matches) forces = false; sync(); };
+  $('forcesOn').onclick = () => showForces(!forces); $('impactOn').onclick = () => showImpact(!impact);
   let traffic = 60;
   try { const n = Number(localStorage.getItem('traffic') ?? NaN); if (n >= 0 && n <= MOST) traffic = n; } catch { /* private window */ }
   const sliders = document.querySelectorAll<HTMLInputElement>('.traffic input[type=range]');
@@ -337,6 +347,7 @@ function start() {
     else if (k === 'g' && preset.drive) openTune();
     else if (k === 'escape' && tune.open) { e.preventDefault(); tune.close(); }
     else if (k === 'f' && preset.drive) showForces(!forces);
+    else if (k === 'i' && !planner.editing) showImpact(!impact);
     else if ((k === 'e' || k === 'q') && preset.drive && !scene.flying && !replay) send({ type: 'shift', up: k === 'e' ? 1 : -1 });
     else if (k === 'escape' && !menu.open && !e.repeat) { e.preventDefault(); openMenu(); }
   });
@@ -444,6 +455,7 @@ function start() {
     press('handlingMenu', picks.handling); press('vehicleMenu', picks.vehicle); $('otherPick').hidden = !preset.other; showStructure();
     if (!preset.drive) tune.close(); showTuning();
     const seen = forces && !!preset.drive; $('forces').hidden = !seen; scene.showForces(seen); $('forcesOn').setAttribute('aria-pressed', String(forces));
+    const struck = impact && !planner.editing; $('impact').hidden = !struck; scene.showImpact(struck); $('impactOn').setAttribute('aria-pressed', String(impact));
     $('speedOut').textContent = `${speed.value} km/h`;
     $('now').textContent = preset.name; $('crash').textContent = planner.editing ? 'Start the crash' : preset.drive ? 'Repair car' : 'Crash again';
     for (const b of document.querySelectorAll('.mute')) b.textContent = sound.on ? 'Sound on' : 'Sound off';
@@ -488,6 +500,7 @@ function start() {
       if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u);
       if (b.cars) scene.setHits(b.cars.flatMap((c, k) => (c.hitAt >= 0 ? [k] : [])));
       if (b.forces) scene.setForces(b.forces, a?.forces, u);
+      scene.setImpact(b.impacts, t.time);
       if (preset.park) scene.updateTraffic(a, b, u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
@@ -514,6 +527,7 @@ function start() {
     scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy);
     if (m.b.pieces) scene.setPieces(m.b.pieces, m.a.pieces, m.u);
     if (m.b.forces) scene.setForces(m.b.forces, m.a.forces, m.u);
+    scene.setImpact(m.a.impacts, t.time);
     if (preset.park) scene.updateTraffic({ traffic: m.far.a.traffic, slots: [] }, { traffic: m.far.b.traffic, slots: s.slots }, m.far.u);
     safely(() => { if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); sound.siren(preset.park ? scene.siren(s.pos) : 0, r.speed); } });
     r.jumped = false;
@@ -553,6 +567,7 @@ function start() {
     say('mine', `${mine ? COLORS[preset.cars![focus].paint][0] : 'Red'} car`);
     say('gear', t.gear < 0 ? 'R' : t.gear === 0 ? 'N' : String(t.gear));
     if (tune.open && s.forces) { const f = s.forces, a = [0, 1].map(k => Math.asin(Math.max(-1, Math.min(1, f[22 + k * 20] * f[12] + f[23 + k * 20] * f[13] + f[24 + k * 20] * f[14]))) * 57.3); say('turned', `${Math.abs((a[0] + a[1]) / 2).toFixed(0)}°`); }
+    if (impact) writeImpact(s.impacts, focus * IMPACT, t.time, blows);
     if (forces && s.forces) { writeForces(s.forces, felt, t.time, cells); felt = { f: s.forces, time: t.time }; }
     say('rpm', String(Math.round(t.rpm / 50) * 50));
     say('engine', `${Math.round(t.engine * 100)}%`);

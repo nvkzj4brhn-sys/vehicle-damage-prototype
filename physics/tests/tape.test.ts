@@ -10,7 +10,7 @@ import { LENGTH, Tape } from '../../web/src/tape.ts';
 import type { Snapshot } from '../../web/src/worker.ts';
 
 const car = carOf(KIND, BUILD);
-const shot = (s: Sim): Snapshot => { const pos = s.positions(), strain = s.strain(); return { type: 'snapshot', run: 1, at: 0, pos, strain, stats: s.stats(pos, strain), parts: [s.parts()], asleep: [s.asleep(0)], spin: s.spins(), rate: 1, load: 0, behind: false, build: 'fine', vehicles: [KIND], slots: [] }; };
+const shot = (s: Sim): Snapshot => { const pos = s.positions(), strain = s.strain(); return { type: 'snapshot', run: 1, at: 0, pos, strain, stats: s.stats(pos, strain), parts: [s.parts()], asleep: [s.asleep(0)], spin: s.spins(), rate: 1, load: 0, behind: false, build: 'fine', vehicles: [KIND], slots: [], impacts: s.impacts() }; };
 const record = async (preset: string, kmh: number, seconds: number, drive = false, every = 8) => {
   const p = PRESETS.find(p => p.id === preset)!, s = await Sim.create(car, p, kmh), tape = new Tape(), all: Snapshot[] = []; let dent = 0;
   for (let k = 0; k < seconds / DT; k += every) { s.step(every); const q = shot(s); dent = Math.max(dent, q.stats.dent); all.push(q); tape.add(q, drive, [dent, 0], 0); }
@@ -28,7 +28,7 @@ test('the replay shows the crash as it was, also between the recorded moments', 
 });
 
 test('a drive keeps its last seconds, and a wreck that stands still is not recorded over', () => {
-  const base = { pos: new Float32Array(3), strain: new Float32Array(1), spin: [0, 0, 0, 0], asleep: [false], slots: [], parts: [[]] };
+  const base = { impacts: new Float64Array(32), pos: new Float32Array(3), strain: new Float32Array(1), spin: [0, 0, 0, 0], asleep: [false], slots: [], parts: [[]] };
   const at = (time: number, vx: number, plastic = 0) => ({ ...base, stats: { time, vx, vy: 0, plastic, fracture: 0, dent: 0 } }) as unknown as Snapshot;
   const tape = new Tape(); let n = 0;
   for (; n < 40 * 125; n++) tape.add(at(n * 0.008, 20), true, [0, 0], 1);

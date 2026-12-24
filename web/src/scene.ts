@@ -16,8 +16,8 @@ import { ANCHORS, cabinOf, wheelShape, type Cabin, type CabinMesh } from './gara
 import { bodyOf, sizeOf } from './structures.ts';
 import { HALF, WATER, type Land } from './land.ts';
 import { HAZE, Nature, seeThrough } from './nature.ts';
-import { ForceView } from './forces.ts';
-import type { Forces } from './sim.ts';
+import { ForceView, ImpactView } from './forces.ts';
+import { IMPACT, type Forces } from './sim.ts';
 import { build, type PieceDef, type Stuff } from './breakable.ts';
 import { COLORS } from './center.ts';
 import type { Preset } from './presets.ts';
@@ -281,7 +281,7 @@ function cracks() {
 }
 
 export class Scene {
-  private arrows = new ForceView();
+  private arrows = new ForceView(); private blows = new ImpactView();
   private surface: [number, number] = [0, 0];
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -384,7 +384,7 @@ export class Scene {
 
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshLambertMaterial({ color: '#b9b5ac' })); // fills most of the screen: keep it simple
     floor.receiveShadow = true; floor.renderOrder = ORDER.ground;
-    this.world.add(floor, this.arrows.group);
+    this.world.add(floor, this.arrows.group, this.blows.group);
     this.lab = { floor, environment: this.scene.environment, fog: this.scene.fog as THREE.Fog, sky: this.scene.background as THREE.Color };
     const marks = new THREE.MeshBasicMaterial({ color: '#f4f2ec', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }); // 1 m distance marks beside the lane
     const lines = new Map<THREE.Group, THREE.BufferGeometry[]>(); // drawn in one go per group
@@ -579,6 +579,9 @@ export class Scene {
     this.nature?.setWeather([0, 1, 0, 0, 0, 0, 0, 2, 3][park]);
     this.sun.intensity = this.park && (park === 1 || park === 7) ? 1.7 : 2.6;
   }
+  showImpact(on: boolean) { this.blows.group.visible = on; }
+  /** Of the car the view is about. */
+  setImpact(f: Float64Array, time: number) { if (this.blows.group.visible) this.blows.update(f, this.focus * IMPACT, time); }
   showForces(on: boolean) { this.arrows.group.visible = on; }
   setForces(f: Forces, was: Forces | undefined, u: number) { if (this.arrows.group.visible) this.arrows.update(f, was, u); }
 

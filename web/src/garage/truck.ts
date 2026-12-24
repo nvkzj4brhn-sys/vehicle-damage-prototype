@@ -8,7 +8,7 @@ import { collect, lerp, range, withKeys, type P, type XY } from './mesh.ts';
 const FRONT = 1.85, REAR = -1.85, RADIUS = 0.5, RAIL = 0.42;       // axles, wheels, half the width of the frame
 const NOSE = 3.25, BACK = 1, HALF = 1.24, FLOOR = 1.12, TAIL = -2.8; // the cab's front, back, half width and floor; the end of the frame
 const DOOR = { front: 2.82, back: 1.72, low: 1.24, high: 2.78 };
-const G = 9.81, MASS = 7600, HEFT = MASS / 1400;
+const G = 9.81, MASS = 8100, HEFT = MASS / 1400;
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 /** How far the front leans back at height z, and the height of the roof at x. */
@@ -18,26 +18,28 @@ export function makeTruck(): CarFile {
   type V = number[];
   const nodes: CarFile['nodes'] = [], beams: CarFile['beams'] = [], surface: string[][] = [], parts: CarFile['parts'] = [], struts: CarFile['struts'] = [], wheels: CarFile['wheels'] = [];
   const materials: CarFile['materials'] = {
-    frame: { k: 5e6, damping: 700, yield: 210000, break: 0.35 },       // two steel beams, 8 mm thick
-    frameRoot: { k: 4e6, damping: 700, yield: 260000, break: 0.45 },   // in front of the axle: holds, so that
-    frameEnd: { k: 4e6, damping: 700, yield: 80000, break: 0.45 },     // the very end always folds first, and the same way
+    frame: { k: 3e7, damping: 2500, yield: 210000, break: 0.35 },       // two steel beams, 8 mm thick
+    frameRoot: { k: 1.6e7, damping: 2500, yield: 140000, break: 0.45 },   // in front of the axle: holds, so that
+    frameEnd: { k: 1.2e7, damping: 2000, yield: 80000, break: 0.45 },     // the very end always folds first, and the same way
+    cross: { k: 1.2e7, damping: 1500, yield: 20000, break: 0.4 },
+    flange: { k: 3e7, damping: 2500, yield: 40000, break: 0.4 },       // these two give way early: they are there against swaying, not for the crash
     guard: { k: 3e6, damping: 400, yield: 95000, break: 0.4 },       // front and rear underrun guards, so that cars do not slide below
     tank: { k: 1.2e6, damping: 300, yield: 26000, break: 0.5 },
     plate: { k: 5e6, damping: 700, yield: 300000, break: 0.4 },        // what the trailer lies on
-    cab: { k: 9e5, damping: 400, yield: 18000, break: 0.55 },
-    cabFloor: { k: 3e6, damping: 350, yield: 70000, break: 0.45 },
-    pillar: { k: 1.2e6, damping: 260, yield: 21000, break: 0.6 },
-    cabBend: { k: 5e5, damping: 260, yield: 9000, break: 0.7 },        // every second point of a wall: keeps it from flapping
-    cabMount: { k: 4e6, damping: 6000, yield: 170000, break: 0.3 },
+    cab: { k: 1.8e6, damping: 400, yield: 18000, break: 0.55 },
+    cabFloor: { k: 3e6, damping: 500, yield: 110000, break: 0.45 },
+    pillar: { k: 2e6, damping: 400, yield: 30000, break: 0.6 },
+    cabRib: { k: 1.4e6, damping: 300, yield: 12000, break: 0.7 },       // to and between the points of the inner wall
+    cabMount: { k: 5e6, damping: 6000, yield: 170000, break: 0.3 },
     engine: { k: 1.2e7, damping: 1600, yield: 6e6, break: 0.5 },
-    engineMount: { k: 1.6e6, damping: 1600, yield: 68000, break: 0.16, wear: 0.16 },
+    engineMount: { k: 4e6, damping: 3000, yield: 68000, break: 0.28, wear: 0.24 },
     panel: { k: 1.5e6, damping: 200, yield: 6000, break: 0.6 },
     bumper: { k: 5e5, damping: 130, yield: 9000, break: 0.6 },
     arm: { k: 9e6, damping: 12000, yield: 700000, break: 0.06, wear: 0.06 },
     upright: { k: 9e6, damping: 1500, yield: 900000, break: 0.5 },
     steering: { k: 8e6, damping: 12000, yield: 260000, break: 0.2 },
     hinge: { k: 6e5, damping: 90, yield: 22000, break: 0.35, wear: 0.4 },
-    doorLatch: { k: 6e5, damping: 90, yield: 10000, break: 0.14 },
+    doorLatch: { k: 6e5, damping: 90, yield: 5000, break: 0.14 },
     mount: { k: 7e5, damping: 90, yield: 11000, break: 0.12 },
   };
   const node = (pos: V, mass: number, part: string, zone: string) => nodes.push({ id: 'n' + nodes.length, pos: pos.map(r3), mass, part, zone, radius: 0.02 }) - 1;
@@ -70,6 +72,8 @@ export function makeTruck(): CarFile {
     const own = s.flat(), next = frame[i + 1]?.flat() ?? [], material = X[i] > 2.6 ? 'frameEnd' : X[i] > FRONT + 0.4 ? 'frameRoot' : 'frame';
     own.forEach((a, k) => { for (const b of own.slice(k + 1)) join(a, b, 'frame'); for (const b of next) if (nodes[a].pos[1] === nodes[b].pos[1] || nodes[a].pos[2] === nodes[b].pos[2] || Math.abs(nodes[a].pos[2] - nodes[b].pos[2]) < 0.3) join(a, b, material); });
   });
+  // Cross-members between the rails, corner to corner, and long flanges over every second section: against twisting and bending.
+  frame.forEach((s, i) => { const next = frame[i + 1], after = frame[i + 2], end = X[i + 2] > 2.5; if (next) for (const j of [0, 1]) for (const k of [0, 1]) join(s[j][k], next[1 - j][1 - k], X[i + 1] > 2.6 ? 'frameEnd' : 'cross'); if (after && !end) for (const j of [0, 1]) for (const k of [0, 1]) join(s[j][k], after[j][k], 'flange'); });
   hull([X.length, 2, 2], (i, j, k) => frame[i][j][k]);
   const towers = [FRONT, REAR].map(x => [-1, 1].map(s => {
     const n = node([x, s * 0.62, 1.08], 22, 'body', x > 0 ? 'front' : 'rear'), i = X.indexOf(x);
@@ -85,7 +89,7 @@ export function makeTruck(): CarFile {
   };
   const rearBar = guard(TAIL + 0.03, 0.42, 0.6, 1.12, 60, 'rear', frame.slice(0, 2).flat(2)), frontBar = guard(3.08, 0.46, 0.78, 1.02, 80, 'front', frame.slice(-2).flat(2));
   const plate = [-2.15, -1.55].flatMap(x => [-0.4, 0.4].map(y => node([x, y, 1.17], 42, 'body', 'rear')));
-  plate.forEach((a, i) => { for (const b of plate.slice(i + 1)) join(a, b, 'plate'); for (const b of near(a, rails, 6)) join(a, b, 'plate'); });
+  plate.forEach((a, i) => { for (const b of plate.slice(i + 1)) join(a, b, 'plate'); for (const b of near(a, rails.filter(r => nodes[r].pos[2] > 0.7), 8)) join(a, b, 'plate'); });
   square([plate[0], plate[2], plate[3], plate[1]], [0, 0, 1]);
   for (const s of [-1, 1]) { // tanks, or on the right the batteries and the air tanks
     const xs = [-0.8, -0.1, 0.62], box = xs.map(x => [0.6, 1.16].map(y => [0.42, 0.98].map(z => node([x, s * y, z], 13, 'body', 'cabin')))), all = box.flat(2);
@@ -109,18 +113,22 @@ export function makeTruck(): CarFile {
     const n = node([x - back, y * (k === 5 ? 0.95 : 1), up], (k === 0 ? 2.6 : k === 5 ? 0.7 : 1), 'cab', 'cab');
     cab.set([i, j, k].join(), n); cell.set(n, [i, j, k]);
   })));
-  const walls = [...cab.values()], CAB = 1650, sum = walls.reduce((s, n) => s + nodes[n].mass, 0);
+  const ribs = new Map<string, number>(), DEEP = 0.14, INNER = 5; // kg each
+  const walls = [...cab.values()], CAB = 1650 - 130 * INNER, sum = walls.reduce((s, n) => s + nodes[n].mass, 0);
   for (const n of walls) nodes[n].mass = r3(nodes[n].mass * CAB / sum);
   walls.forEach((a, q) => { for (const b of walls.slice(q + 1)) {
     const A = cell.get(a)!, B = cell.get(b)!, d = A.map((v, k) => Math.abs(v - B[k])), total = d[0] + d[1] + d[2];
     if (Math.max(...d) === 1 && total < 3) join(a, b, A[2] + B[2] === 0 ? 'cabFloor' : d[2] === 1 && total === 1 && (A[1] % 4 === 0) ? 'pillar' : 'cab');
-    else if (Math.max(...d) === 2 && total === 2 && cab.has(A.map((v, k) => (v + B[k]) / 2).join())) join(a, b, 'cabBend');
   } });
   for (const axis of [0, 1, 2]) for (const end of [0, 1]) {
     const size = [6, 5, 6], [p, q] = [0, 1, 2].filter(k => k !== axis);
     for (let s = 0; s + 1 < size[p]; s++) for (let t = 0; t + 1 < size[q]; t++) {
       const c = (ds: number, dt: number) => { const v = [0, 0, 0]; v[axis] = end * (size[axis] - 1); v[p] = s + ds; v[q] = t + dt; return cab.get(v.join())!; };
-      square([c(0, 0), c(1, 0), c(1, 1), c(0, 1)], [0, 1, 2].map(k => (k === axis ? 2 * end - 1 : 0)));
+      const four = [c(0, 0), c(1, 0), c(1, 1), c(0, 1)]; square(four, [0, 1, 2].map(k => (k === axis ? 2 * end - 1 : 0)));
+      // An inner wall: one layer of points has nothing that keeps it flat, and the cab would sway and flap.
+      const n = node([0, 1, 2].map(k => four.reduce((z, i) => z + nodes[i].pos[k], 0) / 4 + (k === axis ? (1 - 2 * end) * DEEP : 0)), INNER, 'cab', 'cab'); ribs.set([axis, end, s, t].join(), n);
+      for (const i of four) join(n, i, 'cabRib');
+      for (const o of [ribs.get([axis, end, s - 1, t].join()), ribs.get([axis, end, s, t - 1].join())]) if (o !== undefined) join(n, o, 'cabRib');
     }
   }
   // The wind panels behind it: a light edge held by the rear posts of the cab.
@@ -130,7 +138,7 @@ export function makeTruck(): CarFile {
     for (let k = 0; k < 3; k++) square([edge[k], post[k], post[k + 1], edge[k + 1]], [0, s, 0]);
   }
   for (const [name, i, x] of [['rear', 0, 0.95], ['front', 4, 2.68]] as [string, number, number][]) for (const [side, j, k] of [['right', 1, 0], ['left', 3, 1]] as [string, number, number][]) {
-    const s = X.indexOf(x), below = [frame[s - 1], frame[s], frame[s + 1]].map(f => f[k][1]);
+    const s = X.indexOf(x), below = [frame[s - 1][k][1], frame[s][k][1], frame[s + 1][k][1], frame[s][1 - k][1]]; // the last one crosses over to the other rail, or the cab would swing sideways as if on hinges
     for (const c of [cab.get([i, j, 0].join())!, cab.get([i ? i - 1 : 1, j, 0].join())!]) for (const b of below) join(c, b, 'cabMount', { joint: `cab ${name} ${side} mount` });
   }
 
@@ -156,7 +164,7 @@ export function makeTruck(): CarFile {
   };
   for (const [side, s] of [['L', 1], ['R', -1]] as const) {
     const d = panel('doorF' + side, side === 'L' ? 'left door' : 'right door', range(DOOR.front - 0.04, DOOR.back + 0.04, 3).map(x => range(DOOR.low + 0.04, DOOR.high - 0.06, 4).map(z => [x - rake(z) * 0.3, s * (HALF - 0.075), z])), [0, -s * 0.06, 0], 60, 'panel');
-    d.pin(d.outer[0][0], 'lower hinge', 'hinge', walls); d.pin(d.outer[0][3], 'upper hinge', 'hinge', walls); d.pin(d.outer[3][1], 'latch', 'doorLatch', walls);
+    d.pin(d.outer[0][0], 'lower hinge', 'hinge', walls); d.pin(d.outer[0][3], 'upper hinge', 'hinge', walls); d.pin(d.outer[3][1], 'latch', 'doorLatch', walls); d.pin(d.outer[3][2], 'latch', 'doorLatch', walls);
   }
   {
     const b = panel('frontBumper', 'front bumper', [-1.165, -0.9, -0.45, 0, 0.45, 0.9, 1.165].map(y => [0.4, 0.72, 1.04].map(z => [bumperX(Math.abs(y)) - 0.03, y, z])), [-0.07, 0, 0], 65, 'bumper');
@@ -164,16 +172,16 @@ export function makeTruck(): CarFile {
   }
 
   // Suspension and steering, as in car.ts.
-  const HUB = 48, sprung = nodes.reduce((s, n) => s + n.mass, 0);
+  const HUB = [48, 68], /* each of 5 points of a front and of a rear wheel, with its share of the axle: twin tires and the drive weigh more */ sprung = nodes.reduce((s, n) => s + n.mass, 0);
   { // what is still missing up to the full weight sits on the frame
-    const rest = (MASS - 20 * HUB - sprung) / rails.length;
+    const rest = (MASS - 10 * (HUB[0] + HUB[1]) - sprung) / rails.length;
     for (const i of rails) nodes[i].mass = r3(nodes[i].mass + rest);
   }
   const body = nodes.reduce((s, n) => s + n.mass, 0), cg = nodes.reduce((s, n) => s + n.mass * n.pos[0], 0) / body, onFront = (cg - REAR) / (FRONT - REAR);
   for (const [name, ax, s] of [['FL', FRONT, 1], ['FR', FRONT, -1], ['RL', REAR, 1], ['RR', REAR, -1]] as [string, number, number][]) {
     const part = 'wheel' + name, first = nodes.length, i = X.indexOf(ax), k = s > 0 ? 1 : 0, front = ax > 0;
     parts.push({ id: part, label: `${front ? 'front' : 'rear'} ${s > 0 ? 'left' : 'right'} wheel` });
-    const hub = (x: number, y: number, z: number) => node([x, s * y, z], HUB, part, 'suspension');
+    const hub = (x: number, y: number, z: number) => node([x, s * y, z], HUB[front ? 0 : 1], part, 'suspension');
     const inner = hub(ax, 0.88, RADIUS), outer = hub(ax, 1.16, RADIUS), top = hub(ax, 0.84, 0.76), bottom = hub(ax, 0.84, 0.36), steerArm = hub(ax - 0.3, 0.84, 0.38);
     for (let a = first; a < nodes.length; a++) for (let b = a + 1; b < nodes.length; b++) join(a, b, 'upright');
     const links: number[] = [], link = (a: number, b: number, arm: string) => { links.push(beams.length); join(a, b, arm === 'steering rod' ? 'steering' : 'arm', { joint: `${part} ${arm}` }); };
@@ -187,7 +195,7 @@ export function makeTruck(): CarFile {
       radius: RADIUS, width: front ? 0.32 : 0.6, inertia: front ? 11 : 20, brake: front ? 21000 : 6000, driven: !front, handbrake: !front, steerRod: front ? links[4] : -1, steerSign: -s, links,
     });
   }
-  return { name: 'truck', heft: r3(HEFT), power: 2.4, grip: 0.64, tail: 1.5, materials, nodes, beams, surface, struts, wheels, parts, frame: { front: 'n' + frame[8][1][0], back: 'n' + frame[4][1][0] }, engine: block.map(i => 'n' + i) };
+  return { name: 'truck', heft: r3(HEFT), power: 2.6, grip: 0.64, tail: 1.5, materials, nodes, beams, surface, struts, wheels, parts, frame: { front: 'n' + frame[8][1][0], back: 'n' + frame[4][1][0] }, engine: block.map(i => 'n' + i) };
 }
 
 /** The bumper's front, at this distance from the middle. */

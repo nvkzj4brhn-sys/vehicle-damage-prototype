@@ -292,3 +292,18 @@ test('the braking power slider: weaker and stronger, straight and in a bend, wit
     for (let k = 1; k < metres.length; k++) assert.ok(metres[k] < metres[k - 1] * 0.95); assert.ok(metres[4] < metres[2] * 0.75);
   }
 });
+
+test('the body holds its shape while driving', async t => {
+  // How much the distances between points of the same body, up to 1.5 m apart, change in a slalom and while braking.
+  const ids = car.nodes.flatMap((n, i) => ((TRUCK ? n.part === 'cab' : n.part === 'body') && i % 3 === 0 ? [i] : [])), gap = (p: ArrayLike<number>, a: number, b: number) => Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]);
+  const rest = car.nodes.flatMap(n => n.pos), pairs = ids.flatMap(a => ids.filter(b => b > a && gap(rest, a, b) < 1.5).map(b => [a, b])), { s } = await toSpeed(50); let worst = 0, leant = 0;
+  // Of a truck also how far its cab leans over against the frame.
+  const across = (part: string, z: number, p: ArrayLike<number>) => { const l = car.nodes.flatMap((n, i) => (n.part === part && Math.abs(n.pos[2] - z) < 0.03 && Math.abs(n.pos[1]) > 0.4 && n.pos[0] > 0.9 && n.pos[0] < 2 ? [i] : [])), side = (w: number) => { const q = l.filter(i => car.nodes[i].pos[1] * w > 0); return [1, 2].map(k => q.reduce((a, i) => a + p[i * 3 + k], 0) / q.length); }, [a, b] = [side(-1), side(1)]; return Math.atan2(b[1] - a[1], Math.hypot(b[0] - a[0], 0.001)) * 57.3; };
+  for (let i = 0; i < 60; i++) {
+    drive(s, i < 45 ? { gas: 0.4, steer: Math.floor(i / 9) % 2 ? 0.5 : -0.5 } : { brake: 1 }, 0.1); const p = s.positions();
+    for (const [a, b] of pairs) worst = Math.max(worst, Math.abs(gap(p, a, b) - gap(rest, a, b)));
+    if (TRUCK) leant = Math.max(leant, Math.abs(across('cab', 1.2, p) - across('body', 0.96, p)));
+  }
+  t.diagnostic(`at most ${(worst * 1000).toFixed(0)} mm${TRUCK ? `, the cab leans ${leant.toFixed(1)} degrees against the frame` : ''}`);
+  assert.ok(worst < (TRUCK ? 0.02 : 0.05) && leant < 2.5);
+});

@@ -70,7 +70,7 @@ export class Tape {
 }
 
 const SMOOTH = ['time', 'vx', 'vy', 'rpm', 'wheel', 'skid', 'kinetic', 'stored', 'plastic', 'fracture', 'damping', 'friction', 'forward'] as const;
-const weigh = (s: Snapshot, was?: Snapshot) => 1500 + s.pos.byteLength + (s.strain === was?.strain ? 0 : s.strain.byteLength) + (s.traffic?.byteLength ?? 0) + (s.pieces?.byteLength ?? 0) + (s.forces?.byteLength ?? 0) + s.slots.reduce((n, o) => { const w = was?.slots.find(x => x.slot === o.slot); return n + 300 + (o.pos === w?.pos ? 0 : o.pos.byteLength) + (o.strain === w?.strain ? 0 : o.strain.byteLength); }, 0);
+const weigh = (s: Snapshot, was?: Snapshot) => 1500 + s.impacts.byteLength + s.pos.byteLength + (s.strain === was?.strain ? 0 : s.strain.byteLength) + (s.traffic?.byteLength ?? 0) + (s.pieces?.byteLength ?? 0) + (s.forces?.byteLength ?? 0) + s.slots.reduce((n, o) => { const w = was?.slots.find(x => x.slot === o.slot); return n + 300 + (o.pos === w?.pos ? 0 : o.pos.byteLength) + (o.strain === w?.strain ? 0 : o.strain.byteLength); }, 0);
 /** The same list as in the snapshot before is not kept twice: metal bends only now and then, and wrecks lie still. */
 const lean = (s: Snapshot, was?: Snapshot): Snapshot => !was ? { ...s } : { ...s, strain: once(s.strain, was.strain), slots: s.slots.map(o => { const w = was.slots.find(x => x.slot === o.slot && x.use === o.use); return w ? { ...o, pos: once(o.pos, w.pos), strain: once(o.strain, w.strain) } : o; }) };
 function once(a: Float32Array, b: Float32Array) { if (a.length !== b.length) return a; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a; return b; }
