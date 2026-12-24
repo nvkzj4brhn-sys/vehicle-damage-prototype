@@ -31,7 +31,7 @@ The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder f
 
 **Driver's seat.** Under Camera, or with C, you sit inside and drive from there; drag to look around. Every vehicle has its own seats, a bench or bunks, a dashboard with working speed and rev needles, a steering wheel that turns with the front wheels, sun visors, door panels and a lining. All of it hangs on the same structure as the body, so it bends along in a crash. The five interiors share one picture sheet of 2048 x 1024 (about 260 KB with its relief) and one material. Only the cars you drive or crash have them; traffic keeps plain seats. The mirrors, the map and the fuel gauge are painted on and show nothing real, and nobody sits in the seats.
 
-**Doors.** A shut door hangs on its hinges and latch and is held against its frame all around by seals, so doors and windows stay within 3 cm in hard corners (`physics/tests/drive.test.ts`). The seals let go together with the latch in a crash.
+**Doors.** A shut door hangs on its hinges and latch and is held against its frame all around by seals, so doors and windows stay within about 3 cm in hard corners (`physics/tests/drive.test.ts`); the truck's window tops can still move about 5 cm against the cab as a whole. The seals let go together with the latch in a crash.
 
 `web/src/garage/forms.ts` describes the four cars by their outline and measures; `car.ts` makes the points and beams from that and `body.ts` the metal. `truck.ts` is the truck. To make another car, copy an entry in `forms.ts`.
 
