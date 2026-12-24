@@ -147,6 +147,28 @@ async function keysTest() {
   for (let i = 0; i < 12; i++) await page.keyboard.down('r'); await page.keyboard.up('r'); await page.waitForTimeout(500); assert.equal(await run(), before + 1, 'R held down repairs once');
   console.log('keys: none stays pressed'); await page.close();
 }
+// The replay: starts before the hit, plays, stops, steps, jumps, and the run goes on afterwards.
+async function replayTest() {
+  const page = await open({ width: 1100, height: 760 }); await settle(page, 0.3);
+  const at = () => page.evaluate(() => Number(document.body.dataset.replay)), on = () => page.evaluate(() => document.body.classList.contains('replaying')), dent = () => num(page, 'dent');
+  await page.keyboard.press('1'); await page.waitForFunction(() => document.body.dataset.run.startsWith('wall-')); await settle(page, 0.6); const full = await dent(); assert.ok(full > 20);
+  await page.click('#replay'); assert.ok(await on()); await page.waitForTimeout(500); assert.equal(await page.locator('#track i').count(), 1, 'the hit is marked');
+  await page.click('#tapePlay'); const a = await at(); assert.ok(a > 0); await page.waitForTimeout(400); assert.equal(await at(), a, 'stands still'); assert.match(await page.locator('#tapePlay').textContent(), /Play/);
+  await page.locator('#tapeSlide').evaluate(e => { e.value = '0'; e.dispatchEvent(new Event('input')); }); await page.waitForTimeout(300); assert.equal(await dent(), 0, 'whole again at the start'); await page.screenshot({ path: `${out}/replay-start.png` });
+  await page.keyboard.press('ArrowRight'); await page.waitForTimeout(200); assert.ok(await at() > 0 && await at() < 0.05, 'a small step');
+  await page.selectOption('#tapeSpeed', '0.002'); await page.keyboard.press('Space'); await page.waitForTimeout(200); const slow = await at(); await page.waitForTimeout(1000); const moved = await at() - slow; assert.ok(moved > 0.0005 && moved < 0.01, `1/500: ${moved}`);
+  await page.keyboard.press('z'); await page.keyboard.down('w'); await page.waitForTimeout(400); await page.keyboard.up('w'); assert.equal(await page.evaluate(() => document.body.dataset.flying), 'true'); await page.screenshot({ path: `${out}/replay-fly.png` }); await page.keyboard.press('z');
+  await page.keyboard.press('End'); await page.waitForTimeout(400); assert.equal(await dent(), full, 'the whole crash at the end'); await page.screenshot({ path: `${out}/replay-end.png` });
+  await page.keyboard.press('Escape'); assert.ok(!await on() && !await page.evaluate(() => document.getElementById('menu').open)); const t = Number(await page.evaluate(() => document.body.dataset.time)); await settle(page, t + 0.2);
+  // Very slow motion of the crash itself, not of a recording.
+  await page.keyboard.press('r'); await settle(page, 0.02); await page.click('#rates [data-v="0.002"]'); await page.waitForTimeout(700); const s = Number(await page.evaluate(() => document.body.dataset.time)); await page.waitForTimeout(2000); const run = Number(await page.evaluate(() => document.body.dataset.time)) - s; assert.ok(run > 0.001 && run < 0.012, `1/500 live: ${run}`);
+  await page.click('#rates [data-v="1"]'); await settle(page, 0.5);
+  // In the park, with traffic around.
+  await page.keyboard.press('n'); await page.waitForFunction(() => document.body.dataset.run.startsWith('park-') && Number(document.body.dataset.time) > 0.3); await page.keyboard.down('w'); await page.waitForFunction(() => Number(document.getElementById('v').textContent) > 20); await page.keyboard.up('w'); const v = await num(page, 'v');
+  await page.keyboard.press('k'); assert.ok(await on()); await page.keyboard.press('Home'); await page.waitForTimeout(400); assert.ok(await num(page, 'v') < v / 2); await page.keyboard.press('c'); await page.waitForTimeout(500); await page.screenshot({ path: `${out}/replay-park.png` });
+  await page.keyboard.press('r'); assert.ok(!await on(), 'a repair ends the replay'); await settle(page, 0.3);
+  console.log('replay: plays, stops, steps, and the run goes on'); await page.close();
+}
 // Realistic driving: another car, the forces, manual gears, slippery ground; all but the ground is remembered.
 async function realTest() {
   const page = await open({ width: 1280, height: 800 });
@@ -339,7 +361,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });

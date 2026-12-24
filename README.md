@@ -41,6 +41,19 @@ The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder f
 | Mouse steering | Grab the steering wheel at the bottom of the screen with the mouse and turn it around its middle: half a turn is full lock. It stays where it is held and springs back when let go. Gas, brakes and handbrake stay on the keyboard |
 | Smooth steering | A and D turn a simulated steering wheel, shown on the screen. It takes about half a second to turn fully and springs back when let go |
 
+## Replay and slow motion
+
+K or the Replay button shows the last crash again, starting just before the last hit. The run waits meanwhile.
+
+| In the replay | How |
+| --- | --- |
+| Move through it | Drag the slider; red marks are hits. Left and right arrow step, Home and End jump, Space or P plays and pauses |
+| Speed | Real time, 1/2, 1/4, 1/10, 1/25, 1/50, 1/100, 1/250 or 1/500, also with T. The same speeds work while driving and in the crash tests |
+| Camera | Drag and scroll, C for the other cameras, Z to fly freely |
+| Go on | K, Esc or Close goes back to where the run stopped |
+
+Kept are up to the last 20 s of a drive, or the first 30 s of a crash test, in at most 90 MB, so less with many real cars around. A car that stands still is not recorded any more after 2 s, so a crash is not lost while one looks at it. The replay computes no physics: `web/src/tape.ts` keeps snapshots the physics sent, every 8 ms and up to every 4 ms while metal bends, and draws smooth curves through them. So in between it is an estimate, at 1/500 noticeably. Slow motion while driving computes every step (0.5 ms) for real. A repair or a new test clears the recording, and it cannot be saved.
+
 ## The nature park
 
 A second map of 4 by 4 km with about 32 km of roads: a 10 km highway loop, winding asphalt roads over a 211 m high pass, dirt roads and narrow forest tracks, with some 139,000 trees, rocks, a lake and a lodge. Trees and rocks are solid. Dirt and grass grip less than asphalt. Deep water stops the engine. Repairing puts the car on the nearest road.

@@ -732,6 +732,15 @@ export class Scene {
     for (const m of c.meshes) m.visible = true;
     c.still = false; c.drawn = true;
   }
+  private skipped = false; // the replay has jumped: the view goes along at once instead of gliding
+  private windows = new Map<string, Float64Array<ArrayBuffer>>(); // when those of each traffic car broke, for the replay
+  /** The time of the next picture, in s of the run, and whether it is a replay. */
+  setClock(time: number, replay: boolean) { for (const c of [...this.cars, ...this.real]) { c.skin.clock = time; c.skin.replay = replay; } }
+  /** The next picture shows quite another moment. */
+  rewind() {
+    this.last = undefined; this.head.fresh = this.skipped = true; if (this.chase) this.snap = true;
+    for (const c of [...this.cars, ...this.real]) { c.skin.rewind(); c.still = false; c.fresh = true; }
+  }
   /** Traffic between two states of the physics, `u` of the way from `a` to `b`. */
   updateTraffic(a: { traffic?: Float32Array; slots: SlotState[] } | undefined, b: { traffic?: Float32Array; slots: SlotState[] }, u: number) {
     if (!this.crowd) return;
@@ -741,7 +750,7 @@ export class Scene {
       this.roofs[i] = undefined;
       if (!s) { if (c.use) { c.use = undefined; this.showReal(c, false); } return; }
       if (c.use !== s.use) { // another car: whole again, in its own paint
-        c.use = s.use; c.skin.reset();
+        c.use = s.use; let log = this.windows.get(s.use); if (!log) this.windows.set(s.use, log = new Float64Array(c.skin.meshes.length * 2).fill(Infinity)); c.skin.reset(log);
         c.skin.meshes.forEach((m, k) => { if (m.kind === 'glass') c.meshes[k].material = this.materials.glass; });
         const cop = s.paint === WHITE, wear = this.materials[cop ? 'police' : 'slot' + i];
         c.skin.meshes.forEach((m, k) => { if (m.kind === 'paint') c.meshes[k].material = wear; });
@@ -929,7 +938,7 @@ export class Scene {
 
   /** A fresh car: forget cracks and dents. */
   repair() {
-    this.last = undefined; this.hits = [];
+    this.windows.clear(); this.last = undefined; this.hits = [];
     if (this.center && !this.look3) this.pan(this.aim[0] - this.seen[0], this.aim[1] - this.seen[1]);
     for (const c of this.cars) {
       c.skin.reset(); c.still = false;
@@ -962,7 +971,9 @@ export class Scene {
       this.jump = false; before.copy(this.carAt);
       if (this.follow) { const way = this.camera.position.clone().sub(this.controls.target).setLength(11 * this.view1); this.controls.target.copy(this.carAt); this.camera.position.copy(this.carAt).add(way); }
     }
-    const now = performance.now(), share = 1 - Math.exp(-(now - this.panned) / 250); this.panned = now; // equally quick at any frame rate
+    const now = performance.now(), share = this.skipped ? 1 : 1 - Math.exp(-(now - this.panned) / 250); this.panned = now; // equally quick at any frame rate
+    if (this.center && !this.look3 && this.skipped && !this.hits.length) this.pan(this.aim[0] - this.seen[0], this.aim[1] - this.seen[1]);
+    this.skipped = false;
     if (this.center && !this.look3 && this.hits.length) {
       const mean = (k: number) => this.hits.reduce((s, i) => s + (pos[frame[i][0] + k] + pos[frame[i][1] + k]) / 2, 0) / this.hits.length;
       this.pan((mean(0) - this.seen[0]) * share, (mean(1) - this.seen[1]) * share);
@@ -1011,7 +1022,7 @@ export class Scene {
         g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = g.attributes.crush.needsUpdate = true;
         if (m.hidden || m.damage === 2 || mesh.userData.torn) g.index!.needsUpdate = true;
         mesh.userData.torn = m.hidden > 0 || m.damage === 2; // a repaired window must come back
-        if (m.damage === 1) mesh.material = this.pane(c, 1);
+        if (m.kind === 'glass') mesh.material = this.pane(c, m.damage === 1 ? 1 : 0);
       });
     }
     if (!c.beamLines.visible) return;
@@ -1156,7 +1167,7 @@ export class Scene {
       this.lookedFrom.copy(at);
       if (this.crowd) { const d = this.camera.getWorldDirection(new THREE.Vector3()), l = Math.hypot(d.x, d.z) || 1; this.crowd.draw(at.x, -at.z, d.x / l, -d.z / l); }
       this.hideUnseen();
-    }
+    } else if (this.flight) { this.camera.position.y = Math.max(this.camera.position.y, 0.3); this.controls.target.copy(this.camera.position).addScaledVector(this.lookingAt(), 10); this.camera.lookAt(this.controls.target); }
     this.renderer.render(this.scene, this.camera);
   }
 }

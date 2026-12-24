@@ -8,6 +8,7 @@ import { Planner } from './planner.ts';
 import { Scene, type View, type Quality, SEATS } from './scene.ts';
 import { NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
+import { Tape, type Moment } from './tape.ts';
 import { KINDS } from './fleet.ts';
 import { MOST, PACK } from './traffic.ts';
 import { writeForces } from './forces.ts';
@@ -16,7 +17,8 @@ import type { Detail, FromWorker, Snapshot, ToWorker } from './worker.ts';
 import PhysicsWorker from './worker.ts?worker&inline';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const RATES = [1, 0.25, 0.1, 0.025];
+const RATES = [1, 1 / 2, 1 / 4, 1 / 10, 1 / 25, 1 / 50, 1 / 100, 1 / 250, 1 / 500], rateName = (r: number) => (r === 1 ? 'Real time' : `1/${Math.round(1 / r)}`);
+const STEP = 0.5; // ms: one step of the physics
 const DELAY = 20; // ms: draw slightly in the past so there is always a snapshot on both sides
 
 function start() {
@@ -37,6 +39,9 @@ function start() {
   let preset = PRESETS[0], run = 0, rate = 1, paused = false, view: View = 'body', maxDent = 0, otherDent = 0;
   let land: Land | undefined, chart: HTMLCanvasElement | undefined;
   let snaps: Snapshot[] = [];
+  // What was recorded, and the replay while one is shown: `t` in s of the recording.
+  const tape = new Tape();
+  let replay: { t: number; playing: boolean; speed: number; jumped: boolean; shown?: { t: number; m: Moment } } | undefined, slow = 1 / 10;
   const ages: number[] = []; // how old the latest snapshots were on arrival. The physics has its own clock, which can drift from the page's.
   const sound = new Sound(), menu = $<HTMLDialogElement>('menu');
   let maps: DamageMap[], roof: number, floor: number, nose = 0, tail = 0; // places in the list of positions
@@ -70,8 +75,9 @@ function start() {
     wear(data.vehicles, data.build);
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
     snaps.push(data);
-    if (snaps.length > 12) snaps.shift();
+    if (snaps.length > 40) snaps.shift();
     maxDent = Math.max(maxDent, data.stats.dent); otherDent = Math.max(otherDent, data.stats.otherDent);
+    if (!replay) tape.add(data, !!preset.drive, [maxDent, otherDent], Math.max(+held.gas, +(held.brake && data.stats.gear < 0)));
   };
 
   const speed = $<HTMLInputElement>('speed');
@@ -79,6 +85,7 @@ function start() {
   // For trying out places: `#at=x,y,degrees` in the address starts the park there.
   const spot = /^#at=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec(location.hash), asked = spot ? { x: +spot[1], y: +spot[2], heading: +spot[3] * Math.PI / 180 } : undefined;
   const crash = (here = true) => {
+    if (replay) leave();
     if (preset.center) {
       if (!planner.editing && !here) return edit();
       if (planner.editing) {
@@ -90,17 +97,18 @@ function start() {
     if (!planner.editing) wear(wanted(), build);
     scene.repair(); sound.reset();
     if (preset.park && !land) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
-    snaps = []; maxDent = otherDent = 0; paused = false; run++;
+    tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++;
     tell();
     send({ type: 'start', vehicles: wanted(), layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, setup: preset.drive && picks.handling === 'realistic' ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: here ? undefined : asked });
     sync();
   };
   /** How fast the physics should run. */
-  const tell = () => send({ type: 'rate', rate: paused || planner.editing || menu.open || document.hidden ? 0 : rate });
+  const tell = () => send({ type: 'rate', rate: paused || replay || planner.editing || menu.open || document.hidden ? 0 : rate });
   document.addEventListener('visibilitychange', tell); // nobody watches: the car waits, and the processor rests
   /** The setup screen of the crash test center. */
   const edit = () => {
-    run++; snaps = []; paused = false; sound.hush(); $('status').textContent = ''; // whatever still runs belongs to the past
+    if (replay) leave();
+    tape.clear(); run++; snaps = []; paused = false; sound.hush(); $('status').textContent = ''; // whatever still runs belongs to the past
     document.body.classList.add('editing'); document.body.dataset.run = `${preset.id}-edit`;
     scene.setPreset(PRESETS.find(p => p.center)!); scene.repair(); planner.open(); tell(); sync();
   };
@@ -128,8 +136,27 @@ function start() {
     showFlying();
     crash(false);
   };
-  const setRate = (r: number) => { rate = r; tell(); sync(); };
-  const pause = () => { if (planner.editing) return; paused = !paused; if (paused) sound.hush(); tell(); sync(); };
+  const setRate = (r: number) => { if (replay) replay.speed = slow = r; else { rate = r; tell(); } sync(); };
+  // The replay: the run waits meanwhile. It starts a moment before the last hit, or else a few seconds back.
+  const watch = () => {
+    if (replay) return leave();
+    if (planner.editing || tape.length < 0.3) return;
+    release(); sound.hush(); if (tune.open) tune.close();
+    replay = { t: Math.max(tape.start, tape.hits.length ? tape.hits.at(-1)! - 0.3 : tape.end - 5), playing: true, speed: slow, jumped: true };
+    $('track').querySelector('span')!.replaceChildren(...tape.hits.map(h => { const i = document.createElement('i'), f = (h - tape.start) / tape.length; i.style.left = `calc(8px + ${f} * (100% - 16px))`; i.title = 'Hit'; return i; }));
+    document.body.classList.add('replaying'); tell(); sync(); ($('tapePlay')).focus({ preventScroll: true }); ($('tapePlay')).blur();
+  };
+  const leave = () => {
+    replay = undefined; document.body.classList.remove('replaying'); sound.hush(); release();
+    if (scene.flying && !preset.park) { scene.resetCamera(); showFlying(); }
+    if (snaps.length) { const s = snaps.at(-1)!; scene.setClock(s.stats.time, false); sound.skipTo(s.stats, scene.glassDamage); }
+    scene.rewind(); tell(); sync();
+  };
+  const seek = (t: number, stop = true) => { if (!replay) return; replay.t = Math.max(tape.start, Math.min(tape.end, t)); replay.jumped = true; if (stop && replay.playing) { replay.playing = false; sound.hush(); sync(); } };
+  const play = () => { if (!replay) return; replay.playing = !replay.playing; if (replay.playing && replay.t >= tape.end - 1e-6) seek(tape.start, false); if (!replay.playing) sound.hush(); sync(); };
+  /** One picture's worth back or forward: less in slower motion. */
+  const nudge = (way: number) => { if (replay) seek(replay.t + way * Math.max(0.0005, replay.speed / 12)); };
+  const pause = () => { if (replay) return play(); if (planner.editing) return; paused = !paused; if (paused) sound.hush(); tell(); sync(); };
   const setView = (v: View) => { view = v; scene.setView(v); sync(); };
 
   for (const [id, wanted] of [['go', PRESETS.filter(p => p.drive || p.center)], ['walls', PRESETS.filter(p => !p.drive && !p.other && !p.center)], ['others', PRESETS.filter(p => !p.drive && p.other)]] as const)
@@ -143,7 +170,7 @@ function start() {
   const mute = () => { sound.toggle(); sync(); };
   for (const b of document.querySelectorAll<HTMLElement>('.mute')) b.onclick = mute;
   for (const type of ['pointerdown', 'keydown', 'touchend']) addEventListener(type, () => sound.unlock(), { capture: true });
-  $('rates').append(...RATES.map(r => button(r === 1 ? 'Real time' : `1/${1 / r}`, () => setRate(r), String(r))));
+  $('rates').append(...RATES.map(r => button(rateName(r), () => setRate(r), String(r))));
   $('views').append(...(['body', 'both', 'beams'] as View[]).map(v => button({ body: 'Body', both: 'X-ray', beams: 'Beams' }[v], () => setView(v), v)));
   const setQuality = (q: Quality) => { quality = q; scene.setQuality(q); try { localStorage.setItem('graphics', q); } catch { /* private window */ } sync(); };
   $('quality').append(...(['auto', 'full', 'simple'] as Quality[]).map(q => button({ auto: 'Auto', full: 'Full', simple: 'Simple' }[q], () => setQuality(q), q)));
@@ -268,6 +295,10 @@ function start() {
     }, 100);
   };
   $('crash').onclick = () => crash();
+  const slide = $<HTMLInputElement>('tapeSlide'), speeds = $<HTMLSelectElement>('tapeSpeed');
+  speeds.append(...RATES.map(r => new Option(rateName(r), String(r)))); speeds.onchange = () => { setRate(Number(speeds.value)); speeds.blur(); };
+  slide.oninput = () => seek(tape.start + Number(slide.value) * tape.length); slide.onchange = () => slide.blur();
+  $('replay').onclick = watch; $('tapeClose').onclick = leave; $('tapePlay').onclick = play; $('tapeBack').onclick = () => nudge(-1); $('tapeOn').onclick = () => nudge(1);
   $('pause').onclick = pause;
   $('change').onclick = () => edit();
   $('camera').onclick = () => { scene.switchCamera(); showFlying(); };
@@ -278,7 +309,14 @@ function start() {
   speed.onchange = () => crash();
   addEventListener('keydown', e => {
     const typing = (e.target as HTMLElement).matches?.('input:not([type=range],[type=checkbox]),select'), sliding = (e.target as HTMLElement).matches?.('input[type=range]') && /^(Arrow|Page|Home|End)/.test(e.key);
-    if (typing || sliding) return;
+    if (typing || sliding && !replay) return;
+    if (replay && !menu.open && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const way = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0, onButton = (e.target as HTMLElement).matches?.('button');
+      if (way) { e.preventDefault(); return nudge(way); }
+      if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); return seek(e.key === 'Home' ? tape.start : tape.end); }
+      if (!e.repeat && ((e.key === ' ' && !onButton) || e.key.toLowerCase() === 'p')) { e.preventDefault(); return play(); }
+      if (!e.repeat && e.key === 'Escape') { e.preventDefault(); return leave(); }
+    }
     if (planner.editing && !menu.open && planner.key(e)) return e.preventDefault();
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; // held down, a key counts once
     if (e.key === 'Enter' && preset.center && !menu.open && !(e.target as HTMLElement).matches?.('button')) return planner.editing ? crash() : edit();
@@ -288,17 +326,18 @@ function start() {
     else if (k === 'n') choose(PRESETS.findIndex(p => p.park));
     else if (k === 'x') choose(PRESETS.findIndex(p => p.center));
     else if (k === 'p') pause();
-    else if (k === 't') setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length]);
+    else if (k === 't') setRate(RATES[(RATES.indexOf(replay ? replay.speed : rate) + 1) % RATES.length]);
     else if (k === 'b') setView(view === 'body' ? 'both' : view === 'both' ? 'beams' : 'body');
     else if (k === 'c') { if (planner.editing) planner.tilt(); else { scene.switchCamera(); showFlying(); } }
-    else if (k === 'z' && preset.park) setFlying(!scene.flying);
+    else if (k === 'k' && !menu.open) watch();
+    else if (k === 'z' && (preset.park || replay)) setFlying(!scene.flying);
     else if (k === 'm') mute();
     else if (k === 'v') setSteering(STEERINGS[(STEERINGS.indexOf(steering) + 1) % STEERINGS.length]);
     else if (k === 'h' && preset.drive) pick('handling', picks.handling === 'easy' ? 'realistic' : 'easy');
     else if (k === 'g' && preset.drive) openTune();
     else if (k === 'escape' && tune.open) { e.preventDefault(); tune.close(); }
     else if (k === 'f' && preset.drive) showForces(!forces);
-    else if ((k === 'e' || k === 'q') && preset.drive && !scene.flying && !e.repeat) send({ type: 'shift', up: k === 'e' ? 1 : -1 });
+    else if ((k === 'e' || k === 'q') && preset.drive && !scene.flying && !replay) send({ type: 'shift', up: k === 'e' ? 1 : -1 });
     else if (k === 'escape' && !menu.open && !e.repeat) { e.preventDefault(); openMenu(); }
   });
 
@@ -345,7 +384,7 @@ function start() {
     const on = scene.flying; air.keys.clear(); air.fingers.clear(); air.speed = [0, 0, 0]; document.body.classList.toggle('flying', on); document.body.dataset.flying = String(on);
     $('fly').setAttribute('aria-pressed', String(on)); sync();
   };
-  const setFlying = (on: boolean) => { if (on === scene.flying || (on && !preset.park)) return; release(); $('fly').blur(); if (on) scene.setFlying(true); else scene.resetCamera(); showFlying(); };
+  const setFlying = (on: boolean) => { if (on === scene.flying || (on && !preset.park && !replay)) return; release(); $('fly').blur(); if (on) scene.setFlying(true); else scene.resetCamera(); showFlying(); };
   const flyOn = (now: number) => {
     const dt = Math.min(0.1, (now - air.at) / 1000); air.at = now;
     if (!scene.flying) return;
@@ -377,7 +416,7 @@ function start() {
     }
     if (scene.flying && AIR[e.code] && !menu.open && !e.ctrlKey && !e.metaKey && !e.altKey) { if (/^(INPUT|SELECT)$/.test((e.target as HTMLElement).tagName)) (e.target as HTMLElement).blur(); e.preventDefault(); air.keys.add(e.code); return; }
     const k = KEYS[e.code];
-    if (!k || !preset.drive || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!k || replay || !preset.drive || e.ctrlKey || e.metaKey || e.altKey) return;
     if (menu.open) { if (e.repeat || !/^Key/.test(e.code)) return; menu.close(); } // W A S D drive off; arrows and Space work the menu
     e.preventDefault(); // Space would press the focused button, arrows would scroll or move the slider
     held[k] = true; steerCar();
@@ -394,12 +433,13 @@ function start() {
 
   function sync() {
     const press = (id: string, on: string) => { for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === on)); };
-    for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(rate)); press('views', view); press('quality', quality); press('detail', detail); press('cameras', scene.flying ? '' : scene.camera1);
+    for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(replay ? replay.speed : rate)); press('views', view); press('quality', quality); press('detail', detail); press('cameras', scene.flying ? '' : scene.camera1);
     document.body.classList.toggle('seated', scene.seated);
     for (const id of ['steering', 'steeringMenu']) press(id, steering);
     document.body.classList.toggle('smooth', steering !== 'direct'); document.body.classList.toggle('mouse', steering === 'mouse');
-    scene.setLift(steering === 'mouse' && preset.drive && !matchMedia('(pointer:coarse)').matches ? 0.1 : 0);
-    $('hint').textContent = scene.seated && steering !== 'mouse' ? 'Drive with W A S D or the arrow keys. Drag to look around, C changes the camera.' : scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' : 'Drive with W A S D or the arrow keys. Space is the handbrake.'; document.body.classList.toggle('realistic', picks.handling === 'realistic');
+    scene.setLift(replay ? 0.1 : steering === 'mouse' && preset.drive && !matchMedia('(pointer:coarse)').matches ? 0.1 : 0);
+    $('replay').textContent = replay ? 'Close the replay' : 'Replay'; $('replay').setAttribute('aria-pressed', String(!!replay)); if (replay) { $('tapePlay').textContent = replay.playing ? 'Pause' : 'Play'; speeds.value = String(replay.speed); }
+    $('hint').textContent = replay ? (scene.flying ? 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around. Z goes back.' : 'Replay: drag to look around, C changes the camera, Z flies freely. Space plays, left and right step.') : scene.seated && steering !== 'mouse' ? 'Drive with W A S D or the arrow keys. Drag to look around, C changes the camera.' : scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' : 'Drive with W A S D or the arrow keys. Space is the handbrake.'; document.body.classList.toggle('realistic', picks.handling === 'realistic');
     for (const s of document.querySelectorAll<HTMLSelectElement>('[data-pick]')) s.value = picks[s.dataset.pick as keyof typeof picks];
     press('handlingMenu', picks.handling); press('vehicleMenu', picks.vehicle); $('otherPick').hidden = !preset.other; showStructure();
     if (!preset.drive) tune.close(); showTuning();
@@ -428,7 +468,11 @@ function start() {
     requestAnimationFrame(frame);
     pace(now);
     if (planner.editing) { planner.draw(); scene.render(now); planner.overlay(); return; }
-    const at = now - Math.min(...ages) - DELAY; // `now` is when the screen refreshes: even, unlike the moment this code gets to run
+    const gap = Math.min(100, now - drawn); drawn = now;
+    // In very slow motion the steps of the physics are far apart in real time: draw later, so that there still is one on both sides. Slows down into it instead of jumping back.
+    const need = Math.max(DELAY, STEP / (snaps.at(-1)?.rate ?? 1) + 12); delay = need > delay ? Math.min(need, delay + gap * 0.8) : need;
+    if (replay) return again(now, gap / 1000);
+    const at = now - Math.min(...ages) - delay; // `now` is when the screen refreshes: even, unlike the moment this code gets to run
     const b = snaps.find(s => s.at >= at) ?? snaps.at(-1);
     if (b) {
       const a = snaps[snaps.indexOf(b) - 1];
@@ -437,6 +481,7 @@ function start() {
         const u = (at - a.at) / (b.at - a.at);
         pos = a.pos.map((v, i) => v + (b.pos[i] - v) * u);
       }
+      scene.setClock(b.stats.time, false);
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
       scene.setGauges(Math.hypot(was.vx + (t.vx - was.vx) * u, was.vy + (t.vy - was.vy) * u) * 3.6, was.rpm + (t.rpm - was.rpm) * u);
       scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy);
@@ -457,6 +502,28 @@ function start() {
     scene.render(now);
   }
 
+  let drawn = 0, delay = DELAY;
+  /** One picture of the replay. */
+  function again(now: number, dt: number) {
+    const r = replay!;
+    if (r.playing && !menu.open) { r.t += dt * r.speed; if (r.t >= tape.end) { r.t = tape.end; r.playing = false; sound.hush(); sync(); } }
+    const same = r.shown?.t === r.t, m = same ? r.shown!.m : tape.at(r.t), s = m.s, t = s.stats; r.shown = { t: r.t, m };
+    scene.setClock(t.time, true); if (r.jumped) scene.rewind();
+    scene.setGauges(Math.hypot(t.vx, t.vy) * 3.6, t.rpm);
+    if (s.cars) scene.setHits(s.cars.flatMap((c, k) => (c.hitAt >= 0 && c.hitAt <= t.time ? [k] : [])));
+    scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy);
+    if (m.b.pieces) scene.setPieces(m.b.pieces, m.a.pieces, m.u);
+    if (m.b.forces) scene.setForces(m.b.forces, m.a.forces, m.u);
+    if (preset.park) scene.updateTraffic({ traffic: m.far.a.traffic, slots: [] }, { traffic: m.far.b.traffic, slots: s.slots }, m.far.u);
+    safely(() => { if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); sound.siren(preset.park ? scene.siren(s.pos) : 0, r.speed); } });
+    r.jumped = false;
+    if (chart && preset.park && now - placed > 45) { placed = now; safely(() => place(s.pos)); }
+    if (document.activeElement !== slide || r.playing) slide.value = String((r.t - tape.start) / (tape.length || 1));
+    say('tapeAt', `${(r.t - tape.start).toFixed(r.speed < 0.05 ? 3 : 2)} of ${tape.length.toFixed(1)} s`); document.body.dataset.replay = r.t.toFixed(4);
+    if (now - shown > 90) { shown = now; safely(() => readout(s, m.dents)); }
+    flyOn(now); scene.render(now);
+  }
+
   /** The small map: north up, with the car as an arrow. */
   function place(pos: Float32Array) {
     const c = $<HTMLCanvasElement>('map'), size = Math.round(c.clientWidth * Math.min(devicePixelRatio, 2)); if (!size) return;
@@ -475,10 +542,10 @@ function start() {
 
   /** Writes a text only when it has changed: every change makes the browser lay out the page again. */
   const say = (id: string, text: string) => { const e = $(id); if (e.textContent !== text) e.textContent = text; };
-  function readout(s: Snapshot) {
+  function readout(s: Snapshot, [dent, other] = [maxDent, otherDent]) {
     const t = s.stats, e = t.startEnergy || 1, mine = s.cars?.[focus];
     say('v', ((mine ? mine.speed : Math.hypot(t.vx, t.vy)) * 3.6).toFixed(0));
-    say('dent', dentCm(mine ? mine.dent : maxDent));
+    say('dent', dentCm(mine ? mine.dent : dent));
     say('g', (mine ?? t).peakG.toFixed(0));
     say('broken', String(mine ? mine.broken : t.brokenBeams));
     const rows = $('results').querySelectorAll('tbody tr');
@@ -500,7 +567,7 @@ function start() {
     if (mine) maps[0].update(s.strain.subarray(at[focus], at[focus + 1]), s.parts[focus]);
     else s.parts.forEach((p, c) => maps[c].update(s.strain.subarray(at[c], at[c + 1]), p));
     $('other').hidden = s.parts.length < 2 || !!mine;
-    if (s.parts.length > 1 && !mine) say('otherCar', `Dent ${dentCm(otherDent)} cm. ${partsLine(1)}`);
+    if (s.parts.length > 1 && !mine) say('otherCar', `Dent ${dentCm(other)} cm. ${partsLine(1)}`);
     const front = car.parts.flatMap((p, i) => (/^wheelF/.test(p.id) ? [s.parts[0][i]] : []));
     const over = s.pos[roof] - s.pos[floor] < 0.3;
     const wet = !!preset.park && s.pos[floor] < WATER - 0.2;
@@ -516,6 +583,8 @@ function start() {
       : `${s.rate === 1 ? 'Real time' : `Slow motion, 1/${Math.round(1 / s.rate)}`}. Physics uses ${(s.load * 100).toFixed(0)}% of real time`);
     let civil = 0; if (s.traffic) for (let o = 15; o < s.traffic.length; o += PACK) if (!s.traffic[o]) civil++;
     document.body.dataset.traffic = String(civil); showChase(s);
+    $<HTMLButtonElement>('replay').disabled = !replay && tape.length < 0.3;
+    document.body.dataset.tape = `${tape.frames.length} moments, ${(tape.size / 1e6).toFixed(0)} MB`;
     document.body.dataset.time = t.time.toFixed(3);
     document.body.dataset.run = `${preset.id}-${s.run}`; // lets the browser test tell runs apart
   }

@@ -55,6 +55,8 @@ async function measure() {
 function post(at: number, currentRate: number, load: number, behind: boolean) {
   const pos = sim!.positions(), strain = sim!.strain(), stats = sim!.stats(pos, strain, !preset?.drive); // the energies are shown in crash tests only
   sinceImpact = stats.impactTime < 0 ? -1 : stats.time - stats.impactTime;
+  const loss = stats.plastic + stats.fracture; if (stats.time > lost[0] && (loss - lost[1]) / (stats.time - lost[0]) > POWER) hotUntil = stats.time + 0.2;
+  lost = [stats.time, loss];
   const reports = preset?.cars && sim!.reports(pos, strain);
   if (reports) { const last = Math.max(...reports.map(c => c.hitAt)); sinceImpact = last < 0 ? -1 : stats.time - last; } // each car's first hit counts
   const slots: SlotState[] = [], moving: ArrayBufferLike[] = [], cars = preset?.park ? traffic?.pack() : undefined;
@@ -63,6 +65,9 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   const msg: Snapshot = { vehicles, police: cars && police ? traffic!.police.report : undefined, forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
+
+const POWER = 5e4, FINELY = 8;  // W of bending metal from which snapshots come closer together, and steps between two of them then: for the replay in slow motion
+let hotUntil = -1, lost = [0, 0]; // time and energy at the last snapshot
 
 let brakes = 1, building = Promise.resolve();
 self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
@@ -109,7 +114,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       }
       preset = chosen;
       build = wanted; vehicles = data.vehicles; late = 0; sim = next; sim.smooth(smooth); sim.controls(controls); pace = new Pace(DT, (wanted === 'basic' ? 0.06 : 0.12) * count); sinceImpact = -1; last = wall(); // what the last crash cost says nothing about this run
-      post(stamp = last, rate, 0, false);
+      hotUntil = -1; lost = [0, 0]; post(stamp = last, rate, 0, false);
     } catch (e) {
       self.postMessage({ type: 'error', message: String((e as Error).message ?? e) });
     } finally { done(); }
@@ -127,12 +132,19 @@ setInterval(() => {
   const n = pace.steps(elapsed, current);
   if (pace.dropped && build === 'fine' && ++late === BEHIND) tooSlow.add(sim.carCount);
   if (n > 0) {
-    const t = performance.now();
-    if (traffic && preset?.park) for (let k = n; k > 0; k -= 20) { const some = Math.min(k, 20); sim.step(some); traffic.step(some * DT, sim); } // at most 10 ms between two looks of the drivers
-    else sim.step(n);
-    pace.took(n, performance.now() - t);
+    const t = performance.now(), load = pace.stepMs / (DT * 1000), finely = lost[0] < hotUntil && load < 0.6 ? FINELY : 20; let posting = 0;
+    for (let k = n; k > 0; k -= 20) { // at most 10 ms between two looks of the drivers
+      const some = Math.min(k, 20);
+      for (let j = some; j > 0; j -= finely) {
+        sim.step(Math.min(j, finely)); const left = k - some + Math.max(0, j - finely);
+        if (left && finely === FINELY) { const p = performance.now(); stamp = Math.max(stamp, now - (pace.owed + left) * DT * 1000 / current); post(stamp, current, load, pace.behind); posting += performance.now() - p; }
+      }
+      if (traffic && preset?.park) traffic.step(some * DT, sim);
+    }
+    pace.took(n, performance.now() - t - posting);
   }
   if (traffic) traffic.police.tired = pace.behind || pace.stepMs / (DT * 1000) > 0.75;
+  if (!n) return; // in very slow motion there is a step only now and then
   stamp = Math.max(stamp, now - pace.owed * DT * 1000 / current); // the moment these positions belong to, not the moment they were ready
   post(stamp, current, pace.stepMs / (DT * 1000), pace.behind);
 }, TICK);

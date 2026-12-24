@@ -100,6 +100,7 @@ export class Skin {
     car.nodes.forEach((v, i) => byPart.set(v.part, [...(byPart.get(v.part) ?? []), i]));
     const known = bound.get(car) ?? bound.set(car, new Map()).get(car)!;
     this.meshes = body.map(m => this.bind(m, byPart.get(m.part) ?? [], known));
+    this.reset();
     this.partBeams = new Map([...byPart.values()].map(l => [l, [...new Set(l.flatMap(i => this.nodeBeams[i]))]]));
   }
 
@@ -149,11 +150,20 @@ export class Skin {
     };
   }
 
-  /** Forget earlier damage and rotations, for a new run. */
-  reset() {
+  /** The time of the picture being made, and whether it belongs to a replay: then windows break when they did, also when it is played again from an earlier moment. */
+  clock = 0; replay = false;
+  /** For each mesh: when that window cracked and when it broke. */
+  private broke = new Float64Array(0);
+  private upright = true;                // at the start the car may face any way, but in a replay it may also lie on its roof
+  private brokenAt(i: number) { return this.clock >= this.broke[i * 2 + 1] ? 2 : this.clock >= this.broke[i * 2] ? 1 : 0; }
+  /** Another moment of the same run: the shape must be found anew, but the windows are remembered. */
+  rewind() { this.reset(this.broke); this.upright = false; }
+  /** Forget earlier damage and rotations, for a new run. `broke`: of a car that was shown before. */
+  reset(broke = new Float64Array((this.meshes?.length ?? 0) * 2).fill(Infinity)) {
+    this.broke = broke; this.upright = true;
     this.fresh = true; this.shaped.clear();
     for (let i = 0; i < this.quat.length; i += 4) { this.quat[i] = this.quat[i + 1] = this.quat[i + 2] = 0; this.quat[i + 3] = 1; }
-    for (const m of this.meshes ?? []) m.damage = 0;
+    this.meshes?.forEach((m, i) => { m.damage = m.kind === 'glass' ? this.brokenAt(i) : 0; });
   }
 
   /** Obstacles the skin must not poke into: the physics stops the nodes, but the skin sits a little outside them. */
@@ -207,8 +217,9 @@ export class Skin {
   update(nodes: Float32Array, beamStrain: Float32Array, lazy = false) {
     this.findTrees(nodes[0], nodes[1]);
     const moved = new Map<number[], boolean>();
+    const glass = new Set<number[]>(); if (this.replay) this.meshes.forEach((m, i) => { if (m.kind === 'glass' && m.damage !== this.brokenAt(i)) glass.add(m.nodes); });
     for (const m of this.meshes) {
-      if (!moved.has(m.nodes)) moved.set(m.nodes, lazy && !this.fresh && this.carry(m, nodes, beamStrain));
+      if (!moved.has(m.nodes)) moved.set(m.nodes, lazy && !this.fresh && !glass.has(m.nodes) && this.carry(m, nodes, beamStrain));
       m.fresh = !moved.get(m.nodes);
     }
     if (![...moved.values()].includes(false)) { this.skipped = true; return; }
@@ -222,7 +233,7 @@ export class Skin {
     });
     // Each round only turns part of the way. After a start or a pause, finish the turn before the shape is kept.
     for (let i = catchUp ? 5 : 1; i > 0; i--) this.rotations(nodes, beamStrain);
-    for (const m of this.meshes) if (m.fresh) { this.deform(m, nodes); m.matrix.set(IDENTITY); }
+    for (const [i, m] of this.meshes.entries()) if (m.fresh) { this.deform(m, nodes, i); m.matrix.set(IDENTITY); }
     if (lazy) for (const [part, still] of moved) if (!still) this.shaped.set(part, { nodes: nodes.slice(), broken: this.broken(part, beamStrain), turn: [0, 0, 0, 1] });
   }
   private broken(part: number[], beamStrain: Float32Array) { let n = 0; for (const b of this.partBeams.get(part)!) if (beamStrain[b] < 0) n++; return n; }
@@ -263,7 +274,17 @@ export class Skin {
       s += x * v - y * u; c += x * u + y * v;
     }
     const half = Math.atan2(s, c) / 2;
-    for (let i = 0; i < this.quat.length; i += 4) { this.quat[i + 2] = Math.sin(half); this.quat[i + 3] = Math.cos(half); }
+    let best = [0, 0, Math.sin(half), Math.cos(half)];
+    if (!this.upright) { // try it on its wheels, on either side and on its roof
+      const n = p.length / 3, m = [0, 0, 0, 0, 0, 0], a = [0, 0, 0, 0, 0, 0, 0, 0, 0]; let most = -Infinity;
+      for (let i = 0; i < p.length; i++) { m[i % 3] += p[i] / n; m[3 + i % 3] += this.rest[i] / n; }
+      for (let i = 0; i < p.length; i += 3) for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) a[r * 3 + q] += (p[i + r] - m[r]) * (this.rest[i + q] - m[3 + q]);
+      for (let k = 0; k < 4; k++) {
+        const s1 = Math.sin(k * Math.PI / 4), c1 = Math.cos(k * Math.PI / 4), q = [Math.cos(half) * s1, Math.sin(half) * s1, Math.sin(half) * c1, Math.cos(half) * c1];
+        turnToward(q, 0, a); const fits = matrixOf(q, 0).reduce((sum, v, i) => sum + v * a[i], 0); if (fits > most) { most = fits; best = q; }
+      }
+    }
+    for (let i = 0; i < this.quat.length; i += 4) this.quat.set(best, i);
     this.fresh = false;
   }
 
@@ -311,7 +332,7 @@ export class Skin {
     }
   }
 
-  private deform(m: SkinMesh, p: Float32Array) {
+  private deform(m: SkinMesh, p: Float32Array, at0: number) {
     const at = m.bindNode[0] * 3; // any node of this part: loose parts can lie far from the car
     const near = this.solids.filter(o => Math.hypot(o.x - p[at], o.y - p[at + 1]) < o.reach + 8); // the truck is over 6 m long
     const { pos, bindNode } = m, glass = m.kind === 'glass', count = pos.length / 3, corners = m.idx.length, ptr = (l: { byteOffset: number }) => l.byteOffset;
@@ -334,7 +355,9 @@ export class Skin {
     this.native.normals(count, corners, ptr(pos), ptr(m.idx), ptr(m.twin), ptr(this.sums), ptr(m.normal));
     if (glass) {
       const stretch = this.native.stretch(corners, ptr(pos), ptr(m.allIdx), ptr(m.restEdge));
-      m.damage = Math.max(m.damage, stretch > SHATTER || m.hidden ? 2 : stretch > CRACK ? 1 : 0); // glass never heals
+      const now = this.replay ? this.brokenAt(at0) : Math.max(m.damage, stretch > SHATTER || m.hidden ? 2 : stretch > CRACK ? 1 : 0); // glass never heals
+      if (!this.replay) for (let k = m.damage; k < now; k++) this.broke[at0 * 2 + k] = this.clock;
+      m.damage = now;
       if (m.damage === 2) m.idx.fill(0);
     }
   }

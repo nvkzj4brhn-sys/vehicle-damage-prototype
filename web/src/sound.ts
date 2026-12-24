@@ -35,6 +35,9 @@ export class Sound {
   /** A new run: forget the old one. */
   reset() { this.last = undefined; this.glass = 0; this.hush(); }
 
+  /** The replay jumps: what happened in between makes no sound. */
+  skipTo(s: Stats, glass: number) { this.last = s; this.glass = glass; }
+
   hush() { const n = this.nodes; if (n) for (const g of [n.engine, n.road, n.skid, n.crunch, n.scrape, n.siren]) g.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.04); }
 
   /** How close the nearest siren is: 0 out of hearing, 1 right here. */
