@@ -15,7 +15,7 @@ export function collect(middle: number) {
   function vertex(t: Tag, p: P) {
     const id = [t.kind, t.part ?? 'body', t.pane ?? ''].join('|');
     if (!meshes.has(id)) meshes.set(id, { kind: t.kind, part: t.part ?? 'body', pane: t.pane ?? '', pos: [], idx: [], at: new Map() });
-    const m = meshes.get(id)!, q = p.map(v => Math.round(v * 1e4) / 1e4 + 0), k = q.join();
+    const m = meshes.get(id)!, q = p.map(v => Math.round(v * 1e4) / 1e4 + 0), k = `${q[0]},${q[1]},${q[2]}`;
     if (!m.at.has(k)) { m.at.set(k, m.pos.length / 3); m.pos.push(...q); }
     return { m, i: m.at.get(k)! };
   }

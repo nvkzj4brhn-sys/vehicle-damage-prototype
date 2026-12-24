@@ -20,8 +20,10 @@ import { COLORS } from './center.ts';
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
-import { Crowd, type Piece, type WheelPiece } from './crowd.ts';
-import { PAINTS, SLOTS, WHITE } from './traffic.ts';
+import { Crowd, type KindLook, type Piece, type WheelPiece } from './crowd.ts';
+import { carOf } from './garage/index.ts';
+import { fleet, KINDS, SEDAN, SLOT_KINDS } from './fleet.ts';
+import { PAINTS, WHITE } from './traffic.ts';
 import { LightBars, livery } from './patrol.ts';
 import type { SlotState } from './worker.ts';
 
@@ -53,10 +55,11 @@ interface Kit { body: BodyMesh[]; ao: number[][]; maps: { map: THREE.Texture; ao
 /** Parts whose pictures are painted for one kind of car. */
 const PAINTED = ['trim', 'plate', 'lamp', 'tail'];
 
-const loader = new THREE.TextureLoader(), pictures: THREE.Texture[] = [];
+const loader = new THREE.TextureLoader(), unpacked: THREE.Texture[] = [];
+let awaited = 0; // pictures the graphics card does not have yet. It gets one per frame: several at once would be a pause you can feel
 function picture(url: string, color = false, repeat = false) {
-  const t = loader.load(url);
-  pictures.push(t);
+  awaited++;
+  const t = loader.load(url, t => { (t.image as HTMLImageElement).decode().catch(() => {}).then(() => unpacked.push(t)); }, undefined, () => { awaited--; });
   t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
@@ -222,7 +225,7 @@ function outsideOf(vehicle: string) {
 function makeMaterials() {
   const all = baseMaterials(), out = { ...all };
   for (const k in all) if (!k.startsWith('paint') && k !== 'cracked') { out[k + 'T'] = all[k].clone(); } // traffic is drawn in another way, so it has its own
-  for (const k of ['paintT', ...Array.from({ length: SLOTS }, (_, i) => 'slot' + i)]) { const m = out[k] = all.paint.clone(); m.color.set('#ffffff'); m.onBeforeCompile = k === 'paintT' ? policed : chipped; }
+  for (const k of ['paintT', ...SLOT_KINDS.map((_, i) => 'slot' + i)]) { const m = out[k] = all.paint.clone(); m.color.set('#ffffff'); m.onBeforeCompile = k === 'paintT' ? policed : chipped; }
   const cop = out.police = all.paint.clone(); cop.color.set('#e9ebec'); cop.onBeforeCompile = policed;
   return out;
 }
@@ -411,15 +414,26 @@ export class Scene {
     let k = this.kits.get(vehicle);
     if (!k) {
       const maps = outsideOf(vehicle), own: Kit['own'] = {};
-      if (vehicle !== 'sedan') for (const kind of PAINTED) { // the same materials with this car's pictures
-        const from = this.materials[kind], full = (this.plain ? this.twin(from) : from) as THREE.MeshStandardMaterial, m = full.clone();
-        Object.assign(m, m.aoMap ? maps : { map: maps.map }); if (m.emissiveMap) m.emissiveMap = maps.map;
-        this.materials[own[kind] = `${kind} ${vehicle}`] = (this.plain ? this.twin(m) : m) as THREE.MeshStandardMaterial;
-      }
+      if (vehicle !== 'sedan') for (const kind of PAINTED) own[kind] = this.dress(kind, vehicle, maps);
       this.styled = undefined; this.warm = Math.max(this.warm, 1);
       this.kits.set(vehicle, k = { body: bodyOf(vehicle), ao: LOOKS[vehicle].ao, maps, own, makeWheel: wheelMaker(vehicle, car.wheels) });
     }
     return k;
+  }
+
+  /** The same material with the pictures of this vehicle. Returns its name. */
+  private dress(kind: string, vehicle: string, maps: Kit['maps']) {
+    const name = `${kind} ${vehicle}`;
+    if (!this.materials[name]) {
+      const from = this.materials[kind], full = (this.plain ? this.twin(from) : from) as THREE.MeshStandardMaterial, m = full.clone(); m.onBeforeCompile = full.onBeforeCompile;
+      Object.assign(m, m.aoMap ? maps : { map: maps.map }); if (m.emissiveMap) m.emissiveMap = maps.map; if (m.roughnessMap) m.roughnessMap = maps.aoMap;
+      this.materials[name] = (this.plain ? this.twin(m) : m) as THREE.MeshStandardMaterial;
+    }
+    return name;
+  }
+  /** Gives a car's own paint the pictures of this vehicle. */
+  private repaint(paint: THREE.MeshStandardMaterial, maps: Kit['maps']) {
+    for (const m of [paint, this.twins.get(paint) as THREE.MeshStandardMaterial | undefined]) if (m) { Object.assign(m, maps); if (m.roughnessMap) m.roughnessMap = maps.aoMap; if (m.normalMap && (m as THREE.Material as THREE.MeshLambertMaterial).isMeshLambertMaterial) m.normalMap = null; }
   }
 
   /** Makes sure there are this many cars to show. */
@@ -430,7 +444,7 @@ export class Scene {
       const model = this.models[i] ?? this.models[0], kit = this.kit(model), key = `${i} ${model.vehicle}`, paint = this.materials[PAINT(i)] as THREE.MeshStandardMaterial;
       let wheels = this.wheels.get(key);
       if (!wheels) this.wheels.set(key, wheels = model.car.wheels.map((_, k) => { const g = kit.makeWheel(k); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; }));
-      for (const m of [paint, this.twins.get(paint) as THREE.MeshStandardMaterial | undefined]) if (m) { Object.assign(m, kit.maps); if (m.roughnessMap) m.roughnessMap = kit.maps.aoMap; if (m.normalMap && (m as THREE.Material as THREE.MeshLambertMaterial).isMeshLambertMaterial) m.normalMap = null; }
+      this.repaint(paint, kit.maps);
       const c = this.cars[i] = this.makeCar(model, paint, wheels);
       if (this.preset) c.skin.setObstacles(this.preset, this.park ? this.land : undefined);
       this.warm = Math.max(this.warm, 1);
@@ -608,34 +622,49 @@ export class Scene {
   }
 
   /** The park has been built; from now on it can be shown. */
-  /** Gets the traffic ready to be drawn. `settled`: node places of an undamaged car on level ground. */
-  setTraffic(car: CarFile, settled: Float32Array) {
-    const index = new Map(car.nodes.map((n, i) => [n.id, i])), at = (id: string) => index.get(id)! * 3, model = { vehicle: 'sedan', car }, strain = new Float32Array(car.beams.length + car.struts.length);
-    const { makeWheel } = this.kit(model), swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
-    for (let i = 0; i < SLOTS; i++) {
-      const groups = car.wheels.map((_, k) => { const g = makeWheel(k); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; });
-      const c = this.makeCar(model, this.materials['slot' + i], groups);
+  /** Starts loading what is needed to show this vehicle. */
+  expect(vehicle: string) { carOf(vehicle, 'basic'); outsideOf(vehicle); }
+  /** Gets the traffic ready to be drawn. `settled`: for every kind, node places of an undamaged car on level ground. */
+  setTraffic(settled: Float32Array[]) {
+    const swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m), makers = fleet().map(({ car }, k) => this.kit({ vehicle: KINDS[k], car }).makeWheel);
+    SLOT_KINDS.forEach((kind, i) => {
+      const { car } = fleet()[kind], model = { vehicle: KINDS[kind], car }, paint = this.materials['slot' + i];
+      const groups = car.wheels.map((_, k) => { const g = makers[kind](k); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; });
+      this.repaint(paint, this.kit(model).maps);
+      const c = this.makeCar(model, paint, groups);
       this.real.push(c); this.showReal(c, false);
-    }
-    // The skin of one of them, standing still, is the shape of all gliding ones: nothing jumps when one becomes real.
-    const c = this.real[0]; c.skin.update(settled, strain);
-    const kinds = new Map<string, THREE.BufferGeometry[]>();
+    });
+    this.crowd = new Crowd(KINDS.map((_, k) => this.lookOf(k, settled[k], makers[k])));
+    this.world.add(this.crowd.group); this.crowd.group.visible = this.park;
+    this.bars = new LightBars(fleet()[SEDAN].car, settled[SEDAN]); this.world.add(this.bars.group); this.bars.group.visible = this.park;
+    if (this.preset) for (const r of this.real) r.skin.setObstacles(this.preset, this.park ? this.land : undefined);
+    this.styled = undefined; this.setView(this.view); this.warm = Math.max(this.warm, 1);
+  }
+  /** The skin of a real car, standing still, is the shape of all gliding ones: nothing jumps when one becomes real. */
+  private lookOf(kind: number, settled: Float32Array, makeWheel: Kit['makeWheel']): KindLook {
+    const vehicle = KINDS[kind], { car } = fleet()[kind], { maps } = this.kit({ vehicle, car }), c = this.real[SLOT_KINDS.indexOf(kind)], swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
+    const at = new Map(car.nodes.map((n, i) => [n.id, i * 3])), kinds = new Map<string, THREE.BufferGeometry[]>();
+    c.skin.update(settled, new Float32Array(car.beams.length + car.struts.length));
     c.skin.meshes.forEach((m, i) => {
       const from = c.meshes[i].geometry, g = new THREE.BufferGeometry();
       for (const k of ['position', 'normal', 'uv', 'color']) if (from.attributes[k]) g.setAttribute(k, from.attributes[k].clone());
       g.setIndex([...m.idx]); (kinds.get(m.kind) ?? kinds.set(m.kind, []).get(m.kind)!).push(g);
     });
-    const pieces: Piece[] = [...kinds].map(([kind, list]) => ({ kind, geometry: mergeGeometries(list), material: this.materials[kind + 'T'], order: kind === 'glass' ? ORDER.glass : INSIDE.has(kind) ? ORDER.inside : ORDER.body, shadow: kind === 'paint' }));
-    const sides = [makeWheel(0), makeWheel(1)].map(g => { g.updateMatrixWorld(true); const l: THREE.Mesh[] = []; g.traverse(o => { if (o instanceof THREE.Mesh) l.push(o); }); return l; });
-    const twins = new Map<THREE.Material, THREE.Material>();
-    const wheels: WheelPiece[] = sides[0].map((m, i) => ({ geometry: m.geometry, material: twins.get(m.material as THREE.Material) ?? twins.set(m.material as THREE.Material, swap((m.material as THREE.Material).clone())).get(m.material as THREE.Material)!, left: m.matrixWorld.clone(), right: sides[1][i].matrixWorld.clone() }));
-    this.crowd = new Crowd(pieces, wheels, car.wheels.map(w => [0, 1, 2].map(k => (settled[at(w.right) + k] + settled[at(w.left) + k]) / 2)));
-    this.world.add(this.crowd.group); this.crowd.group.visible = this.park;
-    this.bars = new LightBars(car, settled); this.world.add(this.bars.group); this.bars.group.visible = this.park;
     c.skin.reset();
-    if (this.preset) for (const r of this.real) r.skin.setObstacles(this.preset, this.park ? this.land : undefined);
-    this.styled = undefined; this.setView(this.view); this.warm = Math.max(this.warm, 1);
+    const worn = (k: string) => this.materials[vehicle !== 'sedan' && (k === 'paint' || PAINTED.includes(k)) ? this.dress(k + 'T', vehicle, maps) : k + 'T'];
+    const pieces: Piece[] = [...kinds].map(([k, list]) => ({ kind: k, geometry: mergeGeometries(list), material: worn(k), order: k === 'glass' ? ORDER.glass : INSIDE.has(k) ? ORDER.inside : ORDER.body, shadow: k === 'paint' }));
+    // Wheels of one size are drawn in one go; a truck has others at the rear.
+    const wheels: WheelPiece[] = [], same = car.wheels[0].width === car.wheels[2].width && car.wheels[0].radius === car.wheels[2].radius;
+    for (const on of same ? [[0, 1, 2, 3]] : [[0, 1], [2, 3]]) {
+      const all = on.map(k => { const g = makeWheel(k), l: THREE.Mesh[] = []; g.updateMatrixWorld(true); g.traverse(o => { if (o instanceof THREE.Mesh) l.push(o); }); return l; });
+      all[0].forEach((m, i) => {
+        const from = m.material as THREE.Material; if (!this.rims.has(from)) this.rims.set(from, swap(from.clone()));
+        wheels.push({ geometry: m.geometry, material: this.rims.get(from)!, on, at: all.map(l => l[i].matrixWorld.clone()) });
+      });
+    }
+    return { pieces, wheels, places: car.wheels.map(w => [0, 1, 2].map(k => (settled[at.get(w.right)! + k] + settled[at.get(w.left)! + k]) / 2)), tires: car.wheels };
   }
+  private rims = new Map<THREE.Material, THREE.Material>(); // the wheels' materials once more, as traffic is drawn in another way
   private bars?: LightBars; private roofs: (Float32Array | undefined)[] = [];
   private showReal(c: CarView, on: boolean) {
     c.body.visible = on && this.view !== 'beams'; c.beamLines.visible = on && this.view !== 'body';
@@ -654,7 +683,7 @@ export class Scene {
         c.use = s.use; c.skin.reset();
         c.skin.meshes.forEach((m, k) => { if (m.kind === 'glass') c.meshes[k].material = this.materials.glass; });
         const cop = s.paint === WHITE, wear = this.materials[cop ? 'police' : 'slot' + i];
-        c.skin.meshes.forEach((m, k) => { if (m.kind === 'paint') c.meshes[k].material = this.plain ? this.twin(wear) : wear; });
+        c.skin.meshes.forEach((m, k) => { if (m.kind === 'paint') c.meshes[k].material = wear; });
         const m = this.materials['slot' + i]; if (!cop) m.color.set(PAINTS[s.paint]); if (!cop) (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(PAINTS[s.paint]);
         this.showReal(c, true);
       }
@@ -998,7 +1027,8 @@ export class Scene {
 
   render(now: number) {
     const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, r = this.renderer.getPixelRatio();
-    if (this.warm === 2 || (this.warm === 1 && pictures.every(t => t.image))) { this.warm--; this.getReady(); } // again once the pictures have loaded
+    const next = unpacked.shift(); if (next) { this.renderer.initTexture(next); awaited--; }
+    if (this.warm === 2 || (this.warm === 1 && !awaited)) { this.warm--; this.getReady(); } // again once the pictures have loaded
     if (w && h && (el.width !== Math.floor(w * r) || el.height !== Math.floor(h * r))) {
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / h; this.setFrame(w, h);

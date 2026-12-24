@@ -41,7 +41,8 @@ const WRINKLE = 0.085, WRINKLE_FULL = 0.4;
 const NEAR = 0.2; // the skin lies at most this far outside its nodes
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
-const bound = new WeakMap<CarFile, Map<BodyMesh, { node: Uint16Array; weight: Float32Array }>>(); // which nodes each point follows: slow to find, and the same for every car of one structure
+interface Bound { node: Uint16Array; weight: Float32Array; twin: Uint32Array; wrinkle: Float32Array }
+const bound = new WeakMap<CarFile, Map<BodyMesh, Bound>>(); // which nodes each point follows: slow to find, and the same for every car of one structure
 
 export class Skin {
   private native: any;                   // the compiled code, with its own memory: the lists it works on live there
@@ -110,35 +111,38 @@ export class Skin {
     return l;
   }
 
-  private bind(m: BodyMesh, nodes: number[], known: Map<BodyMesh, { node: Uint16Array; weight: Float32Array }>): SkinMesh {
+  private bind(m: BodyMesh, nodes: number[], known: Map<BodyMesh, Bound>): SkinMesh {
     if (nodes.length <= FOLLOW) throw new Error(`Body file: part "${m.part}" has too few structure nodes`);
     const F = Float32Array, count = m.pos.length / 3, rest = this.list(F, m.pos), allIdx = this.list(Uint32Array, m.idx);
     const bindNode = this.list(Uint16Array, count * FOLLOW), bindWeight = this.list(F, count * FOLLOW);
     const old = known.get(m);
     if (old) { bindNode.set(old.node); bindWeight.set(old.weight); }
-    else for (let v = 0; v < count; v++) {
-      const near = nodes.map(i => ({ i, d: Math.hypot(rest[v * 3] - this.rest[i * 3], rest[v * 3 + 1] - this.rest[i * 3 + 1], rest[v * 3 + 2] - this.rest[i * 3 + 2]) }))
-        .sort((a, b) => a.d - b.d);
-      const reach = near[FOLLOW].d; // weights fade to zero here, so swapping one node for the next is seamless
-      let sum = 0;
-      const w = near.slice(0, FOLLOW).map(({ d }) => { const k = (1 - d / reach) ** 2 / (d * d + 0.003) + 1e-6; sum += k; return k; });
-      for (let k = 0; k < FOLLOW; k++) {
-        const s = v * FOLLOW + k, i = near[k].i;
-        bindNode[s] = i; bindWeight[s] = w[k] / sum;
+    else {
+      const at = Float64Array.from(nodes.flatMap(i => [this.rest[i * 3], this.rest[i * 3 + 1], this.rest[i * 3 + 2]])), best = new Float64Array(FOLLOW + 1), who = new Int32Array(FOLLOW + 1), w = new Float64Array(FOLLOW);
+      for (let v = 0; v < count; v++) {
+        const x = rest[v * 3], y = rest[v * 3 + 1], z = rest[v * 3 + 2]; best.fill(Infinity);
+        for (let q = 0, o = 0; q < nodes.length; q++, o += 3) { // the nearest ones, in order
+          const dx = x - at[o], dy = y - at[o + 1], dz = z - at[o + 2], d = dx * dx + dy * dy + dz * dz; if (d >= best[FOLLOW]) continue;
+          let k = FOLLOW; for (; k > 0 && best[k - 1] > d; k--) { best[k] = best[k - 1]; who[k] = who[k - 1]; }
+          best[k] = d; who[k] = nodes[q];
+        }
+        const reach = Math.sqrt(best[FOLLOW]); // weights fade to zero here, so swapping one node for the next is seamless
+        let sum = 0; for (let k = 0; k < FOLLOW; k++) sum += w[k] = (1 - Math.sqrt(best[k]) / reach) ** 2 / (best[k] + 0.003) + 1e-6;
+        for (let k = 0; k < FOLLOW; k++) { bindNode[v * FOLLOW + k] = who[k]; bindWeight[v * FOLLOW + k] = w[k] / sum; }
       }
     }
-    if (!old) known.set(m, { node: bindNode.slice(), weight: bindWeight.slice() });
-    const first = new Map<string, number>(), twin = this.list(Uint32Array, Array.from({ length: count }, (_, v) => { const k = m.pos.slice(v * 3, v * 3 + 3).join(); if (!first.has(k)) first.set(k, v); return first.get(k)!; }));
+    const twin = this.list(Uint32Array, old?.twin ?? count), wrinkle = this.list(F, old?.wrinkle ?? count * 3), sin = (v: number) => Math.asin(Math.sin(v)) / (Math.PI / 2), cos = (v: number) => sin(v + Math.PI / 2); // zigzags: sheet metal folds along creases
+    if (!old) { const first = new Map<string, number>(); for (let v = 0; v < count; v++) { const k = `${m.pos[v * 3]},${m.pos[v * 3 + 1]},${m.pos[v * 3 + 2]}`; if (!first.has(k)) first.set(k, v); twin[v] = first.get(k)!; } }
     const restEdge = this.list(F, allIdx.length);
     for (let t = 0; t < allIdx.length; t++) restEdge[t] = dist(rest, allIdx[t], allIdx[t % 3 === 2 ? t - 2 : t + 1]);
     // Depends only on the rest position, so points that share a place crumple together and seams stay closed.
-    const wrinkle = this.list(F, count * 3), sin = (v: number) => Math.asin(Math.sin(v)) / (Math.PI / 2), cos = (v: number) => sin(v + Math.PI / 2); // zigzags: sheet metal folds along creases
-    for (let v = 0; v < count * 3; v += 3) {
+    if (!old) for (let v = 0; v < count * 3; v += 3) {
       const a = rest[v], b = rest[v + 1], c = rest[v + 2];
       wrinkle[v] = WRINKLE * sin(41 * b + 17 * c + 3 * sin(23 * a)) * cos(29 * c);
       wrinkle[v + 1] = WRINKLE * sin(37 * a + 19 * c + 2 * sin(27 * b)) * 0.8;
       wrinkle[v + 2] = WRINKLE * sin(43 * a + 2.5 * sin(21 * b)) * cos(31 * b);
     }
+    if (!old) known.set(m, { node: bindNode.slice(), weight: bindWeight.slice(), twin: twin.slice(), wrinkle: wrinkle.slice() });
     return {
       nodes, matrix: Float32Array.from(IDENTITY), fresh: true, twin, wrinkle, tearAt: this.list(F, restEdge.map(l => Math.max(l * TEAR, l + TEAR_MIN) ** 2)), kind: m.kind, pane: m.pane, rest, pos: this.list(F, rest), normal: this.list(F, count * 3), idx: this.list(Uint32Array, allIdx),
       crush: this.list(F, count), split: this.list(Uint8Array, count), hidden: 0, pushed: 0, damage: 0, bindNode, bindWeight, allIdx, restEdge,

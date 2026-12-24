@@ -30,8 +30,9 @@ export function makeBody(id: string): BodyMesh[] {
     return [lerp(p[0], q[0], t) - s * n[0] * inset, Math.max(0, lerp(p[1], q[1], t) - s * n[1] * inset)];
   }
   const total = arc[arc.length - 1];
+  const firsts = new Map<number, number>(), first = (x: number) => { let i = firsts.get(x); if (i === undefined) firsts.set(x, i = dense.findIndex(p => p[0] >= x)); return i; };
   const atX = (x: number) => {
-    const i = dense.findIndex(p => p[0] >= x);
+    const i = first(x);
     return SEDAN || i < 1 ? arc[i] : lerp(arc[i - 1], arc[i], (x - dense[i - 1][0]) / (dense[i][0] - dense[i - 1][0] || 1)); // the sedan's pictures were painted for the rounded places
   };
   const noseY = (y: number) => arc[dense.findLastIndex(p => p[1] >= y)];
@@ -261,10 +262,13 @@ export function makeBody(id: string): BodyMesh[] {
   };
   function unwrap(m: { kind: string; pos: number[]; idx: number[] }) {
     const sheet = ['paint', 'trim', 'lamp', 'tail', 'plate'].includes(m.kind), pos: number[] = [], uv: number[] = [], seen = new Map<string, number>();
+    let c: P[] = [], top = 0, view: View = 'side';
     const idx = m.idx.map((_, t) => {
-      const c = [0, 1, 2].map(k => { const v = m.idx[t - t % 3 + k] * 3; return m.pos.slice(v, v + 3) as P; }), [u, w] = [1, 2].map(k => c[k].map((v, q) => v - c[0][q]));
-      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]].map(Math.abs), top = n.indexOf(Math.max(...n)), x = c[0][0] + c[1][0] + c[2][0];
-      const view: View = m.kind in VIEWS ? m.kind as View : top === 2 && x > 0.9 - 3 * HALF_LENGTH && c[0][2] > F.levels[1] + 0.1 ? 'top' : top === 0 && Math.abs(x) > 3 * HALF_LENGTH - 1.2 ? (x > 0 ? 'front' : 'rear') : top === 2 && c[0][2] > F.levels[1] + 0.1 ? 'top' : 'side';
+      if (t % 3 === 0) { // once per triangle
+        c = [0, 1, 2].map(k => { const v = m.idx[t - t % 3 + k] * 3; return m.pos.slice(v, v + 3) as P; }); const [u, w] = [1, 2].map(k => c[k].map((v, q) => v - c[0][q]));
+        const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]].map(Math.abs), x = c[0][0] + c[1][0] + c[2][0]; top = n.indexOf(Math.max(...n));
+        view = m.kind in VIEWS ? m.kind as View : top === 2 && x > 0.9 - 3 * HALF_LENGTH && c[0][2] > F.levels[1] + 0.1 ? 'top' : top === 0 && Math.abs(x) > 3 * HALF_LENGTH - 1.2 ? (x > 0 ? 'front' : 'rear') : top === 2 && c[0][2] > F.levels[1] + 0.1 ? 'top' : 'side';
+      }
       const p = c[t % 3], key = `${m.idx[t]} ${sheet ? view : top}`;
       if (!seen.has(key)) {
         seen.set(key, pos.length / 3); pos.push(...p);

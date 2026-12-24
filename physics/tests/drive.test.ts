@@ -283,7 +283,7 @@ test('the braking power slider: weaker and stronger, straight and in a bend, wit
   for (const vehicle of ['easy', 'sedan', 'hatch', 'suv']) for (const steer of [0, 0.5]) {
     const metres: number[] = [];
     for (const power of [0.25, 0.5, 1, 1.5, 2]) {
-      const s = await Sim.create(vehicle === 'easy' ? car : carFor(vehicle), flat, 100, undefined, false, undefined, undefined, 0, vehicle === 'easy' ? undefined : { vehicle, aids: 'all', manual: false });
+      const s = await Sim.create(vehicle === 'easy' ? car : carFor(vehicle), flat, 100, undefined, false, undefined, undefined, vehicle === 'easy' ? undefined : { vehicle, aids: 'all', manual: false });
       s.brakes(power); drive(s, { gas: 0.3 }, 0.5); const a = s.of(0); let most = 0;
       for (let k = 0; k < 800 && s.stats().forward > 0.5; k++) { drive(s, { brake: 1, steer }, 0.02); const w = s.of(0); if (Math.hypot(w.vx, w.vy) > 4) most = Math.max(most, Math.abs(Math.atan2(w.hx * w.vy - w.hy * w.vx, w.hx * w.vx + w.hy * w.vy)) * 57.3); assert.ok(w.up > 0.95, 'stays level'); }
       const b = s.of(0); metres.push(Math.hypot(b.x - a.x, b.y - a.y)); assert.ok(most < 25, `${power}: ${most} degrees sideways`); assert.equal(s.stats().brokenBeams, 0);

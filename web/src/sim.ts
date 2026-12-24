@@ -50,8 +50,10 @@ export interface CarReport { speed: number; hitAt: number; hitSpeed: number; cha
 /** Where to put the player's car in the park. */
 export interface Place { x: number; y: number; heading: number }
 
-/** What traffic drives: the ordinary sedan, without stability control, so that it can be spun around. */
-export const TRAFFIC: Setup = { vehicle: 'sedan', aids: 'abs', manual: false };
+/** How traffic is set up: without stability control, so that it can be spun around. */
+export const trafficSetup = (vehicle: string): Setup => ({ vehicle, aids: 'abs', manual: false });
+/** A car of the traffic, ready to be put into the park. */
+export interface SlotCar { vehicle: string; car: CarFile }
 
 /** Police cars: the same body with a much stronger engine, stability control and a little more grip. */
 export const PURSUIT: Setup = { vehicle: 'sedan', aids: 'all', manual: false };
@@ -65,10 +67,10 @@ export class Sim {
   readonly beamCount: number;
   readonly partCount: number;
   /** Traffic cars, listed after the others: always there, but out of the world until `put` somewhere. */
-  readonly slots: number;
+  readonly slots: SlotCar[];
   /** Of all breakable obstacles, in the order of `build`. */
   pieceCount = 0;
-  private extra?: CarFile;
+  private slotAt = [0]; private slotBeamAt = [0]; // first node and beam of every traffic car, after those of the others
   private p: any;
   private meters: ((pos: Float32Array, strain: Float32Array) => number)[];
   /** Where each car's numbers start in the lists, and last where the traffic cars' start. */
@@ -80,9 +82,11 @@ export class Sim {
   /** End stops of the front wheels' steering. */
   private stops: number[] = [];
 
-  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, extra?: CarFile, slots = 0, setup?: Setup, others: CarFile[] = []) {
+  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, slots: SlotCar[] = [], setup?: Setup, others: CarFile[] = []) {
     this.p = p; this.setup = setup;
-    const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle)); if (extra && slots) extra = adapt(extra, vehicleOf(TRAFFIC.vehicle)); this.extra = extra; this.slots = slots;
+    const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle));
+    const made = new Map<string, CarFile>(); this.slots = slots.map(({ vehicle, car }) => ({ vehicle, car: made.get(vehicle) ?? made.set(vehicle, adapt(car, vehicleOf(vehicle))).get(vehicle)! }));
+    this.slots.forEach(({ car: c }, i) => { this.slotAt.push(this.slotAt[i] + c.nodes.length); this.slotBeamAt.push(this.slotBeamAt[i] + c.beams.length + c.struts.length); });
     this.nodeCount = car.nodes.length;
     this.beamCount = car.beams.length + car.struts.length; // struts follow the beams
     this.partCount = car.parts.length;
@@ -102,7 +106,7 @@ export class Sim {
       const ground = groundAt(land.height, at.x, at.y), cos = Math.cos(at.heading), sin = Math.sin(at.heading);
       p._sim_velocity(0, v * cos, v * sin, v * (ground[1] * cos + ground[2] * sin)); // along the slope, or a fast car would start in the air
       p._sim_controls(1, 0, 0, 0, 1);
-      for (let i = 0; i < slots; i++) load(p, extra!, extra!.nodes.map(n => n.pos), 1e5 + i * 1000, 0);
+      this.slots.forEach(({ car }, i) => load(p, car, car.nodes.map(n => n.pos), 1e5 + i * 1000, 0));
       for (const b of land.buildings) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.base + b.height, b.yaw);
     } else if (preset.cars) {
       preset.cars.forEach((c, k) => {
@@ -142,16 +146,16 @@ export class Sim {
       this.stops = car.struts.flatMap((t, i) => (tops.includes(t.a) || i >= 4 ? [] : [car.beams.length + i]));
       this.aids(setup);
     }
-    for (let i = 0; i < slots; i++) { this.tune(this.carCount + i, TRAFFIC); p._sim_by_angle(this.carCount + i); }
+    this.slots.forEach(({ vehicle }, i) => { this.tune(this.carCount + i, trafficSetup(vehicle)); p._sim_by_angle(this.carCount + i); });
     p._sim_start();
-    for (let i = 0; i < slots; i++) p._sim_away(this.carCount + i);
+    this.slots.forEach((_, i) => p._sim_away(this.carCount + i));
     this.meters = this.cars.map((c, k) => (this.cars.indexOf(c) === k ? dentMeter(c) : undefined)).map((m, k, all) => m ?? all[this.cars.indexOf(this.cars[k])]!);
   }
 
-  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, extra?: CarFile, slots = 0, setup?: Setup, others?: CarFile[]) {
+  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, slots?: SlotCar[], setup?: Setup, others?: CarFile[]) {
     physics ??= createPhysics();
     const p = await physics;
-    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place, extra, slots, setup, others);
+    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place, slots, setup, others);
   }
   /** Driver aids, manual shifting, driven wheels and the lock of the steering can change while driving. */
   aids(s: Omit<Setup, 'vehicle'>) {
@@ -165,7 +169,7 @@ export class Sim {
     for (const [k, v] of Object.entries(more(tuneOf(vehicleOf(s.vehicle), s)))) {
       const i = names.indexOf(k);
       if (i < 0) throw new Error(`Vehicle file: unknown setting "${k}"`);
-      this.p._sim_tune(car, i, k === 'gripR' ? v * (this.cars[car]?.settled ?? 1) : v);
+      this.p._sim_tune(car, i, k === 'gripR' ? v * ((car < this.carCount ? this.cars[car] : this.slots[car - this.carCount].car).settled ?? 1) : v);
     }
   }
   /** What the ground is made of: a place in GROUNDS. */
@@ -223,11 +227,13 @@ export class Sim {
   pieces(): Float32Array { return this.copy(this.p._sim_pieces(), this.pieceCount * 7); }
   /** Places where bonds have torn, and pieces that are not at rest. */
   rubble() { return { torn: this.p._sim_torn() as number, moving: this.p._sim_moving() as number }; }
+  /** What this car is. */
+  kind(car: number) { return this.cars[car].name; }
   /** What the picture needs of a traffic car. */
   slot(i: number) {
-    const n = this.extra!.nodes.length * 3, b = this.extra!.beams.length + this.extra!.struts.length, all = this.carCount;
-    const at = (this.p._sim_positions() >> 2) + this.nodeAt[all] * 3 + n * i, pos: Float32Array = this.p.HEAPF32.slice(at, at + n);
-    const from = (this.p._sim_strain() >> 2) + this.beamAt[all] + b * i, strain: Float32Array = this.p.HEAPF32.slice(from, from + b);
+    const all = this.carCount, n = this.slotAt[i], b = this.slotBeamAt[i];
+    const at = (this.p._sim_positions() >> 2) + (this.nodeAt[all] + n) * 3, pos: Float32Array = this.p.HEAPF32.slice(at, at + (this.slotAt[i + 1] - n) * 3);
+    const from = (this.p._sim_strain() >> 2) + this.beamAt[all] + b, strain: Float32Array = this.p.HEAPF32.slice(from, from + this.slotBeamAt[i + 1] - b);
     const a = this.p._sim_angles(all + i) >> 2;
     return { pos, strain, spin: [...this.p.HEAPF32.slice(a, a + 4)] as number[], asleep: this.asleep(all + i) };
   }

@@ -129,7 +129,7 @@ struct Drivetrain {
 
 // One vehicle. Its nodes, beams and parts sit next to each other in the world's lists.
 struct Car {
-  int firstNode = 0, endNode = 0, firstBeam = 0, endBeam = 0, body = 0;  // body = index of its body part
+  int firstNode = 0, endNode = 0, firstBeam = 0, endBeam = 0, body = 0, endPart = 0;  // body = index of its body part, the first of its parts
   std::vector<Wheel> wheels;
   Controls controls;
   Drivetrain drive;
@@ -310,7 +310,8 @@ class World {
   std::vector<Two> touching_;
   std::vector<const Solid*> nearSolids_; std::vector<const Pole*> nearPoles_;
   void sleepOrWake();
-  double fitReach(int i, int j) const;
+  double fitReach(int i, int j);
+  float& reachOf(int i, int j);  // a part's node i and any node j of the same car
   double tireReach(int node, Vec3 n, double size) const;
   void breakBeam(Beam& b);
   void contactAt(int i, Vec3 normal, double depth, double stiffness, double friction, double dt);
@@ -322,7 +323,7 @@ class World {
   struct Near { int node, part, first, count; double step; int wait = 0; Vec3 toward{}; };  // a node and the triangles of one part of the other car it could touch soon
   std::vector<Near> near_;
   struct Pressed { double depth = 0, energy = 0, damp = 0, rub = 0, k = 0; unsigned seen = 0; int last = -1; };  // how far a node is pressed into a part, and what that contact stores
-  std::vector<Pressed> pressed_;  // node x part
+  std::vector<std::vector<Pressed>> pressed_;  // by pair of cars: node of the one x part of the other
   Pressed& pressed(const Near& c);
   unsigned listTick_ = 0;
   std::vector<int> nearTriangles_;
@@ -334,8 +335,8 @@ class World {
   std::vector<double> tireHeld_;  // solid x node: how far a tire is pressed into it
   struct Pair { int a, b; double reach; bool cars; double held = 0; bool firm = false; };  // held: for two tires, how far they are pressed together
   std::vector<Pair> pairs_;       // nodes of different parts that are close enough to touch soon
-  std::vector<int> partOf_, carOf_, slot_;  // slot_ = row of a part's node in reach_, or -1 for body nodes
-  std::vector<float> reach_;      // contact distance within one car, for every part node x node; 0 = never touch
+  std::vector<int> partOf_, carOf_, slot_;  // slot_ = where the row of a part's node starts in reach_, or -1 for body nodes
+  std::vector<float> reach_;      // contact distance within one car, for every part node x node of its car; 0 = never touch
   unsigned partTick_ = 0;
   std::vector<double> valence_;  // beams per node
   std::vector<Quad> quads_;

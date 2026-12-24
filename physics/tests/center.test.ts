@@ -8,7 +8,7 @@ import { carFor, KIND, TRUCK } from './which.ts';
 
 const base = PRESETS.find(p => p.center)!;
 const run = async (items: Item[], seconds: number) => {
-  const [car, ...others] = items.filter(i => i.kind === 'car').map(i => carFor(i.vehicle ?? 'sedan')), s = await Sim.create(car, toPreset(items, base), 0, undefined, false, undefined, undefined, 0, undefined, others); s.step(seconds * 2000);
+  const [car, ...others] = items.filter(i => i.kind === 'car').map(i => carFor(i.vehicle ?? 'sedan')), s = await Sim.create(car, toPreset(items, base), 0, undefined, false, undefined, undefined, undefined, others); s.step(seconds * 2000);
   let reports = s.reports(s.positions(), s.strain()); for (let i = 0; i < s.carCount; i++) reports = s.reports(s.positions(), s.strain());
   return { s, reports, e: s.stats() };
 };

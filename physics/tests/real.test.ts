@@ -14,7 +14,7 @@ const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ram
 const ALL = VEHICLES.map(v => v.id), deg = 180 / Math.PI;
 interface Options { speed?: number; aids?: Aids; ground?: number; manual?: boolean; extra?: Partial<Preset>; front?: number; lock?: number }
 async function make(vehicle: string, { speed = 0, aids = 'all', ground = 0, manual = false, extra = {}, front, lock }: Options = {}) {
-  const s = await Sim.create(carFor(vehicle), { ...flat, ...extra }, speed, DT, false, undefined, undefined, 0, { vehicle, aids, manual, front, lock });
+  const s = await Sim.create(carFor(vehicle), { ...flat, ...extra }, speed, DT, false, undefined, undefined, { vehicle, aids, manual, front, lock });
   s.ground(ground); s.step(speed ? 800 : 2000);
   return s;
 }
@@ -111,7 +111,7 @@ test('steering with the mouse: the front wheels follow the hand, a part of a tur
   for (const id of [undefined, ...ALL]) for (const kmh of [50, 100]) { // the first is easy handling
     const g: number[] = [];
     for (const turn of [0.25, 0.5, 1]) {
-      const s = await Sim.create(id ? carFor(id) : car, flat, kmh, DT, false, undefined, undefined, 0, id ? { vehicle: id, aids: 'all', manual: false } : undefined); s.smooth('mouse'); s.step(800);
+      const s = await Sim.create(id ? carFor(id) : car, flat, kmh, DT, false, undefined, undefined, id ? { vehicle: id, aids: 'all', manual: false } : undefined); s.smooth('mouse'); s.step(800);
       const h: number[] = []; const see = () => { const f = s.forces(); h.push(Math.abs(f[8]) * Math.hypot(f[3], f[4]) / 9.81); };
       for (let k = 1; k <= 10; k++) go(s, { steer: turn * k / 10, gas: 0.3 }, 0.02);
       go(s, { steer: turn, gas: 0.3 }, 1.3); go(s, { steer: turn, gas: 0.3 }, 0.7, see);
@@ -227,7 +227,7 @@ test('a crash into the front corner bends the steering and suspension, so the fr
 
 test('the park: every vehicle drives every sort of road, and the highway also in rain and snow', async t => {
   const park = PRESETS.find(p => p.park)!, at = (v: string, id: string) => carFor(v).nodes.findIndex(n => n.id === id);
-  const start = (vehicle: string, place?: ReturnType<typeof nearestRoad>) => Sim.create(carFor(vehicle), park, 0, DT, false, place, undefined, 0, { vehicle, aids: 'all', manual: false });
+  const start = (vehicle: string, place?: ReturnType<typeof nearestRoad>) => Sim.create(carFor(vehicle), park, 0, DT, false, place, undefined, { vehicle, aids: 'all', manual: false });
   await start('sedan');
   const land = parkLand()!;
   const run = async (id: string, name: string, from: number, to: number, kmh: number, weather = 0) => {

@@ -12,7 +12,7 @@ There is one physics engine, written for this project in C++ (`physics/src`) and
 | Tires | A brush model with relaxation: slip along and across the tire share one grip limit, and grip fades progressively once the tread slides. |
 | Drivetrain | Torque curve, five gears, automatic shifting, open differential, rear-wheel drive. |
 | Damage | Beams yield, harden and tear. The same beams carry the suspension, so damage changes the handling without extra code. |
-| Several cars | Resting cars sleep. Traffic far away is moved along the road without physics. So are police cars more than about 120 m away; in a chase they come before other traffic for the eight cars that can be real at once. |
+| Several cars | Resting cars sleep. Traffic far away is moved along the road without physics. So are police cars more than about 120 m away; in a chase they come before other traffic for the eight cars that can be real at once. Each kind of car has its own few in stock, because another kind would mean building the world again; those not in use cost no time. |
 
 Measured on the original car, against what a family sedan does:
 

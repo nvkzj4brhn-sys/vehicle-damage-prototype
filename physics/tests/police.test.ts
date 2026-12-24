@@ -5,12 +5,13 @@ import { test } from 'node:test';
 import { carFor, TRUCK } from './which.ts';
 import { PATROLS } from '../../web/src/police.ts';
 import { PRESETS } from '../../web/src/presets.ts';
-import { DT, NO_INPUT, parkLand, Sim, TRAFFIC, type CarFile } from '../../web/src/sim.ts';
-import { settle, SLOTS, Traffic } from '../../web/src/traffic.ts';
+import { DT, NO_INPUT, parkLand, Sim, trafficSetup, type CarFile } from '../../web/src/sim.ts';
+import { shapeOf, slotCars } from '../../web/src/fleet.ts';
+import { REAL, settle, Traffic } from '../../web/src/traffic.ts';
 
 const read = (f: string): CarFile => JSON.parse(readFileSync(new URL(`../../cars/${f}.json`, import.meta.url), 'utf8'));
 const basic = read('sedan-basic'), mine = read(process.env.CAR ?? 'sedan'), park = PRESETS.find(p => p.park)!;
-const settled = await settle(basic, c => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: undefined }, 0, DT, false, undefined, undefined, 0, TRAFFIC));
+const settled = await settle((c, vehicle) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: undefined }, 0, DT, false, undefined, undefined, trafficSetup(vehicle)));
 await Sim.create(basic, park, 0);
 const land = parkLand()!;
 /** Point `i` of the right-hand lane of a road, and the direction there. */
@@ -21,8 +22,8 @@ function lane(road: string, i: number) {
 }
 /** The player on a road, with a patrol car `ahead` points further on in the same lane. */
 async function scene(road: string, from: number, ahead: number, kmh: number, vehicle = 'sedan', seed = 1) {
-  const s = lane(road, from), sim = await Sim.create(vehicle === 'easy' ? mine : carFor(vehicle), park, kmh, DT, false, { x: s.x, y: s.y, heading: Math.atan2(s.hy, s.hx) }, basic, SLOTS, { vehicle, aids: 'all', manual: false });
-  const traffic = new Traffic(land, basic, settled, seed); traffic.restart(s.x, s.y); traffic.setPolice(PATROLS);
+  const s = lane(road, from), sim = await Sim.create(vehicle === 'easy' ? mine : carFor(vehicle), park, kmh, DT, false, { x: s.x, y: s.y, heading: Math.atan2(s.hy, s.hx) }, slotCars(), { vehicle, aids: 'all', manual: false });
+  const traffic = new Traffic(land, settled, seed); traffic.restart(s.x, s.y); traffic.setPolice(PATROLS);
   const cop = traffic.cars[0], q = lane(road, from + ahead); Object.assign(cop, { px: q.x, py: q.y, hx: q.hx, hy: q.hy, v: 15 }); traffic.rejoin(cop);
   let i = from, off = 0;
   /** Drives along the road, round slower cars, and stands when `v` is 0. */
@@ -66,13 +67,13 @@ test('on the highway they overtake, get in front, push, call others and close th
   run(20, 150 / 3.6, () => police.state === 'chase'); assert.equal(police.state, 'chase');
   police.time = 30; const end = run(45, 150 / 3.6, watch);
   t.diagnostic(`${[...seen].join(', ')}; at most ${most} after the player, ${real} real; ${(front / 100).toFixed(1)} s in front; ${wall} cars across the road; ${police.state} after ${end} s`);
-  assert.ok(most >= 2 && most <= 4); assert.ok(front > 50, 'one gets in front'); assert.ok(seen.has('pit') && seen.has('Support is on its way')); assert.equal(wall, 2); assert.ok(real <= SLOTS);
+  assert.ok(most >= 2 && most <= 4); assert.ok(front > 50, 'one gets in front'); assert.ok(seen.has('pit') && seen.has('Support is on its way')); assert.equal(wall, 2); assert.ok(real <= REAL);
 });
 
 test('out of sight for long enough, the player gets away', () => {
-  const traffic = new Traffic(land, basic, settled, 5), a = lane('Lakeside drive', 60); traffic.restart(a.x, a.y); traffic.setPolice(PATROLS);
+  const traffic = new Traffic(land, settled, 5), a = lane('Lakeside drive', 60); traffic.restart(a.x, a.y); traffic.setPolice(PATROLS);
   const cop = traffic.cars[0], q = lane('Lakeside drive', 72); Object.assign(cop, { px: q.x, py: q.y, hx: q.hx, hy: q.hy }); traffic.rejoin(cop);
-  const go = (x: number, y: number, v: number, seconds: number) => { for (let k = 0; k < seconds * 100; k++) traffic.police.step(0.01, { x, y, vx: a.hx * v, vy: a.hy * v, hx: a.hx, hy: a.hy, player: true, id: 0 }); };
+  const go = (x: number, y: number, v: number, seconds: number) => { for (let k = 0; k < seconds * 100; k++) traffic.police.step(0.01, { x, y, vx: a.hx * v, vy: a.hy * v, hx: a.hx, hy: a.hy, shape: shapeOf('sedan'), player: true, id: 0 }); };
   go(a.x, a.y, 40, 2); assert.equal(traffic.police.state, 'chase');
   const far = Array.from({ length: 50 }, (_, k) => lane('Highway', k * 100)).reduce((p, q) => { const d = (o: typeof p) => Math.min(...traffic.cars.map(c => Math.hypot(c.px - o.x, c.py - o.y))); return d(q) > d(p) ? q : p; }); // nobody near go(far.x, far.y, 30, 6); assert.equal(traffic.police.state, 'lost'); assert.ok(traffic.police.report.left > 5);
   go(far.x, far.y, 30, 20); assert.equal(traffic.police.state, 'away'); assert.ok(traffic.cars.every(c => c.cop!.job === 'patrol' || c.gone));
@@ -82,8 +83,8 @@ test('out of sight for long enough, the player gets away', () => {
 test('a PIT turns the player round, with every car and with both kinds of handling', async t => {
   let spins = 0, all = 0; const row: string[] = [];
   for (const [vehicle, kmh, side] of [['sedan', 80, 1], ['sedan', 110, -1], ['suv', 110, 1], ['sports', 80, 1], ['sports', 150, -1], ['easy', 60, 1], ['easy', 80, -1]] as const) {
-    const s = lane('Highway', 300), sim = await Sim.create(vehicle === 'easy' ? mine : carFor(vehicle), park, kmh, DT, false, { x: s.x, y: s.y, heading: Math.atan2(s.hy, s.hx) }, basic, SLOTS, vehicle === 'easy' ? undefined : { vehicle, aids: 'all', manual: false });
-    const traffic = new Traffic(land, basic, settled, 1), police = traffic.police; traffic.restart(s.x, s.y); traffic.setPolice(1);
+    const s = lane('Highway', 300), sim = await Sim.create(vehicle === 'easy' ? mine : carFor(vehicle), park, kmh, DT, false, { x: s.x, y: s.y, heading: Math.atan2(s.hy, s.hx) }, slotCars(), vehicle === 'easy' ? undefined : { vehicle, aids: 'all', manual: false });
+    const traffic = new Traffic(land, settled, 1), police = traffic.police; traffic.restart(s.x, s.y); traffic.setPolice(1);
     const cop = traffic.cars[0], late: number[] = []; let i = 300, slide = 0, started = false;
     for (let k = 0; k < 800; k++) {
       const w = sim.of(0), l = Math.hypot(w.hx, w.hy), hx = w.hx / l, hy = w.hy / l, go = w.vx * hx + w.vy * hy;
@@ -100,7 +101,7 @@ test('a PIT turns the player round, with every car and with both kinds of handli
 });
 
 test('no police car loses its place: at every junction of the highway, and one with broken numbers is put back', () => {
-  const traffic = new Traffic(land, basic, settled, 3), a = lane('Highway', 10); traffic.restart(a.x, a.y); traffic.setPolice(PATROLS);
+  const traffic = new Traffic(land, settled, 3), a = lane('Highway', 10); traffic.restart(a.x, a.y); traffic.setPolice(PATROLS);
   const cop = traffic.cars[0], points = land.roads.find(r => r.name === 'Highway')!.points.length / 3;
   for (let i = 0; i < points; i++) { // where a side road ends, its last point is the nearest one: a way with a single point once froze the picture
     const q = lane('Highway', i); Object.assign(cop, { px: q.x, py: q.y, hx: q.hx, hy: q.hy, v: 30 }); traffic.police['cruise'](cop); traffic.pose(cop);

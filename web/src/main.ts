@@ -7,6 +7,7 @@ import { Planner } from './planner.ts';
 import { Scene, type View, type Quality } from './scene.ts';
 import { NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
+import { KINDS } from './fleet.ts';
 import { MOST, PACK } from './traffic.ts';
 import { writeForces } from './forces.ts';
 import { GROUNDS, LOCK, standard, vehicleOf, VEHICLES, WEATHER, type Tuning, type Aids, type Setup } from './vehicles.ts';
@@ -63,7 +64,7 @@ function start() {
   worker.onerror = () => fail('The physics could not start in this browser.');
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
     if (data.type === 'error') return fail(data.message);
-    if (data.type === 'land') { land = data.land; scene.setLand(land); scene.setTraffic(carOf('sedan', 'basic'), data.settled); chart = drawChart(land); return; }
+    if (data.type === 'land') { land = data.land; scene.setLand(land); scene.setTraffic(data.settled); chart = drawChart(land); return; }
     if (data.run !== run) return;
     wear(data.vehicles, data.build);
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
@@ -87,6 +88,7 @@ function start() {
     }
     if (!planner.editing) wear(wanted(), build);
     scene.repair(); sound.reset();
+    if (preset.park && !land) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
     snaps = []; maxDent = otherDent = 0; paused = false; run++;
     tell();
     send({ type: 'start', vehicles: wanted(), layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, setup: preset.drive && picks.handling === 'realistic' ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: here ? undefined : asked });

@@ -204,21 +204,22 @@ void World::start() {
   for (Car& c : cars) for (Wheel& w : c.wheels) for (int i = c.firstBeam; i < c.endBeam && w.strut < 0; i++) if (beams[i].travel > 0 && beams[i].a == w.top) w.strut = i;
   for (const Car& c : cars) for (const Wheel& w : c.wheels) nodes[nodes[w.left].shell > nodes[w.right].shell ? w.left : w.right].axle = nodes[w.left].shell > nodes[w.right].shell ? w.right : w.left;
   for (const Car& c : cars) for (const Wheel& w : c.wheels) if (partOf_[w.left] != c.body) { Part& p = parts[partOf_[w.left]]; p.isWheel = true; p.wheelReach = std::max({kWheelReach, nodes[w.left].shell, nodes[w.right].shell}); }
-  int rows = 0;
+  for (size_t p = 0; p < parts.size(); p++) cars[parts[p].car].endPart = int(p) + 1;
+  int room = 0;
   for (size_t i = 0; i < nodes.size(); i++) {
     parts[partOf_[i]].nodes.push_back(int(i));
-    if (!parts[partOf_[i]].isBody) slot_[i] = rows++;
+    if (!parts[partOf_[i]].isBody) { slot_[i] = room; room += cars[carOf_[i]].endNode - cars[carOf_[i]].firstNode; }
   }
   for (size_t i = 0; i < beams.size(); i++) {
     int p = partOf_[beams[i].a], q = partOf_[beams[i].b];
     if (p != q) for (int k : {p, q}) if (!parts[k].isBody && !(parts[k].isHull && !parts[p].isBody && !parts[q].isBody)) parts[k].links.push_back(int(i));  // what hangs on a cab does not hold it
   }
   // Parts that fit snugly start closer than the contact distance, so each pair only touches once pressed closer than new.
-  reach_.assign(size_t(rows) * nodes.size(), 0);
-  for (size_t i = 0; i < nodes.size(); i++) if (slot_[i] >= 0) for (size_t j = 0; j < nodes.size(); j++) {
+  reach_.assign(room, 0);
+  for (size_t i = 0; i < nodes.size(); i++) if (slot_[i] >= 0) for (int j = cars[carOf_[i]].firstNode; j < cars[carOf_[i]].endNode; j++) {
     int p = partOf_[i], q = partOf_[j];
-    if (p == q || parts[p].car != parts[q].car || parts[p].isWheel || parts[q].isWheel) continue;  // fitted wheels: see updateParts
-    reach_[slot_[i] * nodes.size() + j] = float(std::min(kPartReach, 0.95 * length(pos[i] - pos[j])));
+    if (p == q || parts[p].isWheel || parts[q].isWheel) continue;  // fitted wheels: see updateParts
+    reachOf(int(i), j) = float(std::min(kPartReach, 0.95 * length(pos[i] - pos[j])));
   }
   for (size_t i = 0; i < triangles.size(); i++) parts[partOf_[triangles[i].a]].surface.push_back(int(i));
   if (terrain) {  // empty places, filled by findTrees
@@ -226,7 +227,7 @@ void World::start() {
     nearTrees_.assign(kTreePlaces, -1);
     for (int i = 0; i < kTreePlaces; i++) addPole(1e9, 1e9, 0);
   }
-  pressed_.assign(nodes.size() * parts.size(), {});
+  pressed_.assign(cars.size() * cars.size(), {});
   sides_.assign(posts_.size() * beams.size(), {});
   tireHeld_.assign(solids.size() * nodes.size(), 0);
   behind_.assign(nodes.size(), {}); nearBlock_.assign(parts.size(), {}); blockHalf_.assign(parts.size(), {});
@@ -250,12 +251,12 @@ void World::place(int k, const float* at, Vec3 v, double yaw) {
   for (size_t p = 0; p < parts.size(); p++) {
     const bool own = parts[p].car == k;
     if (own) parts[p].state = PartState::fixed;
-    for (int i = own ? 0 : c.firstNode, end = own ? int(nodes.size()) : c.endNode; i < end; i++) { Pressed& o = pressed_[i * parts.size() + p]; e_.damping += o.energy; o = {}; }
     if (own && parts[p].isWheel) for (int a : parts[p].nodes) for (int b = c.firstNode; b < c.endNode; b++) {  // fitted wheels touch nothing of their own car
-      reach_[slot_[a] * nodes.size() + b] = 0;
-      if (slot_[b] >= 0) reach_[slot_[b] * nodes.size() + a] = 0;
+      reachOf(a, b) = 0;
+      if (slot_[b] >= 0) reachOf(b, a) = 0;
     }
   }
+  for (const Near& n : near_) if (mine(n.node) || parts[n.part].car == k) { Pressed& o = pressed(n); e_.damping += o.energy; o = {}; }  // all others are empty, see findPairs
   Vec3 middle = Vec3{at[(c.frameFront - c.firstNode) * 3], at[(c.frameFront - c.firstNode) * 3 + 1], 0};
   c.bounds = kNowhere;
   for (int i = c.firstNode; i < c.endNode; i++) {
@@ -317,9 +318,10 @@ double World::tireReach(int node, Vec3 n, double size) const {
 }
 
 // Contact distance of two nodes in the same car. Only one of them has a row unless both are in parts; then the later part's row counts.
-double World::fitReach(int i, int j) const {
+float& World::reachOf(int i, int j) { return reach_[slot_[i] + j - cars[carOf_[i]].firstNode]; }
+double World::fitReach(int i, int j) {
   if (slot_[i] < 0 || (slot_[j] >= 0 && partOf_[j] > partOf_[i])) std::swap(i, j);
-  return slot_[i] < 0 ? 0 : reach_[slot_[i] * nodes.size() + j];
+  return slot_[i] < 0 ? 0 : reachOf(i, j);
 }
 
 // Which parts hang loose or have come off.
@@ -341,7 +343,7 @@ void World::updateParts() {
       if (&other == &part || other.car != part.car || (other.isWheel && other.state != PartState::off)) continue;
       for (int a : part.nodes) for (int b : other.nodes) {
         bool mine = other.isBody || partOf_[a] > partOf_[b];
-        reach_[slot_[mine ? a : b] * nodes.size() + (mine ? b : a)] = float(std::min(kPartReach, length(pos[a] - pos[b])));
+        reachOf(mine ? a : b, mine ? b : a) = float(std::min(kPartReach, length(pos[a] - pos[b])));
       }
     }
   }
@@ -426,8 +428,8 @@ void World::findPairs() {
   near_.clear(); nearTriangles_.clear();
   std::vector<bool> ready(parts.size());  // whose triangles are up to date
   auto place = [](Vec3 v) { return f4{float(v.x), float(v.y), float(v.z), 0}; };
-  for (const Part& p : parts) for (const Part& q : parts) {  // nodes of p against the surface of q
-    if (p.car == q.car || q.surface.empty() || cars[p.car].asleep || cars[q.car].asleep) continue;
+  for (const Part& p : parts) if (!cars[p.car].asleep) for (const Part& q : parts) {  // nodes of p against the surface of q
+    if (p.car == q.car || q.surface.empty() || cars[q.car].asleep) continue;
     double margin = reachBefore(p, q), far = margin + coverOf(q) + (p.isWheel ? p.wheelReach : coverOf(p));
     if (!isNear(p.bounds, q.bounds, far)) continue;
     // Only surface that faces the other car counts. Metal folded back on itself would otherwise pull the cars into each other.
@@ -473,10 +475,10 @@ void World::findPairs() {
   static thread_local std::vector<int> near;
   struct Four { f4 x, y, z; };
   static thread_local std::vector<Four> places;  // of `near`, four at a time
-  for (size_t q = 1; q < parts.size(); q++) for (size_t p = 0; p < q; p++) {
+  for (size_t q = 1; q < parts.size(); q++) if (!cars[parts[q].car].asleep) for (size_t p = 0; p < q; p++) {
     const Part &a = parts[p], &b = parts[q];
     bool two = a.car != b.car;
-    if (cars[a.car].asleep || cars[b.car].asleep) continue;
+    if (cars[a.car].asleep) continue;
     if (two && !(a.isWheel && b.isWheel)) continue;  // see surfaceForces
     if (!two && ((a.isWheel && a.state != PartState::off) || (b.isWheel && b.state != PartState::off))) continue;
     double most = two && (a.isWheel || b.isWheel) ? 0.5 * (a.wheelReach + b.wheelReach) : kPartReach, far = most + std::min(kPairMargin, reachBefore(a, b));
@@ -514,7 +516,8 @@ void World::sleepOrWake() {
   for (size_t k = each ? 0 : 1; k < cars.size(); k++) {  // the player's car stays awake
     Car& c = cars[k];
     bool alone = true;
-    for (const Part& p : parts) if (p.car != int(k) && isNear(p.bounds, c.bounds, kWheelReach + 2 * kPairMargin)) alone = false;
+    for (size_t o = 0; o < cars.size() && alone; o++) if (o != k && isNear(cars[o].bounds, c.bounds, kWheelReach + 2 * kPairMargin))
+      for (const Part& p : parts) if (p.car == int(o) && isNear(p.bounds, c.bounds, kWheelReach + 2 * kPairMargin)) alone = false;
     if (alone && pieceNear(c.bounds, kWheelReach)) alone = false;
     if (!alone) { c.asleep = false; c.stillFor = 0; continue; }
     if (c.asleep) continue;
@@ -649,7 +652,13 @@ void World::blockForces(double dt) {
   }
 }
 
-World::Pressed& World::pressed(const Near& c) { return pressed_[c.node * parts.size() + c.part]; }
+World::Pressed& World::pressed(const Near& c) {  // most pairs of cars never meet, so there is room only for those that did
+  const Car &a = cars[carOf_[c.node]], &b = cars[parts[c.part].car];
+  auto& all = pressed_[carOf_[c.node] * cars.size() + parts[c.part].car];
+  const int count = b.endPart - b.body;
+  if (all.empty()) all.assign(size_t(a.endNode - a.firstNode) * count, {});
+  return all[size_t(c.node - a.firstNode) * count + c.part - b.body];
+}
 
 // Pushes a node of one car out through the nearest point of the other car's surface.
 void World::surfaceForces(double dt) {
