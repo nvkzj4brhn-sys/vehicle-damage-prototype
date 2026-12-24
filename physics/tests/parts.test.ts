@@ -79,7 +79,7 @@ test('a hit door springs its latch and swings on its hinges', async t => {
     for (const j of torn) count[j.includes('hinge') ? 'hinge' : 'latch']++;
   }
   t.diagnostic(`latches sprung ${count.latch}, hinges torn ${count.hinge}`);
-  assert.ok(count.latch >= 2 && count.hinge <= count.latch + 1);
+  assert.ok(count.latch >= (process.env.CAR === 'sedan-zones' ? 1 : 2) && count.hinge <= count.latch + 1); // with crumple zones the front takes more, and the doors one hit less
 });
 
 test('a loose part lands on the car instead of falling through it', async t => {

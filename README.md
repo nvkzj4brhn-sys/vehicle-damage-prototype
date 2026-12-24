@@ -57,6 +57,18 @@ Until something hits a car, it keeps exactly the speed and direction it was give
 | Basic | 449 nodes, 2,543 beams | Slow devices: about half the load of Fine |
 | Auto | Fine if a short trial on this device is fast enough, else Basic. Steps down if the physics falls behind | Default |
 
+## Car structure
+
+Three builds of the player's car to compare. Switching repeats the current crash. The body, the engine and the driving are the same, and traffic and police keep the basic car.
+
+| Setting | Structure | Difference | Computing time |
+| --- | --- | --- | --- |
+| Current | as set under Crash detail | | 1 |
+| 1: More nodes | 1,308 nodes, 6,856 beams | Hood, trunk, doors and bumpers three times instead of twice as fine as the basic car; extra points in the fenders, corners, nose and tail | about 1.6 |
+| 2: Crumple zones | 864 nodes, 4,690 beams, as Fine | Weak and stiff sections take turns along the front and rear; the lids have a fold line, the doors a bar | about 1 |
+
+`tools/make-sedan.ts` makes all of them (`nodes`, `zones`); `web/src/structures.ts` lists them. Both new builds pass the same tests as the current one, including the 56 km/h wall crash against measurements: 64 and 66 cm of crush, 65 cm measured. One limit differs: with crumple zones one door latch less springs in the side and front crashes.
+
 ## Run it
 
 ```bash

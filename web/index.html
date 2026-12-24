@@ -53,7 +53,7 @@ dialog small{display:block;font-size:14px;color:var(--soft);font-weight:500;line
 dialog .set button{text-align:left;padding:8px 12px;font-weight:700;line-height:1.25}
 #go{margin-top:16px}#go button{width:100%;padding:14px 16px;text-align:left;background:var(--hi);border-color:var(--hi);font-size:26px;font-weight:700;line-height:1.1;color:var(--ink)}#go small{color:var(--ink);font-size:16px;margin-top:2px}
 dialog [aria-pressed=true] small{color:#dedad0}#menuClose{width:100%}
-#quality,#detail{grid-template-columns:repeat(3,1fr)}#test{width:100%;margin-top:8px}#pace,#noCard,#result{margin:6px 0 0;font-size:14px;overflow-wrap:anywhere}
+#quality,#detail{grid-template-columns:repeat(3,1fr)}#test{width:100%;margin-top:8px}.structure{grid-template-columns:1fr!important}.structureAbout,.only,#pace,#noCard,#result{margin:6px 0 0;font-size:14px;overflow-wrap:anywhere}
 .keys{margin:0;font-size:14px;color:var(--soft)}
 body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.drive) #pedals,#pedals{display:none}
 #hint{position:absolute;left:16px;top:14px;margin:0;font-size:17px}body.park #hint{max-width:calc(100% - 246px)}body.park :is(#hint,#status){background:#f4f2ecd9;padding:3px 10px;border-radius:4px}
@@ -163,7 +163,8 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
     <div class="bar">Heat, friction<i><b id="heat"></b></i><output id="heatOut">0%</output></div></section>
   <div class="set"><button id="camera" class="running" type="button">Switch camera</button><button id="fly" class="park" type="button" aria-pressed="false">Free camera</button><button class="mute" type="button">Sound on</button></div>
   <section class="driving"><h2>Steering</h2><div class="set" id="steering"></div></section>
-  <section><h2>Crash detail</h2><div class="set" id="detail"></div></section>
+  <section><h2>Car structure</h2><div class="set structure"></div><p class="structureAbout"></p></section>
+  <section><h2>Crash detail</h2><div class="set" id="detail"></div><p class="only">Counts for the current structure only.</p></section>
   <section><h2>Graphics</h2><div class="set" id="quality"></div></section>
   <section><h2>Speed check</h2><p id="noCard" role="alert" hidden><b>This browser is not using your graphics card, so it shows simple graphics and may stutter.</b> Turn on hardware (or graphics) acceleration in the browser's settings, then restart the browser.</p><p id="pace">Measuring</p><button id="test" type="button">Run speed test</button><p id="result" role="status"></p></section>
   <p class="keys planning">Keys: arrows move (with Shift 1 m), Q and E turn, Delete removes, Ctrl+Z undoes, Enter starts.</p>
@@ -184,6 +185,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
 <dialog id="menu" aria-labelledby="title">
   <header><h1 id="title">Crash test lab</h1><button class="mute" type="button">Sound on</button></header>
   <div id="go" class="set"></div>
+  <h2>Car structure</h2><div class="set structure"></div><p class="structureAbout"></p>
   <h2>Handling</h2><div class="set" id="handlingMenu"></div>
   <div class="real"><h2>Car</h2><div class="set" id="vehicleMenu"></div></div>
   <button class="tuneOpen" type="button">Drive and steering: driven wheels, steering angle</button>

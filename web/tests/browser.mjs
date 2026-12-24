@@ -117,6 +117,13 @@ async function driveTest() {
     await page.waitForFunction(r => document.body.dataset.run !== r, run);
     if (d !== 'auto') await page.waitForFunction(n => document.querySelector('#pace').textContent.includes(n), `${d} crash detail`);
   }
+  for (const [k, name] of [['nodes', 'car with more nodes'], ['zones', 'car with crumple zones'], ['current', 'crash detail']]) { // the builds to compare: each repeats the run
+    const run = await page.evaluate(() => document.body.dataset.run);
+    await page.click(`aside .structure [data-v=${k}]`);
+    await page.waitForFunction(r => document.body.dataset.run !== r, run);
+    await page.waitForFunction(n => document.querySelector('#pace').textContent.includes(n), name);
+    if (await page.locator('.structure [data-v][aria-pressed=true]').evaluateAll((l, k) => l.some(b => b.dataset.v !== k), k)) throw new Error('both switches must show the same structure');
+  }
   await page.keyboard.press('c'); await page.waitForTimeout(700); await page.screenshot({ path: `${out}/car.png` });
   await page.close();
 }

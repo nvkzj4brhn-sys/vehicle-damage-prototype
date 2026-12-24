@@ -1,5 +1,4 @@
-import fineJson from '../../cars/sedan.json';
-import basicJson from '../../cars/sedan-basic.json';
+import { BUILDS, STRUCTURES, type Build, type Structure } from './structures.ts';
 import bodyJson from '../../cars/sedan.body.json';
 import look from '../../cars/look.json';
 import { ASPHALT, HALF, HIGHWAY, SIDE, SIZE, WATER, type Land } from './land.ts';
@@ -22,8 +21,8 @@ const DELAY = 20; // ms: draw slightly in the past so there is always a snapshot
 
 function start() {
   let scene: Scene;
-  let quality: Quality = 'auto', detail: Detail = 'auto', fine = true, car = fineJson as CarFile;
-  try { const d = localStorage.getItem('detail'); if (d === 'fine' || d === 'basic') detail = d; } catch { /* private window */ }
+  let quality: Quality = 'auto', detail: Detail = 'auto', structure: Structure = 'current', build: Build = 'fine', car = BUILDS.fine;
+  try { const d = localStorage.getItem('detail'); if (d === 'fine' || d === 'basic') detail = d; const s = localStorage.getItem('structure'); if (s === 'nodes' || s === 'zones') structure = s; } catch { /* private window */ }
   const STEERINGS = ['direct', 'smooth', 'mouse'] as const; type Steering = typeof STEERINGS[number];
   let steering: Steering = 'direct'; // the keys turn the front wheels, or a steering wheel, or the mouse holds that wheel
   try { steering = STEERINGS.find(s => s === localStorage.getItem('steering')) ?? 'direct'; } catch { /* private window */ }
@@ -56,9 +55,9 @@ function start() {
   worker.onerror = () => fail('The physics could not start in this browser.');
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
     if (data.type === 'error') return fail(data.message);
-    if (data.type === 'land') { land = data.land; scene.setLand(land); scene.setTraffic(basicJson as CarFile, data.settled); chart = drawChart(land); return; }
+    if (data.type === 'land') { land = data.land; scene.setLand(land); scene.setTraffic(BUILDS.basic, data.settled); chart = drawChart(land); return; }
     if (data.run !== run) return;
-    if (data.fine !== fine) { fine = data.fine; car = (fine ? fineJson : basicJson) as CarFile; scene.setCar(car); learn(); }
+    if (data.build !== build) { build = data.build; car = BUILDS[build]; document.body.dataset.build = build; scene.setCar(car); learn(); }
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
     snaps.push(data);
     if (snaps.length > 12) snaps.shift();
@@ -81,7 +80,7 @@ function start() {
     scene.repair(); sound.reset();
     snaps = []; maxDent = otherDent = 0; paused = false; run++;
     tell();
-    send({ type: 'start', layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, setup: preset.drive && picks.handling === 'realistic' ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: here ? undefined : asked });
+    send({ type: 'start', layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, setup: preset.drive && picks.handling === 'realistic' ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: here ? undefined : asked });
     sync();
   };
   /** How fast the physics should run. */
@@ -233,12 +232,20 @@ function start() {
   setCops(cops);
   const setDetail = (d: Detail) => { detail = d; try { localStorage.setItem('detail', d); } catch { /* private window */ } if (planner.editing) sync(); else crash(); };
   $('detail').append(...(['auto', 'fine', 'basic'] as Detail[]).map(d => button({ auto: 'Auto', fine: 'Fine', basic: 'Basic' }[d], () => setDetail(d), d)));
+  const builds = document.querySelectorAll<HTMLElement>('.structure');
+  const showStructure = () => {
+    for (const b of document.querySelectorAll('.structure button')) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === structure));
+    for (const p of document.querySelectorAll('.structureAbout')) p.textContent = STRUCTURES[structure].about;
+  };
+  const setStructure = (s: Structure) => { structure = s; showStructure(); try { localStorage.setItem('structure', s); } catch { /* private window */ } if (planner.editing) sync(); else crash(); };
+  for (const g of builds) g.append(...(Object.keys(STRUCTURES) as Structure[]).map(s => button(STRUCTURES[s].name, () => setStructure(s), s)));
+  showStructure();
   $('test').onclick = () => {
     $('result').textContent = 'Testing for about two seconds';
     setTimeout(() => { // let that text appear first
       const t = scene.measure(), load = snaps.at(-1)?.load ?? 0, ms = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)} ms`;
       const help = scene.noCard ? 'The browser does not use a graphics card: turning on hardware acceleration will help most.' : t.simple < t.now * 0.8 ? 'Simple graphics will help.' : 'A smaller window will help.';
-      const why = load > 0.8 ? 'The physics is the bottleneck: the processor is too slow or busy.' + (fine ? ' Basic crash detail will help.' : '')
+      const why = load > 0.8 ? 'The physics is the bottleneck: the processor is too slow or busy.' + (build === 'nodes' ? ' The car structure with more nodes needs the most: choose another one.' : build === 'basic' ? '' : structure === 'current' ? ' Basic crash detail will help.' : '')
         : t.now < 12 ? 'The graphics are fast enough. If it stutters, something else is using this computer.'
         : t.quarter < t.now * 0.6 ? 'The graphics are the bottleneck, mainly the number of pixels. ' + help
         : 'The graphics are the bottleneck, mainly the detail. ' + help;
@@ -385,7 +392,7 @@ function start() {
   function pace(now: number) {
     count++; slowest = Math.max(slowest, now - previous); previous = now;
     if (now - since < 2000) return;
-    if (now - since < 4000) $('pace').textContent = `${(count * 1000 / (now - since)).toFixed(0)} pictures a second, longest wait ${slowest.toFixed(0)} ms, physics ${((snaps.at(-1)?.load ?? 0) * 100).toFixed(0)}%, sharpness ${scene.sharpness}, ${scene.graphics}, ${fine ? 'fine' : 'basic'} crash detail`;
+    if (now - since < 4000) $('pace').textContent = `${(count * 1000 / (now - since)).toFixed(0)} pictures a second, longest wait ${slowest.toFixed(0)} ms, physics ${((snaps.at(-1)?.load ?? 0) * 100).toFixed(0)}%, sharpness ${scene.sharpness}, ${scene.graphics}, ${{ fine: 'fine crash detail', basic: 'basic crash detail', nodes: 'car with more nodes', zones: 'car with crumple zones' }[build]}`;
     count = slowest = 0; since = now;
   }
   $('noCard').hidden = !scene.noCard;
