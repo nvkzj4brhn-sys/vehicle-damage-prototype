@@ -243,8 +243,8 @@ function panel(id: string, label: string, rows: P3[][], inward: P3, kg: number, 
 }
 /** Crumple zones: how strong a panel is at a place. Lids fold in the middle, doors are held by the bar inside them and bend above it. */
 function crease(id: string, [x, , z]: number[]) {
-  if (id === 'hood') return Math.abs(x - 1.47) < 0.1 ? 0.4 : 1.1;
-  if (id === 'trunk') return Math.abs(x + 1.75) < 0.07 ? 0.4 : 1.3;
+  if (id === 'hood') return Math.abs(x - 1.47) < 0.1 ? 0.8 : 1.1;
+  if (id === 'trunk') return Math.abs(x + 1.75) < 0.07 ? 0.8 : 1.3;
   if (id.startsWith('door')) return Math.abs(z - 0.5) < 0.09 ? 1.15 : z > 0.6 && z < 0.8 ? 0.8 : 1;
   return 1;
 }

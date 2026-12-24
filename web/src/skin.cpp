@@ -37,10 +37,10 @@ API void place(int count, const float* rest, const u16* node, const float* weigh
       }
       split[v] = spread / sum > SPLIT * SPLIT;
     }
+    crush[v] = maxFold <= 0 || at[3] < 0 ? 0 : at[3] > 0.7f ? 0.7f : at[3];
     float fold = at[3] - FOLD_FROM;  // light dents stay smooth
     fold = fold < 0 ? 0 : fold > 0.6f ? 0.6f : fold;
     if (fold > maxFold) fold = maxFold;
-    crush[v] = fold / 0.6f;
     at += all(fold) * load(wrinkle);  // crumple detail finer than the structure can carry
     pos[0] = at[0]; pos[1] = at[1]; pos[2] = at[2] < 0.01f ? 0.01f : at[2];
   }

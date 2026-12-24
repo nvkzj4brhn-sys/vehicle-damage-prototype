@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PRESETS } from '../../web/src/presets.ts';
-import { Sim, type CarFile } from '../../web/src/sim.ts';
+import { NO_INPUT, Sim, type CarFile } from '../../web/src/sim.ts';
 import { FAST, PLAIN } from '../../web/src/generated/skin.ts';
 import { FOLLOW, Skin, type BodyMesh } from '../../web/src/skin.ts';
 
@@ -119,4 +119,14 @@ test('the pictures and soft shadows made in Blender fit this body', () => {
     if (['paint', 'trim', 'lamp', 'tail', 'plate'].includes(m.kind)) assert.ok(m.uv!.every(v => v >= 0 && v <= 1), where);
     if (['interior', 'liner', 'metal', 'plastic'].includes(m.kind)) assert.equal(look.ao[i].length, m.pos.length / 3, where);
   });
+});
+
+test('metal wrinkles from a light crash on, and not from hard driving', async t => {
+  const most = (sim: Sim) => { const skin = new Skin(car, body); skin.update(sim.positions(), sim.strain()); return Math.max(...skin.meshes.map((m, k) => (body[k].kind === 'paint' ? m.crush.reduce((a, b) => Math.max(a, b), 0) : 0))); };
+  const drive = await Sim.create(car, { ...PRESETS.find(p => p.drive && !p.park)!, boxes: [], poles: [], ramps: [], other: undefined }, 0);
+  for (let i = 0; i < 12; i++) { drive.controls({ ...NO_INPUT, gas: i % 4 < 3 ? 1 : 0, brake: i % 4 < 3 ? 0 : 1, steer: i % 2 ? 1 : -1 }); drive.step(1000); }
+  const driven = most(drive); // before the next car: the calculation is shared
+  const bump = await Sim.create(car, PRESETS.find(p => p.id === 'wall')!, 15); bump.step(2000);
+  t.diagnostic(`most bent point after 6 s of hard driving ${driven.toFixed(4)}, after 15 km/h into the wall ${most(bump).toFixed(3)}`);
+  assert.ok(driven <= 0.004 && most(bump) > 0.05); // the picture shows wrinkles from 0.004 on
 });

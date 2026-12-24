@@ -28,7 +28,7 @@ export interface SkinMesh {
   allIdx: Uint32Array; restEdge: Float32Array;
   split: Uint8Array;       // 1 where the structure under a point has come apart
   tearAt: Float32Array;    // squared edge length at which each triangle edge tears
-  crush: Float32Array;     // 0 = smooth, 1 = fully crumpled, per point: drawn with sharp folds
+  crush: Float32Array;     // how badly the metal is bent, per point: 0 = not at all, wrinkles from 0.004, sharp folds from 0.1 on, 0.7 = the most
   wrinkle: Float32Array;   // fixed crumple direction per point
 }
 

@@ -110,23 +110,44 @@ interface CarView {
   still: boolean; // drawn since it fell asleep, so there is nothing to redo
 }
 
-/** Paint that chips off folded metal. For both the full and the simple material. */
+// Wrinkles finer than the points of the body: zigzag waves laid over the undamaged car, bent by slower waves so that they never line up. They only change
+// the shading, so they cost the physics nothing and cannot poke through anything. Each size fades out where it would be smaller than the picture's dots.
+const WRINKLES = `
+float zigzag(float v) { return abs(fract(v) * 2.0 - 1.0); }
+float wrinkled(vec3 p, float dot1) { // height in metres; dot1: what a dot of the picture covers on the car, metres
+  vec3 q = p + 0.045 * sin(p.yzx * 9.0 + 1.3) + 0.006 * sin(p.zxy * 41.0);
+  float big = min(zigzag(dot(q, vec3(4.6, 1.6, 2.4))), zigzag(dot(q, vec3(-2.2, 4.1, 3.4)) + 0.3)); // broad faces that meet in sharp lines
+  float mid = min(zigzag(dot(q, vec3(8.5, -6.0, 6.5))), zigzag(dot(q, vec3(5.0, 8.5, -7.0)) + 0.6));
+  float small = zigzag(dot(q, vec3(-15.0, 12.0, 16.0)));
+  return 0.028 * big * (1.0 - smoothstep(0.04, 0.08, dot1)) + 0.008 * mid * (1.0 - smoothstep(0.02, 0.04, dot1)) + 0.0008 * small * (1.0 - smoothstep(0.01, 0.02, dot1));
+}`;
+
+/** Paint that wrinkles where the metal is bent, and chips off where it is folded. For both the full and the simple material. */
 function chipped(s: { vertexShader: string; fragmentShader: string }) {
   const full = s.fragmentShader.includes('#include <roughnessmap_fragment>');
   const swap = (what: string, by: string) => { if (!s.fragmentShader.includes(what)) throw new Error(`three.js changed: ${what}`); s.fragmentShader = s.fragmentShader.replace(what, by); };
-  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float crush; varying float vCrush; varying vec3 vTint;\n#ifdef USE_INSTANCING\nattribute vec3 tint;\n#endif').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrush = crush; vTint = vec3(1.0);\n#ifdef USE_INSTANCING\nvTint = tint;\n#endif');
-  swap('#include <common>', '#include <common>\nvarying float vCrush; varying vec3 vTint;');
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float crush; varying float vCrush; varying vec3 vTint; varying vec3 vRest;\n#ifdef USE_INSTANCING\nattribute vec3 tint;\n#else\nattribute vec3 rest;\n#endif').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrush = crush; vTint = vec3(1.0);\n#ifdef USE_INSTANCING\nvTint = tint; vRest = position;\n#else\nvRest = rest;\n#endif');
+  swap('#include <common>', '#include <common>\nvarying float vCrush; varying vec3 vTint; varying vec3 vRest;' + WRINKLES);
   // Folded metal loses its paint along the scratches: first a light primer edge, then bare steel.
   swap('#include <map_fragment>', `diffuseColor.rgb *= vTint; vec4 look = texture2D(map, vMapUv);
     diffuseColor.rgb = look.rgb * mix(vec3(1.0), diffuseColor.rgb, smoothstep(0.65, 0.95, look.a)); // handles and lamps keep their own colour
-    float scratch = texture2D(aoMap, vAoMapUv).b, worn = clamp(vCrush * 1.3, 0.0, 0.8);
+    float folded = clamp((vCrush - 0.1) / 0.6, 0.0, 1.0), bent = smoothstep(0.004, 0.16, vCrush), crest = 0.0; vec2 slope = vec2(0.0); vec3 stepX = dFdx(vRest), stepY = dFdy(vRest);
+    if (bent > 0.0) { // measured for every dot, or the creases would show blocks of 2 x 2
+      float dot1 = length(abs(stepX) + abs(stepY)), h = wrinkled(vRest, dot1);
+      slope = bent * vec2(wrinkled(vRest + stepX, dot1) - h, wrinkled(vRest + stepY, dot1) - h); crest = bent * h / 0.03;
+    }
+    diffuseColor.rgb *= 1.0 - 0.5 * bent * (1.0 - smoothstep(0.0, 0.3, crest / max(bent, 0.01))); // less light reaches the valleys
+    float scratch = texture2D(aoMap, vAoMapUv).b, worn = clamp(folded * 1.3 + 0.3 * bent * smoothstep(0.7, 0.9, crest), 0.0, 0.8); // paint cracks along the crests first
     float primer = smoothstep(1.0 - worn, 1.05 - worn, scratch), bare = smoothstep(1.05 - worn, 1.12 - worn, scratch);
     diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.34, 0.33, 0.31), primer * 0.85), vec3(0.42, 0.43, 0.45), bare);`);
   if (full) swap('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, max(primer, bare));');
   if (full) swap('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.75, bare);');
   // Crumpled metal has flat facets between sharp folds; smooth shading there looks like cloth.
   swap('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-    normal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), min(vCrush * 3.0, 0.85)));
+    normal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), min(folded * 3.0, 0.85)));
+    vec3 alongX = dFdx(-vViewPosition), alongY = dFdy(-vViewPosition), r1 = cross(alongY, normal), r2 = cross(normal, alongX); // tilt it as the wrinkles run
+    float area = dot(alongX, r1) * faceDirection;
+    if (bent > 0.0) normal = normalize(abs(area) * normal - sign(area) * (slope.x * r1 + slope.y * r2));
     ${full ? 'nonPerturbedNormal = normal;' : ''}
     #ifdef USE_NORMALMAP_TANGENTSPACE
       tbn[2] = normal;
@@ -136,9 +157,9 @@ function chipped(s: { vertexShader: string; fragmentShader: string }) {
 /** The same with the markings of a police car: on all cars that wear this paint, or in a crowd on those with a tint below 0. */
 function policed(s: Parameters<typeof chipped>[0] & { uniforms: Record<string, THREE.IUniform> }) {
   chipped(s); s.uniforms.livery = { value: livery() };
-  s.vertexShader = s.vertexShader.replace('varying float vCrush;', 'varying float vCrush; varying vec3 vRest; varying float vCop;\n#ifndef USE_INSTANCING\nattribute vec3 rest;\n#endif\n')
-    .replace('vTint = vec3(1.0);', 'vTint = vec3(1.0); vCop = 1.0;\n#ifndef USE_INSTANCING\nvRest = rest;\n#endif').replace('vTint = tint;', 'vCop = tint.r < 0.0 ? 1.0 : 0.0; vTint = tint.r < 0.0 ? vec3(0.81, 0.83, 0.84) : tint; vRest = position;');
-  s.fragmentShader = s.fragmentShader.replace('varying float vCrush;', 'varying float vCrush; varying vec3 vRest; varying float vCop; uniform sampler2D livery;')
+  s.vertexShader = s.vertexShader.replace('varying float vCrush;', 'varying float vCrush; varying float vCop;')
+    .replace('vTint = vec3(1.0);', 'vTint = vec3(1.0); vCop = 1.0;').replace('vTint = tint;', 'vCop = tint.r < 0.0 ? 1.0 : 0.0; vTint = tint.r < 0.0 ? vec3(0.81, 0.83, 0.84) : tint;');
+  s.fragmentShader = s.fragmentShader.replace('varying float vCrush;', 'varying float vCrush; varying float vCop; uniform sampler2D livery;')
     .replace('vec4 look = texture2D', `if (vCop > 0.5 && abs(vRest.y) > 0.62) { vec2 at = vec2((vRest.x + 2.3) / 4.6, (vRest.z - 0.3) / 0.65); if (vRest.y > 0.0) at.x = 1.0 - at.x; vec4 mark = texture2D(livery, at); if (at.y > 0.0 && at.y < 1.0) diffuseColor.rgb = mix(diffuseColor.rgb, mark.rgb, mark.a); }
     vec4 look = texture2D`);
 }
@@ -392,6 +413,7 @@ export class Scene {
     const meshes = skin.meshes.map((m, i) => {
       const geo = new THREE.BufferGeometry(), dyn = (a: Float32Array | Uint32Array, n: number) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('position', dyn(m.pos, 3)); geo.setAttribute('normal', dyn(m.normal, 3)); geo.setAttribute('crush', dyn(m.crush, 1)); geo.setIndex(dyn(m.idx, 1));
+      if (m.kind === 'paint') geo.setAttribute('rest', new THREE.Float32BufferAttribute(m.rest.slice(), 3));
       if (body[i].uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(body[i].uv, 2));
       if (look.ao[i].length) geo.setAttribute('color', shade(look.ao[i]));
       if (m.kind === 'glass') { // crack picture mapped flat across the window
@@ -560,7 +582,6 @@ export class Scene {
     for (let i = 0; i < SLOTS; i++) {
       const groups = car.wheels.map(w => { const g = makeWheel(w.name.endsWith('R')); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; });
       const c = this.makeCar(car, index, this.materials['slot' + i], groups, this.trafficBeams);
-      c.skin.meshes.forEach((m, k) => { if (m.kind === 'paint') c.meshes[k].geometry.setAttribute('rest', new THREE.Float32BufferAttribute(m.rest.slice(), 3)); });
       this.real.push(c); this.showReal(c, false);
     }
     // The skin of one of them, standing still, is the shape of all gliding ones: nothing jumps when one becomes real.

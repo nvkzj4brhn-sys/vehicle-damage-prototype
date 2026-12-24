@@ -69,6 +69,10 @@ Three builds of the player's car to compare. Switching repeats the current crash
 
 `tools/make-sedan.ts` makes all of them (`nodes`, `zones`); `web/src/structures.ts` lists them. Both new builds pass the same tests as the current one, including the 56 km/h wall crash against measurements: 64 and 66 cm of crush, 65 cm measured. One limit differs: with crumple zones one door latch less springs in the side and front crashes.
 
+## Metal wrinkles
+
+Bent metal gets creases finer than the points of the body can show (`WRINKLES` in `web/src/scene.ts`). Every skin point knows how far the structure under it has been bent for good; the more, the deeper the creases, the darker their valleys and the more paint cracks along their crests. This changes only the shading: the physics and the outline stay the same.
+
 ## Run it
 
 ```bash
