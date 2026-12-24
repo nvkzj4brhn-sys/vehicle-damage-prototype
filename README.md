@@ -2,7 +2,7 @@
 
 A browser-based car crash simulator. Damage comes from a node-beam (soft-body) physics simulation written in C++ and compiled to WebAssembly.
 
-**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a rear-wheel-drive sedan with a smooth body that dents, crumples and cracks its windows around walls, poles, a ramp and a parked second car, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
+**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a sedan, a sports car, a hatchback, an SUV or a large European cab-over truck, each with its own body and its own structure of points and beams, that dent, crumple and crack their windows around walls, poles, a ramp and a parked second vehicle, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
 
 Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, C changes the camera, Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
 
@@ -10,10 +10,26 @@ H switches between two kinds of handling, F shows the forces on the car, G opens
 
 | Handling | What it is |
 | --- | --- |
-| Realistic (default) | Four vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 500 hp sports car, a front-wheel drive hatchback and an all-wheel drive SUV. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
-| Easy | The sedan with extra grip and power, and help with drifting. The table below describes it |
+| Realistic (default) | Five vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 500 hp sports car, a front-wheel drive hatchback, an all-wheel drive SUV and a cab-over truck. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
+| Easy | Any of the vehicles with extra grip and power, and help with drifting. The table below describes it |
 
-[How the vehicle physics works, and how close it comes](docs/VEHICLE-PHYSICS.md). Vehicles are described in `cars/vehicles.json`; copy an entry to make another.
+[How the vehicle physics works, and how close it comes](docs/VEHICLE-PHYSICS.md). The numbers for driving are in `cars/vehicles.json`; the shapes and structures are in `web/src/garage`.
+
+## The vehicles
+
+Pick one in the menu under Vehicles, for driving, for the crash tests and, one by one, in the crash test center. In a crash between two, the other one can be picked too.
+
+| Vehicle | Weight | Length | Structure (Fine) |
+| --- | --- | --- | --- |
+| Sedan | 1.4 t | 4.40 m | 864 nodes, 4,690 beams |
+| Sports car | 1.4 t | 4.44 m | 814 nodes, 4,474 beams |
+| Hatchback | 1.2 t | 4.04 m | 890 nodes, 4,824 beams |
+| SUV | 2.05 t | 4.72 m | 890 nodes, 4,788 beams |
+| Truck | 7.6 t | 6.10 m | 369 nodes, 1,924 beams |
+
+The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder frame, a cab on four mounts with the engine under it, a bumper, steps, tanks, wind panels and a fifth wheel. A frontal crash pushes the cab's front wall toward the driver, as there is no hood to crush. It has one structure, whatever the settings under Crash detail and Car structure say.
+
+`web/src/garage/forms.ts` describes the four cars by their outline and measures; `car.ts` makes the points and beams from that and `body.ts` the metal. `truck.ts` is the truck. To make another car, copy an entry in `forms.ts`.
 
 | Control | What it does |
 | --- | --- |
@@ -53,13 +69,13 @@ Until something hits a car, it keeps exactly the speed and direction it was give
 
 | Setting | Structure | Use |
 | --- | --- | --- |
-| Fine | 854 nodes, 4,636 beams: twice as fine in the front, rear, hood, trunk, doors and bumpers | Sharper dents. Needs about 1.3 times the computing time of the car before this setting existed |
+| Fine | 864 nodes, 4,690 beams (sedan): twice as fine in the front, rear, hood, trunk, doors and bumpers | Sharper dents. Needs about 1.3 times the computing time of the car before this setting existed |
 | Basic | 449 nodes, 2,543 beams | Slow devices: about half the load of Fine |
 | Auto | Fine if a short trial on this device is fast enough, else Basic. Steps down if the physics falls behind | Default |
 
 ## Car structure
 
-Four builds of the player's car to compare. Switching repeats the current crash. The body, the engine and the driving are the same, and traffic and police keep the basic car.
+Four builds of the player's car to compare; the truck has only one. The numbers are the sedan's. Switching repeats the current crash. The body, the engine and the driving are the same, and traffic and police keep the basic car.
 
 | Setting | Structure | Difference | Computing time |
 | --- | --- | --- | --- |
@@ -68,7 +84,7 @@ Four builds of the player's car to compare. Switching repeats the current crash.
 | 2: Crumple zones | 864 nodes, 4,690 beams, as Fine | Weak and stiff sections take turns along the front and rear; the lids have a fold line, the doors a bar | about 1 |
 | 3: Both together | 1,308 nodes, 6,856 beams | The finer metal of 1 with the weak and stiff sections of 2 | 1.4 to 1.9 |
 
-`tools/make-sedan.ts` makes all of them (`nodes`, `zones`, `both`); `web/src/structures.ts` lists them. The new builds pass the same tests as the current one, including the 56 km/h wall crash against measurements: 64, 66 and 65 cm of crush, 65 cm measured. One limit differs: with crumple zones one door latch less springs in the side and front crashes.
+`web/src/garage/car.ts` makes all of them (`nodes`, `zones`, `both`); `web/src/structures.ts` lists them. The new builds pass the same tests as the current one, including the 56 km/h wall crash against measurements: 64, 66 and 65 cm of crush, 65 cm measured. One limit differs: with crumple zones one door latch less springs in the side and front crashes.
 
 ## Metal wrinkles
 
@@ -95,12 +111,14 @@ pip install bpy==5.3.1 pillow
 ```
 
 ```bash
-npm run build:car && python tools/textures.py
+npm run build:car && python tools/textures.py truck
 ```
+
+Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 
 ## Test it
 
-- `npm test`: runs everything for the fine car, then for the basic one (`CAR=sedan-basic`). It checks that nothing passes through a pole, that cars come apart again after a crash, and that the roof and cabin give way when they should; crash checks (energy balance, repeatability, time-step accuracy) and driving checks (parking, acceleration, braking, steering, ramp, damaged steering), and that the body follows every crash without holes or spikes. Parts checks: each kind comes off in a crash and stays on in hard driving. Park checks: road slopes, standing on hills, driving each sort of road, hitting trees and rocks at up to 160 km/h, the lake and the edges
+- `npm test`: runs everything for each vehicle and for every build of the sedan. That takes a long time; `CAR=truck node --test physics/tests/*.test.ts` runs one, `CAR=sedan-basic` one build. Some limits differ by vehicle, and the tests say where. It checks that nothing passes through a pole, that cars come apart again after a crash, and that the roof and cabin give way when they should; crash checks (energy balance, repeatability, time-step accuracy) and driving checks (parking, acceleration, braking, steering, ramp, damaged steering), and that the body follows every crash without holes or spikes. Parts checks: each kind comes off in a crash and stays on in hard driving. Park checks: road slopes, standing on hills, driving each sort of road, hitting trees and rocks at up to 160 km/h, the lake and the edges
 - After changing the body, repaint it (below); a test checks that body and textures still fit
 - `npm run build && npm run test:browser`: runs every crash in a real browser; needs Playwright. It also checks the menu, the damage pictures and that crashes can be heard. Add names after `--` to run a part, such as `npm run test:browser -- wall drive`. Screenshots go to `build/shots`
 
@@ -115,9 +133,10 @@ npm run build:car && python tools/textures.py
 | `web/src/police.ts`, `web/src/patrol.ts` | Police: patrols and chases; their markings and lights |
 | `web/src/traffic.ts`, `web/src/crowd.ts` | The traffic in the park: its drivers, and how many cars are drawn at once |
 | `web/src/land.ts`, `web/src/nature.ts` | The nature park: its ground, roads and trees, and how they are drawn |
-| `cars` | Car structure and body files, generated by `npm run build:car` |
+| `web/src/garage` | Shapes, bodies and structures of all vehicles. The page makes them itself |
+| `cars` | The same as files, for the tests, for Blender and for reading, generated by `npm run build:car`; and `vehicles.json`, the numbers for driving |
 | `web/src` | Page, 3D view, the skin that follows the structure (`skin.ts`), the damage picture (`damage.ts`), the sound (`sound.ts`), and the background worker that runs the physics |
-| `tools` | Car generators: shared outline, beam structure, body, and the Blender script for textures and wheels |
+| `tools` | Writes the vehicle files, makes the park's roads, and the Blender script for textures and wheels |
 | `spike` | The first headless solver, kept for reference |
 
 ## Known limits
@@ -125,6 +144,9 @@ npm run build:car && python tools/textures.py
 - The front is matched to one real test: a Toyota Camry into a full-width wall at 56 km/h (NHTSA test 8545, from the validation report of George Mason University's CCSA), with its forces scaled to this lighter car. Crush (64 to 65 cm against 65), stopping time and peak deceleration agree. The engine's jolt is only 53 to 73 g against about 175, the force when the engine meets the wall is 7 to 16% too low, and the car bounces back at 12 to 16% of its speed against 11%. In slow crashes, around 25 km/h, it bounces back at 29 to 39%. `physics/tests/lab.test.ts` checks this.
 - Other speeds, offset, side, rear and roof crashes are not matched to measurements; their strengths are set by eye. The same goes for how much more the metal resists fast hits.
 - The engine and gearbox are one rigid block on three mounts. Its front and back push the metal around it, so it cannot pass through the firewall. It does not leak, burn or break apart.
+- Only the sedan's front is matched to that test. The other vehicles use the same metal, scaled to their weight and shape; how they crumple is plausible, not measured.
+- The truck is simplified: all wheels hang on separate arms, where a real one has rigid axles and leaf or air springs, its double rear tires are one wide wheel, and the cab does not tilt. When one truck hits another in the side, the thin wind panels can sink into each other by up to about 30 cm for a moment.
+- The SUV and above all the truck tip over more easily than the cars, as they should.
 - The fine and the basic car crush about equally far, but not identically: parts can come off in one and stay on in the other.
 - Panels lose their wobble through an added settling force, set by eye, because the beam dampers alone let them shake for seconds.
 - Folded panels in one car can pass through each other.
@@ -136,7 +158,7 @@ npm run build:car && python tools/textures.py
 - Braking power above 100% is more than tires can really hold: the extra force slows the whole car evenly, so it doesn't make the nose dive further. Only the player's foot brake changes, not the handbrake.
 - Police cars are the same sedan with 2.5 times the engine power and up to 20% more grip. They are not faster in bends than a good driver. Support cars appear on a road 110 to 320 m away, out of view if possible, and cars that are out of sight take bends faster than they really could, to catch up. On a slow device at most two chase you and there are no road blocks. While a police car pushes your tail, your rear tires have less grip than they really would, or modern tires would mostly shrug a PIT off. Below about 50 km/h a PIT may still fail. A chase has been tested with simulated drivers only.
 - All traffic cars are the same sedan in other colors, with the basic structure. They drive with realistic handling, without stability control. A car that ends up facing the wrong way or far off the road stays there. Now and then one runs into something by itself. If more than 6 cars pile up near you, further ones wait or pass through.
-- In the crash test center all cars are the same sedan of 1.4 tonnes, the ground is always flat dry asphalt, and walls, barriers, poles and ramps never move. Breakable obstacles use typical strengths, and a brick or plank cannot itself bend or split. So results show what kind of damage to expect, not evidence for a real case. With more than two cars, Auto usually picks the basic car. Many cars crashing at once can play slower than real time.
+- In the crash test center the ground is always flat dry asphalt, and walls, barriers, poles and ramps never move. Breakable obstacles use typical strengths, and a brick or plank cannot itself bend or split. So results show what kind of damage to expect, not evidence for a real case. With more than two cars, Auto usually picks the basic car. Many cars crashing at once can play slower than real time.
 - Above 120 km/h, crashes are computed less exactly: up to about 3% of the energy goes missing at 160 km/h, against under 1% at 50 km/h.
 - Doors and lids only open through damage; there is no control to open them.
 - Tires are rigid discs with a slip-based grip model; they cannot burst or deform.

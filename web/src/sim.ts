@@ -21,7 +21,12 @@ export interface CarFile {
   /** Beams that share a `joint` name let go together: a hinge, latch or mount. */
   beams: { a: string; b: string; material: string; joint?: string; k?: number; yield?: number; damping?: number }[]; // k, yield and damping: times the material's
   /** Detachable parts, by the `part` name on their nodes. Everything else is body. */
-  parts: { id: string; label: string }[];
+  parts: { id: string; label: string; hull?: boolean }[]; // hull: a box that holds together like a body, as a truck's cab
+  /** How many times stouter than a passenger car its tires, stops, steering and brakes are, and how much stronger its engine in easy handling. */
+  heft?: number; power?: number;
+  /** Grip in easy handling: less than 1 for tall vehicles, which would fall over in every quick bend. */
+  settled?: number; // realistic handling: times the rear tires' grip, so that a coarser structure drives like the fine one
+  grip?: number; tail?: number; // tail: times that for the rear tires, of vehicles with little weight there
   struts: { a: string; b: string; k: number; damping: number; preload: number; travel: number; break: number }[];
   wheels: {
     name: string; right: string; left: string; top: string; bottom: string; torqueMounts: string[]; radius: number; width: number;
@@ -45,7 +50,6 @@ export interface CarReport { speed: number; hitAt: number; hitSpeed: number; cha
 /** Where to put the player's car in the park. */
 export interface Place { x: number; y: number; heading: number }
 
-/** All per-node, per-beam and per-part lists hold the player's car first, then the other car if the preset has one. */
 /** What traffic drives: the ordinary sedan, without stability control, so that it can be spun around. */
 export const TRAFFIC: Setup = { vehicle: 'sedan', aids: 'abs', manual: false };
 
@@ -55,7 +59,9 @@ const POWER = 2.5;
 
 export class Sim {
   readonly carCount: number;
-  readonly nodeCount: number; // per car
+  /** What each car is made of: the player's first, then the other ones. The lists of numbers below follow this order. */
+  readonly cars: CarFile[] = [];
+  readonly nodeCount: number; // of the player's car
   readonly beamCount: number;
   readonly partCount: number;
   /** Traffic cars, listed after the others: always there, but out of the world until `put` somewhere. */
@@ -64,7 +70,9 @@ export class Sim {
   pieceCount = 0;
   private extra?: CarFile;
   private p: any;
-  private measureDent: (pos: Float32Array, strain: Float32Array) => number;
+  private meters: ((pos: Float32Array, strain: Float32Array) => number)[];
+  /** Where each car's numbers start in the lists, and last where the traffic cars' start. */
+  private nodeAt = [0]; private beamAt = [0]; private partAt = [0];
   private dents: number[] = [];
   private turnOf = 0;
   /** Realistic driving with one of the vehicles; without it the player drives the sedan with the easy handling. */
@@ -72,20 +80,25 @@ export class Sim {
   /** End stops of the front wheels' steering. */
   private stops: number[] = [];
 
-  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, extra?: CarFile, slots = 0, setup?: Setup) {
+  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, extra?: CarFile, slots = 0, setup?: Setup, others: CarFile[] = []) {
     this.p = p; this.setup = setup;
     const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle)); if (extra && slots) extra = adapt(extra, vehicleOf(TRAFFIC.vehicle)); this.extra = extra; this.slots = slots;
     this.nodeCount = car.nodes.length;
     this.beamCount = car.beams.length + car.struts.length; // struts follow the beams
     this.partCount = car.parts.length;
     this.carCount = preset.cars?.length ?? (preset.other ? 2 : 1);
+    for (let k = 0; k < this.carCount; k++) {
+      const c = k ? others[k - 1] ?? plain : car; this.cars.push(c);
+      this.nodeAt.push(this.nodeAt[k] + c.nodes.length); this.beamAt.push(this.beamAt[k] + c.beams.length + c.struts.length); this.partAt.push(this.partAt[k] + c.parts.length + 1); // each car's list of parts starts with its body
+    }
+    const [, second] = this.cars;
     p._sim_create();
     const v = speedKmh / 3.6;
     const own = turn(car, preset.heading, preset.tumble);
     if (land) {
       p._sim_land();
       const at = place ?? land.start;
-      load(p, car, stand(car, land, at), 0, 0); load(p, plain, stand(plain, land, land.parked), 0, 0);
+      load(p, car, stand(car, land, at), 0, 0); load(p, second, stand(second, land, land.parked), 0, 0);
       const ground = groundAt(land.height, at.x, at.y), cos = Math.cos(at.heading), sin = Math.sin(at.heading);
       p._sim_velocity(0, v * cos, v * sin, v * (ground[1] * cos + ground[2] * sin)); // along the slope, or a fast car would start in the air
       p._sim_controls(1, 0, 0, 0, 1);
@@ -93,16 +106,16 @@ export class Sim {
       for (const b of land.buildings) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.base + b.height, b.yaw);
     } else if (preset.cars) {
       preset.cars.forEach((c, k) => {
-        load(p, car, turn(car, c.heading), c.x, c.y);
+        load(p, this.cars[k], turn(this.cars[k], c.heading), c.x, c.y);
         p._sim_velocity(k, c.speed / 3.6 * Math.cos(c.way), c.speed / 3.6 * Math.sin(c.way), 0); p._sim_rolls(k, +c.rolls);
       });
       p._sim_each();
     } else if (preset.other) {
-      const o = preset.other, there = turn(plain, o.heading);
+      const o = preset.other, there = turn(second, o.heading);
       // In a crash test the other car's nearest point is at x = 0. In free drive its position is given directly.
       const x = preset.drive ? o.x : -Math.min(...there.map(n => n[0]));
       const start = preset.drive ? 0 : -Math.max(...own.map(n => n[0])) - preset.gap;
-      load(p, car, own, start, 0); load(p, plain, there, x, o.y);
+      load(p, car, own, start, 0); load(p, second, there, x, o.y);
       p._sim_velocity(0, v, 0, 0);
       if (o.moving) p._sim_velocity(1, -v, 0, 0);
       else p._sim_controls(1, 0, 0, 0, 1);
@@ -132,19 +145,19 @@ export class Sim {
     for (let i = 0; i < slots; i++) { this.tune(this.carCount + i, TRAFFIC); p._sim_by_angle(this.carCount + i); }
     p._sim_start();
     for (let i = 0; i < slots; i++) p._sim_away(this.carCount + i);
-    this.measureDent = dentMeter(car);
+    this.meters = this.cars.map((c, k) => (this.cars.indexOf(c) === k ? dentMeter(c) : undefined)).map((m, k, all) => m ?? all[this.cars.indexOf(this.cars[k])]!);
   }
 
-  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, extra?: CarFile, slots = 0, setup?: Setup) {
+  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, extra?: CarFile, slots = 0, setup?: Setup, others?: CarFile[]) {
     physics ??= createPhysics();
     const p = await physics;
-    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place, extra, slots, setup);
+    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place, extra, slots, setup, others);
   }
   /** Driver aids, manual shifting, driven wheels and the lock of the steering can change while driving. */
   aids(s: Omit<Setup, 'vehicle'>) {
     if (!this.setup) return;
     this.setup = { ...s, vehicle: this.setup.vehicle };
-    for (const i of this.stops) this.p._sim_travel(i, stopOf(vehicleOf(this.setup.vehicle), s.lock));
+    for (const i of this.stops) this.p._sim_travel(i, stopOf(vehicleOf(this.setup.vehicle), s.lock, wheelbase(this.cars[0])));
     this.tune(0, this.setup);
   }
   private tune(car: number, s: Setup, more = (t: Record<string, number>) => t) {
@@ -152,7 +165,7 @@ export class Sim {
     for (const [k, v] of Object.entries(more(tuneOf(vehicleOf(s.vehicle), s)))) {
       const i = names.indexOf(k);
       if (i < 0) throw new Error(`Vehicle file: unknown setting "${k}"`);
-      this.p._sim_tune(car, i, v);
+      this.p._sim_tune(car, i, k === 'gripR' ? v * (this.cars[car]?.settled ?? 1) : v);
     }
   }
   /** What the ground is made of: a place in GROUNDS. */
@@ -196,13 +209,14 @@ export class Sim {
   }
   /** For the crash test center: what has happened to each car. Dents are measured for one car at a time, as that takes longer. */
   reports(pos: Float32Array, strain: Float32Array): CarReport[] {
-    const n = this.nodeCount * 3, b = this.beamCount, k = this.turnOf = (this.turnOf + 1) % this.carCount;
-    this.dents[k] = Math.max(this.dents[k] ?? 0, this.measureDent(pos.subarray(k * n, (k + 1) * n), strain.subarray(k * b, (k + 1) * b)));
+    const k = this.turnOf = (this.turnOf + 1) % this.carCount;
+    this.dents[k] = Math.max(this.dents[k] ?? 0, this.dentOf(k, pos, strain));
     return Array.from({ length: this.carCount }, (_, i) => {
       const c = this.of(i);
       return { speed: Math.hypot(c.vx, c.vy), hitAt: c.hitAt, hitSpeed: c.hitSpeed, change: c.change, peakG: c.peakG, broken: c.broken, dent: this.dents[i] ?? 0 };
     });
   }
+  private dentOf(k: number, pos: Float32Array, strain: Float32Array) { return this.meters[k](pos.subarray(this.nodeAt[k] * 3, this.nodeAt[k + 1] * 3), strain.subarray(this.beamAt[k], this.beamAt[k + 1])); }
   /** Four wheel angles per car. */
   spins(): number[] { return Array.from({ length: this.carCount }, (_, i) => { const a = this.p._sim_angles(i) >> 2; return [...this.p.HEAPF32.slice(a, a + 4)] as number[]; }).flat(); }
   /** Place xyz and turn xyzw of every piece. */
@@ -212,26 +226,25 @@ export class Sim {
   /** What the picture needs of a traffic car. */
   slot(i: number) {
     const n = this.extra!.nodes.length * 3, b = this.extra!.beams.length + this.extra!.struts.length, all = this.carCount;
-    const at = (this.p._sim_positions() >> 2) + this.nodeCount * 3 * all + n * i, pos: Float32Array = this.p.HEAPF32.slice(at, at + n);
-    const from = (this.p._sim_strain() >> 2) + this.beamCount * all + b * i, strain: Float32Array = this.p.HEAPF32.slice(from, from + b);
+    const at = (this.p._sim_positions() >> 2) + this.nodeAt[all] * 3 + n * i, pos: Float32Array = this.p.HEAPF32.slice(at, at + n);
+    const from = (this.p._sim_strain() >> 2) + this.beamAt[all] + b * i, strain: Float32Array = this.p.HEAPF32.slice(from, from + b);
     const a = this.p._sim_angles(all + i) >> 2;
     return { pos, strain, spin: [...this.p.HEAPF32.slice(a, a + 4)] as number[], asleep: this.asleep(all + i) };
   }
-  positions(): Float32Array { return this.copy(this.p._sim_positions(), this.nodeCount * 3 * this.carCount); }
+  positions(): Float32Array { return this.copy(this.p._sim_positions(), this.nodeAt[this.carCount] * 3); }
   /** Permanent strain per beam; -1 means broken. */
-  strain(): Float32Array { return this.copy(this.p._sim_strain(), this.beamCount * this.carCount); }
+  strain(): Float32Array { return this.copy(this.p._sim_strain(), this.beamAt[this.carCount]); }
   /** One state per entry of the car's `parts`: 0 fixed, 1 hanging loose, 2 off. */
   parts(car = 0): number[] {
-    const at = (this.p._sim_parts() >> 2) + car * (this.partCount + 1) + 1; // each car's list starts with its body
-    return [...this.p.HEAP32.slice(at, at + this.partCount)];
+    const at = (this.p._sim_parts() >> 2) + this.partAt[car] + 1;
+    return [...this.p.HEAP32.slice(at, at + this.cars[car].parts.length)];
   }
   /** True while the car stands still and is not being calculated. */
   asleep(car: number): boolean { return !!this.p._sim_asleep(car); }
   stats(pos = this.positions()): Stats {
     const at = this.p._sim_stats() >> 3;
-    const strain = this.strain(), n = this.nodeCount * 3, b = this.beamCount;
-    const out: any = { dent: this.measureDent(pos.subarray(0, n), strain.subarray(0, b)) };
-    out.otherDent = this.carCount > 1 ? this.measureDent(pos.subarray(n), strain.subarray(b)) : 0;
+    const strain = this.strain(), out: any = { dent: this.dentOf(0, pos, strain) };
+    out.otherDent = this.carCount > 1 ? this.dentOf(1, pos, strain) : 0;
     STATS.forEach((k, i) => { out[k] = this.p.HEAPF64[at + i]; });
     return out;
   }
@@ -241,6 +254,7 @@ export class Sim {
 /** See `sim_forces` in physics/src/api.cpp: 0 centre of mass, 3 velocity, 6 roll, pitch and yaw speed, 9 ahead, 12 left, 15 clutch, then per wheel from 16 on, 20 numbers each:
  *  0 touching point, 3 normal, 6 forward, 9 load, 10 force along and 11 across, 12 slip, 13 slip angle, 14 tread speed, 15 how far the spring is pressed in, 16 its force, 17 brake temperature, 18 attached, 19 lean. */
 export type Forces = Float64Array;
+export const wheelbase = (car: CarFile) => { const x = (w: number) => car.nodes.find(n => n.id === car.wheels[w].left)!.pos[0]; return x(0) - x(2); };
 let names: string[] | undefined;
 function text(p: any, at: number) { let s = ''; for (; p.HEAPU8[at]; at++) s += String.fromCharCode(p.HEAPU8[at]); return s; }
 let physics: Promise<any> | undefined, made: Land | undefined;
@@ -259,8 +273,9 @@ export const parkLand = () => made;
 /** Node positions of the car standing somewhere in the park, tilted like the ground there. */
 function stand(car: CarFile, land: Land, at: Place): number[][] {
   const c = Math.cos(at.heading), s = Math.sin(at.heading), h = (x: number, y: number) => groundAt(land.height, at.x + c * x - s * y, at.y + s * x + c * y)[0];
-  const corners = [[1.4, 0.8], [1.4, -0.8], [-1.4, 0.8], [-1.4, -0.8]].map(([x, y]) => h(x, y)), base = corners.reduce((a, b) => a + b) / 4;
-  const px = (corners[0] + corners[1] - corners[2] - corners[3]) / 5.6, py = (corners[0] + corners[2] - corners[1] - corners[3]) / 3.2;
+  const at0 = new Map(car.nodes.map(n => [n.id, n.pos[0]])), front = at0.get(car.wheels[0].left)! + 0.05, back = at0.get(car.wheels[2].left)! - 0.05, long = front - back;
+  const corners = [[front, 0.8], [front, -0.8], [back, 0.8], [back, -0.8]].map(([x, y]) => h(x, y));
+  const px = (corners[0] + corners[1] - corners[2] - corners[3]) / (2 * long), py = (corners[0] + corners[2] - corners[1] - corners[3]) / 3.2, base = corners.reduce((a, b) => a + b) / 4 - px * (front + back) / 2;
   const X = [1, 0, px].map(v => v / Math.hypot(1, px)), l = Math.hypot(px, py, 1), Z = [-px / l, -py / l, 1 / l], Y = [Z[1] * X[2] - Z[2] * X[1], Z[2] * X[0] - Z[0] * X[2], Z[0] * X[1] - Z[1] * X[0]];
   return car.nodes.map(({ pos: [x, y, z] }) => {
     const [a, b, up] = [0, 1, 2].map(k => X[k] * x + Y[k] * y + Z[k] * (z + 0.02));
@@ -311,6 +326,8 @@ function load(p: any, car: CarFile, placed: number[][], dx: number, dy: number) 
       w.radius, w.inertia, w.brake, +w.driven, +w.handbrake, w.steerRod < 0 ? -1 : beams[w.steerRod], w.steerSign);
     for (const l of w.links) p._sim_wheel_link(i, beams[l]);
   });
+  car.parts.forEach((q, i) => { if (q.hull) p._sim_hull(i + 1); });
+  if (car.heft || car.grip || car.tail) p._sim_heft(car.heft ?? 1, car.power ?? 1, car.grip ?? 1, car.tail ?? 1);
   p._sim_frame(id(car.frame.front), id(car.frame.back));
   for (const n of car.engine) p._sim_engine_node(id(n));
 }
@@ -333,33 +350,48 @@ function nearestX(preset: Preset, placed: number[][]): number {
 
 /** Deepest movement of any body node relative to the passenger cabin, in metres. Scraps torn mostly off the body don't count. */
 function dentMeter(car: CarFile) {
-  const cabin = car.nodes.flatMap((n, i) => (n.zone === 'cabin' && n.pos[2] < 0.6 ? [i] : []));
-  const body = car.nodes.flatMap((n, i) => (n.part === 'body' ? [i] : []));
-  const pick = (f: (p: number[]) => boolean) => cabin.filter(i => f(car.nodes[i].pos));
-  const [front, back, left, right] = [pick(p => p[0] > 0), pick(p => p[0] < -0.6), pick(p => p[1] > 0), pick(p => p[1] < 0)];
-  const mean = (p: ArrayLike<number>, ids: number[]) => {
-    const m = [0, 0, 0];
-    for (const i of ids) for (let k = 0; k < 3; k++) m[k] += p[i * 3 + k] / ids.length;
-    return m;
-  };
+  const id = new Map(car.nodes.map((n, i) => [n.id, i])), own: number[][] = car.nodes.map(() => []);
+  car.beams.forEach((b, k) => { for (const n of [b.a, b.b]) own[id.get(n)!].push(k); });
   const sub = (a: number[], b: number[]) => a.map((v, k) => v - b[k]);
   const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const unit = (a: number[]) => { const l = Math.sqrt(dot(a, a)); return a.map(v => v / l); };
-  const locals = (p: ArrayLike<number>) => {
-    const o = mean(p, cabin), x = unit(sub(mean(p, front), mean(p, back)));
-    const z = unit(cross(x, sub(mean(p, left), mean(p, right)))), y = cross(z, x);
-    return body.map(i => { const d = sub([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], o); return [dot(d, x), dot(d, y), dot(d, z)]; });
+  /** How far `body` has moved against its own stiff middle `cabin`. Up to `slack` it counts only where metal has bent. */
+  const meter = (body: number[], cabin: number[], slack: number) => {
+    const xs = cabin.map(i => car.nodes[i].pos[0]), low = Math.min(...xs), span = Math.max(...xs) - low;
+    const pick = (f: (p: number[]) => boolean) => cabin.filter(i => f(car.nodes[i].pos));
+    const cab = car.nodes[cabin[0]].part !== 'body';
+    const [front, back, left, right] = [pick(p => p[0] > (cab ? low + span / 2 : 0)), pick(p => p[0] < (cab ? low + span / 2 : -0.6)), pick(p => p[1] > 0), pick(p => p[1] < 0)];
+    const mean = (p: ArrayLike<number>, ids: number[]) => {
+      const m = [0, 0, 0];
+      for (const i of ids) for (let k = 0; k < 3; k++) m[k] += p[i * 3 + k] / ids.length;
+      return m;
+    };
+    const locals = (p: ArrayLike<number>) => {
+      const o = mean(p, cabin), x = unit(sub(mean(p, front), mean(p, back)));
+      const z = unit(cross(x, sub(mean(p, left), mean(p, right)))), y = cross(z, x);
+      return body.map(i => { const d = sub([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], o); return [dot(d, x), dot(d, y), dot(d, z)]; });
+    };
+    const rest = locals(car.nodes.flatMap(n => n.pos));
+    return (pos: Float32Array, strain: Float32Array) => {
+      let worst = 0;
+      locals(pos).forEach((l, i) => {
+        const beams = own[body[i]];
+        if (beams.filter(k => strain[k] >= 0).length < beams.length * 0.6) return;
+        const moved = Math.hypot(l[0] - rest[i][0], l[1] - rest[i][1], l[2] - rest[i][2]);
+        if (moved > slack || beams.some(k => Math.abs(strain[k]) > 0.03)) worst = Math.max(worst, moved);
+      });
+      return worst;
+    };
   };
-  const rest = locals(car.nodes.flatMap(n => n.pos));
-  const id = new Map(car.nodes.map((n, i) => [n.id, i])), own: number[][] = car.nodes.map(() => []);
-  car.beams.forEach((b, k) => { for (const n of [b.a, b.b]) own[id.get(n)!].push(k); });
-  return (pos: Float32Array, strain: Float32Array) => {
-    let worst = 0;
-    locals(pos).forEach((l, i) => {
-      const beams = own[body[i]];
-      if (beams.filter(k => strain[k] >= 0).length >= beams.length * 0.6) worst = Math.max(worst, Math.hypot(l[0] - rest[i][0], l[1] - rest[i][1], l[2] - rest[i][2]));
-    });
-    return worst;
-  };
+  const of = (f: (n: CarFile['nodes'][number]) => boolean) => car.nodes.flatMap((n, i) => (f(n) ? [i] : []));
+  const floor = Math.min(...car.nodes.filter(n => n.zone === 'cabin').map(n => n.pos[2])) + 0.42; // the floor and the rails above it
+  const hulls = car.parts.filter(p => p.hull).map(p => p.id);
+  // A cab sways on its mounts and the frame below it twists, which is no dent: each is measured by itself.
+  const meters = [meter(of(n => n.part === 'body'), of(n => n.zone === 'cabin' && n.part === 'body' && n.pos[2] < floor && (!hulls.length || Math.abs(n.pos[1]) < 0.5)), hulls.length ? 0.25 : 0)];
+  for (const h of hulls) {
+    const all = of(n => n.part === h), low = Math.min(...all.map(i => car.nodes[i].pos[2])) + 0.3, back = Math.min(...all.map(i => car.nodes[i].pos[0])), front = Math.max(...all.map(i => car.nodes[i].pos[0]));
+    meters.push(meter(all, all.filter(i => car.nodes[i].pos[2] < low && car.nodes[i].pos[0] < (front + back) / 2 + 0.1), 0.25));
+  }
+  return (pos: Float32Array, strain: Float32Array) => Math.max(...meters.map(m => m(pos, strain)));
 }

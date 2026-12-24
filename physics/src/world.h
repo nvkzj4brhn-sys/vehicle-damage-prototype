@@ -2,6 +2,7 @@
 // No graphics, no I/O. Units are SI; z is up; the car faces +x.
 #pragma once
 #include <cmath>
+#include <utility>
 #include <vector>
 
 #include "tune.h"
@@ -107,6 +108,9 @@ enum class PartState { fixed, loose, off };
 struct Part {
   int car = 0;
   bool isBody = false, isWheel = false, isBlock = false;  // a block: the engine, solid metal
+  bool isHull = false;            // a truck's cab: comes off like a part, but is a box like a car's body, not a sheet of metal
+  bool solid() const { return isBody || isHull; }
+  double wheelReach = 0;          // how far its tire reaches from the end of the axle
   PartState state = PartState::fixed;
   std::vector<int> nodes, links;  // links = beams to other parts
   std::vector<int> surface;       // triangles
@@ -130,6 +134,7 @@ struct Car {
   Controls controls;
   Drivetrain drive;
   Tune tune;
+  double heft = 1, power = 1, grip = 1, tail = 1;           // how much stouter its tires, stops, steering and brakes are than a car's, and how much stronger the engine and the grip of the easy handling: tall vehicles would fall over in every quick bend with a sedan's. `tail`: the rear tires' share, for those that carry little weight there
   double gas = 0, brake = 0, held = 1;  // realistic driving: the pedals as they move, and what traction control leaves of the gas
   double brakePower = 1, extra = 0;     // how hard the foot brake slows the car, 1 is standard; and the force above that, N
   double shoved = 0;                    // share of the rear tires' grip that is gone because another car pushes the tail sideways, see `sim_shove`
@@ -203,6 +208,7 @@ class World {
   void addRamp(double x, double y, double length, double halfWidth, double height, double yaw);
   void addBox(double x, double y, double halfX, double halfY, double height, double yaw);
   void addPole(double x, double y, double radius);
+  void setHull(int part) { parts[cars.back().body + part].isHull = true; }
   void setPart(int node, int part);  // before start(); nodes are body (part 0 of their car) unless set
   void setEngine(const std::vector<int>& nodes);
   void setVelocity(int car, Vec3 v);
@@ -270,6 +276,9 @@ class World {
   struct PoleHit { double depth, nx, ny, u; };  // u = position along the beam
   struct Side { float x = 0, y = 0; double depth = 0, energy = 0; };          // the side a beam met a pole from; 0, 0 = not touching
   double poleStiffness(const Beam& b) const;
+  double solidStiffness(int node) const;
+  std::pair<double, double> blockSize(size_t part) const;
+  double heftOf(int node) const { return cars[carOf_[node]].heft; }
   PoleHit poleHit(const Pole& o, const Beam& b, Side& side) const;
   void surfaceForces(double dt);
   void partForces(double dt);

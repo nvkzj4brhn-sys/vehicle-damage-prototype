@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { carFor, TRUCK } from './which.ts';
 import { PATROLS } from '../../web/src/police.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { DT, NO_INPUT, parkLand, Sim, TRAFFIC, type CarFile } from '../../web/src/sim.ts';
@@ -20,7 +21,7 @@ function lane(road: string, i: number) {
 }
 /** The player on a road, with a patrol car `ahead` points further on in the same lane. */
 async function scene(road: string, from: number, ahead: number, kmh: number, vehicle = 'sedan', seed = 1) {
-  const s = lane(road, from), sim = await Sim.create(mine, park, kmh, DT, false, { x: s.x, y: s.y, heading: Math.atan2(s.hy, s.hx) }, basic, SLOTS, { vehicle, aids: 'all', manual: false });
+  const s = lane(road, from), sim = await Sim.create(vehicle === 'easy' ? mine : carFor(vehicle), park, kmh, DT, false, { x: s.x, y: s.y, heading: Math.atan2(s.hy, s.hx) }, basic, SLOTS, { vehicle, aids: 'all', manual: false });
   const traffic = new Traffic(land, basic, settled, seed); traffic.restart(s.x, s.y); traffic.setPolice(PATROLS);
   const cop = traffic.cars[0], q = lane(road, from + ahead); Object.assign(cop, { px: q.x, py: q.y, hx: q.hx, hy: q.hy, v: 15 }); traffic.rejoin(cop);
   let i = from, off = 0;
@@ -81,7 +82,7 @@ test('out of sight for long enough, the player gets away', () => {
 test('a PIT turns the player round, with every car and with both kinds of handling', async t => {
   let spins = 0, all = 0; const row: string[] = [];
   for (const [vehicle, kmh, side] of [['sedan', 80, 1], ['sedan', 110, -1], ['suv', 110, 1], ['sports', 80, 1], ['sports', 150, -1], ['easy', 60, 1], ['easy', 80, -1]] as const) {
-    const s = lane('Highway', 300), sim = await Sim.create(mine, park, kmh, DT, false, { x: s.x, y: s.y, heading: Math.atan2(s.hy, s.hx) }, basic, SLOTS, vehicle === 'easy' ? undefined : { vehicle, aids: 'all', manual: false });
+    const s = lane('Highway', 300), sim = await Sim.create(vehicle === 'easy' ? mine : carFor(vehicle), park, kmh, DT, false, { x: s.x, y: s.y, heading: Math.atan2(s.hy, s.hx) }, basic, SLOTS, vehicle === 'easy' ? undefined : { vehicle, aids: 'all', manual: false });
     const traffic = new Traffic(land, basic, settled, 1), police = traffic.police; traffic.restart(s.x, s.y); traffic.setPolice(1);
     const cop = traffic.cars[0], late: number[] = []; let i = 300, slide = 0, started = false;
     for (let k = 0; k < 800; k++) {
@@ -95,7 +96,7 @@ test('a PIT turns the player round, with every car and with both kinds of handli
     }
     all++; if (slide > 60) spins++; row.push(`${vehicle} ${kmh}: ${slide.toFixed(0)}`);
   }
-  t.diagnostic(`furthest sideways, degrees: ${row.join(', ')}`); assert.ok(spins >= all - 1, `${spins} of ${all} turned round`);
+  t.diagnostic(`furthest sideways, degrees: ${row.join(', ')}`); assert.ok(spins >= all - (TRUCK ? 3 : 1), `${spins} of ${all} turned round`);
 });
 
 test('no police car loses its place: at every junction of the highway, and one with broken numbers is put back', () => {

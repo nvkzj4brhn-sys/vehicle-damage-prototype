@@ -3,6 +3,8 @@ import { angle, apart, AREA, BREAKABLE, COLORS, compass, EXAMPLES, lookAhead, ma
 import type { Preset } from './presets.ts';
 import type { Scene } from './scene.ts';
 import { turn, type CarFile } from './sim.ts';
+import { VEHICLES } from './vehicles.ts';
+import { sizeOf } from './structures.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const HANDLE = 11, FINGER = 24; // px: the turning handle, and how near a click must be
@@ -21,9 +23,9 @@ export class Planner {
   private drag?: { what: 'move' | 'turn'; dx: number; dy: number; moved: boolean };
   private scene: Scene;
   private base: Preset;
-  private car: () => CarFile;
+  private car: (vehicle: string) => CarFile;
 
-  constructor(scene: Scene, base: Preset, car: () => CarFile) {
+  constructor(scene: Scene, base: Preset, car: (vehicle: string) => CarFile) {
     this.scene = scene; this.base = base; this.car = car;
     const last = restore(store.get('setup'));
     this.items = last.length ? last : copy(EXAMPLES[0].items);
@@ -152,6 +154,10 @@ export class Planner {
     $<HTMLButtonElement>('double').disabled = !this.room(i.kind);
     $('chosenName').textContent = this.nameOf(i);
     const rows: HTMLElement[] = [];
+    if (i.kind === 'car') { // what it is
+      const l = document.createElement('label'), s = document.createElement('select'); s.append(...VEHICLES.map(v => new Option(v.name, v.id))); s.value = i.vehicle ?? 'sedan'; s.id = 'kindOfCar';
+      s.onchange = () => { i.vehicle = s.value; this.commit(); $('kindOfCar').focus(); }; l.append('What it is', s); l.className = 'kind'; rows.push(l);
+    }
     if (i.kind === 'car') rows.push(this.row(i, 'speed', 'Speed', 'km/h', 0, TOP_SPEED, 1));
     if (turns(i.kind)) rows.push(this.row(i, 'dir', i.kind === 'car' ? 'Direction it drives' : i.kind === 'ramp' ? 'Direction it rises' : i.kind === 'light' ? 'Direction its arm points' : 'Direction it faces', '°', 0, 359, 1));
     if (i.kind === 'car') rows.push(this.row(i, 'slide', 'Turned while driving', '°', -180, 180, 5, '0 is normal, 90 slides sideways, 180 goes backwards'));
@@ -193,7 +199,7 @@ export class Planner {
   private scale(i: { x: number; y: number }) { const a = this.scene.toScreen(i.x - 0.5, i.y), b = this.scene.toScreen(i.x + 0.5, i.y); return Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])); } // px per metre
   private handle(i: Item): [number, number] | undefined {
     if (!turns(i.kind)) return;
-    const s = shape(i), a = angle(i.dir), far = Math.max(i.kind === 'car' ? 3.4 : Math.min(Math.abs(Math.cos(a - s.yaw)) * s.a + Math.abs(Math.sin(a - s.yaw)) * s.b, 6) + 1.2, 44 / this.scale(i));
+    const s = shape(i), a = angle(i.dir), far = Math.max(i.kind === 'car' ? sizeOf(i.vehicle).long / 2 + 1.2 : Math.min(Math.abs(Math.cos(a - s.yaw)) * s.a + Math.abs(Math.sin(a - s.yaw)) * s.b, 6) + 1.2, 44 / this.scale(i));
     return this.scene.toScreen(i.x + far * Math.cos(a), i.y + far * Math.sin(a));
   }
   private handleAt(e: PointerEvent) { const i = this.items[this.chosen], h = i && this.handle(i), [x, y] = this.at(e); return !!h && Math.hypot(h[0] - x, h[1] - y) < (e.pointerType === 'touch' ? FINGER : HANDLE + 4); }
@@ -227,11 +233,11 @@ export class Planner {
   draw() {
     if (this.stale) {
       this.stale = false;
-      const p = toPreset(this.items, this.base), car = this.car(), n = car.nodes.length;
-      this.scene.place(p);
-      const pos = new Float32Array(p.cars!.length * n * 3);
-      p.cars!.forEach((c, k) => turn(car, c.heading).forEach(([x, y, z], i) => { const o = (k * n + i) * 3; pos[o] = x + c.x; pos[o + 1] = y + c.y; pos[o + 2] = z; }));
-      this.scene.update(pos, new Float32Array(p.cars!.length * (car.beams.length + car.struts.length)), Array(p.cars!.length * 4).fill(0), []);
+      const p = toPreset(this.items, this.base), cars = p.cars!.map(c => this.car(c.vehicle!));
+      this.scene.setCars(p.cars!.map((c, k) => ({ vehicle: c.vehicle!, car: cars[k] }))); this.scene.place(p);
+      const pos = new Float32Array(cars.reduce((n, c) => n + c.nodes.length * 3, 0)); let o = 0;
+      p.cars!.forEach((c, k) => { for (const [x, y, z] of turn(cars[k], c.heading)) { pos[o++] = x + c.x; pos[o++] = y + c.y; pos[o++] = z; } });
+      this.scene.update(pos, new Float32Array(cars.reduce((n, c) => n + c.beams.length + c.struts.length, 0)), Array(cars.length * 4).fill(0), []);
     }
   }
   /** Ways, places of the first hit and handles, over the 3D picture. */

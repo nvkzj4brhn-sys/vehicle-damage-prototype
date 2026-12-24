@@ -13,14 +13,14 @@
   },
   {
     "id": "sports", "name": "Sports car", "about": "Rear-wheel drive, 500 hp, stiff, sticky tires and downforce",
-    "body": { "mass": 1380, "front": 0.47, "cog": 0.37, "lift": -0.03, "track": 0.02, "camberF": -1.5, "camberR": -1.5, "toeF": 0.25, "toeR": 0.5 },
+    "body": { "mass": 1380, "front": 0.47, "cog": 0.37, "lift": 0, "track": 0, "camberF": -1.5, "camberR": -1.5, "toeF": 0.25, "toeR": 0.5 },
     "suspension": { "springF": 48000, "springR": 54000, "progressF": 800000, "progressR": 800000, "compressF": 3600, "compressR": 3800, "reboundF": 6200, "reboundR": 6600, "barF": 26000, "barR": 14000 },
-    "tires": { "gripF": 1.5, "gripR": 1.5, "slide": 0.76, "loadSense": 0.05, "loadRef": 3380, "treadF": 1.4, "treadR": 1.6, "loose": 0 },
+    "tires": { "gripF": 1.85, "gripR": 1.43, "slide": 0.84, "loadSense": 0.05, "loadRef": 3380, "treadF": 1.4, "treadR": 1.6, "loose": 0 },
     "engine": { "torque": [135, 360, 495, 560, 570, 550, 495, 390], "idle": 900, "redline": 7600, "flywheel": 0.12, "clutch": 900, "engineBrake": 80 },
     "gearbox": { "gear": [3.4, 2.2, 1.6, 1.24, 1, 0.82, 0.68], "reverse": 3.2, "final": 3.6, "shiftTime": 0.1 },
     "drive": { "driveF": 0, "preF": 0, "preR": 80, "preC": 0, "rampF": 0, "rampR": 0.3, "rampC": 0 },
     "brakes": { "brakes": 14000, "brakeF": 0.64, "handbrake": 3600 },
-    "steering": { "steerMax": 0.6, "steerTime": 0.14, "ackermann": 0.4 },
+    "steering": { "steerMax": 0.5, "steerTime": 0.14, "ackermann": 0.4 },
     "air": { "drag": 0.44, "liftF": -0.4, "liftR": -0.45 }
   },
   {
@@ -37,14 +37,26 @@
   },
   {
     "id": "suv", "name": "SUV", "about": "All-wheel drive, 280 hp, tall and heavy, at home off the road",
-    "body": { "mass": 2100, "front": 0.53, "cog": 0.48, "lift": 0.07, "track": 0.06, "camberF": 0, "camberR": -0.5, "toeF": 0.5, "toeR": 0.8 },
+    "body": { "mass": 2100, "front": 0.53, "cog": 0.48, "lift": 0, "track": 0, "camberF": 0, "camberR": -0.5, "toeF": 0.5, "toeR": 0.8 },
     "suspension": { "springF": 36000, "springR": 36000, "progressF": 700000, "progressR": 700000, "compressF": 3400, "compressR": 3400, "reboundF": 6200, "reboundR": 6200, "barF": 28000, "barR": 18000 },
-    "tires": { "gripF": 1.2, "gripR": 1.23, "slide": 0.87, "loadSense": 0.07, "loadRef": 5150, "treadF": 1.3, "treadR": 1.5, "loose": 1 },
+    "tires": { "gripF": 1.12, "gripR": 1.22, "slide": 0.87, "loadSense": 0.07, "loadRef": 5150, "treadF": 1.3, "treadR": 1.5, "loose": 1 },
     "engine": { "torque": [170, 340, 420, 430, 410, 375, 330, 250], "idle": 700, "redline": 6000, "flywheel": 0.22, "clutch": 800, "engineBrake": 75 },
     "gearbox": { "gear": [4.4, 2.7, 1.8, 1.4, 1.1, 0.88, 0.7], "reverse": 3.8, "final": 3.5, "shiftTime": 0.25 },
     "drive": { "driveF": 0.4, "preF": 0, "preR": 40, "preC": 120, "rampF": 0, "rampR": 0.15, "rampC": 0.3 },
     "brakes": { "brakes": 16000, "brakeF": 0.66, "handbrake": 4600 },
     "steering": { "steerMax": 0.6, "steerTime": 0.22, "ackermann": 0.7 },
     "air": { "drag": 0.62, "liftF": -0.12, "liftR": -0.12 }
+  },
+  {
+    "id": "truck", "name": "Truck", "about": "Tractor unit with the cab above the engine, 7.6 tonnes, 510 hp, no trailer",
+    "body": { "mass": 7600, "front": 0.62, "cog": 1.0, "lift": 0, "track": 0, "camberF": 0, "camberR": 0, "toeF": 0.1, "toeR": 0.2 },
+    "suspension": { "springF": 230000, "springR": 200000, "progressF": 2500000, "progressR": 2500000, "compressF": 16000, "compressR": 13000, "reboundF": 29000, "reboundR": 24000, "barF": 190000, "barR": 150000 },
+    "tires": { "gripF": 0.84, "gripR": 0.87, "slide": 0.86, "loadSense": 0.05, "loadRef": 18600, "treadF": 4.5, "treadR": 5, "loose": 0.4 },
+    "engine": { "torque": [600, 1100, 1700, 2500, 2550, 2500, 2150, 1700], "idle": 550, "redline": 2100, "flywheel": 3, "clutch": 4200, "engineBrake": 700 },
+    "gearbox": { "gear": [9.2, 6.6, 4.8, 3.5, 2.6, 1.9, 1.4, 1.05], "reverse": 9, "final": 2.8, "shiftTime": 0.3 },
+    "drive": { "driveF": 0, "preF": 0, "preR": 300, "preC": 0, "rampF": 0, "rampR": 0, "rampC": 0 },
+    "brakes": { "brakes": 50000, "brakeF": 0.66, "handbrake": 13000 },
+    "steering": { "steerMax": 0.72, "steerTime": 0.3, "ackermann": 0.7 },
+    "air": { "drag": 3.2, "liftF": 0, "liftR": 0 }
   }
 ]

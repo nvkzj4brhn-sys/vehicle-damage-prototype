@@ -3,14 +3,14 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import bodyColor from './textures/body-color.webp';
-import bodyNormal from './textures/body-normal.webp';
-import bodySurface from './textures/body-surface.webp';
 import clothColor from './textures/cloth-color.webp';
 import clothNormal from './textures/cloth-normal.webp';
 import grainNormal from './textures/grain-normal.webp';
 import tireColor from './textures/tire-color.webp';
 import tireNormal from './textures/tire-normal.webp';
+import { LOOKS } from './looks.ts';
+import { truckRim } from './rims.ts';
+import { bodyOf, sizeOf } from './structures.ts';
 import { HALF, WATER, type Land } from './land.ts';
 import { HAZE, Nature } from './nature.ts';
 import { ForceView } from './forces.ts';
@@ -46,8 +46,12 @@ const ORDER = { body: 0, wheels: 1, obstacles: 2, inside: 3, ground: 4, marks: 5
 const INSIDE = new Set(['interior', 'liner', 'plastic', 'metal', 'seam']);
 const SUN = new THREE.Vector3(-5, 11, 7);
 
-/** Pictures and soft shadows made in Blender by tools/textures.py. */
-export interface Look { ao: number[][]; wheel: Record<string, { pos: number[]; normal: number[]; ao: number[]; idx: number[] }> }
+/** What one of the cars is. */
+export interface Model { vehicle: string; car: CarFile }
+/** Everything that all cars of one kind share. */
+interface Kit { body: BodyMesh[]; ao: number[][]; maps: { map: THREE.Texture; aoMap: THREE.Texture; normalMap: THREE.Texture }; own: Record<string, string>; makeWheel(k: number): THREE.Group }
+/** Parts whose pictures are painted for one kind of car. */
+const PAINTED = ['trim', 'plate', 'lamp', 'tail'];
 
 const loader = new THREE.TextureLoader(), pictures: THREE.Texture[] = [];
 function picture(url: string, color = false, repeat = false) {
@@ -59,8 +63,8 @@ function picture(url: string, color = false, repeat = false) {
 }
 
 /** Tire cross-section around local y: distance from the axle, place along it. Its length matches the picture made in Blender. */
-function tireGeometry(radius: number, width: number) {
-  const rim = 0.212, r = 0.022, half = width / 2, profile: [number, number][] = [[rim, -half * 0.9], [rim + 0.03, -half], [radius - r, -half * 0.99]];
+function tireGeometry(radius: number, width: number, rim = 0.212 * radius / 0.31) {
+  const r = 0.022, half = width / 2, profile: [number, number][] = [[rim, -half * 0.9], [rim + 0.03, -half], [radius - r, -half * 0.99]];
   for (const a of [30, 60, 90]) profile.push([radius - r + r * Math.sin(a * Math.PI / 180), -half * 0.99 + r * (1 - Math.cos(a * Math.PI / 180))]);
   profile.push(...profile.map(([a, b]) => [a, -b] as [number, number]).reverse());
   const along = [0]; for (let k = 1; k < profile.length; k++) along.push(along[k - 1] + Math.hypot(profile[k][0] - profile[k - 1][0], profile[k][1] - profile[k - 1][1]));
@@ -76,24 +80,37 @@ function tireGeometry(radius: number, width: number) {
   return g;
 }
 
-/** Builds wheels with their axle along local y and the outside facing +y, or -y for the right-hand side. */
-function wheelMaker(look: Look, radius: number, width: number) {
-  const tire = new THREE.Mesh(tireGeometry(radius, width), new THREE.MeshStandardMaterial({ map: picture(tireColor, true, true), normalMap: picture(tireNormal, false, true), roughness: 0.85 }));
-  const paints: Record<string, THREE.MeshStandardMaterial> = {
+let rubber: THREE.MeshStandardMaterial | undefined, rims: Record<string, THREE.MeshStandardMaterial> | undefined;
+/** Builds wheel number k with its axle along local y and the outside facing +y, or -y for the right-hand side. */
+function wheelMaker(vehicle: string, wheels: CarFile['wheels']) {
+  rubber ??= new THREE.MeshStandardMaterial({ map: picture(tireColor, true, true), normalMap: picture(tireNormal, false, true), roughness: 0.85 });
+  rims ??= {
     alloy: new THREE.MeshStandardMaterial({ color: '#c3c7cb', roughness: 0.3, metalness: 0.75, vertexColors: true }),
     steel: new THREE.MeshStandardMaterial({ color: '#8b8d90', roughness: 0.4, metalness: 0.8, vertexColors: true }),
     dark: new THREE.MeshStandardMaterial({ color: '#26282a', roughness: 0.6, metalness: 0.3, vertexColors: true, side: THREE.DoubleSide }),
   };
-  const parts = [tire, ...Object.entries(look.wheel).map(([kind, w]) => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(w.pos.map(v => v / 1e4), 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(w.normal.map(v => v / 100), 3));
-    g.setAttribute('color', shade(w.ao)); g.setIndex(w.idx);
-    return new THREE.Mesh(g, paints[kind]);
-  })];
-  return (right: boolean) => {
-    const g = new THREE.Group(), turned = new THREE.Group();
-    if (right) turned.rotation.x = Math.PI;
-    for (const p of parts) { const m = new THREE.Mesh(p.geometry, p.material); m.castShadow = p === tire; m.receiveShadow = true; m.renderOrder = ORDER.wheels; turned.add(m); }
+  const kinds = new Map<string, THREE.Mesh[]>(), paints = rims, tire = rubber;
+  const parts = ({ radius, width }: { radius: number; width: number }) => {
+    const key = `${radius} ${width}`; let list = kinds.get(key);
+    if (list) return list;
+    if (vehicle === 'truck') list = truckRim(radius, width).map(({ kind, geometry }) => new THREE.Mesh(geometry, kind === 'tire' ? tire : paints[kind]));
+    else list = Object.entries(LOOKS.sedan.wheel!).map(([kind, w]) => { // the sedan's rim, stretched to size
+      const g = new THREE.BufferGeometry(), r = radius / 0.31, wide = width / 0.2;
+      g.setAttribute('position', new THREE.Float32BufferAttribute(w.pos.map((v, i) => v / 1e4 * (i % 3 === 1 ? wide : r)), 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(w.normal.map(v => v / 100), 3));
+      g.setAttribute('color', shade(w.ao)); g.setIndex(w.idx);
+      return new THREE.Mesh(g, paints[kind]);
+    });
+    if (vehicle === 'truck') { // twin tires at the rear
+      const twin = width > 0.45, one = twin ? width * 0.47 : width;
+      for (const at of twin ? [-1, 1] : [0]) list.push(new THREE.Mesh(tireGeometry(radius, one, 0.285).translate(0, at * (width - one) / 2, 0), tire));
+    } else list.unshift(new THREE.Mesh(tireGeometry(radius, width), tire));
+    kinds.set(key, list);
+    return list;
+  };
+  return (k: number) => {
+    const g = new THREE.Group(), turned = new THREE.Group(), w = wheels[k];
+    if (w.name.endsWith('R')) turned.rotation.x = Math.PI;
+    for (const p of parts(w)) { const m = new THREE.Mesh(p.geometry, p.material); m.castShadow = p.material === tire; m.receiveShadow = true; m.renderOrder = ORDER.wheels; turned.add(m); }
     g.add(turned);
     return g;
   };
@@ -103,6 +120,7 @@ const shade = (ao: number[]) => new THREE.Float32BufferAttribute(ao.flatMap(v =>
 
 /** Everything drawn for one car. */
 interface CarView {
+  model: Model; frame: [number, number]; beams: [number, number][];
   skin: Skin; body: THREE.Group; meshes: THREE.Mesh[]; paint: THREE.Material;
   wheels: { group: THREE.Group; right: number; left: number; top: number; bottom: number }[];
   beamGeo: THREE.BufferGeometry; beamLines: THREE.LineSegments;
@@ -192,6 +210,14 @@ const PAINT = (i: number) => (i ? `paint${i + 1}` : 'paint');
 
 export type Quality = 'auto' | 'full' | 'simple';
 
+/** The pictures of a car's outside. `aoMap`: soft shadow, roughness, scratches. */
+const outsides = new Map<string, Kit['maps']>();
+function outsideOf(vehicle: string) {
+  let o = outsides.get(vehicle); const l = LOOKS[vehicle];
+  if (!o) outsides.set(vehicle, o = { map: picture(l.color, true), aoMap: picture(l.surface), normalMap: picture(l.normal) });
+  return o;
+}
+
 /** Body materials by kind. The outside shares one set of pictures; fabrics and plastics repeat a small one. */
 function makeMaterials() {
   const all = baseMaterials(), out = { ...all };
@@ -201,12 +227,11 @@ function makeMaterials() {
   return out;
 }
 function baseMaterials() {
-  const color = picture(bodyColor, true), surface = picture(bodySurface), relief = picture(bodyNormal); // surface: soft shadow, roughness, scratches
   const cloth = picture(clothColor, true, true), weave = picture(clothNormal, false, true), grain = picture(grainNormal, false, true);
   const std = (color: string, roughness: number, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, side: THREE.DoubleSide, ...more });
-  const outside = { map: color, aoMap: surface, normalMap: relief }, inside = { normalMap: grain, vertexColors: true };
+  const outside = outsideOf('sedan'), color = outside.map, inside = { normalMap: grain, vertexColors: true };
   const paint = (color: string) => {
-    const m = new THREE.MeshStandardMaterial({ ...outside, color, roughness: 0.6, roughnessMap: surface, metalness: 0.3, side: THREE.DoubleSide }); // one glossy layer: a separate clear coat costs a third more to draw
+    const m = new THREE.MeshStandardMaterial({ ...outside, color, roughness: 0.6, roughnessMap: outside.aoMap, metalness: 0.3, side: THREE.DoubleSide }); // one glossy layer: a separate clear coat costs a third more to draw
     m.onBeforeCompile = chipped;
     return m;
   };
@@ -264,13 +289,11 @@ export class Scene {
   private fastest = 100;      // shortest time between two pictures: what the screen can do, ms
   private previous = 0;
   private grid: THREE.InstancedMesh;
-  private bodyParts: BodyMesh[];
-  private look: Look;
-  private wheels: THREE.Group[][] = []; // per car; they outlive a change of structure
+  private kits = new Map<string, Kit>();
+  private wheels = new Map<string, THREE.Group[]>(); // by car and kind; they outlive a change of structure
   private frames = 0;
   private counted = performance.now();
   private last?: Float32Array;
-  private beams: [number, number][] = [];
   private solids = { // what obstacles are made of
     concrete: new THREE.MeshStandardMaterial({ color: '#8c8982', roughness: 0.9 }), ramp: new THREE.MeshStandardMaterial({ color: '#e0a800', roughness: 0.8 }),
     stripes: new THREE.MeshStandardMaterial({ map: chevrons(), roughness: 0.75 }),
@@ -280,8 +303,7 @@ export class Scene {
     plastic: new THREE.MeshStandardMaterial({ roughness: 0.6 }), lamp: new THREE.MeshStandardMaterial({ roughness: 0.4, emissive: '#5a4a20' }),
   };
   private pieces: { mesh: THREE.InstancedMesh; at: number; def: PieceDef }[] = []; // of breakable obstacles
-  private makeWheel!: (right: boolean) => THREE.Group;
-  private carFile!: CarFile;
+  private models: Model[] = [];
   private center = false;     // in the crash test center
   private focus = 0;          // the car the camera and the readouts are about
   private jump = false;       // another car since the last picture
@@ -291,7 +313,6 @@ export class Scene {
   private panned = 0; // ms, when it last moved on
   private eye: Preset['camera'] = [-1, -7, 3];
   private sun: THREE.DirectionalLight;
-  private frame: [number, number] = [0, 0];
   private preset?: Preset;
   private driving = false;
   private land?: Land;
@@ -299,6 +320,7 @@ export class Scene {
   private crowd?: Crowd;      // traffic gliding along
   private real: CarView[] = []; // traffic cars that are real at the moment, one per slot
   private park = false;       // driving in the nature park
+  private view1 = 1;          // how much farther away the camera has to be for this car than for the sedan
   private climb = 0;          // how steeply the car goes up, smoothed, for the chase camera
   private lab!: { floor: THREE.Mesh; environment: THREE.Texture; fog: THREE.Fog; sky: THREE.Color };
   private trails = false;     // a crash test that wanders off: the camera moves along
@@ -316,8 +338,7 @@ export class Scene {
   private lastFrame = performance.now();
   private lookedFrom = new THREE.Vector3(1e9, 0, 0);
 
-  constructor(canvas: HTMLCanvasElement, car: CarFile, body: BodyMesh[], look: Look, quality: Quality) {
-    this.bodyParts = body; this.look = look;
+  constructor(canvas: HTMLCanvasElement, models: Model[], quality: Quality) {
     this.noCard = withoutCard();
     const plain = quality === 'simple' || (quality === 'auto' && this.noCard);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !plain, powerPreference: 'high-performance' }); // laptops: the faster of two graphics chips
@@ -362,8 +383,7 @@ export class Scene {
     for (const [to, list] of lines) { const m = new THREE.Mesh(mergeGeometries(list), marks); m.renderOrder = ORDER.marks; to.add(m); }
     this.world.add(this.labMarks, this.driveMarks, this.laneMarks);
 
-    this.makeWheel = wheelMaker(look, car.wheels[0].radius, car.wheels[0].width);
-    this.buildCars(car);
+    this.setCars(models);
 
     this.controls = new OrbitControls(this.camera, canvas);
     Object.assign(this.controls, { enableDamping: true, maxPolarAngle: 1.52, minDistance: 2.5, maxDistance: 80 });
@@ -373,39 +393,53 @@ export class Scene {
     this.setQuality(quality);
   }
 
-  /** Shows the same car with another structure underneath, undamaged. */
-  setCar(car: CarFile) {
-    for (const c of this.cars) {
-      this.world.remove(c.body, c.beamLines);
-      for (const m of c.meshes) m.geometry.dispose();
-      c.beamGeo.dispose(); (c.beamLines.material as THREE.Material).dispose();
-    }
-    this.cars = [];
-    this.buildCars(car);
-    if (this.preset) for (const c of this.cars) c.skin.setObstacles(this.preset, this.park ? this.land : undefined);
+  /** What the cars are from now on. Those that change are undamaged again. */
+  setCars(models: Model[]) {
+    this.models = models;
+    models.forEach((m, i) => { const c = this.cars[i]; if (c && c.model.car !== m.car) this.drop(i); });
+    this.needCars(models.length);
     this.setView(this.view);
   }
-  private buildCars(car: CarFile) {
-    const index = new Map(car.nodes.map((n, i) => [n.id, i]));
-    this.frame = [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3];
-    this.beams = [...car.beams, ...car.struts].map(b => [index.get(b.a)!, index.get(b.b)!]);
-    this.carFile = car;
-    this.needCars(Math.max(2, this.count));
+  private drop(i: number) {
+    const c = this.cars[i]; delete (this.cars as (CarView | undefined)[])[i];
+    this.world.remove(c.body, c.beamLines);
+    for (const m of c.meshes) m.geometry.dispose();
+    c.beamGeo.dispose(); (c.beamLines.material as THREE.Material).dispose();
+    for (const w of c.wheels) w.group.visible = false;
+  }
+  private kit({ vehicle, car }: Model): Kit {
+    let k = this.kits.get(vehicle);
+    if (!k) {
+      const maps = outsideOf(vehicle), own: Kit['own'] = {};
+      if (vehicle !== 'sedan') for (const kind of PAINTED) { // the same materials with this car's pictures
+        const from = this.materials[kind], full = (this.plain ? this.twin(from) : from) as THREE.MeshStandardMaterial, m = full.clone();
+        Object.assign(m, m.aoMap ? maps : { map: maps.map }); if (m.emissiveMap) m.emissiveMap = maps.map;
+        this.materials[own[kind] = `${kind} ${vehicle}`] = (this.plain ? this.twin(m) : m) as THREE.MeshStandardMaterial;
+      }
+      this.styled = undefined; this.warm = Math.max(this.warm, 1);
+      this.kits.set(vehicle, k = { body: bodyOf(vehicle), ao: LOOKS[vehicle].ao, maps, own, makeWheel: wheelMaker(vehicle, car.wheels) });
+    }
+    return k;
   }
 
   /** Makes sure there are this many cars to show. */
   private needCars(n: number) {
-    const index = new Map(this.carFile.nodes.map((n, i) => [n.id, i])), swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
-    while (this.cars.length < n) {
-      const i = this.cars.length;
-      this.wheels[i] ??= this.carFile.wheels.map(w => { const g = this.makeWheel(w.name.endsWith('R')); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; });
-      this.cars.push(this.makeCar(this.carFile, index, this.materials[PAINT(i)], this.wheels[i]));
+    const swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
+    for (let i = 0; i < n; i++) {
+      if (this.cars[i]) continue;
+      const model = this.models[i] ?? this.models[0], kit = this.kit(model), key = `${i} ${model.vehicle}`, paint = this.materials[PAINT(i)] as THREE.MeshStandardMaterial;
+      let wheels = this.wheels.get(key);
+      if (!wheels) this.wheels.set(key, wheels = model.car.wheels.map((_, k) => { const g = kit.makeWheel(k); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; }));
+      for (const m of [paint, this.twins.get(paint) as THREE.MeshStandardMaterial | undefined]) if (m) { Object.assign(m, kit.maps); if (m.roughnessMap) m.roughnessMap = kit.maps.aoMap; if (m.normalMap && (m as THREE.Material as THREE.MeshLambertMaterial).isMeshLambertMaterial) m.normalMap = null; }
+      const c = this.cars[i] = this.makeCar(model, paint, wheels);
+      if (this.preset) c.skin.setObstacles(this.preset, this.park ? this.land : undefined);
       this.warm = Math.max(this.warm, 1);
     }
   }
 
-  private makeCar(car: CarFile, index: Map<string, number>, paint: THREE.Material, groups: THREE.Group[], beams = this.beams): CarView {
-    const { bodyParts: body, look } = this;
+  private makeCar(model: Model, paint: THREE.Material, groups: THREE.Group[]): CarView {
+    const { car } = model, { body, ao, own } = this.kit(model), index = new Map(car.nodes.map((n, i) => [n.id, i]));
+    const beams = [...car.beams, ...car.struts].map(b => [index.get(b.a)!, index.get(b.b)!] as [number, number]);
     const wheels = car.wheels.map((w, i) => {
       return { group: groups[i], right: index.get(w.right)! * 3, left: index.get(w.left)! * 3, top: index.get(w.top)! * 3, bottom: index.get(w.bottom)! * 3 };
     });
@@ -415,13 +449,13 @@ export class Scene {
       geo.setAttribute('position', dyn(m.pos, 3)); geo.setAttribute('normal', dyn(m.normal, 3)); geo.setAttribute('crush', dyn(m.crush, 1)); geo.setIndex(dyn(m.idx, 1));
       if (m.kind === 'paint') geo.setAttribute('rest', new THREE.Float32BufferAttribute(m.rest.slice(), 3));
       if (body[i].uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(body[i].uv, 2));
-      if (look.ao[i].length) geo.setAttribute('color', shade(look.ao[i]));
+      if (ao[i]?.length) geo.setAttribute('color', shade(ao[i]));
       if (m.kind === 'glass') { // crack picture mapped flat across the window
         const along = /Window|windscreen/.test(m.pane) ? 1 : 0, uv = new Float32Array(m.pos.length / 3 * 2);
         for (let v = 0; v < uv.length / 2; v++) { uv[v * 2] = m.rest[v * 3 + along] + 0.5; uv[v * 2 + 1] = m.rest[v * 3 + 2] * 1.4; }
         geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       }
-      const mesh = new THREE.Mesh(geo, m.kind === 'paint' ? paint : this.materials[m.kind] ?? paint);
+      const mesh = new THREE.Mesh(geo, m.kind === 'paint' ? paint : this.materials[own[m.kind] ?? m.kind] ?? paint);
       mesh.castShadow = m.kind === 'paint' || m.kind === 'trim'; mesh.receiveShadow = m.kind !== 'glass'; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
       mesh.renderOrder = m.kind === 'glass' ? ORDER.glass : INSIDE.has(m.kind) ? ORDER.inside : ORDER.body;
       group.add(mesh);
@@ -433,7 +467,7 @@ export class Scene {
     const beamLines = new THREE.LineSegments(beamGeo, new THREE.LineBasicMaterial({ vertexColors: true }));
     beamLines.frustumCulled = false;
     this.world.add(group, beamLines);
-    return { skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false };
+    return { model, beams, frame: [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3], skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false };
   }
 
   /** Cracks and breaks in all windows so far. */
@@ -528,7 +562,7 @@ export class Scene {
     this.placePieces(p, swap);
     this.count = p.cars?.length ?? (p.other ? 2 : 1);
     this.needCars(this.count);
-    for (const c of [...this.cars, ...this.real]) c.skin.setObstacles(p, this.park ? this.land : undefined);
+    for (const c of [...this.cars, ...this.real]) c?.skin.setObstacles(p, this.park ? this.land : undefined);
     for (let i = 0; i < this.count; i++) {
       const m = this.materials[PAINT(i)], color = COLORS[p.cars?.[i].paint ?? i][1];
       m.color.set(color); (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(color);
@@ -576,12 +610,11 @@ export class Scene {
   /** The park has been built; from now on it can be shown. */
   /** Gets the traffic ready to be drawn. `settled`: node places of an undamaged car on level ground. */
   setTraffic(car: CarFile, settled: Float32Array) {
-    const index = new Map(car.nodes.map((n, i) => [n.id, i])), at = (id: string) => index.get(id)! * 3, strain = new Float32Array(car.beams.length + car.struts.length);
-    this.trafficBeams = [...car.beams, ...car.struts].map(b => [index.get(b.a)!, index.get(b.b)!]);
-    const makeWheel = wheelMaker(this.look, car.wheels[0].radius, car.wheels[0].width), swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
+    const index = new Map(car.nodes.map((n, i) => [n.id, i])), at = (id: string) => index.get(id)! * 3, model = { vehicle: 'sedan', car }, strain = new Float32Array(car.beams.length + car.struts.length);
+    const { makeWheel } = this.kit(model), swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
     for (let i = 0; i < SLOTS; i++) {
-      const groups = car.wheels.map(w => { const g = makeWheel(w.name.endsWith('R')); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; });
-      const c = this.makeCar(car, index, this.materials['slot' + i], groups, this.trafficBeams);
+      const groups = car.wheels.map((_, k) => { const g = makeWheel(k); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; });
+      const c = this.makeCar(model, this.materials['slot' + i], groups);
       this.real.push(c); this.showReal(c, false);
     }
     // The skin of one of them, standing still, is the shape of all gliding ones: nothing jumps when one becomes real.
@@ -593,7 +626,7 @@ export class Scene {
       g.setIndex([...m.idx]); (kinds.get(m.kind) ?? kinds.set(m.kind, []).get(m.kind)!).push(g);
     });
     const pieces: Piece[] = [...kinds].map(([kind, list]) => ({ kind, geometry: mergeGeometries(list), material: this.materials[kind + 'T'], order: kind === 'glass' ? ORDER.glass : INSIDE.has(kind) ? ORDER.inside : ORDER.body, shadow: kind === 'paint' }));
-    const sides = [makeWheel(false), makeWheel(true)].map(g => { g.updateMatrixWorld(true); const l: THREE.Mesh[] = []; g.traverse(o => { if (o instanceof THREE.Mesh) l.push(o); }); return l; });
+    const sides = [makeWheel(0), makeWheel(1)].map(g => { g.updateMatrixWorld(true); const l: THREE.Mesh[] = []; g.traverse(o => { if (o instanceof THREE.Mesh) l.push(o); }); return l; });
     const twins = new Map<THREE.Material, THREE.Material>();
     const wheels: WheelPiece[] = sides[0].map((m, i) => ({ geometry: m.geometry, material: twins.get(m.material as THREE.Material) ?? twins.set(m.material as THREE.Material, swap((m.material as THREE.Material).clone())).get(m.material as THREE.Material)!, left: m.matrixWorld.clone(), right: sides[1][i].matrixWorld.clone() }));
     this.crowd = new Crowd(pieces, wheels, car.wheels.map(w => [0, 1, 2].map(k => (settled[at(w.right) + k] + settled[at(w.left) + k]) / 2)));
@@ -603,7 +636,6 @@ export class Scene {
     if (this.preset) for (const r of this.real) r.skin.setObstacles(this.preset, this.park ? this.land : undefined);
     this.styled = undefined; this.setView(this.view); this.warm = Math.max(this.warm, 1);
   }
-  private trafficBeams: [number, number][] = [];
   private bars?: LightBars; private roofs: (Float32Array | undefined)[] = [];
   private showReal(c: CarView, on: boolean) {
     c.body.visible = on && this.view !== 'beams'; c.beamLines.visible = on && this.view !== 'body';
@@ -630,7 +662,7 @@ export class Scene {
       if (s.asleep && c.still) return;
       c.still = s.asleep;
       const was = a?.slots.find(o => o.slot === i && o.use === s.use), pos = was && u < 1 ? was.pos.map((v, k) => v + (s.pos[k] - v) * u) : s.pos;
-      this.draw(c, pos, s.strain, s.spin.map((v, k) => (was ? was.spin[k] + (v - was.spin[k]) * u : v)), this.trafficBeams);
+      this.draw(c, pos, s.strain, s.spin.map((v, k) => (was ? was.spin[k] + (v - was.spin[k]) * u : v)));
       this.roofs[i] = pos;
     });
     this.bars!.set(this.crowd.police(), this.roofs, performance.now(), !this.plain);
@@ -674,7 +706,7 @@ export class Scene {
     this.setFlying(false);
     this.chase = this.driving; this.hood = this.follow = false;
     if (this.driving) { this.snap = true; return; }
-    const far = this.camera.aspect < 1.2 ? 1.35 : 1, [x, y, z] = this.eye;
+    const biggest = this.center ? 1 : Math.max(1, ...this.models.slice(0, this.count).map(m => sizeOf(m.vehicle).view)), far = (this.camera.aspect < 1.2 ? 1.35 : 1) * biggest, [x, y, z] = this.eye;
     this.spread = 1; this.seen = [...this.aim];
     if (this.trails) { // seen from the car, or the point between the cars, which the camera then follows
       this.snap = !this.last;
@@ -704,7 +736,7 @@ export class Scene {
       return;
     }
     if (this.driving && this.chase) { this.chase = false; this.hood = true; }
-    else if (this.driving && this.hood) { this.freeCamera(); this.camera.position.copy(this.carAt).addScaledVector(this.carDir, -0.5).add(new THREE.Vector3(-this.carDir.z * 6, 1.5, this.carDir.x * 6)); }
+    else if (this.driving && this.hood) { this.freeCamera(); this.camera.position.copy(this.carAt).addScaledVector(this.carDir, -0.5).add(new THREE.Vector3(-this.carDir.z * 6, 1.5, this.carDir.x * 6).multiplyScalar(this.view1)); }
     else this.resetCamera();
   }
   /** Cars that have been hit so far: the picture of the whole crash moves along with them. */
@@ -785,7 +817,11 @@ export class Scene {
     if (pos === this.last) return; // paused
     this.last = pos;
     if (!this.count) return;
-    const own = Math.min(this.focus, this.count - 1) * pos.length / this.count, f = this.frame[0] + own, b = this.frame[1] + own, before = this.carAt.clone();
+    const cars = this.cars.slice(0, this.count), starts = [0], strains = [0];
+    for (const c of cars) { starts.push(starts.at(-1)! + c.model.car.nodes.length * 3); strains.push(strains.at(-1)! + c.beams.length); }
+    if (starts.at(-1) !== pos.length) return; // of other cars
+    const frame = cars.map((c, k) => c.frame.map(v => v + starts[k])), [f, b] = frame[Math.min(this.focus, this.count - 1)], before = this.carAt.clone();
+    this.view1 = sizeOf(cars[Math.min(this.focus, this.count - 1)].model.vehicle).view;
     this.carAt.set((pos[f] + pos[b]) / 2, 0.6 + Math.max(0, (pos[f + 2] + pos[b + 2]) / 2 - 0.2), -(pos[f + 1] + pos[b + 1]) / 2);
     this.carDir.set(pos[f] - pos[b], 0, -(pos[f + 1] - pos[b + 1]));
     this.rise = (pos[f + 2] - pos[b + 2]) / Math.max(this.carDir.length(), 0.3); this.carDir.normalize();
@@ -798,20 +834,20 @@ export class Scene {
     } else this.sun.target.position.y = 0;
     if (this.jump) { // the camera goes to the other car
       this.jump = false; before.copy(this.carAt);
-      if (this.follow) { const way = this.camera.position.clone().sub(this.controls.target).setLength(11); this.controls.target.copy(this.carAt); this.camera.position.copy(this.carAt).add(way); }
+      if (this.follow) { const way = this.camera.position.clone().sub(this.controls.target).setLength(11 * this.view1); this.controls.target.copy(this.carAt); this.camera.position.copy(this.carAt).add(way); }
     }
     const now = performance.now(), share = 1 - Math.exp(-(now - this.panned) / 250); this.panned = now; // equally quick at any frame rate
     if (this.center && !this.look3 && this.hits.length) {
-      const n = pos.length / this.count, mean = (k: number) => this.hits.reduce((s, i) => s + (pos[i * n + this.frame[0] + k] + pos[i * n + this.frame[1] + k]) / 2, 0) / this.hits.length;
+      const mean = (k: number) => this.hits.reduce((s, i) => s + (pos[frame[i][0] + k] + pos[frame[i][1] + k]) / 2, 0) / this.hits.length;
       this.pan((mean(0) - this.seen[0]) * share, (mean(1) - this.seen[1]) * share);
     }
     if (this.center) this.sun.target.position.set(Math.round(this.controls.target.x), 0, Math.round(this.controls.target.z));
     this.sun.position.copy(this.sun.target.position).add(SUN);
     let apart = 0;
     if (this.trails && this.count > 1) { // keep both cars of a crash test in view
-      const o = pos.length / 2;
-      apart = Math.hypot(pos[f] - pos[o + f], pos[f + 1] - pos[o + f + 1]);
-      this.carAt.x = (this.carAt.x + (pos[o + f] + pos[o + b]) / 2) / 2; this.carAt.z = (this.carAt.z - (pos[o + f + 1] + pos[o + b + 1]) / 2) / 2;
+      const [p, q] = frame[1];
+      apart = Math.hypot(pos[f] - pos[p], pos[f + 1] - pos[p + 1]);
+      this.carAt.x = (this.carAt.x + (pos[p] + pos[q]) / 2) / 2; this.carAt.z = (this.carAt.z - (pos[p + 1] + pos[q + 1]) / 2) / 2;
     }
     if (this.trails) {
       this.follow = true;
@@ -830,15 +866,14 @@ export class Scene {
         this.spread = spread;
       }
     }
-    const nodes = pos.length / this.count, beams = strain.length / this.count;
-    this.cars.slice(0, this.count).forEach((c, k) => {
+    cars.forEach((c, k) => {
       if (asleep[k] && c.still) return;
       c.still = !!asleep[k];
-      this.draw(c, pos.subarray(k * nodes, (k + 1) * nodes), strain.subarray(k * beams, (k + 1) * beams), spin.slice(k * 4, k * 4 + 4));
+      this.draw(c, pos.subarray(starts[k], starts[k + 1]), strain.subarray(strains[k], strains[k + 1]), spin.slice(k * 4, k * 4 + 4));
     });
   }
 
-  private draw(c: CarView, pos: Float32Array, strain: Float32Array, spin: number[], beams = this.beams) {
+  private draw(c: CarView, pos: Float32Array, strain: Float32Array, spin: number[]) {
     this.placeWheels(c, pos, spin);
     if (c.body.visible) {
       c.skin.update(pos, strain, true);
@@ -855,7 +890,7 @@ export class Scene {
     if (!c.beamLines.visible) return;
     const bp = c.beamGeo.attributes.position.array as Float32Array, bc = c.beamGeo.attributes.color.array as Float32Array;
     const col = new THREE.Color();
-    beams.forEach(([a, b], i) => {
+    c.beams.forEach(([a, b], i) => {
       const end = strain[i] < 0 ? a : b, o = i * 6; // broken beams vanish
       for (let k = 0; k < 3; k++) { bp[o + k] = pos[a * 3 + k]; bp[o + 3 + k] = pos[end * 3 + k]; }
       const s = Math.min(Math.max(strain[i], 0) / FULL_STRAIN, 1) * (RAMP.length - 1), j = Math.min(Math.floor(s), RAMP.length - 2);
@@ -926,7 +961,8 @@ export class Scene {
     this.lastFrame = now;
     if (this.flight) { this.controls.target.copy(this.camera.position).addScaledVector(this.lookingAt(), 10); return; }
     if (this.hood) {
-      this.camera.position.copy(this.carAt).addScaledVector(this.carDir, 0.8); this.camera.position.y += 0.62;
+      const tall = this.view1 > 1.5; // from the truck's driver's seat, just in front of the windscreen
+      this.camera.position.copy(this.carAt).addScaledVector(this.carDir, tall ? 3.2 : 0.8); this.camera.position.y += tall ? 1.4 : 0.62 * this.view1;
       this.controls.target.copy(this.camera.position).addScaledVector(this.carDir, 10); this.controls.target.y += (this.park ? this.climb * 10 : 0) - 0.7;
       this.climb += (Math.max(-0.5, Math.min(0.5, this.rise)) - this.climb) * ease;
       this.camera.lookAt(this.controls.target);
@@ -941,9 +977,9 @@ export class Scene {
     this.angle += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
     // Only the angle and a little of the distance trail behind. The car itself stays put in the picture and answers at once.
     this.back += (Math.min(speed, 45) * 0.045 - this.back) * ease;
-    const dir = new THREE.Vector3(Math.cos(this.angle), 0, Math.sin(this.angle)), far = (this.camera.aspect < 1 ? 8.6 : 6.6) + this.back;
-    this.camera.position.copy(this.carAt).addScaledVector(dir, -far); this.camera.position.y += 2.1;
-    this.controls.target.copy(this.carAt).addScaledVector(dir, 1.5);
+    const dir = new THREE.Vector3(Math.cos(this.angle), 0, Math.sin(this.angle)), far = (this.camera.aspect < 1 ? 8.6 : 6.6) * this.view1 + this.back;
+    this.camera.position.copy(this.carAt).addScaledVector(dir, -far); this.camera.position.y += 2.1 * this.view1;
+    this.controls.target.copy(this.carAt).addScaledVector(dir, 1.5); this.controls.target.y += (this.view1 - 1) * 0.9;
     if (this.park) { // on a slope the camera goes along with the hill
       this.climb += (Math.max(-0.4, Math.min(0.4, this.rise * Math.max(0, dir.dot(this.carDir)))) - this.climb) * ease * 0.6;
       this.camera.position.y -= this.climb * far * 0.75; this.controls.target.addScaledVector(dir, 6.5); this.controls.target.y += this.climb * 8 - 0.45; // look ahead, at the landscape and the next bend

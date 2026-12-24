@@ -155,7 +155,7 @@ void World::findPieces() {
         ready[at] = true; refreshSurface(q);
         const Box& b = q.state == PartState::off ? q.bounds : parts[c.body].bounds; middles_[at] = (b.lo + b.hi) * 0.5;
       }
-      const f4 wide = f4{1, 1, 1, 1} * float(margin + (q.isBody ? kCarDeepest : kSheetDeepest)), lo = place(p.box.lo) - wide, hi = place(p.box.hi) + wide;
+      const f4 wide = f4{1, 1, 1, 1} * float(margin + (q.solid() ? kCarDeepest : kSheetDeepest)), lo = place(p.box.lo) - wide, hi = place(p.box.hi) + wide;
       for (int t : q.surface) if (__builtin_reduce_and((triangles[t].hi > lo) & (triangles[t].lo < hi))) nearFaces_.push_back(t);
     }
     p.endNode = int(nearNodes_.size()); p.endFace = int(nearFaces_.size());
@@ -258,14 +258,14 @@ void World::piecesAndCars(double dt) {
         double r2 = dot(d, d);
         if (r2 > best + 1e-9) continue;
         bool back = dot(d, cross(b - a, c - a)) < 0;
-        if (back && !inside && !parts[partOf_[t.a]].isBody) continue;  // beside a door or lid, not under it
+        if (back && !inside && !parts[partOf_[t.a]].solid()) continue;  // beside a door or lid, not under it
         behind = r2 < best - 1e-9 ? back : behind && back;
         if (r2 < best) { best = r2; close = std::sqrt(r2); on = &t; away = d; w = q; }
       }
       auto letGo = [&] { e_.damping += 0.5 * o.k * o.depth * o.depth; o.depth = 0; };
       if (!on || best < 1e-14) { if (o.depth > 0) letGo(); if (!on) o.wait = kEvery; continue; }
       double r = std::sqrt(best);
-      if (behind && r > (parts[partOf_[on->a]].isBody ? kCarDeepest : kSheetDeepest)) { if (o.depth > 0) letGo(); continue; }
+      if (behind && r > (parts[partOf_[on->a]].solid() ? kCarDeepest : kSheetDeepest)) { if (o.depth > 0) letGo(); continue; }
       Vec3 n = away * ((behind ? -1 : 1) / r);
       int id[3] = {on->a, on->b, on->c}; double part[3] = {w.x, w.y, w.z};
       double cover = 0, heavy = 0; Vec3 v = speedAt(p, at);

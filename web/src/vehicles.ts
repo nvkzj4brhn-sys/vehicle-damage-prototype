@@ -25,9 +25,9 @@ function driveOf(v: Vehicle, front = v.drive.driveF) {
   return { driveF: front, preF: front === 1 ? pre : 0, rampF: front === 1 ? ramp : 0, preR: front < 1 ? pre : 0, rampR: front < 1 ? ramp : 0, preC: all ? d.preC || 100 : 0, rampC: all ? d.rampC || 0.3 : 0 };
 }
 /** How far the end stops of the steering must let its rods move, m. */
-export function stopOf(v: Vehicle, lock?: number) {
+export function stopOf(v: Vehicle, lock?: number, wheelbase = 2.7) {
   if (!lock) return 0.2;
-  const bend = Math.tan(lock * Math.PI / 180) / 2.7, inner = Math.atan(2.7 * bend / Math.max(0.1, 1 - v.steering.ackermann * 0.8 * bend));
+  const bend = Math.tan(lock * Math.PI / 180) / wheelbase, inner = Math.atan(wheelbase * bend / Math.max(0.1, 1 - v.steering.ackermann * 0.8 * bend));
   return Math.max(0.2, 0.3 * Math.sin(Math.min(inner, 62 * Math.PI / 180)) + 0.02);
 }
 

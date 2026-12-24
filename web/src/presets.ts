@@ -5,8 +5,8 @@ export interface BoxDef { x: number; y: number; halfX: number; halfY: number; he
 /** Rises along `yaw` from ground level at (x, y). */
 export interface RampDef { x: number; y: number; length: number; halfWidth: number; height: number; yaw: number }
 export interface PoleDef { x: number; y: number; radius: number }
-/** `heading` is where it points and `way` where it goes. After a hit it brakes, or `rolls` on. `paint`: a place in COLORS of center.ts. */
-export interface CarDef { x: number; y: number; heading: number; way: number; speed: number; rolls: boolean; paint: number }
+/** `heading` is where it points and `way` where it goes. After a hit it brakes, or `rolls` on. `paint`: a place in COLORS of center.ts. `vehicle`: see cars/vehicles.json; a sedan if left out. */
+export interface CarDef { x: number; y: number; heading: number; way: number; speed: number; rolls: boolean; paint: number; vehicle?: string }
 export interface Preset {
   id: string; name: string; speed: number; // km/h
   heading: number;                          // which way the car points, radians

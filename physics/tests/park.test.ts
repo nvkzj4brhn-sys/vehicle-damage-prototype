@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { TRUCK } from './which.ts';
+import { BODY } from './which.ts';
 import { CELL, groundAt, HALF, HALF_WIDTH, nearestRoad, ROCK, SIDE, WATER, type Land } from '../../web/src/land.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { DT, parkLand, Sim, type CarFile, type Place } from '../../web/src/sim.ts';
@@ -70,7 +72,7 @@ test('gravel and grass grip less than asphalt', async t => {
   const p = land.roads.find(r => r.name === 'Highway')!.points, way = Math.atan2(p[4] - p[1], p[3] - p[0]);
   const tar = await stop(spot('Highway', 2)), median = await stop({ x: p[0], y: p[1], heading: way });
   t.diagnostic(`70-0 km/h: ${tar.toFixed(1)} m on the highway, ${median.toFixed(1)} m on the grass`);
-assert.ok(median > tar * 1.15);
+  assert.ok(median > tar * (TRUCK ? 1.1 : 1.15));
   const dirt = await stop(spot('North valley road', 700));
   t.diagnostic(`${dirt.toFixed(1)} m on dirt`);
   assert.ok(dirt > tar * 1.08);
@@ -80,7 +82,7 @@ for (const [what, kind] of [['tree', (k: number, r: number) => k !== ROCK && r >
   test(`a ${what} stops the car, even at high speed`, async t => {
     const place = target(kind);
     for (const kmh of [50, 160]) {
-      const s = await start(kmh, place), skin = new Skin(car, read('sedan.body.json') as BodyMesh[]);
+      const s = await start(kmh, place), skin = new Skin(car, BODY);
       skin.setObstacles(park, land);
       let g = 0, below = 0;
       for (let i = 0; i < 60; i++) {
@@ -114,7 +116,7 @@ test('wild driving through the forest stays sound', async t => {
       for (let k = 0; k < car.nodes.length; k++) worst = Math.max(worst, h(p[k * 3], p[k * 3 + 1]) - p[k * 3 + 2]);
     }
     const q = s.stats(); if (q.impactTime > 0) hits++;
-    assert.ok(Math.abs(q.error) < 3000 * 10, `energy error ${q.error} J in 10 s`); // up to 2 kJ for every half second of pushing against a tree at full gas
+    assert.ok(Math.abs(q.error) < 3000 * 10 * (car.heft ?? 1), `energy error ${q.error} J in 10 s`); // up to 2 kJ for every half second of pushing against a tree at full gas
   }
   t.diagnostic(`hit something in ${hits} of 4 drives, nothing deeper than ${(worst * 100).toFixed(0)} cm in the ground`);
   assert.ok(worst < 0.15);

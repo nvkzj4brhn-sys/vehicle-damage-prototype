@@ -39,9 +39,13 @@ Measured on the original car, against what a family sedan does:
 
 The structure, the time step, the tire's brush model and the collision system are sound and stay. The help is what has to go. As it was tuned on request, it is kept as **Easy** handling, unchanged; **Realistic** handling replaces the driver's help, engine, brakes and air on the same world, the same beams and the same tire model. Crash tests use neither.
 
+## Heavy vehicles
+
+Contacts, tires and brakes were tuned for 1.4 tonnes. Each vehicle file can carry `heft`, its weight compared with that, which scales these stiffnesses, and for easy handling `power`, `grip` and `tail` (the rear tires' share), so that tall and heavy vehicles neither tip in every bend nor spin when braking. The files of the ordinary cars leave out what they do not need.
+
 ## Stages 2 to 6: what was built
 
-Realistic handling is in `physics/src/realistic.cpp`. Every number that makes one vehicle differ from another is in `cars/vehicles.json`; the list of names is in `physics/src/tune.h`. A new vehicle is a new entry in that file, without touching the physics.
+Realistic handling is in `physics/src/realistic.cpp`. Every number that makes one vehicle differ from another is in `cars/vehicles.json`; the list of names is in `physics/src/tune.h`. Its shape, points and beams come from `web/src/garage`. A new car is an entry in `cars/vehicles.json` and one in `web/src/garage/forms.ts`, without touching the physics.
 
 | Stage | Built |
 | --- | --- |
@@ -57,14 +61,14 @@ The player can change the driven wheels and the steering lock of each vehicle, a
 
 ### Measured
 
-| | Sedan | Sports car | Hatchback | SUV |
-| --- | --- | --- | --- | --- |
-| Weight, on the front wheels | 1450 kg, 52% | 1380 kg, 47% | 1200 kg, 57% | 2100 kg, 53% |
-| Drive | Rear | Rear, limited slip | Front | All, limited slip |
-| 0 to 100 km/h | 8.1 s | 4.0 s | 10.5 s | 7.9 s |
-| 100 to 0 km/h | 29 m | 27 m | 32 m | 31 m |
-| Most cornering | 1.2 g | 1.4 g | 1.15 g | 1.0 g |
-| Body roll there | 4.9° | 3.4° | 4.5° | 4.3° |
+| | Sedan | Sports car | Hatchback | SUV | Truck |
+| --- | --- | --- | --- | --- | --- |
+| Weight, on the front wheels | 1450 kg, 52% | 1380 kg, 47% | 1200 kg, 57% | 2100 kg, 53% | 7600 kg, 62% |
+| Drive | Rear | Rear, limited slip | Front | All, limited slip | Rear |
+| 0 to 100 km/h | 8.1 s | 4.0 s | 10.7 s | 7.8 s | 14.2 s |
+| 100 to 0 km/h | 29 m | 23 m | 31 m | 34 m | 44 m |
+| Most cornering | 1.2 g | 1.3 g | 1.05 g | 1.0 g | 0.74 g |
+| Body roll there | 4.9° | 2.6° | 4.1° | 5.2° | 4.3° |
 
 The first version was tuned to typical road cars (39 m, 0.9 g for the sedan). On request it now has the grip of very sticky tires, a centre of mass 6 to 13 cm lower than before, so that this grip does not tip them over, and some downforce. That is more than real cars of these kinds manage. The ranges in the tests are set from general knowledge, not from measurements of particular models.
 
@@ -82,11 +86,11 @@ Sedan, braking from 80 km/h, steady bend at 50 km/h. Computing time is the same 
 
 ### Still missing
 
-- All four vehicles share the sedan's body, wheelbase and crash structure; the heavier ones do not have a stronger body. Wheelbase and suspension arms are part of the structure that `tools/make-sedan.ts` builds.
-- All use the same double wishbone suspension.
+- All use the same double wishbone suspension on every wheel, the truck too: a real one has rigid axles.
+- The truck has one structure, coarser than the cars' for its size, and no trailer.
 - Tires are rigid discs: they do not deform, burst, heat up or wear.
 - Springs, tires and roads are plausible, not fitted to measured data.
 - In rough driving the energy account can be off by up to about 3%, most with the light hatchback; in the ordinary maneuvers of the tests it stays within 1%.
 - The engine has no temperature, and a crushed radiator does not stop it.
 - Rain and snow change grip and color only: nothing falls from the sky, no puddles, no tracks.
-- Crash tests and the crash test center use the sedan on dry asphalt.
+- Crash tests and the crash test center use dry asphalt. Only the sedan's front is matched to a real crash test.

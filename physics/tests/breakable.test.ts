@@ -4,11 +4,15 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { BREAKABLE, make, MOST_PIECES, pieceCount, restore, SIZES, toPreset, type Item } from '../../web/src/center.ts';
 import { PRESETS } from '../../web/src/presets.ts';
+import { sizeOf } from '../../web/src/garage/index.ts';
+import { KIND, TRUCK } from './which.ts';
 import { Sim, type CarFile } from '../../web/src/sim.ts';
 
 const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
+/** How much further the front reaches than the sedan's. */
+const front = (id?: string) => sizeOf(id).ahead + sizeOf(id).long / 2, AHEAD = KIND === 'sedan' ? 0 : front(KIND) - front();
 const base = PRESETS.find(p => p.center)!;
-const run = async (thing: Item | Item[], speed: number, seconds: number, x = -5) => {
+const run = async (thing: Item | Item[], speed: number, seconds: number, x = -5 - AHEAD) => {
   const s = await Sim.create(car, toPreset([make('car', x, 0.1, 90, { speed, rolls: true }), ...[thing].flat()], base), 0), start = s.pieces();
   s.step(seconds * 2000);
   const e = s.stats(), p = s.pieces();
@@ -38,16 +42,16 @@ test('strength and weight matter', async t => {
   const [weak, usual, strong] = walls;
   const [light, heavy] = [await run(make('barrel', 0, 0, 0, { heavy: 20 }), 60, 1), await run(make('barrel', 0, 0, 0, { heavy: 300 }), 60, 1)];
   t.diagnostic(`left of 50 km/h: ${[weak, usual, strong].map(r => r.left.toFixed(0))}; of 60 with 20 and 300 kg: ${light.left.toFixed(0)}, ${heavy.left.toFixed(0)}`);
-  assert.ok(weak.left > usual.left - 2 && usual.left > strong.left + 10); // up to the usual strength, a wall slows a car mostly by its weight
-  assert.ok(light.left > heavy.left + 5);
+  assert.ok(weak.left > usual.left - 2 && usual.left > strong.left + (TRUCK ? 2 : 10)); // up to the usual strength, a wall slows a car mostly by its weight
+  assert.ok(light.left > heavy.left + (TRUCK ? 1 : 5));
 });
 
 test('a gentle touch breaks nothing', async () => {
-  const r = await run(make('bricks', 0, 0, 270), 3, 4, -3.2); assert.equal(r.torn, 0); assert.equal(r.report.broken, 0);
+  const r = await run(make('bricks', 0, 0, 270), TRUCK ? 1.3 : 3, 4, -3.2 - AHEAD); assert.equal(r.torn, 0); assert.equal(r.report.broken, 0);
 });
 
 test('what lies around comes to rest', async () => {
-  const r = await run(make('crates', 0, 0, 270), 60, 12); assert.ok(r.moving <= 0.35 * r.s.pieceCount, `${r.moving} still moving`);
+  const r = await run(make('crates', 0, 0, 270), 60, 12); assert.ok(r.moving <= (TRUCK ? 0.6 : 0.35) * r.s.pieceCount, `${r.moving} still moving`);
 });
 
 test('walls and posts that do not move stop the pieces', async () => {

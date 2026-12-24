@@ -1,0 +1,107 @@
+// The passenger cars: outline, proportions and strength of each. Both the beam structure (car.ts) and the visible body
+// (body.ts) are built from these numbers, so the two line up. Metres and kilograms; x points forward, z up.
+type XY = [number, number];
+export interface Door { id: 'doorF' | 'doorR'; label: string; front: number; back: number; glass: number[] } // glass: where along x its window is held
+export interface Pane { pane: string; from: number; to: number; part?: 'doorF' | 'doorR' }                    // share of the side window line, from the rear to the front
+export interface FormSpec {
+  id: string; mass: number; stout?: number; grip?: number; tail?: number;                          // how much stronger the front is than its weight asks for, and its grip in easy handling
+  halfLength: number; halfWidth: number; sill: number;
+  belt: XY[];                                                        // height of the shoulder line along the car
+  roof: { front: number; back: number; halfWidth: number; z: number };
+  base: { front: number; back: number; halfWidth: number };          // where the windscreen and the rear window meet the shoulder line
+  axles: XY; wheel: { radius: number; width: number; arch: number }; // front and rear axle; radius of the wheel arch
+  levels: XY;                                                        // heights of the floor and of the rails above it
+  firewall: number;
+  doors: Door[]; panes: Pane[];
+  hood: XY; lid: { id: 'trunk'; label: string; kind: 'trunk' | 'gate'; range: XY; low: number }; // gate: a tailgate that carries the rear window and reaches down to `low`
+  engine: { mass: number; x: XY; z: XY };
+  kg: { hood: number; trunk: number; door: number; bumper: number };
+  spring: number; brakes: XY;                                        // easy handling and crash tests: N/m, N m per wheel front and rear
+  /** How the body is cut up and what it wears: see body.ts. */
+  look: {
+    bumper: number; split: number;                                   // how far from the end the bumpers begin; their top as a share of the side's height
+    lamp: { from: number; y: number; low: number; high: number };    // head lamps: from this x to this y, between these shares of the height
+    grille?: { y: number; low: number; high: number }; intake: { y: number; low: number };
+    tail: { y: number; x: number; low: number; high: number };
+    cladding: number;                                                // bare plastic along the bottom, share of the height
+    crown: number;                                                   // how much the roof is arched
+  };
+}
+
+export const FORMS: Record<string, FormSpec> = {
+  sedan: {
+    id: 'sedan', mass: 1400, halfLength: 2.2, halfWidth: 0.88, sill: 0.18,
+    belt: [[-2.25, 0.86], [-2.0, 0.91], [-1.4, 0.93], [-0.3, 0.92], [0.8, 0.89], [1.4, 0.82], [1.9, 0.74], [2.25, 0.66]],
+    roof: { front: 0.1, back: -0.9, halfWidth: 0.56, z: 1.38 }, base: { front: 0.82, back: -1.42, halfWidth: 0.775 },
+    axles: [1.35, -1.35], wheel: { radius: 0.31, width: 0.2, arch: 0.375 }, levels: [0.2, 0.5], firewall: 0.75,
+    doors: [{ id: 'doorF', label: 'front', front: 0.91, back: -0.12, glass: [-0.05, -0.27] }, { id: 'doorR', label: 'rear', front: -0.12, back: -0.93, glass: [-0.37, -0.61] }],
+    panes: [{ pane: 'quarter', from: 0.03, to: 0.17 }, { pane: 'rear', from: 0.2, to: 0.56, part: 'doorR' }, { pane: 'front', from: 0.62, to: 0.97, part: 'doorF' }],
+    hood: [0.86, 2.06], lid: { id: 'trunk', label: 'trunk lid', kind: 'trunk', range: [-2.04, -1.45], low: 0 },
+    engine: { mass: 190, x: [1.24, 1.78], z: [0.32, 0.64] }, kg: { hood: 18, trunk: 14, door: 26, bumper: 9 }, spring: 45000, brakes: [2200, 1500],
+    look: { bumper: 0.3, split: 0.64, lamp: { from: 2.02, y: 0.44, low: 0.7, high: 0.92 }, grille: { y: 0.27, low: 0.7, high: 0.87 }, intake: { y: 0.36, low: 0.24 }, tail: { y: 0.46, x: 2.0, low: 0.7, high: 0.92 }, cladding: 0.07, crown: 0.045 },
+  },
+  // Low and wide, a long hood, two long doors and a roof that runs down to the tail.
+  sports: {
+    id: 'sports', tail: 0.9, mass: 1380, halfLength: 2.22, halfWidth: 0.95, sill: 0.13,
+    belt: [[-2.27, 0.8], [-2.0, 0.87], [-1.35, 0.9], [-0.5, 0.83], [0.6, 0.8], [1.35, 0.79], [1.85, 0.68], [2.27, 0.55]],
+    roof: { front: -0.12, back: -0.82, halfWidth: 0.53, z: 1.22 }, base: { front: 0.72, back: -1.62, halfWidth: 0.8 },
+    axles: [1.4, -1.25], wheel: { radius: 0.335, width: 0.25, arch: 0.385 }, levels: [0.17, 0.44], firewall: 0.66,
+    doors: [{ id: 'doorF', label: '', front: 0.76, back: -0.52, glass: [-0.15, -0.42] }],
+    panes: [{ pane: 'quarter', from: 0.05, to: 0.42 }, { pane: 'front', from: 0.47, to: 0.97, part: 'doorF' }],
+    hood: [0.78, 2.04], lid: { id: 'trunk', label: 'trunk lid', kind: 'trunk', range: [-2.08, -1.66], low: 0 },
+    engine: { mass: 220, x: [1.2, 1.78], z: [0.27, 0.57] }, kg: { hood: 17, trunk: 13, door: 32, bumper: 9 }, spring: 45000, brakes: [2600, 1800],
+    look: { bumper: 0.34, split: 0.66, lamp: { from: 1.9, y: 0.5, low: 0.72, high: 0.9 }, intake: { y: 0.6, low: 0.16 }, tail: { y: 0.3, x: 2.06, low: 0.76, high: 0.88 }, cladding: 0.1, crown: 0.05 },
+  },
+  // Short and upright, with a tailgate.
+  hatch: {
+    id: 'hatch', grip: 0.9, tail: 1.1, mass: 1200, halfLength: 2.02, halfWidth: 0.87, sill: 0.18,
+    belt: [[-2.07, 0.95], [-1.7, 0.97], [-1.2, 0.97], [-0.3, 0.94], [0.75, 0.91], [1.25, 0.87], [1.7, 0.8], [2.07, 0.7]],
+    roof: { front: 0.06, back: -1.5, halfWidth: 0.58, z: 1.46 }, base: { front: 0.86, back: -1.86, halfWidth: 0.765 },
+    axles: [1.22, -1.36], wheel: { radius: 0.31, width: 0.19, arch: 0.37 }, levels: [0.2, 0.51], firewall: 0.66,
+    doors: [{ id: 'doorF', label: 'front', front: 0.8, back: -0.16, glass: [-0.1, -0.3] }, { id: 'doorR', label: 'rear', front: -0.16, back: -0.95, glass: [-0.4, -0.64] }],
+    panes: [{ pane: 'quarter', from: 0.05, to: 0.28 }, { pane: 'rear', from: 0.32, to: 0.61, part: 'doorR' }, { pane: 'front', from: 0.66, to: 0.97, part: 'doorF' }],
+    hood: [0.92, 1.88], lid: { id: 'trunk', label: 'tailgate', kind: 'gate', range: [-2.0, -1.5], low: 0.62 },
+    engine: { mass: 140, x: [1.1, 1.6], z: [0.33, 0.66] }, kg: { hood: 15, trunk: 20, door: 23, bumper: 8 }, spring: 38000, brakes: [1900, 1200],
+    look: { bumper: 0.3, split: 0.6, lamp: { from: 1.78, y: 0.45, low: 0.68, high: 0.94 }, grille: { y: 0.4, low: 0.76, high: 0.84 }, intake: { y: 0.42, low: 0.2 }, tail: { y: 0.6, x: 1.8, low: 0.64, high: 0.97 }, cladding: 0.1, crown: 0.045 },
+  },
+  // Tall, square and heavy, with a tailgate and ground clearance.
+  suv: {
+    id: 'suv', mass: 2050, stout: 1.2, grip: 0.8, tail: 1.1, halfLength: 2.36, halfWidth: 0.96, sill: 0.3,
+    belt: [[-2.41, 1.09], [-2.0, 1.12], [-1.4, 1.13], [-0.3, 1.12], [0.9, 1.1], [1.5, 1.07], [2.05, 1.01], [2.41, 0.9]],
+    roof: { front: 0.2, back: -1.86, halfWidth: 0.66, z: 1.76 }, base: { front: 0.96, back: -2.16, halfWidth: 0.85 },
+    axles: [1.45, -1.4], wheel: { radius: 0.37, width: 0.24, arch: 0.45 }, levels: [0.31, 0.65], firewall: 0.8,
+    doors: [{ id: 'doorF', label: 'front', front: 0.96, back: -0.08, glass: [0, -0.24] }, { id: 'doorR', label: 'rear', front: -0.08, back: -0.92, glass: [-0.34, -0.62] }],
+    panes: [{ pane: 'quarter', from: 0.05, to: 0.36 }, { pane: 'rear', from: 0.4, to: 0.655, part: 'doorR' }, { pane: 'front', from: 0.705, to: 0.97, part: 'doorF' }],
+    hood: [1.0, 2.2], lid: { id: 'trunk', label: 'tailgate', kind: 'gate', range: [-2.33, -1.86], low: 0.78 },
+    engine: { mass: 260, x: [1.34, 1.92], z: [0.44, 0.84] }, kg: { hood: 24, trunk: 34, door: 34, bumper: 13 }, spring: 62000, brakes: [3300, 2200],
+    look: { bumper: 0.32, split: 0.56, lamp: { from: 2.18, y: 0.56, low: 0.72, high: 0.92 }, grille: { y: 0.5, low: 0.62, high: 0.92 }, intake: { y: 0.45, low: 0.2 }, tail: { y: 0.62, x: 2.14, low: 0.58, high: 0.95 }, cladding: 0.17, crown: 0.05 },
+  },
+};
+
+/** A form with its outline worked out. */
+export type Form = ReturnType<typeof formOf>;
+export function formOf(id: string) {
+  const f = FORMS[id]; if (!f) throw new Error(`No car called "${id}": ${Object.keys(FORMS).join(', ')}`);
+  /** Height of the shoulder line, where the sides meet the hood, windows and trunk. */
+  const belt = (x: number): number => {
+    const B = f.belt; let i = 0;
+    while (i < B.length - 2 && x > B[i + 1][0]) i++;
+    const [x0, a] = B[i], [x1, b] = B[i + 1], slope = (k: number) => {
+      const p = B[Math.max(k - 1, 0)], q = B[Math.min(k + 1, B.length - 1)];
+      return (q[1] - p[1]) / (q[0] - p[0]);
+    };
+    const h = x1 - x0, t = Math.min(1, Math.max(0, (x - x0) / h)), t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * h * slope(i) + (3 * t2 - 2 * t3) * b + (t3 - t2) * h * slope(i + 1);
+  };
+  /** Half the width of the car at `x`: a rounded rectangle seen from above. */
+  const halfWidthAt = (x: number): number => f.halfWidth * Math.max(0, 1 - (Math.abs(x) / f.halfLength) ** 5) ** 0.2;
+  // The structure is laid out on the sedan's lattice, which is then stretched to fit: evenly around the axles, where the suspension
+  // is bolted on, and as needed in between.
+  const L = 0.3, knots: XY[] = [[-1.95, -f.halfLength + 0.25], [-1.35 - L, f.axles[1] - L], [-1.35 + L, f.axles[1] + L], [0.75, f.firewall], [1.35 - L, f.axles[0] - L], [1.35 + L, f.axles[0] + L], [1.95, f.halfLength - 0.25]];
+  const along = (x: number): number => {
+    let i = 0; while (i < knots.length - 2 && x > knots[i + 1][0]) i++;
+    const [a, p] = knots[i], [b, q] = knots[i + 1];
+    return p + (x - a) * ((q - p) / (b - a));
+  };
+  return { ...f, belt, halfWidthAt, along, wider: f.halfWidth - 0.88, scale: f.mass / 1400 };
+}

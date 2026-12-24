@@ -41,6 +41,10 @@ API void sim_wheel(int right, int left, int top, int bottom, int mountA, int mou
 }
 API void sim_wheel_link(int wheel, int beam) { w->cars.back().wheels[wheel].links.push_back(beam); }
 API void sim_part(int node, int part) { w->setPart(node, part); }
+// The last car's part holds together like a body of its own: a truck's cab.
+API void sim_hull(int part) { w->setHull(part); }
+// The last car is this many times as stout as a passenger car, with this many times the power and grip in easy handling.
+API void sim_heft(double heft, double power, double grip, double tail) { w->cars.back().heft = heft; w->cars.back().power = power; w->cars.back().grip = grip; w->cars.back().tail = tail; }
 API void sim_wear(int beam, double limit) { w->beams[beam].wear = limit; }
 API void sim_joint(int beam, int joint) { w->beams[beam].joint = joint; }
 API void sim_frame(int front, int back) { w->cars.back().frameFront = front; w->cars.back().frameBack = back; }

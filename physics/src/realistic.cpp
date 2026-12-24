@@ -164,15 +164,15 @@ void World::realForces(Car& car, double dt) {
   const double full = drive.omega > redline ? 0 : curve[low] + (at - low) * (curve[low + 1] - curve[low]);
   const double rubbing = t.engineBrake * (0.35 + 0.65 * drive.omega / redline);
   double torque = drive.health > 0 ? (full + rubbing) * throttle * drive.health - rubbing : -rubbing;
-  if (drive.health > 0 && drive.omega < idle) torque = std::max(torque, (idle - drive.omega) * 4 + rubbing * 0.1);
+  if (drive.health > 0 && drive.omega < idle) torque = std::max(torque, (idle - drive.omega) * 4 * car.heft + rubbing * 0.1);
   // Clutch: open while shifting and at a standstill. Moving off, it lets through more the faster the engine turns.
   const double turns = std::fabs(input), launch = idle + 0.3 * (redline - idle) * std::max(0.3, car.gas);
   double grab = drive.gear == 0 || drive.shiftTimer > 0 ? 0 : turns > 1.15 * idle ? 1 : car.gas > 0.02 ? std::clamp((drive.omega - idle) / (launch - idle), 0.0, 1.0) : 0;
   drive.grab = grab < drive.grab && (drive.shiftTimer > 0 || drive.gear == 0) ? grab : toward(drive.grab, grab, kClutchRate * dt);
   const double can = t.clutch * drive.grab, apart = drive.omega - input;
   drive.twist += apart * dt;
-  double pass = kTwistStiffness * drive.twist + kTwistDamping * apart;
-  if (std::fabs(pass) > can) { pass = std::copysign(can, pass); drive.twist = pass / kTwistStiffness; }
+  double pass = kTwistStiffness * car.heft * drive.twist + kTwistDamping * car.heft * apart;
+  if (std::fabs(pass) > can) { pass = std::copysign(can, pass); drive.twist = pass / (kTwistStiffness * car.heft); }
   drive.omega = std::max(0.0, drive.omega + (torque - pass) / t.flywheel * dt);
   drive.rpm = drive.omega / rps;
 
@@ -219,7 +219,7 @@ void World::realForces(Car& car, double dt) {
     w.braked = w.bite = 0;
     const double before = e_.brakes;
     tireForces(car, w, on[k] ? wheelTorque[k] : 0, press, dt);
-    w.heat += (e_.brakes - before) / kDiscHeat - (w.heat - 20) * (0.012 + 0.0012 * speed) * dt;
+    w.heat += (e_.brakes - before) / (kDiscHeat * car.heft) - (w.heat - 20) * (0.012 + 0.0012 * speed) * dt;
     if (front) { ground.grip += w.ground.grip * (w.load + 1); ground.stiff += w.ground.stiff * (w.load + 1); loads += w.load + 1; }
   }
   moreBraking(car, car.brake, dt);

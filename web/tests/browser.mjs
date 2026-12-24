@@ -155,7 +155,28 @@ async function realTest() {
   await page.reload(); await settle(page, 0.3);
   await page.click('#menu .tuneOpen'); assert.equal(await page.locator('#lockOut').textContent(), '50°'); await page.click('#tuneReset'); assert.ok(await page.locator('#tuneReset').isDisabled()); await page.click('#tuneClose'); await page.keyboard.press('Escape');
   assert.equal(await page.locator('[data-pick=vehicle]').inputValue(), 'suv'); assert.equal(await page.locator('[data-pick=ground]').inputValue(), '0');
-  await page.click('#handlingMenu [data-v=easy]'); assert.ok(!await page.locator('#vehicleMenu').isVisible(), 'easy handling has one car');
+  await page.click('#handlingMenu [data-v=easy]'); assert.ok(await page.locator('#vehicleMenu').isVisible(), 'easy handling has every vehicle too');
+  await page.close();
+}
+// Every kind of vehicle: changed while the page runs, one against another, and remembered.
+async function vehicleTest() {
+  const page = await open({ width: 1000, height: 660 });
+  await settle(page, 0.3);
+  await page.click('#menuClose');
+  const run = () => page.evaluate(() => document.body.dataset.run), fresh = was => page.waitForFunction(r => document.body.dataset.run !== r, was);
+  for (const id of ['sports', 'hatch', 'suv', 'truck']) {
+    const was = await run(); await page.locator('[data-pick=vehicle]').selectOption(id); await fresh(was); await settle(page, 0.2);
+    await page.screenshot({ path: `${out}/vehicle-${id}.png` });
+  }
+  let was = await run(); await page.locator('[data-pick=vehicle]').blur(); await page.keyboard.press('9'); await fresh(was);
+  for (const id of ['suv', 'sedan']) { was = await run(); await page.locator('[data-pick=other]').selectOption(id); await fresh(was); } await settle(page, 0.8); await page.keyboard.press('p'); await page.waitForTimeout(300);
+  await page.screenshot({ path: `${out}/vehicle-truck-sedan.png` });
+  assert.match(await page.locator('#otherCar').textContent(), /^Dent [1-9]/, 'the sedan is dented by the truck');
+  await page.keyboard.press('b'); await page.waitForTimeout(400); await page.screenshot({ path: `${out}/vehicle-truck-beams.png` });
+  await page.reload(); await settle(page, 0.1); assert.equal(await page.locator('[data-pick=vehicle]').inputValue(), 'truck');
+  await page.keyboard.press('x'); await page.selectOption('#setups', { label: 'Every kind of car' }); assert.equal(await page.locator('#items button').count(), 4); was = await run(); await page.click('#crash'); await fresh(was); await settle(page, 1.5);
+  await page.keyboard.press('p'); await page.waitForTimeout(300); await page.screenshot({ path: `${out}/vehicle-all.png` }); assert.equal(await page.locator('#results tbody tr').count(), 4);
+  console.log('vehicles: every kind drives and crashes');
   await page.close();
 }
 async function parkTest() {
@@ -288,7 +309,7 @@ const crashTest = async ([key, id, t]) => {
   await page.screenshot({ path: `${out}/${id}.png` });
   assert.ok(await num(page, 'dent') > 10, `${id}: dent shown`);
   assert.ok(await num(page, 'g') > (id === 'roll' ? 2 : 5), `${id}: force shown`);
-  if (id !== 'rearend' && id !== 'tbone') assert.match(await page.locator('#parts').textContent(), /Came off|Hanging loose/, `${id}: damaged parts listed`); // those hits only dent
+  if (id !== 'rearend' && id !== 'tbone') assert.match(await page.locator('#parts').textContent(), /Came off|Hanging loose|torn/, `${id}: damaged parts listed`); // those hits only dent
   const two = ['headon', 'rearend', 'tbone'].includes(id);
   assert.ok(await page.evaluate(() => [...document.querySelectorAll('#cars figure:first-child path:not(.glass)')].some(p => !/255, 255, 255|srgb 1 1 1/.test(getComputedStyle(p).fill))), `${id}: damage picture is coloured`);
   assert.equal(await page.locator('#otherCar').isVisible(), two, `${id}: the other car is reported only when there is one`);
@@ -299,7 +320,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });
