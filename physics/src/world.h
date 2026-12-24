@@ -99,6 +99,8 @@ struct Wheel {
   Vec3 touch{}, normal{0, 0, 1}, forward{1, 0, 0};
   Surface ground{};
   double skid = 0;                   // sliding speed of the loaded tread, m/s, for the sound
+  double askew = 0;                  // rad it points away from where it should, however the metal around it is bent
+  double air = 1, hiss = 0;          // of the tire: 1 full, 0 flat; and how fast it goes, 1/s
 };
 
 struct Box { Vec3 lo, hi; };  // axis-aligned bounds
@@ -175,6 +177,10 @@ struct Car {
   std::vector<int> special;  // beams with extras: suspension struts and steering rods
   std::vector<int> engineBeams;
   unsigned healthTick = 0;
+  // Breakdowns, if wanted: the radiator leaks once the metal around it is bent, and a hard enough blow bursts a tire.
+  bool suffers = false;
+  std::vector<int> cooler;          // beams around the radiator
+  double leak = 0, water = 1, heat = 90, cooked = 0;  // 0..1 how torn the radiator is; share of the water left; engine, degrees Celsius; 1 = seized
   Impact felt;
   Vec3 hit, filtered;      // force from obstacles and other cars, now and smoothed; ramps don't count
   double peakG = 0;        // peak of the smoothed force / weight
@@ -279,7 +285,9 @@ class World {
   void suspensionForces(Car& c, double dt);
   void turnWheel(Car& c, double goal, double speed, double dt);
   void steerWheels(Car& c, const double* angle, bool coasting);
-  void engineHealth(Car& c);
+  void engineHealth(Car& c, double dt);
+  void coolEngine(Car& c, double dt);
+  void checkWheels(Car& c, double dt);
   Surface surfaceIn(int ground, double firm) const;
   Surface surfaceAt(double firm) const { return surfaceIn(ground, firm); }
   double bumpAt(double x, double y, double rough, Vec3& up) const;

@@ -8,6 +8,7 @@ import { Planner } from './planner.ts';
 import { Scene, type View, type Quality, SEATS } from './scene.ts';
 import { IMPACT, NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
+import { faults } from './faults.ts';
 import { Tape, type Moment } from './tape.ts';
 import { KINDS } from './fleet.ts';
 import { MOST, PACK } from './traffic.ts';
@@ -282,6 +283,11 @@ function start() {
   const setCops = (on: boolean) => { cops = on; for (const s of switches) s.checked = on; send({ type: 'police', on }); try { localStorage.setItem('police', on ? 'on' : 'off'); } catch { /* private window */ } };
   for (const s of switches) s.onchange = () => setCops(s.checked);
   setCops(cops);
+  let breakdowns = true; try { breakdowns = localStorage.getItem('breakdowns') !== 'off'; } catch { /* private window */ }
+  const lasting = document.querySelectorAll<HTMLInputElement>('.breakdowns');
+  const setBreakdowns = (on: boolean) => { breakdowns = on; for (const s of lasting) s.checked = on; send({ type: 'breakdowns', on }); try { localStorage.setItem('breakdowns', on ? 'on' : 'off'); } catch { /* private window */ } };
+  for (const s of lasting) s.onchange = () => setBreakdowns(s.checked);
+  setBreakdowns(breakdowns); $('faultsFix').onclick = () => crash();
   const setDetail = (d: Detail) => { detail = d; try { localStorage.setItem('detail', d); } catch { /* private window */ } if (planner.editing) sync(); else crash(); };
   $('detail').append(...(['auto', 'fine', 'basic'] as Detail[]).map(d => button({ auto: 'Auto', fine: 'Fine', basic: 'Basic' }[d], () => setDetail(d), d)));
   const builds = document.querySelectorAll<HTMLElement>('.structure');
@@ -496,7 +502,8 @@ function start() {
       scene.setClock(b.stats.time, false);
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
       scene.setGauges(Math.hypot(was.vx + (t.vx - was.vx) * u, was.vy + (t.vy - was.vy) * u) * 3.6, was.rpm + (t.rpm - was.rpm) * u);
-      scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy);
+      scene.setFaults(t); sound.voice(vehicles[0]); sound.inside(scene.seated);
+      scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy); scene.setSteam(t, pos);
       if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u);
       if (b.cars) scene.setHits(b.cars.flatMap((c, k) => (c.hitAt >= 0 ? [k] : [])));
       if (b.forces) scene.setForces(b.forces, a?.forces, u);
@@ -524,7 +531,7 @@ function start() {
     scene.setClock(t.time, true); if (r.jumped) scene.rewind();
     scene.setGauges(Math.hypot(t.vx, t.vy) * 3.6, t.rpm);
     if (s.cars) scene.setHits(s.cars.flatMap((c, k) => (c.hitAt >= 0 && c.hitAt <= t.time ? [k] : [])));
-    scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy);
+    scene.setFaults(t); scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy); scene.setSteam(t, s.pos);
     if (m.b.pieces) scene.setPieces(m.b.pieces, m.a.pieces, m.u);
     if (m.b.forces) scene.setForces(m.b.forces, m.a.forces, m.u);
     scene.setImpact(m.a.impacts, t.time);
@@ -583,6 +590,12 @@ function start() {
     else s.parts.forEach((p, c) => maps[c].update(s.strain.subarray(at[c], at[c + 1]), p));
     $('other').hidden = s.parts.length < 2 || !!mine;
     if (s.parts.length > 1 && !mine) say('otherCar', `Dent ${dentCm(other)} cm. ${partsLine(1)}`);
+    const bad = preset.drive && !planner.editing ? faults(t, car, s.parts[0], breakdowns) : undefined, warn = !!bad && (bad.list.length > 0 || bad.heat !== undefined);
+    $('faults').hidden = !warn; document.body.dataset.faults = bad?.list.join(' ') ?? '';
+    if (bad && warn) {
+      say('faultsText', bad.list.join('\n')); $('faults').classList.toggle('hot', bad.hot); $('faultsHeat').hidden = bad.heat === undefined;
+      if (bad.heat !== undefined) { say('faultsDegrees', `${bad.heat.toFixed(0)} °C`); $('faultsBar').style.width = `${Math.max(4, Math.min(100, (bad.heat - 60) / 0.9)).toFixed(0)}%`; }
+    }
     const front = car.parts.flatMap((p, i) => (/^wheelF/.test(p.id) ? [s.parts[0][i]] : []));
     const over = s.pos[roof] - s.pos[floor] < 0.3;
     const wet = !!preset.park && s.pos[floor] < WATER - 0.2;

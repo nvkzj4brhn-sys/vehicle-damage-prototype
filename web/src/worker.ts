@@ -17,6 +17,7 @@ export type ToWorker =
   | { type: 'controls'; controls: Controls }
   | { type: 'smooth'; how: boolean | 'mouse' }
   | { type: 'brakes'; power: number } // of the player's foot brake, 1 is standard
+  | { type: 'breakdowns'; on: boolean } // of the player's car: overheating and flat tires
   | { type: 'aids' } & Omit<Setup, 'vehicle'>
   | { type: 'ground'; kind: number }     // see GROUNDS
   | { type: 'shift'; up: number }        // 1 or -1
@@ -69,7 +70,7 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
 const POWER = 5e4, FINELY = 8;  // W of bending metal from which snapshots come closer together, and steps between two of them then: for the replay in slow motion
 let hotUntil = -1, lost = [0, 0]; // time and energy at the last snapshot
 
-let brakes = 1, building = Promise.resolve();
+let brakes = 1, breakdowns = true, building = Promise.resolve();
 self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   if (data.type === 'rate') rate = data.rate;
   else if (data.type === 'autoSlow') autoSlow = data.on;
@@ -77,6 +78,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   else if (data.type === 'traffic') { crowd = Math.min(MOST, data.count); if (preset?.park) traffic?.setCount(crowd, sim); }
   else if (data.type === 'police') { police = data.on; if (preset?.park) traffic?.setPolice(police ? PATROLS : 0, sim); }
   else if (data.type === 'brakes') { brakes = data.power; if (preset?.drive) sim?.brakes(brakes); }
+  else if (data.type === 'breakdowns') { breakdowns = data.on; if (preset?.drive) sim?.suffers(breakdowns); }
   else if (data.type === 'aids') sim?.aids(data);
   else if (data.type === 'ground') { sim?.ground(data.kind); traffic?.weather(data.kind); }
   else if (data.type === 'shift') sim?.shift(data.up);
@@ -100,7 +102,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       if (chosen.park) settled ??= await settle((c, vehicle) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: undefined }, 0, DT, false, undefined, undefined, trafficSetup(vehicle)));
       const [car, ...others] = data.vehicles.map(v => carOf(v, wanted));
       const next = await Sim.create(car, chosen, data.speed, DT, false, place, chosen.park ? slotCars() : undefined, chosen.drive ? data.setup : undefined, others);
-      if (chosen.drive) { next.ground(data.ground ?? 0); next.brakes(brakes); }
+      if (chosen.drive) { next.ground(data.ground ?? 0); next.brakes(brakes); next.suffers(breakdowns); }
       if (mine !== run) return;
       if (chosen.park) {
         const land = parkLand()!, at = place ?? land.start;

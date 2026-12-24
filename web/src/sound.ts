@@ -1,5 +1,6 @@
-// All sound is made here from noise and simple tones, so there are no audio files to load.
+// All sound is made here from the lists of samples in tones.ts and from noise, so there are no audio files to load.
 import type { Stats } from './sim.ts';
+import { burst, clank, crunch, engineLoop, FLAPS, flapLoop, shatter, squealLoop, VOICES } from './tones.ts';
 
 export class Sound {
   on: boolean;
@@ -9,6 +10,9 @@ export class Sound {
   private glass = 0;
   private loud = 0;
   private quietUntil = 0;
+  private crunchAt = 0;
+  private vehicle = 'sedan';
+  private gas = 0;
 
   constructor() {
     try { this.on = localStorage.getItem('sound') !== 'off'; } catch { this.on = true; }
@@ -17,7 +21,7 @@ export class Sound {
 
   /** Building the sounds takes a moment, so do it while the menu is up and not during the first crash. */
   prepare() {
-    if (this.on && !this.ctx) try { this.ctx = new AudioContext(); this.nodes = build(this.ctx); } catch { this.on = false; }
+    if (this.on && !this.ctx) try { this.ctx = new AudioContext(); this.nodes = build(this.ctx, this.vehicle); } catch { this.on = false; }
   }
 
   /** Browsers only allow sound after a key press, click or touch: call this from one. */
@@ -38,7 +42,12 @@ export class Sound {
   /** The replay jumps: what happened in between makes no sound. */
   skipTo(s: Stats, glass: number) { this.last = s; this.glass = glass; }
 
-  hush() { const n = this.nodes; if (n) for (const g of [n.engine, n.road, n.skid, n.crunch, n.scrape, n.siren]) g.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.04); }
+  hush() { const n = this.nodes; if (n) for (const g of [n.engine, n.road, n.wind, n.skid, n.scrub, n.crunch, n.scrape, n.siren, n.flap, n.steam]) g.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.04); }
+
+  /** Which car's engine is heard. */
+  voice(vehicle: string) { this.vehicle = vehicle; if (this.nodes && this.nodes.running !== vehicle) this.nodes.motor(vehicle); }
+  /** From the driver's seat everything outside sounds duller. */
+  inside(on: boolean) { if (this.nodes) this.nodes.ear.frequency.setTargetAtTime(on ? 2600 : 18000, this.ctx!.currentTime, 0.08); }
 
   /** How close the nearest siren is: 0 out of hearing, 1 right here. */
   siren(near: number, rate: number) {
@@ -50,7 +59,7 @@ export class Sound {
   /** `rate` is the playback speed: slow motion also lowers the pitch. `glass` counts cracks and breaks so far. */
   update(s: Stats, driving: boolean, gas: number, rate: number, glass: number) {
     // A run starts undamaged, so a crash that happens before the first picture is drawn is still heard.
-    const n = this.nodes, was = this.last ?? { time: 0, plastic: 0, fracture: 0, brokenBeams: 0 };
+    const n = this.nodes, was = this.last ?? { time: 0, plastic: 0, fracture: 0, brokenBeams: 0, air0: 1, air1: 1, air2: 1, air3: 1 };
     this.last = s;
     if (!n || !this.on || rate === 0) { this.glass = glass; return; }
     const t = this.ctx!.currentTime, dt = s.time - was.time, slow = Math.max(0.35, rate ** 0.4);
@@ -58,65 +67,91 @@ export class Sound {
     const to = (p: AudioParam, v: number, ease = 0.03) => p.setTargetAtTime(v, t, ease);
     const speed = Math.hypot(s.vx, s.vy);
 
-    // Four cylinders fire twice per turn. A damaged engine misfires, a dead one is silent.
-    const fire = s.rpm / 30 * slow, rough = 1 - s.engine;
-    to(n.pitch, fire); to(n.half, fire / 2);
-    to(n.tone, (260 + s.rpm * 0.22 + gas * 900) * slow);
-    to(n.engine.gain, driving && s.engine > 0.02 ? (0.05 + 0.09 * gas + s.rpm / 90000) * (Math.random() < rough * 0.5 ? 0.25 : 1) : 0);
-    to(n.road.gain, Math.min(0.16, speed / 200));
-    to(n.skid.gain, Math.min(0.16, Math.max(0, s.skid - 0.8) * 0.035)); to(n.squeal, (820 + Math.min(s.skid, 8) * 45) * slow);
+    // Two recordings of the engine, one slow and one fast, so that neither is played much faster than it was made for.
+    // With gas it opens up and growls; without, it is dull. A damaged one misfires, a dead one is silent.
+    const v = VOICES[n.running], [low, high] = v.at, rough = 1 - s.engine, rev = Math.max(s.rpm, 300), mix = Math.min(1, Math.max(0, Math.log(rev / (low * 1.25)) / Math.log(high / low / 1.5))), turning = Math.min(1.1, rev / high);
+    this.gas += (gas - this.gas) * Math.min(1, dt * 14);
+    to(n.slowRate, rev / low * slow); to(n.fastRate, rev / high * slow); to(n.slowly.gain, Math.cos(mix * Math.PI / 2)); to(n.fast.gain, Math.sin(mix * Math.PI / 2));
+    to(n.tone, (320 + 900 * turning + this.gas * (900 + 3600 * turning)) * slow);
+    to(n.engine.gain, driving && s.engine > 0.02 && s.rpm > 60 ? v.loud * (0.1 + 0.13 * this.gas + 0.08 * turning) * (Math.random() < rough * 0.5 ? 0.2 : 1) : 0);
+    to(n.road.gain, Math.min(0.15, speed / 230)); to(n.wind.gain, Math.min(0.11, (speed / 75) ** 2 * 0.11));
+
+    // Tires: they scrub when they slide a little, and squeal when they slide on asphalt.
+    const slide = Math.max(0, s.skid - 0.8), squeal = Math.min(1, slide / 4);
+    to(n.skid.gain, 0.13 * squeal, 0.05); to(n.scrub.gain, Math.min(0.11, slide * 0.03), 0.04); to(n.squeal, (0.86 + Math.min(s.skid, 9) * 0.035) * slow, 0.06);
+
+    // Broken down: a flat tire beats once a turn, and a leaking radiator hisses.
+    const air = [s.air0, s.air1, s.air2, s.air3], flat = 1 - Math.min(...air), before = [was.air0, was.air1, was.air2, was.air3];
+    if (air.some((a, k) => a < 1 && (before[k] ?? 1) === 1)) n.play(n.burst, 0.7, slow);
+    to(n.flap.gain, flat * Math.min(0.5, speed / 22)); to(n.flapRate, Math.max(0.05, speed / 1.7 / FLAPS) * slow);
+    to(n.steam.gain, driving && s.water > 0 && s.heat > 60 ? Math.min(0.05, 0.012 + s.leak * 0.045) * +(s.leak > 0) : 0, 0.2);
 
     // Bending and tearing metal is as loud as the power it swallows.
     const power = Math.max(0, s.plastic + s.fracture - was.plastic - was.fracture) / dt;
     const loud = Math.min(1, Math.sqrt(power / 1.5e6));
     const ease = loud > this.loud ? 0.012 : 0.09 / slow; // starts at once, dies away
     this.loud = loud;
-    to(n.crunch.gain, loud * 0.9, ease); to(n.scrape.gain, loud * loud * 0.3, ease);
+    to(n.crunch.gain, loud * 0.45, ease); to(n.scrape.gain, loud * loud * 0.2, ease);
     to(n.grind, (240 + 700 * loud) * slow); n.noise.playbackRate.setTargetAtTime(slow, t, 0.03);
+    if (loud > 0.08 && t > this.crunchAt) { n.play(pick(n.crunches), 0.75 * loud ** 0.8, slow * (1.25 - 0.45 * loud) * (0.88 + Math.random() * 0.24)); this.crunchAt = t + (0.07 + 0.06 * Math.random()) / slow; }
     if (loud > 0.25 && t > this.quietUntil) { n.thud(loud, slow); this.quietUntil = t + 0.25 / slow; }
     const snapped = s.brokenBeams - was.brokenBeams;
-    if (snapped > 0) n.clank(Math.min(1, 0.35 + snapped / 12), slow);
-    if (glass > this.glass) n.shatter(Math.min(1, 0.4 + (glass - this.glass) / 5), slow);
+    if (snapped > 0) n.play(pick(n.clanks), 0.28 * Math.min(1, 0.35 + snapped / 12), slow * (0.8 + Math.random() * 0.5));
+    if (glass > this.glass) n.play(n.shatter, 0.4 * Math.min(1, 0.4 + (glass - this.glass) / 5), slow * (0.9 + Math.random() * 0.2));
     this.glass = glass;
   }
-
 }
+const pick = <T>(l: T[]) => l[Math.floor(Math.random() * l.length)];
 
-function build(ctx: AudioContext) {
+export function build(ctx: BaseAudioContext, vehicle: string) {
   const gain = (v: number, to: AudioNode) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
   const filter = (type: BiquadFilterType, f: number, q: number, to: AudioNode) => {
     const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.connect(to); return b;
   };
   const osc = (type: OscillatorType, f: number, to: AudioNode) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.connect(to); o.start(); return o; };
+  const rate = ctx.sampleRate, clip = (d: Float32Array) => { const b = ctx.createBuffer(1, d.length, rate); b.getChannelData(0).set(d); return b; };
+  const loop = (b: AudioBuffer, to: AudioNode) => { const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; s.connect(to); s.start(); return s; };
   const limit = ctx.createDynamicsCompressor(); limit.threshold.value = -12; limit.ratio.value = 12; limit.connect(ctx.destination);
-  const out = gain(0.8, limit);
+  const master = gain(0.8, limit), ear = filter('lowpass', 18000, 0.3, master), out = gain(1, ear);
 
-  const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), data = buffer.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-  const noise = ctx.createBufferSource(); noise.buffer = buffer; noise.loop = true; noise.start();
+  const data = new Float32Array(rate * 2); for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  const noise = ctx.createBufferSource(); noise.buffer = clip(data); noise.loop = true; noise.start();
 
-  const engine = gain(0, out), low = filter('lowpass', 500, 1.5, engine);
-  const pitch = osc('sawtooth', 30, gain(0.6, low)), half = osc('square', 15, gain(0.4, low));
-  const road = gain(0, out); noise.connect(filter('lowpass', 320, 0.5, road));
-  const skid = gain(0, out), squeal = filter('bandpass', 900, 9, skid); noise.connect(squeal);
-  noise.connect(filter('bandpass', 1900, 5, gain(0.5, skid)));
-  const crunch = gain(0, out), grind = filter('bandpass', 400, 0.7, crunch); noise.connect(grind);
+  const engine = gain(0, out), low = filter('lowpass', 500, 0.8, engine), slowly = gain(1, low), fast = gain(0, low);
+  const kept = new Map<string, AudioBuffer[]>(); let running = '', motors: AudioBufferSourceNode[] = [];
+  const motor = (of: string) => {
+    const name = VOICES[of] ? of : 'sedan'; if (name === running) return;
+    let b = kept.get(name); if (!b) kept.set(name, b = VOICES[name].at.map(rpm => clip(engineLoop(VOICES[name], rpm, rate))));
+    const rates = motors.map(m => m.playbackRate.value); for (const m of motors) { m.stop(); m.disconnect(); }
+    motors = [loop(b[0], slowly), loop(b[1], fast)]; motors.forEach((m, i) => { m.playbackRate.value = rates[i] ?? 0.5; }); running = name;
+  };
+  motor(vehicle);
+  const road = gain(0, out); noise.connect(filter('lowpass', 300, 0.5, road));
+  const wind = gain(0, out); noise.connect(filter('bandpass', 850, 0.5, wind));
+  const skid = gain(0, out), squeal = loop(clip(squealLoop(rate)), filter('lowpass', 3800, 0.5, skid));
+  const scrub = gain(0, out); noise.connect(filter('bandpass', 700, 0.8, scrub));
+  const flap = gain(0, out), flapping = loop(clip(flapLoop(rate)), flap);
+  const steam = gain(0, out); noise.connect(filter('highpass', 4200, 0.6, steam));
+  const crunched = gain(0, out), grind = filter('bandpass', 400, 0.7, crunched); noise.connect(grind);
   const scrape = gain(0, out); noise.connect(filter('highpass', 2600, 0.7, scrape));
 
   const siren = gain(0, out), horn = filter('bandpass', 1500, 0.8, siren), wail = osc('square', 760, gain(0.5, horn)), wail2 = osc('sawtooth', 765, gain(0.5, horn));
-
-  /** A tone that starts at once and dies away. */
-  const ping = (f: number, loud: number, length: number, after = 0, end = f) => {
-    const t = ctx.currentTime + after, g = gain(0, out), o = ctx.createOscillator();
-    g.gain.setValueAtTime(loud, t); g.gain.exponentialRampToValueAtTime(0.0001, t + length);
-    o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(end, t + length);
-    o.connect(g); o.start(t); o.stop(t + length); o.onended = () => g.disconnect();
-  };
+  let sounding = 0;
   return {
-    noise, engine, road, skid, crunch, scrape, siren, wail: wail.frequency, wail2: wail2.frequency,
-    pitch: pitch.frequency, half: half.frequency, tone: low.frequency, squeal: squeal.frequency, grind: grind.frequency,
-    thud: (loud: number, slow: number) => ping(95 * slow, 0.9 * loud, 0.35 / slow, 0, 32 * slow),
-    clank: (loud: number, slow: number) => { const f = (260 + Math.random() * 380) * slow; [1, 1.51, 2.37, 3.13].forEach((k, i) => ping(f * k, 0.13 * loud / (i + 1), (0.3 - i * 0.05) / slow)); },
-    shatter: (loud: number, slow: number) => { for (let i = 0; i < 16; i++) ping((2600 + Math.random() * 5200) * slow, 0.07 * loud, (0.06 + Math.random() * 0.14) / slow, i * i * 0.0022 / slow); },
+    noise, engine, road, wind, skid, scrub, scrape, siren, flap, steam, slowly, fast, motor, crunch: crunched, ear, wail: wail.frequency, wail2: wail2.frequency,
+    get running() { return running; }, get slowRate() { return motors[0].playbackRate; }, get fastRate() { return motors[1].playbackRate; },
+    tone: low.frequency, squeal: squeal.playbackRate, flapRate: flapping.playbackRate, grind: grind.frequency,
+    crunches: [1, 2, 3, 4].map(k => clip(crunch(rate, k))), clanks: [1, 2, 3].map(k => clip(clank(rate, k))), shatter: clip(shatter(rate)), burst: clip(burst(rate)),
+    /** Plays one of them once. Never more than a dozen at a time: in a long crash the rest would only be mud. */
+    play: (b: AudioBuffer, loud: number, speed: number) => {
+      if (sounding >= 12) return;
+      const g = gain(loud, out), s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = speed; s.connect(g); s.start(); sounding++; s.onended = () => { sounding--; g.disconnect(); };
+    },
+    /** A dull blow that starts at once and dies away. */
+    thud: (loud: number, slow: number) => {
+      const t = ctx.currentTime, g = gain(0, out), o = ctx.createOscillator(), length = 0.35 / slow;
+      g.gain.setValueAtTime(0.9 * loud, t); g.gain.exponentialRampToValueAtTime(0.0001, t + length); o.frequency.setValueAtTime(95 * slow, t); o.frequency.exponentialRampToValueAtTime(32 * slow, t + length);
+      o.connect(g); o.start(t); o.stop(t + length); o.onended = () => g.disconnect();
+    },
   };
 }

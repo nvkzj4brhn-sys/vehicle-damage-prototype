@@ -158,7 +158,7 @@ void World::realForces(Car& car, double dt) {
   const double throttle = car.gas * car.held * (1 - 0.9 * std::max(tooMuch, 0.6 * tooLittle)) * (drive.shiftTimer > 0 ? 0 : 1);
 
   // Engine: gas against friction, with a flywheel. An idle control keeps it from stalling.
-  engineHealth(car);
+  engineHealth(car, dt);
   const double curve[] = {t.torque0, t.torque1, t.torque2, t.torque3, t.torque4, t.torque5, t.torque6, t.torque7};
   const double at = std::clamp(drive.omega / redline * 7, 0.0, 6.999); const int low = int(at);
   const double full = drive.omega > redline ? 0 : curve[low] + (at - low) * (curve[low + 1] - curve[low]);

@@ -43,6 +43,18 @@ The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder f
 | Mouse steering | Grab the steering wheel at the bottom of the screen with the mouse and turn it around its middle: half a turn is full lock. It stays where it is held and springs back when let go. Gas, brakes and handbrake stay on the keyboard |
 | Smooth steering | A and D turn a simulated steering wheel, shown on the screen. It takes about half a second to turn fully and springs back when let go |
 
+## Breakdowns
+
+What breaks stays broken until you repair the car (R). A panel at the lower left says what it is. It can be switched off in the menu.
+
+| What happens | When | What it does |
+| --- | --- | --- |
+| Radiator leaks | A hit bends the metal around it, for a sedan from about 20 km/h into a wall | The water runs out within half a minute to a few minutes, with steam from the hood. Without water and flat out, the engine loses power after about a minute and is then ruined; driven gently it lasts |
+| Flat tire | A wheel is pushed hard against a pole, a block or a wall, its suspension tears, or a very hard landing | The corner drops by 6 to 10 cm, the car pulls to that side, brakes itself a little and grips less |
+| Bent wheel | The metal that holds it is bent by more than 4 degrees | The car pulls to one side. This comes from the bent structure itself; the panel only names the wheel |
+
+Only the player's car breaks down like this, not traffic, police or the cars of the crash tests. The code is `coolEngine`, `checkWheels` and the tire part of `tireForces` in `physics/src/vehicle.cpp`, the words are in `web/src/faults.ts`, the steam in `web/src/steam.ts`. The heat is a simple balance of gas, engine speed, water and wind, not a model of a real cooling system.
+
 ## Impact forces
 
 I or the button under Show opens the window, in every mode and also in the replay. It gives the force now and at its hardest for each side of the car, and for the last hit the g, the change of speed and how long it lasted. A red arrow is the push at this moment; an orange one stays where the last hit was hardest. Both end where the car is hit.
@@ -189,6 +201,6 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 - Tires are rigid discs with a slip-based grip model; they cannot burst or deform.
 - Realistic handling: see the list at the end of `docs/VEHICLE-PHYSICS.md`.
 - Easy handling is tuned to be quick and forgiving, not to match a real car: in bends and drifts sideways tire forces tip the body at most 20% as much as they really would, while a car skidding broadside feels a third more than that full force, so that it rolls over, the engine holds back in bends, tire grip grows by up to 55% with speed, far more than air pressure gives a normal car, and a stability aid steers against spins. Off the gas at speed, the handbrake keeps the rear wheels just short of locking and adds some front braking, which a real one does not. Drifting is assisted: after a pull on the handbrake, holding steering and gas keeps the car sideways, and the program does the countersteering. It does so through the grip of the front tires only: the wheels you see stay turned the way you steer, where a real drifting car's would point the other way. Letting go straightens the car.
-- Sounds are synthesized from noise and tones, not recorded, so they are recognizable rather than lifelike.
+- Sounds are computed (`web/src/tones.ts`), not recorded, so they are recognizable rather than lifelike. Each vehicle has its own engine: 3 cylinders in the hatchback, 4 in the sedan, 6 in the SUV, 8 in the sports car and a 6-cylinder diesel in the truck. Traffic has no engine sound.
 - With easy handling the brakes are stronger than a real car's: from 100 km/h the car stops in about 22 m, where a good road car needs 32 to 38 m. To keep the wheels on, part of the braking acts on the body directly.
 - In crash tests the tires have no grip until impact, so the car arrives straight; then the brakes lock.

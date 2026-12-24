@@ -69,6 +69,10 @@ API void sim_ground(int kind) { w->ground = kind; }
 // A tire shoved sideways past its limit lets go: police use it for a PIT, for as long as they push.
 API void sim_shove(int car, double share) { w->cars[car].shoved = share; }
 API void sim_brakes(int car, double power) { w->cars[car].brakePower = power; }
+// Breakdowns of one car: on or off, and the beams around its radiator.
+API void sim_suffers(int car, int on) { w->cars[car].suffers = on; }
+API void sim_cooler(int car, int beam) { w->cars[car].cooler.push_back(beam); }
+API void sim_puncture(int car, int wheel) { w->cars[car].wheels[wheel].hiss = 1.6; }  // for tests
 API void sim_push(int car, int on) { w->cars[car].pushing = on; }
 API void sim_shift(int car, int up) { w->cars[car].shifts = up; }
 // 0: the keys turn the front wheels, 1: they turn a steering wheel, 2: the steering is the position of that wheel.
@@ -190,9 +194,11 @@ API double* sim_stats(int all) {
   const int broken = car.broken + (w->cars.size() > 1 ? w->cars[1].broken : 0), everywhere = w->brokenBeams;  // not traffic
   double s[] = {w->time, w->impactTime, car.peakG, double(w->each ? everywhere : broken), mine.x, mine.y, e.start + e.work, e.kinetic,
                 e.elastic + e.contact + e.gravity, e.plastic, e.damping + e.tires + e.brakes + e.drag, e.fracture, e.friction,
-                all ? e.error() : 0, car.forwardSpeed, car.drive.rpm, double(car.drive.gear), car.drive.health, total.x, total.y, skid, car.wheel};
+                all ? e.error() : 0, car.forwardSpeed, car.drive.rpm, double(car.drive.gear), car.drive.health, total.x, total.y, skid, car.wheel, car.heat, car.water, car.leak, car.cooked};
   int n = 0;
   for (double v : s) stats[n++] = v;
   for (int k = 0; k < 8; k++) stats[n++] = k / 4 < int(w->cars.size()) && k % 4 < int(w->cars[k / 4].wheels.size()) ? w->cars[k / 4].wheels[k % 4].angle : 0;
+  for (int k = 0; k < 4; k++) stats[n++] = k < int(car.wheels.size()) ? car.wheels[k].air : 1;
+  for (int k = 0; k < 4; k++) stats[n++] = k < int(car.wheels.size()) ? car.wheels[k].askew * 57.3 : 0;
   return stats;
 }

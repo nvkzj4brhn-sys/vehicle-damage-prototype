@@ -38,7 +38,7 @@ export interface CarFile {
 
 const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 'startEnergy', 'kinetic', 'stored',
   'plastic', 'damping', 'fracture', 'friction', 'error',
-  'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'skid', 'wheel', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7'] as const;
+  'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'skid', 'wheel', 'heat', 'water', 'leak', 'cooked', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7', 'air0', 'air1', 'air2', 'air3', 'askew0', 'askew1', 'askew2', 'askew3'] as const;
 export type Stats = Record<(typeof STATS)[number], number> & { dent: number; otherDent: number };
 
 export interface Controls { gas: number; brake: number; steer: number; handbrake: number }
@@ -147,6 +147,7 @@ export class Sim {
       this.aids(setup);
     }
     this.slots.forEach(({ vehicle }, i) => { this.tune(this.carCount + i, trafficSetup(vehicle)); p._sim_by_angle(this.carCount + i); });
+    if (preset.drive) for (const i of radiator(car)) p._sim_cooler(0, i);
     p._sim_start();
     this.slots.forEach((_, i) => p._sim_away(this.carCount + i));
     this.meters = this.cars.map((c, k) => (this.cars.indexOf(c) === k ? dentMeter(c) : undefined)).map((m, k, all) => m ?? all[this.cars.indexOf(this.cars[k])]!);
@@ -180,6 +181,10 @@ export class Sim {
   pushing(car: number, on: boolean) { this.p._sim_push(car, on ? 1 : 0); }
   /** How hard the player's foot brake slows the car: 1 is standard. */
   brakes(power: number) { this.p._sim_brakes(0, power); }
+  /** Whether the player's car can overheat and get flat tires. Off unless asked for: crash tests, traffic and police do without. */
+  suffers(on: boolean) { this.p._sim_suffers(0, +on); }
+  /** Lets the air out of one of the player's tires. For tests. */
+  puncture(wheel: number) { this.p._sim_puncture(0, wheel); }
   /** One gear up (1) or down (-1), with manual shifting. */
   shift(up: number) { this.p._sim_shift(0, up); }
   /** What hits do to each car, `IMPACT` numbers a car: see `sim_impact` in physics/src/api.cpp. */
@@ -299,6 +304,14 @@ export function turn(car: CarFile, heading: number, tumble?: Preset['tumble']): 
   const placed = car.nodes.map(({ pos: [x, y, z] }) => { const w = rc * y - rs * z; return [c * x - s * w, s * x + c * w, rs * y + rc * z]; });
   if (tumble) { const low = Math.min(...placed.map(p => p[2])); for (const p of placed) p[2] += tumble.height - low; }
   return placed;
+}
+
+/** The beams around the radiator: the metal ahead of the engine, at its height. */
+export function radiator(car: CarFile): number[] {
+  const at = new Map(car.nodes.map(n => [n.id, n])), block = car.nodes.filter(n => n.part === 'engine').map(n => n.pos), of = (k: number) => block.map(p => p[k]);
+  const front = Math.max(...of(0)) - 0.1, low = Math.min(...of(2)) - 0.15, high = Math.max(...of(2)) + 0.15;
+  const near = (id: string) => { const { part, pos: [x, y, z] } = at.get(id)!; return part === 'body' && x > front && Math.abs(y) < 0.45 && z > low && z < high; };
+  return car.beams.flatMap((b, i) => (near(b.a) && near(b.b) ? [i] : []));
 }
 
 /** Adds one car to the world. */

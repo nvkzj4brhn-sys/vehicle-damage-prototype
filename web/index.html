@@ -47,6 +47,9 @@ figcaption b{display:block;margin-bottom:4px}
 svg path{stroke:var(--ink);stroke-width:1.2;stroke-linejoin:round;transition:fill .2s}
 svg .glass{fill:#4b5a61;stroke:none}svg .loose{stroke-width:2.4;stroke-dasharray:4 2.5}svg .off{stroke:#8f8a80;stroke-dasharray:1.5 3}
 #stuck{position:absolute;left:50%;top:16%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);margin:0;padding:10px 16px;background:var(--hi);font-weight:700;text-align:center}
+#faults{position:absolute;left:14px;bottom:44px;width:290px;background:#f4f2ecf2;border-left:6px solid var(--hi);border-radius:4px;padding:8px 12px 10px;font-size:16px;font-weight:700}#faults.hot{border-color:var(--red)}#faults[hidden],#faultsHeat[hidden]{display:none}
+#faults p{margin:0;white-space:pre-line;line-height:1.3}#faults button{margin-top:8px;width:100%;min-height:38px}#faultsHeat{display:grid;grid-template-columns:auto 1fr 58px;gap:8px;align-items:center;margin-bottom:4px}#faultsHeat i{height:10px;background:#d3cfc4}#faultsHeat b{display:block;height:100%;background:var(--ink)}#faults.hot #faultsHeat b{background:var(--red)}#faults output{text-align:right;font-variant-numeric:tabular-nums}
+body.replaying #faults{bottom:128px}body.replaying #faults button{display:none}@media(pointer:coarse),(max-width:640px){#faults,body.replaying #faults{bottom:auto;top:8px;left:8px;width:214px;font-size:14px;padding:6px 8px}#faults button{display:none}body.wanted #faults{top:64px}}
 dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;padding:22px;background:var(--panel);color:var(--ink);overflow-y:auto}
 dialog::backdrop{background:#1b1b1b66}dialog h1{font-size:40px}dialog h2{margin:18px 0 8px;font-size:18px}dialog .keys{margin:16px 0 12px}
 dialog small{display:block;font-size:14px;color:var(--soft);font-weight:500;line-height:1.2}
@@ -106,6 +109,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <canvas id="view" aria-label="3D view of the crash. Drag to look around, scroll to zoom." tabindex="0"></canvas>
   <p id="status" role="status">Loading</p>
   <p id="hint">Drive with W A S D or the arrow keys. Space is the handbrake.</p>
+  <section id="faults" hidden role="status" aria-label="What is broken"><div id="faultsHeat">Engine<i><b id="faultsBar"></b></i><output id="faultsDegrees"></output></div><p id="faultsText"></p><button id="faultsFix" type="button">Repair (R)</button></section>
   <canvas id="plan" aria-hidden="true"></canvas>
   <p id="planHint">Drag cars and obstacles to move them, and the round handle to turn them. Drag the ground to move the plan, scroll to zoom. The crosses are 10 m apart.</p>
   <canvas id="map" role="img" aria-label="Map of the nature park, with your car as a red arrow, traffic as blue dots and police cars as larger ones"></canvas>
@@ -169,6 +173,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
     <button id="forget" type="button" hidden>Delete this saved setup</button><p id="savedNote" role="status"></p></section>
   <section class="traffic park"><label>Traffic<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></section>
   <section class="slide brakes driving"><label>Braking power<output>100%, standard</output></label><input type="range" min="25" max="200" step="5" value="100" aria-label="Braking power"></section>
+  <section class="driving"><label class="check"><input class="breakdowns" type="checkbox" checked> Breakdowns: overheating, flat tires</label></section>
   <section class="driving picks"><h2>Handling and road</h2>
     <label>Handling<select data-pick="handling"></select></label>
     <label class="real">Driver aids<select data-pick="aids"></select></label><label class="real">Gears<select data-pick="gears"></select></label>
@@ -212,6 +217,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <button class="tuneOpen" type="button">Drive and steering: driven wheels, steering angle</button>
   <h2>Steering</h2><div class="set" id="steeringMenu"></div>
   <div class="slide brakes"><label>Braking power<output>100%, standard</output></label><input type="range" min="25" max="200" step="5" value="100" aria-label="Braking power"></div>
+  <label class="check"><input class="breakdowns" type="checkbox" checked> Breakdowns: a hard hit can make the engine overheat or a tire go flat</label>
   <div class="traffic"><label>Traffic in the nature park<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></div>
   <h2>One car</h2><div class="set" id="walls"></div>
   <h2>Two cars</h2><div class="set" id="others"></div>

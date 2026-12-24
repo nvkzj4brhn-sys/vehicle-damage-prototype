@@ -12,6 +12,8 @@ import tireColor from './textures/tire-color.webp';
 import tireNormal from './textures/tire-normal.webp';
 import { LOOKS } from './looks.ts';
 import { truckRim } from './rims.ts';
+import { Steam } from './steam.ts';
+import { radiator, type Stats } from './sim.ts';
 import { ANCHORS, cabinOf, wheelShape, type Cabin, type CabinMesh } from './garage/cabin.ts';
 import { bodyOf, sizeOf } from './structures.ts';
 import { HALF, WATER, type Land } from './land.ts';
@@ -116,7 +118,7 @@ function wheelMaker(vehicle: string, wheels: CarFile['wheels']) {
   return (k: number) => {
     const g = new THREE.Group(), turned = new THREE.Group(), w = wheels[k];
     if (w.name.endsWith('R')) turned.rotation.x = Math.PI;
-    for (const p of parts(w)) { const m = new THREE.Mesh(p.geometry, p.material); m.castShadow = p.material === tire; m.receiveShadow = true; m.renderOrder = ORDER.wheels; turned.add(m); }
+    for (const p of parts(w)) { const m = new THREE.Mesh(p.geometry, p.material); if (p.material === tire) m.userData.tire = [w.radius, p.geometry]; m.castShadow = p.material === tire; m.receiveShadow = true; m.renderOrder = ORDER.wheels; turned.add(m); }
     g.add(turned);
     return g;
   };
@@ -372,7 +374,7 @@ export class Scene {
     this.scene.environmentIntensity = 0.38;
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world);
-    this.world.add(this.obstacles);
+    this.world.add(this.obstacles, this.steam.points);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
@@ -741,6 +743,7 @@ export class Scene {
   setClock(time: number, replay: boolean) { for (const c of [...this.cars, ...this.real]) { c.skin.clock = time; c.skin.replay = replay; } }
   /** The next picture shows quite another moment. */
   rewind() {
+    this.steam.clear();
     this.last = undefined; this.head.fresh = this.skipped = true; if (this.chase) this.snap = true;
     for (const c of [...this.cars, ...this.real]) { c.skin.rewind(); c.still = false; c.fresh = true; }
   }
@@ -941,6 +944,7 @@ export class Scene {
 
   /** A fresh car: forget cracks and dents. */
   repair() {
+    this.steam.clear(); this.air = [1, 1, 1, 1];
     this.windows.clear(); this.last = undefined; this.hits = [];
     if (this.center && !this.look3) this.pan(this.aim[0] - this.seen[0], this.aim[1] - this.seen[1]);
     for (const c of this.cars) {
@@ -1041,6 +1045,40 @@ export class Scene {
     c.beamGeo.attributes.position.needsUpdate = c.beamGeo.attributes.color.needsUpdate = true;
   }
 
+  private steam = new Steam();
+  private air = [1, 1, 1, 1];
+  private cooler: { car?: CarFile; nodes: number[] } = { nodes: [] };
+  /** What has broken down on the player's car, before `update`. */
+  setFaults(s: Stats) {
+    const air = [s.air0, s.air1, s.air2, s.air3]; if (air.some((a, k) => a !== this.air[k])) { this.air = air; if (this.cars[0]) this.cars[0].still = false; }
+  }
+  /** Steam and smoke, after `update`; `v` = velocity. */
+  setSteam(s: Stats, pos: Float32Array) {
+    const c = this.cars[0]; if (!c) return; const car = c.model.car;
+    if (this.cooler.car !== car) { const at = new Map(car.nodes.map((n, i) => [n.id, i])); this.cooler = { car, nodes: [...new Set(radiator(car).flatMap(i => [at.get(car.beams[i].a)!, at.get(car.beams[i].b)!]))] }; }
+    const at = [0, 0, 0], n = this.cooler.nodes; for (const i of n) for (let k = 0; k < 3; k++) at[k] += pos[i * 3 + k] / n.length; at[2] += 0.3;
+    const ruined = Math.max(s.cooked, s.heat > 126 ? 0.3 : 0), boils = s.leak > 0 && s.water > 0 && s.heat > 60 ? 0.25 + 0.75 * s.leak : 0;
+    this.steam.update(s.time, Math.max(boils, s.heat > 112 ? 0.5 : 0, ruined && s.heat > 100 ? 0.8 : 0), Math.min(0.85, ruined * 1.2), at, [s.vx, s.vy], this.renderer.domElement.height);
+  }
+
+  /** A flat tire lies on the road under its rim and bulges out there. `down`: towards the road, along the wheel's own axes. */
+  private flatten(group: THREE.Group, air: number) {
+    group.updateMatrixWorld(true);
+    group.traverse(o => {
+      if (!(o instanceof THREE.Mesh) || !o.userData.tire) return;
+      const [radius, whole] = o.userData.tire as [number, THREE.BufferGeometry];
+      if (air >= 1) { if (o.geometry !== whole) { o.geometry.dispose(); o.geometry = whole; } return; }
+      if (o.geometry === whole) o.geometry = whole.clone();
+      const from = whole.attributes.position, to = o.geometry.attributes.position as THREE.BufferAttribute, down = new THREE.Vector3(0, -1, 0).transformDirection(o.matrixWorld.clone().invert()); down.y = 0; down.normalize();
+      const most = radius * (1 - 0.2 * (1 - air)) - 0.012, half = Math.max(...[0, 1].map(k => Math.abs(whole.attributes.position.getY(k * (from.count >> 1)))), 0.01);
+      for (let i = 0; i < from.count; i++) {
+        const x = from.getX(i), y = from.getY(i), z = from.getZ(i), over = Math.max(0, x * down.x + z * down.z - most);
+        to.setXYZ(i, x - down.x * over, y + Math.sign(y) * Math.min(1, Math.abs(y) / half) * over * 0.55, z - down.z * over);
+      }
+      to.needsUpdate = true;
+    });
+  }
+
   private placeWheels(c: CarView, pos: Float32Array, spin: number[]) {
     const p = (i: number) => new THREE.Vector3(pos[i], pos[i + 1], pos[i + 2]);
     c.wheels.forEach((w, i) => {
@@ -1050,6 +1088,7 @@ export class Scene {
       w.group.position.copy(r).add(l).multiplyScalar(0.5);
       w.group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(front, axis, front.clone().cross(axis)));
       w.group.rotateY(spin[i]);
+      if (c === this.cars[0]) this.flatten(w.group, this.air[i]);
     });
   }
 

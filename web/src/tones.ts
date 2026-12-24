@@ -1,0 +1,92 @@
+// The sounds themselves, worked out once as lists of samples: engines, a squealing tire, metal, glass, a flat tire. Playing such a
+// list costs next to nothing, so all of the work is done before the drive starts.
+
+/** `n` random numbers from 0 to 1, always the same for one seed. */
+function dice(seed: number) { let s = seed * 7919 + 1; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+/** Makes the loudest moment `peak`. */
+function level(d: Float32Array, peak = 0.9) { let most = 1e-9; for (const v of d) most = Math.max(most, Math.abs(v)); for (let i = 0; i < d.length; i++) d[i] *= peak / most; return d; }
+/** Adds a tone that is struck at sample `at` and dies away in about `length` s. `round`: what runs over the end goes on at the start, for loops. */
+function strike(d: Float32Array, rate: number, at: number, f: number, loud: number, length: number, round: boolean, phase = 0) {
+  const n = Math.min(Math.ceil(length * 4 * rate), round ? d.length * 3 : d.length - at), w = 2 * Math.PI * f / rate, fall = Math.exp(-1 / (length * rate)), soft = rate * 0.0004; let a = loud;
+  // sin(x + w) from the two before it, instead of a sine for each sample
+  let now = Math.sin(phase), was = Math.sin(phase - w); const c = 2 * Math.cos(w);
+  for (let i = 0; i < n; i++) { d[(at + i) % d.length] += now * a * Math.min(1, i / soft); const next = c * now - was; was = now; now = next; a *= fall; }
+}
+
+/** How an engine sounds. `notes`: what its exhaust and body ring at, Hz, how loud, and for how long, s. */
+export interface Voice { cylinders: number; at: [number, number]; notes: [number, number, number][]; uneven: number; knock: number; loud: number; shake?: number[] }
+export const VOICES: Record<string, Voice> = {
+  sedan: { cylinders: 4, at: [1500, 4200], notes: [[105, 1, 0.016], [235, 0.6, 0.009], [520, 0.45, 0.005], [1250, 0.22, 0.0025]], uneven: 0.16, knock: 0.05, loud: 1 },
+  hatch: { cylinders: 3, at: [1500, 4200], notes: [[125, 1, 0.013], [290, 0.65, 0.008], [640, 0.35, 0.0045], [1500, 0.12, 0.002]], uneven: 0.22, knock: 0.06, loud: 0.9 },
+  suv: { cylinders: 6, at: [1400, 3800], notes: [[88, 1, 0.011], [165, 0.6, 0.007], [460, 0.55, 0.0045], [1150, 0.3, 0.002]], uneven: 0.14, knock: 0.04, loud: 1, shake: [1, 0.72, 0.9, 1, 0.62, 0.85] },
+  // Eight cylinders that breathe out left, left, right, left ...: the uneven bubbling.
+  sports: { cylinders: 8, at: [1600, 4800], notes: [[82, 1, 0.017], [178, 0.8, 0.01], [410, 0.5, 0.006], [980, 0.24, 0.003]], uneven: 0.12, knock: 0.03, loud: 1.1, shake: [1, 0.55, 1, 0.8, 0.5, 1, 0.6, 0.9] },
+  truck: { cylinders: 6, at: [700, 1700], notes: [[62, 1, 0.026], [135, 0.7, 0.014], [330, 0.4, 0.007], [900, 0.2, 0.003]], uneven: 0.14, knock: 0.4, loud: 1.15 }, // a diesel knocks
+};
+const CYCLES = 6; // of two turns each: no two sound quite alike
+
+/** An engine running at `rpm`, to be repeated for ever. */
+export function engineLoop(v: Voice, rpm: number, rate: number): Float32Array {
+  const one = rate * 120 / rpm, d = new Float32Array(Math.round(one * CYCLES)), r = dice(v.cylinders * 100 + rpm), own = Array.from({ length: v.cylinders }, (_, k) => (v.shake?.[k] ?? 1) * (1 + (r() - 0.5) * 2 * v.uneven));
+  for (let k = 0; k < CYCLES * v.cylinders; k++) {
+    const at = Math.round(k * one / v.cylinders + (r() - 0.5) * one * 0.004 + one) % d.length, hard = own[k % v.cylinders] * (0.93 + r() * 0.14);
+    for (const [f, loud, length] of v.notes) strike(d, rate, at, f * (0.985 + r() * 0.03), loud * hard, length, true);
+    if (v.knock) for (let i = 0; i < 3; i++) strike(d, rate, at, 1700 + r() * 1900, v.knock * hard * 0.5, 0.002, true, r() * 6);
+  }
+  let mean = 0, power = 0; for (const s of d) mean += s; mean /= d.length; for (let i = 0; i < d.length; i++) { d[i] -= mean; power += d[i] * d[i]; }
+  const by = 0.28 / Math.sqrt(power / d.length); for (let i = 0; i < d.length; i++) d[i] *= by; // all engines equally loud, however sharp their beats are
+  return d;
+}
+
+/** A tire that slides over asphalt: it sticks and lets go hundreds of times a second, at a pitch that wanders. */
+export function squealLoop(rate: number): Float32Array {
+  const d = new Float32Array(rate * 2), r = dice(5), T = 2 * Math.PI / d.length, waves = Array.from({ length: 9 }, (_, i) => [1 + i * 2 + Math.floor(r() * 3), r() * 6, 1 / (1 + i * 0.4)]);
+  const slowly = (by: number) => { // changes so slowly that a point now and then will do
+    const at = Array.from({ length: 401 }, (_, q) => { let s = 0; for (const [n, p, a] of waves) s += a * Math.sin(T * n * q * d.length / 400 + p * by); return s; });
+    return (i: number) => { const x = i * 400 / d.length, q = Math.floor(x); return at[q] + (at[q + 1] - at[q]) * (x - q); };
+  };
+  for (const [f, loud, by] of [[640, 1, 1], [655, 0.7, 2.3], [980, 0.45, 3.1]]) {
+    let p = 0, whole = 0; const pitch = slowly(by), swell = slowly(by + 4), step = (i: number) => f * (1 + 0.018 * pitch(i)) / rate; for (let i = 0; i < d.length; i++) whole += step(i);
+    const fit = Math.round(whole) / whole; // a whole number of waves, so that the end meets the start
+    for (let i = 0; i < d.length; i++) { p += step(i) * fit; const x = 2 * Math.PI * p; d[i] += loud * (0.75 + 0.11 * swell(i)) * (Math.sin(x) + 0.5 * Math.sin(2 * x + 0.6) + 0.28 * Math.sin(3 * x + 1.1) + 0.14 * Math.sin(5 * x)); }
+  }
+  return level(d);
+}
+
+/** Sheet metal that folds: a shower of small blows, each of which makes it ring. */
+export function crunch(rate: number, seed: number): Float32Array {
+  const d = new Float32Array(Math.round(rate * 0.55)), r = dice(seed + 20), rings = Array.from({ length: 9 }, () => 140 * 22 ** r());
+  for (let k = 0; k < 46; k++) {
+    const t = r() ** 1.7, at = Math.floor(t * 0.42 * rate), hard = (1 - t) * (0.35 + r());
+    for (let i = 0; i < 4; i++) { const f = rings[Math.floor(r() * rings.length)] * (0.94 + r() * 0.12); strike(d, rate, at, f, hard * (220 / f) ** 0.35, 0.006 + r() * 0.028, false, r() * 6); }
+  }
+  let low = 0; for (let i = 0; i < d.length; i++) { low += ((r() * 2 - 1) - low) * 0.22; d[i] += low * 2.6 * Math.exp(-i / rate / 0.09); } // the dull part of the blow
+  return level(d);
+}
+/** A part that is torn off or falls: a few clear notes. */
+export function clank(rate: number, seed: number): Float32Array {
+  const d = new Float32Array(Math.round(rate * 0.6)), r = dice(seed + 40), base = 240 + r() * 260;
+  for (const at of [0, 0.035 + r() * 0.05, 0.13 + r() * 0.09]) for (const [k, m] of [1, 1.52, 2.41, 3.17, 4.6, 6.3].entries()) strike(d, rate, Math.floor(at * rate), base * m * (0.98 + r() * 0.04), (at ? 0.4 : 1) / (k + 1), 0.075 / (1 + k * 0.45), false, r() * 6);
+  return level(d);
+}
+/** A window: one sharp crack, then the pieces. */
+export function shatter(rate: number): Float32Array {
+  const d = new Float32Array(Math.round(rate * 0.9)), r = dice(60);
+  for (let i = 0; i < d.length; i++) d[i] = (r() * 2 - 1) * 1.6 * Math.exp(-i / rate / 0.018);
+  for (let k = 0; k < 90; k++) { const t = r() ** 2.2; strike(d, rate, Math.floor(t * 0.75 * rate), 2400 + r() * 6500, (1 - t) * (0.2 + 0.8 * r()), 0.006 + r() * 0.03, false, r() * 6); }
+  return level(d);
+}
+/** One turn of a flat tire: the rim comes down on it and the rubber slaps. */
+export function flapLoop(rate: number): Float32Array {
+  const d = new Float32Array(Math.round(rate / FLAPS)), r = dice(70); let low = 0;
+  for (const [at, hard] of [[0, 1], [0.46, 0.45]]) { const from = Math.floor(at * d.length); strike(d, rate, from, 62, hard, 0.02, true); strike(d, rate, from, 118, hard * 0.6, 0.012, true); for (let i = 0; i < d.length * 0.4; i++) { low += ((r() * 2 - 1) - low) * 0.35; d[(from + i) % d.length] += low * hard * 0.9 * Math.exp(-i / rate / 0.012); } }
+  return level(d);
+}
+/** Turns a second the flat tire's list of samples was made for. */
+export const FLAPS = 8;
+/** A tire that bursts. */
+export function burst(rate: number): Float32Array {
+  const d = new Float32Array(Math.round(rate * 0.5)), r = dice(80); let low = 0;
+  for (let i = 0; i < d.length; i++) { const t = i / rate, n = r() * 2 - 1; low += (n - low) * 0.3; d[i] = low * 3 * Math.exp(-t / 0.025) + n * 0.22 * Math.exp(-t / 0.14); }
+  strike(d, rate, 0, 75, 1.4, 0.05, false); return level(d);
+}

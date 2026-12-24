@@ -147,6 +147,16 @@ async function keysTest() {
   for (let i = 0; i < 12; i++) await page.keyboard.down('r'); await page.keyboard.up('r'); await page.waitForTimeout(500); assert.equal(await run(), before + 1, 'R held down repairs once');
   console.log('keys: none stays pressed'); await page.close();
 }
+// Breakdowns: a hit into the wall ahead is told in the panel, repairing clears it, and switched off it stays away.
+async function breakdownTest() {
+  const page = await open({ width: 1100, height: 760 }); await page.evaluate(() => { localStorage.setItem('handling', 'easy'); }); await page.reload(); await settle(page, 0.3);
+  const said = () => page.evaluate(() => (document.getElementById('faults').hidden ? '' : document.getElementById('faultsText').textContent));
+  const ram = async () => { await page.keyboard.press('0'); await page.waitForFunction(() => document.body.dataset.run.startsWith('drive-') && +document.body.dataset.time < 1); await page.keyboard.down('w'); await page.waitForFunction(() => +document.getElementById('v').textContent > 70); await page.keyboard.up('w'); await page.waitForFunction(() => +document.getElementById('dent').textContent > 5); await settle(page, 5); };
+  await ram(); assert.match(await said(), /[Rr]adiator leaks/); assert.match(await page.locator('#faultsDegrees').textContent(), /\d+ °C/); await page.waitForTimeout(500); await page.screenshot({ path: `${out}/breakdown.png` });
+  await page.click('#faultsFix'); await page.waitForFunction(() => document.getElementById('faults').hidden); await page.waitForTimeout(500); assert.equal(await said(), '');
+  await page.locator('aside .breakdowns').uncheck(); await ram(); assert.equal(await said(), ''); await page.close();
+}
+
 // The replay: starts before the hit, plays, stops, steps, jumps, and the run goes on afterwards.
 async function replayTest() {
   const page = await open({ width: 1100, height: 760 }); await settle(page, 0.3);
@@ -362,7 +372,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });

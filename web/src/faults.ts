@@ -1,0 +1,22 @@
+// Says in words what is broken on the player's car and what it means for driving on.
+import type { CarFile, Stats } from './sim.ts';
+
+const WHERE: Record<string, string> = { FL: 'front left', FR: 'front right', RL: 'rear left', RR: 'rear right' };
+export interface Faults { list: string[]; heat?: number; hot: boolean } // heat: shown once there is a reason to watch it
+
+/** Degrees a wheel must point away from straight ahead to count as bent: up to 2 is only the give of the suspension. */
+export const BENT = 4;
+
+export function faults(s: Stats, car: CarFile, parts: number[], on: boolean): Faults {
+  const list: string[] = [], air = [s.air0, s.air1, s.air2, s.air3], bent = [s.askew0, s.askew1, s.askew2, s.askew3].map((v, k) => (parts[car.parts.findIndex(p => p.id === `wheel${car.wheels[k].name}`)] === 2 ? Infinity : Math.abs(v))), name = (k: number) => WHERE[car.wheels[k].name] ?? car.wheels[k].name;
+  if (!on) return { list: [], hot: false };
+  if (s.cooked >= 1) list.push('Engine ruined by the heat.');
+  else if (s.engine < 0.05) list.push(s.leak > 0 ? 'Engine dead, radiator leaks.' : 'Engine dead.');
+  else if (s.heat > 115) list.push('Overheating: ease off the gas.');
+  else if (s.leak > 0) list.push(s.water > 0 ? 'Radiator leaks: drive gently.' : 'No cooling water: drive gently.');
+  const flat = air.flatMap((a, k) => (a < 1 && bent[k] !== Infinity ? [name(k)] : [])), crooked = bent.flatMap((b, k) => (b > BENT && b !== Infinity ? [name(k)] : [])), gone = bent.flatMap((b, k) => (b === Infinity ? [name(k)] : []));
+  if (gone.length) list.push(`Wheel gone: ${gone.join(', ')}.`);
+  if (flat.length) list.push(`Flat tire: ${flat.join(', ')}.`);
+  if (crooked.length) list.push(`Bent wheel: ${crooked.join(', ')}.`);
+  return { list, heat: s.leak > 0 || s.heat > 100 || s.cooked > 0 ? s.heat : undefined, hot: s.heat > 115 || s.cooked >= 1 };
+}
