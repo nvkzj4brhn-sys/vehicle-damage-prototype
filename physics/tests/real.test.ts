@@ -11,7 +11,7 @@ import { adapt, GROUNDS, VEHICLES, vehicleOf, type Aids } from '../../web/src/ve
 
 const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
 const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], yard: false, other: undefined };
-const ALL = VEHICLES.map(v => v.id), deg = 180 / Math.PI;
+const ALL = VEHICLES.map(v => v.id).filter(v => v !== 'tank'), deg = 180 / Math.PI;
 interface Options { speed?: number; aids?: Aids; ground?: number; manual?: boolean; extra?: Partial<Preset>; front?: number; lock?: number }
 async function make(vehicle: string, { speed = 0, aids = 'all', ground = 0, manual = false, extra = {}, front, lock }: Options = {}) {
   const s = await Sim.create(carFor(vehicle), { ...flat, ...extra }, speed, DT, false, undefined, undefined, { vehicle, aids, manual, front, lock });

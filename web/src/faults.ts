@@ -1,5 +1,6 @@
 // Says in words what is broken on the player's car and what it means for driving on.
 import type { CarFile, Stats } from './sim.ts';
+import { T } from './shells.ts';
 
 const WHERE: Record<string, string> = { FL: 'front left', FR: 'front right', RL: 'rear left', RR: 'rear right' };
 export interface Faults { list: string[]; heat?: number; hot: boolean } // heat: shown once there is a reason to watch it
@@ -7,7 +8,12 @@ export interface Faults { list: string[]; heat?: number; hot: boolean } // heat:
 /** Degrees a wheel must point away from straight ahead to count as bent: up to 2 is only the give of the suspension. */
 export const BENT = 4;
 
-export function faults(s: Stats, car: CarFile, parts: number[], on: boolean): Faults {
+export function faults(s: Stats, car: CarFile, parts: number[], on: boolean, tank?: Float32Array): Faults {
+  if (tank) { // whatever breaks on a tank comes from a shell, so it does not matter whether breakdowns are on
+    const list = tank[T.dead] ? ['Ammunition hit: tank destroyed.'] : [0, 1].flatMap(k => (tank[T.broken + k] ? [`${k ? 'Right' : 'Left'} track broken.`] : []));
+    if (!tank[T.dead] && s.engine < 0.05) list.push('Engine dead.');
+    return { list, hot: !!tank[T.dead] };
+  }
   const list: string[] = [], air = [s.air0, s.air1, s.air2, s.air3], bent = [s.askew0, s.askew1, s.askew2, s.askew3].map((v, k) => (parts[car.parts.findIndex(p => p.id === `wheel${car.wheels[k].name}`)] === 2 ? Infinity : Math.abs(v))), name = (k: number) => WHERE[car.wheels[k].name] ?? car.wheels[k].name;
   if (!on) return { list: [], hot: false };
   if (s.cooked >= 1) list.push('Engine ruined by the heat.');

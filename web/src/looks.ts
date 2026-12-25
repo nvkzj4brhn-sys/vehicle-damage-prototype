@@ -19,13 +19,17 @@ import suvSurface from './textures/suv-surface.webp';
 import truckColor from './textures/truck-color.webp';
 import truckNormal from './textures/truck-normal.webp';
 import truckSurface from './textures/truck-surface.webp';
+import tankColor from './textures/tank-color.webp';
+import tankNormal from './textures/tank-normal.webp';
+import tankSurface from './textures/tank-surface.webp';
 
-/** `ao`: soft shadow per point of the parts inside, 0-100. `surface`: soft shadow, roughness and scratches of the outside. `wheel`: the rim, shared by all cars. */
-export interface Look { ao: number[][]; color: string; normal: string; surface: string; wheel?: Record<string, { pos: number[]; normal: number[]; ao: number[]; idx: number[] }> }
+/** `ao`: soft shadow per point of the parts inside, 0-100. `surface`: soft shadow, roughness and scratches of the outside. `wheel`: the rim, shared by all cars. `repeat`: the pictures are small and repeat. */
+export interface Look { ao: number[][]; color: string; normal: string; surface: string; repeat?: boolean; wheel?: Record<string, { pos: number[]; normal: number[]; ao: number[]; idx: number[] }> }
 export const LOOKS: Record<string, Look> = {
   sedan: { ...sedan, color: sedanColor, normal: sedanNormal, surface: sedanSurface },
   sports: { ...sports, color: sportsColor, normal: sportsNormal, surface: sportsSurface },
   hatch: { ...hatch, color: hatchColor, normal: hatchNormal, surface: hatchSurface },
   suv: { ...suv, color: suvColor, normal: suvNormal, surface: suvSurface },
   truck: { ...truck, color: truckColor, normal: truckNormal, surface: truckSurface },
+  tank: { ao: [], color: tankColor, normal: tankNormal, surface: tankSurface, repeat: true },
 };

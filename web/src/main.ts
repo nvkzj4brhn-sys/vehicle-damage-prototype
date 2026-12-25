@@ -8,6 +8,7 @@ import { Planner } from './planner.ts';
 import { Scene, type View, type Quality, SEATS } from './scene.ts';
 import { IMPACT, NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
+import { lastShot, RELOAD, SHELLS, shellsAt, ShotLog, T, tanksAt } from './shells.ts';
 import { faults } from './faults.ts';
 import { Tape, type Moment } from './tape.ts';
 import { KINDS } from './fleet.ts';
@@ -45,6 +46,7 @@ function start() {
   const tape = new Tape();
   let replay: { t: number; playing: boolean; speed: number; jumped: boolean; shown?: { t: number; m: Moment } } | undefined, slow = 1 / 10;
   const ages: number[] = []; // how old the latest snapshots were on arrival. The physics has its own clock, which can drift from the page's.
+  const shots = new ShotLog(); let told0 = -1; // up to when what shells have done has been heard
   const sound = new Sound(), menu = $<HTMLDialogElement>('menu');
   let maps: DamageMap[], roof: number, floor: number, nose = 0, tail = 0; // places in the list of positions
   const learn = () => {
@@ -76,7 +78,7 @@ function start() {
     if (data.run !== run) return;
     wear(data.vehicles, data.build);
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
-    snaps.push(data);
+    shots.add(data.shots); snaps.push(data);
     if (snaps.length > 40) snaps.shift();
     maxDent = Math.max(maxDent, data.stats.dent); otherDent = Math.max(otherDent, data.stats.otherDent);
     if (!replay) tape.add(data, !!preset.drive, [maxDent, otherDent], Math.max(+held.gas, +(held.brake && data.stats.gear < 0)));
@@ -97,7 +99,7 @@ function start() {
       }
     }
     if (!planner.editing) wear(wanted(), build);
-    scene.repair(); sound.reset();
+    scene.repair(); sound.reset(); shots.clear(); told0 = -1;
     if (preset.park && !land) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
     tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++;
     tell();
@@ -152,7 +154,7 @@ function start() {
     replay = undefined; document.body.classList.remove('replaying'); sound.hush(); release();
     if (scene.flying && !preset.park) { scene.resetCamera(); showFlying(); }
     if (snaps.length) { const s = snaps.at(-1)!; scene.setClock(s.stats.time, false); sound.skipTo(s.stats, scene.glassDamage); }
-    scene.rewind(); tell(); sync();
+    scene.rewind(); told0 = -1; tell(); sync();
   };
   const seek = (t: number, stop = true) => { if (!replay) return; replay.t = Math.max(tape.start, Math.min(tape.end, t)); replay.jumped = true; if (stop && replay.playing) { replay.playing = false; sound.hush(); sync(); } };
   const play = () => { if (!replay) return; replay.playing = !replay.playing; if (replay.playing && replay.t >= tape.end - 1e-6) seek(tape.start, false); if (!replay.playing) sound.hush(); sync(); };
@@ -295,7 +297,7 @@ function start() {
   const builds = document.querySelectorAll<HTMLElement>('.structure');
   const showStructure = () => {
     for (const b of document.querySelectorAll('.structure button')) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === structure));
-    for (const p of document.querySelectorAll('.structureAbout')) p.textContent = STRUCTURES[structure].about + (picks.vehicle === 'truck' ? ' The truck has only one structure, so this changes the other cars only.' : '');
+    for (const p of document.querySelectorAll('.structureAbout')) p.textContent = STRUCTURES[structure].about + (picks.vehicle === 'truck' || picks.vehicle === 'tank' ? ` The ${picks.vehicle} has only one structure, so this changes the other cars only.` : '');
   };
   const setStructure = (s: Structure) => { structure = s; showStructure(); try { localStorage.setItem('structure', s); } catch { /* private window */ } if (planner.editing) sync(); else crash(); };
   for (const g of builds) g.append(...(Object.keys(STRUCTURES) as Structure[]).map(s => button(STRUCTURES[s].name, () => setStructure(s), s)));
@@ -319,6 +321,7 @@ function start() {
   $('replay').onclick = watch; $('tapeClose').onclick = leave; $('tapePlay').onclick = play; $('tapeBack').onclick = () => nudge(-1); $('tapeOn').onclick = () => nudge(1);
   $('pause').onclick = pause;
   $('change').onclick = () => edit();
+  $('shell').onclick = () => { arm(1 - kind); $('shell').blur(); };
   $('camera').onclick = () => { scene.switchCamera(); showFlying(); };
   $('cameras').append(...SEATS.map(p => button({ chase: 'Behind', seat: 'Driver’s seat', hood: 'Hood', free: 'Free' }[p], () => { scene.setCamera(p); showFlying(); }, p)));
   $('fly').onclick = () => setFlying(!scene.flying);
@@ -356,6 +359,7 @@ function start() {
     else if (k === 'escape' && tune.open) { e.preventDefault(); tune.close(); }
     else if (k === 'f' && preset.drive) showForces(!forces);
     else if (k === 'i' && !planner.editing) showImpact(!impact);
+    else if (k === 'e' && armed() && !scene.flying && !replay) arm(1 - kind);
     else if ((k === 'e' || k === 'q') && preset.drive && !scene.flying && !replay) send({ type: 'shift', up: k === 'e' ? 1 : -1 });
     else if (k === 'escape' && !menu.open && !e.repeat) { e.preventDefault(); openMenu(); }
   });
@@ -364,7 +368,21 @@ function start() {
   const KEYS: Record<string, keyof typeof held> = {
     KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hand',
   };
-  const held = { gas: false, brake: false, left: false, right: false, hand: false };
+  const AIMS: typeof KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'port', ArrowRight: 'starboard', Space: 'fire' }; // in a tank they have another job
+  const held = { gas: false, brake: false, left: false, right: false, hand: false, up: false, down: false, port: false, starboard: false, fire: false };
+  /** Whether the player sits in a tank. */
+  const armed = () => !!preset.drive && !!cars[0].tank;
+  let kind = 0, pointing = 0, pointedAt = 0, gunSent = ''; // the shell, and for how long the turret has been turning
+  const arm = (k: number) => { kind = k; showShell(); };
+  const showShell = () => { $('shell').textContent = SHELLS[kind]; $('shell').setAttribute('aria-label', `Shell: ${SHELLS[kind]}. Press for the other kind (E)`); };
+  showShell();
+  /** Once per picture: turret and gun start slowly, so that a tap moves them only a little; through the sight even less. */
+  const point = (now: number) => {
+    const dt = Math.min(0.1, (now - pointedAt) / 1000); pointedAt = now; if (!armed()) return;
+    const turn = +held.port - +held.starboard, lift = +held.up - +held.down; pointing = turn || lift ? pointing + dt : 0;
+    const pace = Math.round(20 * Math.min(1, 0.15 + pointing * 1.5) * (scene.seated ? 0.35 : 1)) / 20, g = { turn: turn * pace, lift: lift * pace, fire: held.fire, kind }, text = JSON.stringify(g);
+    if (text !== gunSent) { gunSent = text; send({ type: 'gun', ...g }); }
+  };
   let sent = JSON.stringify(NO_INPUT);
   const steerCar = () => {
     const c: Controls = { gas: +held.gas, brake: +held.brake, steer: steering === 'mouse' ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand };
@@ -425,40 +443,41 @@ function start() {
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) view3d.addEventListener(type, e => { air.fingers.delete(e.pointerId); if (!air.fingers.size) scene.releaseHead(); if (preset.drive) sync(); });
   view3d.addEventListener('wheel', e => { if (!scene.flying) return; e.preventDefault(); air.pace = Math.max(3, Math.min(120, air.pace * Math.exp(-Math.sign(e.deltaY) * 0.2))); }, { passive: false });
-  const release = () => { air.keys.clear(); air.fast = false; letGo(); for (const k in held) held[k as keyof typeof held] = false; steerCar(); };
+  const release = () => { air.keys.clear(); air.fast = false; letGo(); for (const k in held) held[k as keyof typeof held] = false; steerCar(); point(performance.now()); };
   const key = (e: KeyboardEvent, down: boolean) => {
     if (e.key === 'Shift') air.fast = down;
     if (!down) { // letting go always counts, also while the menu is open or after another test was chosen
-      const k = KEYS[e.code];
-      if (!air.keys.delete(e.code) && k && held[k]) { held[k] = false; steerCar(); if (preset.drive && !menu.open) e.preventDefault(); }
+      const all = [KEYS[e.code], AIMS[e.code]].filter(k => k && held[k]);
+      if (!air.keys.delete(e.code) && all.length) { for (const k of all) held[k] = false; steerCar(); point(performance.now()); if (preset.drive && !menu.open) e.preventDefault(); }
       return;
     }
     if (scene.flying && AIR[e.code] && !menu.open && !e.ctrlKey && !e.metaKey && !e.altKey) { if (/^(INPUT|SELECT)$/.test((e.target as HTMLElement).tagName)) (e.target as HTMLElement).blur(); e.preventDefault(); air.keys.add(e.code); return; }
-    const k = KEYS[e.code];
+    const k = (armed() && AIMS[e.code]) || KEYS[e.code];
     if (!k || replay || !preset.drive || e.ctrlKey || e.metaKey || e.altKey) return;
     if (menu.open) { if (e.repeat || !/^Key/.test(e.code)) return; menu.close(); } // W A S D drive off; arrows and Space work the menu
     e.preventDefault(); // Space would press the focused button, arrows would scroll or move the slider
-    held[k] = true; steerCar();
+    held[k] = true; steerCar(); point(performance.now());
   };
   addEventListener('keydown', e => key(e, true));
   addEventListener('keyup', e => key(e, false));
   addEventListener('blur', release);
-  for (const b of $('pedals').querySelectorAll<HTMLElement>('button')) {
+  for (const b of document.querySelectorAll<HTMLElement>('#pedals button,#aimPads button,#fire')) {
     const k = b.dataset.k as keyof typeof held;
-    b.onpointerdown = e => { b.setPointerCapture(e.pointerId); held[k] = true; steerCar(); };
-    b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => { held[k] = false; steerCar(); };
+    b.onpointerdown = e => { b.setPointerCapture(e.pointerId); held[k] = true; steerCar(); point(performance.now()); };
+    b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => { held[k] = false; steerCar(); point(performance.now()); };
     b.oncontextmenu = e => e.preventDefault();
   }
 
   function sync() {
     const press = (id: string, on: string) => { for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === on)); };
     for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(replay ? replay.speed : rate)); press('views', view); press('quality', quality); press('detail', detail); press('cameras', scene.flying ? '' : scene.camera1);
-    document.body.classList.toggle('seated', scene.seated);
+    document.body.classList.toggle('seated', scene.seated); document.body.classList.toggle('tank', armed());
+    for (const b of $('cameras').children) if (/seat|hood/.test((b as HTMLElement).dataset.v!)) b.textContent = (b as HTMLElement).dataset.v === 'seat' ? (armed() ? 'Gunner’s sight' : 'Driver’s seat') : armed() ? 'Commander' : 'Hood';
     for (const id of ['steering', 'steeringMenu']) press(id, steering);
     document.body.classList.toggle('smooth', steering !== 'direct'); document.body.classList.toggle('mouse', steering === 'mouse');
     scene.setLift(replay ? 0.1 : steering === 'mouse' && preset.drive && !matchMedia('(pointer:coarse)').matches ? 0.1 : 0);
     $('replay').textContent = replay ? 'Close the replay' : 'Replay'; $('replay').setAttribute('aria-pressed', String(!!replay)); if (replay) { $('tapePlay').textContent = replay.playing ? 'Pause' : 'Play'; speeds.value = String(replay.speed); }
-    $('hint').textContent = replay ? (scene.flying ? 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around. Z goes back.' : 'Replay: drag to look around, C changes the camera, Z flies freely. Space plays, left and right step.') : scene.seated && steering !== 'mouse' ? 'Drive with W A S D or the arrow keys. Drag to look around, C changes the camera.' : scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' : 'Drive with W A S D or the arrow keys. Space is the handbrake.'; document.body.classList.toggle('realistic', picks.handling === 'realistic');
+    $('hint').textContent = replay ? (scene.flying ? 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around. Z goes back.' : 'Replay: drag to look around, C changes the camera, Z flies freely. Space plays, left and right step.') : armed() && !scene.flying ? 'W A S D drive, the arrow keys aim, Space fires, E changes the shell, C the view.' : scene.seated && steering !== 'mouse' ? 'Drive with W A S D or the arrow keys. Drag to look around, C changes the camera.' : scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' : 'Drive with W A S D or the arrow keys. Space is the handbrake.'; document.body.classList.toggle('realistic', picks.handling === 'realistic');
     for (const s of document.querySelectorAll<HTMLSelectElement>('[data-pick]')) s.value = picks[s.dataset.pick as keyof typeof picks];
     press('handlingMenu', picks.handling); press('vehicleMenu', picks.vehicle); $('otherPick').hidden = !preset.other; showStructure();
     if (!preset.drive) tune.close(); showTuning();
@@ -504,8 +523,8 @@ function start() {
       scene.setClock(b.stats.time, false);
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
       scene.setGauges(Math.hypot(was.vx + (t.vx - was.vx) * u, was.vy + (t.vy - was.vy) * u) * 3.6, was.rpm + (t.rpm - was.rpm) * u);
-      scene.setFaults(t); sound.voice(vehicles[0]); sound.inside(scene.seated);
-      scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy); scene.setSteam(t, pos);
+      scene.setTanks(tanksAt(a, b, u), was.time + (t.time - was.time) * u); scene.setFaults(t); sound.voice(vehicles[0]); sound.inside(scene.seated);
+      scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy); scene.setSteam(t, pos); fireworks(a, b, was.time + (t.time - was.time) * u, b.rate);
       if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u);
       if (b.cars) scene.setHits(b.cars.flatMap((c, k) => (c.hitAt >= 0 ? [k] : [])));
       if (b.forces) scene.setForces(b.forces, a?.forces, u);
@@ -520,10 +539,16 @@ function start() {
       if (chart && preset.park && now - placed > 45) { placed = now; safely(() => place(pos)); }
       if (now - shown > 90) { shown = now; safely(() => readout(b)); }
     }
-    flyOn(now);
+    flyOn(now); point(now);
     scene.render(now);
   }
 
+  /** Shells and what they do, seen and heard. */
+  function fireworks(a: Snapshot | undefined, b: Snapshot, t: number, speed: number, silent = false) {
+    scene.setShells(shots.all, b.tanks || shots.all.length ? shellsAt(a, b, t, shots) : [], t, speed, armed() && !replay && !scene.flying);
+    if (!silent && !paused && !menu.open && told0 >= 0 && t > told0) for (const s of shots.between(told0, t)) safely(() => sound.shot(s.kind, scene.awayFrom(s.at), speed));
+    told0 = t;
+  }
   let drawn = 0, delay = DELAY;
   /** One picture of the replay. */
   function again(now: number, dt: number) {
@@ -533,7 +558,7 @@ function start() {
     scene.setClock(t.time, true); if (r.jumped) scene.rewind();
     scene.setGauges(Math.hypot(t.vx, t.vy) * 3.6, t.rpm);
     if (s.cars) scene.setHits(s.cars.flatMap((c, k) => (c.hitAt >= 0 && c.hitAt <= t.time ? [k] : [])));
-    scene.setFaults(t); scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy); scene.setSteam(t, s.pos);
+    scene.setTanks(s.tanks, t.time); scene.setFaults(t); scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy); scene.setSteam(t, s.pos); fireworks(m.a, m.b, t.time, r.speed, !r.playing || r.jumped);
     if (m.b.pieces) scene.setPieces(m.b.pieces, m.a.pieces, m.u);
     if (m.b.forces) scene.setForces(m.b.forces, m.a.forces, m.u);
     scene.setImpact(m.a.impacts, t.time);
@@ -573,7 +598,7 @@ function start() {
     say('broken', String(mine ? mine.broken : t.brokenBeams));
     const rows = $('results').querySelectorAll('tbody tr');
     s.cars?.forEach((c, k) => { const hit = c.hitAt >= 0; [hit ? (c.hitSpeed * 3.6).toFixed(0) : '–', hit ? (c.change * 3.6).toFixed(0) : '–', hit ? c.peakG.toFixed(0) : '–', dentCm(c.dent)].forEach((v, i) => { const d = rows[k]?.children[i + 1]; if (d && d.textContent !== v) d.textContent = v; }); });
-    say('mine', `${mine ? COLORS[preset.cars![focus].paint][0] : 'Red'} car`);
+    say('mine', `${mine ? COLORS[preset.cars![focus].paint][0] : 'Red'} ${vehicles[mine ? focus : 0] === 'tank' ? 'tank' : 'car'}`); say('theirs', `Blue ${vehicles[1] === 'tank' ? 'tank' : 'car'}`);
     say('gear', t.gear < 0 ? 'R' : t.gear === 0 ? 'N' : String(t.gear));
     if (tune.open && s.forces) { const f = s.forces, a = [0, 1].map(k => Math.asin(Math.max(-1, Math.min(1, f[22 + k * 20] * f[12] + f[23 + k * 20] * f[13] + f[24 + k * 20] * f[14]))) * 57.3); say('turned', `${Math.abs((a[0] + a[1]) / 2).toFixed(0)}°`); }
     if (impact) writeImpact(s.impacts, focus * IMPACT, t.time, blows);
@@ -592,7 +617,7 @@ function start() {
     else s.parts.forEach((p, c) => maps[c].update(s.strain.subarray(at[c], at[c + 1]), p));
     $('other').hidden = s.parts.length < 2 || !!mine;
     if (s.parts.length > 1 && !mine) say('otherCar', `Dent ${dentCm(other)} cm. ${partsLine(1)}`);
-    const bad = preset.drive && !planner.editing ? faults(t, car, s.parts[0], breakdowns) : undefined, warn = !!bad && (bad.list.length > 0 || bad.heat !== undefined);
+    const bad = preset.drive && !planner.editing ? faults(t, car, s.parts[0], breakdowns, s.tanks?.[0]) : undefined, warn = !!bad && (bad.list.length > 0 || bad.heat !== undefined);
     $('faults').hidden = !warn; document.body.dataset.faults = bad?.list.join(' ') ?? '';
     if (bad && warn) {
       say('faultsText', bad.list.join('\n')); $('faults').classList.toggle('hot', bad.hot); $('faultsHeat').hidden = bad.heat === undefined;
@@ -600,9 +625,12 @@ function start() {
     }
     const front = car.parts.flatMap((p, i) => (/^wheelF/.test(p.id) ? [s.parts[0][i]] : []));
     const over = s.pos[roof] - s.pos[floor] < 0.3;
+    const mine0 = s.tanks?.[0], gone = mine0 && (mine0[T.dead] || (mine0[T.broken] && mine0[T.broken + 1]));
+    if (mine0 && preset.drive) { const left = mine0[T.reload], far = mine0[T.what] ? Math.hypot(mine0[T.at] - s.pos[floor - 2], mine0[T.at + 1] - s.pos[floor - 1]) : 0; say('gunState', mine0[T.dead] ? 'Destroyed' : left > 0 ? `Loading ${left.toFixed(1)} s` : 'Loaded'); document.body.dataset.aim = String(mine0[T.what]); say('gunFar', far ? `${far.toFixed(0)} m` : 'Out of range'); say('gunDid', lastShot(shots.all, s.stats.time)); $('loading').style.width = `${(100 - left / RELOAD * 100).toFixed(0)}%`; $('gun').classList.toggle('ready', left <= 0 && !mine0[T.dead]); }
     const wet = !!preset.park && s.pos[floor] < WATER - 0.2;
-    $('stuck').hidden = !preset.drive || !(over || wet || t.engine < 0.05 || front.every(v => v === 2));
-    say('stuck', `${wet ? 'The car is in the lake.' : over ? 'The car is on its side or roof.' : 'The car cannot drive any more.'} ${preset.park ? 'Press R to go on from the nearest road.' : 'Repair it to go on.'}`);
+    $('stuck').hidden = !preset.drive || !(over || wet || t.engine < 0.05 || (front.length > 0 && front.every(v => v === 2)) || !!gone);
+    const what = car.tank ? 'tank' : 'car';
+    say('stuck', `${wet ? `The ${what} is in the lake.` : over ? `The ${what} is on its side or roof.` : `The ${what} cannot drive any more.`} ${preset.park ? 'Press R to go on from the nearest road.' : 'Repair it to go on.'}`);
     const energy = { moving: t.kinetic, bent: t.plastic + t.fracture, heat: t.damping + t.friction + Math.max(t.stored, 0) };
     for (const [id, v] of Object.entries(energy)) {
       const pct = Math.min(100, Math.max(0, v / e * 100));

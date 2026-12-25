@@ -21,6 +21,7 @@ export type ToWorker =
   | { type: 'aids' } & Omit<Setup, 'vehicle'>
   | { type: 'ground'; kind: number }     // see GROUNDS
   | { type: 'shift'; up: number }        // 1 or -1
+  | { type: 'gun'; turn: number; lift: number; fire: boolean; kind: number } // of the player's tank, see Sim.gun
   | { type: 'police'; on: boolean }
   | { type: 'traffic'; count: number }; // cars driving in the park
 /** A traffic car that is real at the moment. `use` changes when the slot gets another car. */
@@ -31,7 +32,9 @@ export interface Snapshot {
   type: 'snapshot'; run: number; at: number; // wall-clock ms the positions belong to
   pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[][]; asleep: boolean[]; spin: number[]; cars?: CarReport[]; pieces?: Float32Array; rate: number; load: number; behind: boolean; build: Build; vehicles: string[]; // what the cars are
  
-  impacts: Float64Array; forces?: Forces; traffic?: Float32Array; slots: SlotState[]; police?: Chase; // see `pack` in traffic.ts
+  impacts: Float64Array; forces?: Forces; traffic?: Float32Array; slots: SlotState[]; police?: Chase;
+  tanks?: (Float32Array | undefined)[]; fire?: Float32Array; shots?: Float64Array; // see shells.ts: the numbers of each car that is a tank, the shells in the air, and what they have done since the last snapshot
+  // see `pack` in traffic.ts
 }
 export type FromWorker = Snapshot | { type: 'land'; land: Land; settled: Float32Array[] } | { type: 'error'; message: string };
 
@@ -53,6 +56,14 @@ async function measure() {
   return best / (50 * DT * 1000);
 }
 
+let gun = { turn: 0, lift: 0, fire: false, kind: 0 }, trigger = false, pointed: Float32Array | undefined, pointedAt = 0; // trigger: pressed, though perhaps only for a moment
+const AIM_EVERY = 30; // ms between two looks at what the gun points at: each follows a shell all the way
+function tanks(at: number) {
+  if (!sim!.armed) return {};
+  const look = !!preset?.drive && at - pointedAt > AIM_EVERY, all = Array.from({ length: sim!.carCount }, (_, c) => sim!.tank(look && !c, c)), mine = all[0];
+  if (mine) { if (look) { pointed = mine; pointedAt = at; } else if (pointed) mine.set(pointed.subarray(9), 9); }
+  const { shells } = sim!.shells(); return { tanks: all, fire: shells.length ? shells : undefined, shots: sim!.shotsSince() };
+}
 function post(at: number, currentRate: number, load: number, behind: boolean) {
   const pos = sim!.positions(), strain = sim!.strain(), stats = sim!.stats(pos, strain, !preset?.drive); // the energies are shown in crash tests only
   sinceImpact = stats.impactTime < 0 ? -1 : stats.time - stats.impactTime;
@@ -63,7 +74,7 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   const slots: SlotState[] = [], moving: ArrayBufferLike[] = [], cars = preset?.park ? traffic?.pack() : undefined;
   if (cars) moving.push(cars.buffer);
   if (cars) for (let i = 0; i < SLOT_KINDS.length; i++) { const c = traffic!.slotOf(i); if (!c) continue; const s = sim!.slot(i); moving.push(s.pos.buffer, s.strain.buffer); slots.push({ slot: i, use: `${c.id}-${c.replaced}-${c.real}`, paint: c.paint, ...s }); }
-  const msg: Snapshot = { vehicles, police: cars && police ? traffic!.police.report : undefined, impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
+  const msg: Snapshot = { ...tanks(at), vehicles, police: cars && police ? traffic!.police.report : undefined, impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 
@@ -81,6 +92,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   else if (data.type === 'breakdowns') { breakdowns = data.on; if (preset?.drive) sim?.suffers(breakdowns); }
   else if (data.type === 'aids') sim?.aids(data);
   else if (data.type === 'ground') { sim?.ground(data.kind); traffic?.weather(data.kind); }
+  else if (data.type === 'gun') { gun = data; trigger ||= data.fire; aim(); }
   else if (data.type === 'shift') sim?.shift(data.up);
   else if (data.type === 'controls') { controls = data.controls; sim?.controls(controls); }
   else {
@@ -115,7 +127,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
         self.postMessage({ type: 'land', land, settled }, { transfer: [land.trees.buffer, land.treeKind.buffer, land.treeHeight.buffer, land.woods.buffer, ...all] as Transferable[] });
       }
       preset = chosen;
-      build = wanted; vehicles = data.vehicles; late = 0; sim = next; sim.smooth(smooth); sim.controls(controls); pace = new Pace(DT, (wanted === 'basic' ? 0.06 : 0.12) * count); sinceImpact = -1; last = wall(); // what the last crash cost says nothing about this run
+      build = wanted; vehicles = data.vehicles; late = 0; sim = next; sim.smooth(smooth); sim.controls(controls); trigger = false; pointed = undefined; aim(); pace = new Pace(DT, (wanted === 'basic' ? 0.06 : 0.12) * count); sinceImpact = -1; last = wall(); // what the last crash cost says nothing about this run
       hotUntil = -1; lost = [0, 0]; post(stamp = last, rate, 0, false);
     } catch (e) {
       self.postMessage({ type: 'error', message: String((e as Error).message ?? e) });
@@ -123,6 +135,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   }
 };
 
+const aim = () => { if (sim?.armed && preset?.drive) sim.gun(gun.turn, gun.lift, gun.fire || trigger, gun.kind); };
 setInterval(() => {
   if (!sim) return;
   const now = wall(), elapsed = Math.min(now - last, 100);
@@ -143,6 +156,7 @@ setInterval(() => {
       }
       if (traffic && preset?.park) traffic.step(some * DT, sim);
     }
+    if (trigger) { trigger = false; aim(); }
     pace.took(n, performance.now() - t - posting);
   }
   if (traffic) traffic.police.tired = pace.behind || pace.stepMs / (DT * 1000) > 0.75;

@@ -32,9 +32,11 @@ interface Room {
   lining: string; mirror?: P;
 }
 
+/** Nobody can look into a tank. `look`: through the gunner's sight. */
+const NONE: Cabin = { meshes: [], bare: m => m.idx, wheel: { radius: 0, tilt: 0 }, look: { down: 0, view: 24 }, dials: { wide: 1, high: 1, speed: 1, rpm: 1 } };
 const cabins = new Map<string, Cabin>();
 export function cabinOf(id: string, body: BodyMesh[]): Cabin {
-  let c = cabins.get(id); if (!c) cabins.set(id, c = build(id === 'truck' ? truckRoom() : carRoom(id), body));
+  let c = cabins.get(id); if (!c) cabins.set(id, c = id === 'tank' ? NONE : build(id === 'truck' ? truckRoom() : carRoom(id), body));
   return c;
 }
 

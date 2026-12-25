@@ -14,6 +14,11 @@ const TRUCK: Record<string, string> = {
   frontBumper: 'M13 8Q50 -2 87 8L87 18Q50 9 13 18Z', cabin: 'M34 88H66V136H34ZM14 92H31V134H14ZM69 92H86V134H69Z', rear: 'M34 138H66V200H34Z', cab: 'M15 21Q50 12 85 21V86H15Z',
   doorFL: 'M7 30H14V62H7Z', doorFR: 'M86 30H93V62H86Z', wheelFL: 'M5 64H14V88H5Z', wheelFR: 'M86 64H95V88H86Z', wheelRL: 'M12 146H31V178H12Z', wheelRR: 'M69 146H88V178H69Z',
 };
+// The tank: its tracks, the hull between them, and the turret with the gun on top.
+const TANK: Record<string, string> = {
+  trackL: 'M9 30Q9 24 15 24H25V194H15Q9 194 9 188Z', trackR: 'M91 30Q91 24 85 24H75V194H85Q91 194 91 188Z', front: 'M28 30L36 22H64L72 30V76H28Z', cabin: 'M28 76H72V136H28Z', rear: 'M28 136H72V194H28Z',
+  turret: 'M41 72H59L72 88L74 130L66 148H34L26 130L28 88Z', gun: 'M47 4H53V72H57V84H43V72H47Z',
+};
 const TWO_DOORS = { doorFL: 'M13 76H21V134H13Z', doorFR: 'M79 76H87V134H79Z' };
 const WINDOWS = 'M30 74H70L64 88H36ZM36 136H64L70 145H30Z';
 const FULL: Record<string, number> = { front: 0.12, cabin: 0.03, rear: 0.12 }; // average bending drawn in the strongest colour
@@ -26,8 +31,8 @@ export class DamageMap {
     svg.replaceChildren(); svg.setAttribute('viewBox', '4 2 92 204');
     const make = (d: string) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); svg.append(p); return p; };
     const node = new Map(car.nodes.map(n => [n.id, n]));
-    const has = (id: string) => car.parts.some(p => p.id === id), truck = has('cab');
-    const shapes = truck ? TRUCK : has('doorRL') ? SHAPES : { ...Object.fromEntries(Object.entries(SHAPES).filter(([id]) => !id.startsWith('doorR'))), ...TWO_DOORS };
+    const has = (id: string) => car.parts.some(p => p.id === id), truck = has('cab'), tank = !!car.tank;
+    const shapes = tank ? TANK : truck ? TRUCK : has('doorRL') ? SHAPES : { ...Object.fromEntries(Object.entries(SHAPES).filter(([id]) => !id.startsWith('doorR'))), ...TWO_DOORS };
     this.groups = Object.entries(shapes).map(([id, d]) => {
       const zone = id in FULL, beams = car.beams.flatMap((b, i) => {
         const p = node.get(b.a)!, q = node.get(b.b)!;
@@ -35,7 +40,7 @@ export class DamageMap {
       });
       return { path: make(d), beams, full: zone || id === 'cab' ? FULL[id] ?? 0.08 : 0.1, part: car.parts.findIndex(p => p.id === id) };
     });
-    make(truck ? 'M22 24Q50 18 78 24L76 34Q50 29 24 34Z' : WINDOWS).setAttribute('class', 'glass');
+    if (!tank) make(truck ? 'M22 24Q50 18 78 24L76 34Q50 29 24 34Z' : WINDOWS).setAttribute('class', 'glass');
   }
 
   update(strain: Float32Array, parts: number[]) {

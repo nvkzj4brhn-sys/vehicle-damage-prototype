@@ -77,7 +77,28 @@ API void sim_ground(int kind) { w->ground = kind; }
 API void sim_shove(int car, double share) { w->cars[car].shoved = share; }
 API void sim_brakes(int car, double power) { w->cars[car].brakePower = power; }
 // Breakdowns of one car: on or off, and the beams around its radiator.
-API void sim_suffers(int car, int on) { w->cars[car].suffers = on; }
+API void sim_suffers(int car, int on) { w->cars[car].suffers = on && !w->cars[car].tracked; }
+// The last car is a tank: the parts of its left and right track.
+API void sim_tracks(int left, int right) { Car& c = w->cars.back(); c.tracked = true; c.tracks[0].part = c.body + left; c.tracks[1].part = c.body + right; }
+// A part of it that a motor turns around an axis, between two angles; then its beams, with both ends counted from that axis in the car's own axes.
+API void sim_motor(int part, double x, double y, double z, double low, double high) { Motor m; m.axis = {x, y, z}; m.part = w->cars.back().body + part; m.low = low; m.high = high; w->cars.back().motors.push_back(m); }
+API void sim_motor_beam(int beam, double ax, double ay, double az, double bx, double by, double bz) { const Vec3 a{ax, ay, az}, b{bx, by, bz}; w->cars.back().motors.back().beams.push_back({beam, a, b, length(a - b)}); }
+API void sim_gun_nodes(int front, int back) { w->cars.back().gun.front = front; w->cars.back().gun.back = back; }
+API void sim_gun(int car, double turn, double lift, int fire, int kind) { Gun& g = w->cars[car].gun; g.turn = turn; g.lift = lift; g.fire = fire; g.kind = kind; }
+API void sim_shoot(int kind, double x, double y, double z, double vx, double vy, double vz) { w->shoot(kind, {x, y, z}, {vx, vy, vz}); }  // for tests
+// Of a tank: turret angle, gun angle, s until it is loaded, shell chosen, how far each track has run, whether each is broken, dead, and with `aim` what the gun points at (0: too far away) and where.
+API double* sim_tank(int car, int aim) {
+  const Car& c = w->cars[car]; static double out[16]; if (!c.tracked) return nullptr;
+  Vec3 at{}; const int what = aim && c.gun.front >= 0 ? w->aimed(c, at).what : 0;
+  double s[] = {c.motors.empty() ? 0 : c.motors[0].angle, c.motors.empty() ? 0 : c.motors[1].angle, c.gun.reload, double(c.gun.kind), c.tracks[0].way, c.tracks[1].way, double(c.tracks[0].broken), double(c.tracks[1].broken), double(c.dead), double(what), at.x, at.y, at.z};
+  std::copy(std::begin(s), std::end(s), out); return out;
+}
+API int sim_shells() { return int(w->shells.size()); }
+// Seven numbers per shell in the air: place, velocity, kind. Then eight per thing that shells have done: time, kind, place, way.
+API double* sim_shell_list() { static std::vector<double> out; out.clear(); for (const Shell& s : w->shells) for (double v : {s.at.x, s.at.y, s.at.z, s.v.x, s.v.y, s.v.z, double(s.kind)}) out.push_back(v); out.push_back(0); return out.data(); }
+API int sim_shots() { return int(w->shots.size()); }
+API int sim_shot_count() { return w->shotCount; }  // ever
+API double* sim_shot_list() { static std::vector<double> out; out.clear(); for (const Shot& s : w->shots) for (double v : {s.time, double(s.kind), s.at.x, s.at.y, s.at.z, s.way.x, s.way.y, s.way.z}) out.push_back(v); out.push_back(0); return out.data(); }
 API void sim_cooler(int car, int beam) { w->cars[car].cooler.push_back(beam); }
 API void sim_puncture(int car, int wheel) { w->cars[car].wheels[wheel].hiss = 1.6; }  // for tests
 API void sim_push(int car, int on) { w->cars[car].pushing = on; }

@@ -52,6 +52,14 @@ export class Driver {
 type Key = Driver | number;
 const keyOf = (t: Thing): Key => t.car ?? t.id;
 
+/** Whether a shell in the air is about to pass or hit this car: until then nothing would be there for it to hit. */
+function inWay(c: Driver, shells: Float32Array) {
+  for (let o = 0; o < shells.length; o += 7) {
+    const vx = shells[o + 3], vy = shells[o + 4], l = Math.hypot(vx, vy) || 1, dx = c.px - shells[o], dy = c.py - shells[o + 1], on = (dx * vx + dy * vy) / l;
+    if (on > -10 && on < 20 + l * 0.05 && Math.abs(dx * vy - dy * vx) / l < 7) return true;
+  }
+  return false;
+}
 export class Traffic {
   readonly cars: Driver[] = [];
   readonly police: Police;
@@ -365,7 +373,7 @@ export class Traffic {
     this.police.step(dt, me, sim);
     for (const c of this.cars.filter(c => c.gone && this.gap(c) > 170)) this.remove(c, sim);
     if (this.patrols && !this.police.chasing && this.tick % 100 === 0) this.fit2(sim);
-    const cars = this.cars.slice(), loose = things.slice(); // loose: what others must be real for
+    const cars = this.cars.slice(), shells = sim?.armed ? sim.shells().shells : undefined, loose = things.slice(); // loose: what others must be real for
     for (const c of cars) {
       if (c.slot >= 0 && sim) this.sense(c, sim, dt);
       const t = { x: c.px, y: c.py, vx: c.hx * c.v, vy: c.hy * c.v, hx: c.hx, hy: c.hy, shape: c.type.shape, car: c, id: -1 };
@@ -383,7 +391,7 @@ export class Traffic {
         c.v = Math.max(0, c.v + c.a * dt); c.at += c.v * dt; c.spin += c.v * dt / c.type.shape.radius;
         const side = clamp(c.goal - c.aside, -1, 1) * Math.min(2.2, c.v * 0.42, 0.4 + c.v * 0.08) * dt; c.aside += side;
         this.pose(c);
-        if (sim && away < 260 && loose.some(t => soon(c, t))) this.makeReal(c, sim); // after moving on, as the physics has already done this round
+        if (sim && ((away < 260 && loose.some(t => soon(c, t))) || (shells && inWay(c, shells)))) this.makeReal(c, sim); // after moving on, as the physics has already done this round
       }
       this.keep(c);
     });

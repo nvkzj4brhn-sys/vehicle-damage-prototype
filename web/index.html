@@ -84,8 +84,11 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
 #results button{width:100%;border:0;border-radius:0;background:none;text-align:left;display:flex;align-items:center;gap:6px;min-height:38px;padding:2px 4px}#results button[aria-pressed=true]{background:var(--ink)}#results [aria-pressed=true] i{border-color:#fff}
 #go button:nth-child(3){grid-column:1/-1}
 #tune{position:fixed;inset:14px auto auto 14px;margin:0;width:min(400px,calc(100vw - 28px));padding:16px 18px;border:2px solid var(--ink);border-radius:4px;z-index:5}#tune h1{font-size:26px}#tune p{margin:8px 0;font-size:15px}#tune h2{margin:14px 0 6px;font-size:16px}#driven{grid-template-columns:repeat(3,minmax(0,1fr))}
-#tune output{font-size:20px;font-variant-numeric:tabular-nums}#sharing{margin-top:10px}#tuneReset,#tuneReal,dialog .tuneOpen{width:100%}dialog .tuneOpen{margin-top:8px;text-align:left;padding:8px 12px;font-weight:700}body.realistic #tuneEasy,body:not(.realistic) #tuneParts{display:none}
+#tune output{font-size:20px;font-variant-numeric:tabular-nums}#sharing{margin-top:10px}#tuneReset,#tuneReal,dialog .tuneOpen{width:100%}dialog .tuneOpen{margin-top:8px;text-align:left;padding:8px 12px;font-weight:700}body.realistic #tuneEasy,body:not(.realistic) #tuneParts,body:not(.tank) #tuneTank,body.tank :is(#tuneEasy,#tuneParts){display:none}
 .picks{display:grid;gap:6px}.picks label{gap:10px}.picks select{width:178px;flex:none;min-height:38px}body:not(.realistic) .real,body.park #groundPick,body.park #spotPick,body:not(.park) #weatherPick{display:none}
+#arms{display:none}body.tank.drive:not(.replaying) #arms{display:block}#aimPads{display:none}#sight{display:none}body.tank.seated:not(.flying) #sight{display:block;position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 50%,#0000 min(46vh,38vw),#000000d9 calc(min(46vh,38vw) + 3px))}
+#gun{position:absolute;right:14px;bottom:14px;width:236px;display:grid;grid-template-columns:1fr 78px;gap:6px;background:#f4f2ecea;border-radius:4px;padding:8px 10px 10px}body.drive.smooth:not(.mouse) #gun{bottom:128px}#gun p{grid-column:1/-1;margin:0;display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}#gunDid{min-height:1.3em}#gun i{grid-column:1/-1;height:8px;background:#d3cfc4}#gun i b{display:block;height:100%;width:100%;background:var(--ink)}#gun.ready i b{background:#1d8a4e}#fire{background:var(--red);border-color:var(--red);color:#fff;font-weight:700;touch-action:none;user-select:none;-webkit-user-select:none}#gun button{padding:2px 6px;line-height:1.15}
+@media(pointer:coarse){body.tank.drive #gun{bottom:130px;width:176px;grid-template-columns:1fr}body.tank.drive #fire{min-height:62px;font-size:20px}body.tank.drive:not(.replaying) #aimPads{position:absolute;left:14px;bottom:134px;display:grid;grid-template-columns:repeat(3,54px);gap:4px}#aimPads button{height:50px;min-height:0;padding:0;touch-action:none;user-select:none;-webkit-user-select:none;background:#f4f2ecd9;border-color:var(--ink)}#aimPads button:active{background:var(--hi)}#aimPads button:first-child{grid-column:2}#aimPads button:nth-child(2){grid-column:1}#aimPads svg{width:26px;fill:none;stroke:currentColor;stroke-width:3;display:block;margin:auto}}
 #windows{position:absolute;left:14px;top:52px;right:14px;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;pointer-events:none}body.park #windows{right:228px}#windows h2{font-size:15px;margin:0 0 4px}#impactOn{width:100%;margin-top:6px}#impactWhen{margin-left:8px}
 #windows section{background:#f4f2ecea;padding:8px 12px;border-radius:4px;font-size:14px;pointer-events:none;font-variant-numeric:tabular-nums}#windows section[hidden]{display:none}
 #windows th{font-weight:500;color:var(--soft);text-align:right;padding:0 0 2px 10px}#windows tbody th{text-align:left;padding-left:0}#windows td{text-align:right;font-weight:700;padding-left:10px}#windows dl{grid-template-columns:repeat(7,auto);margin-top:6px;gap:2px 14px}#windows dd{font-size:18px}
@@ -107,6 +110,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
 <body>
 <main id="stage">
   <canvas id="view" aria-label="3D view of the crash. Drag to look around, scroll to zoom." tabindex="0"></canvas>
+  <div id="sight" aria-hidden="true"></div>
   <p id="status" role="status">Loading</p>
   <p id="hint">Drive with W A S D or the arrow keys. Space is the handbrake.</p>
   <section id="faults" hidden role="status" aria-label="What is broken"><div id="faultsHeat">Engine<i><b id="faultsBar"></b></i><output id="faultsDegrees"></output></div><p id="faultsText"></p><button id="faultsFix" type="button">Repair (R)</button></section>
@@ -119,6 +123,10 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <div id="pedals">
     <div><button type="button" data-k="left" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8"/></svg></button><button type="button" data-k="right" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8"/></svg></button></div>
     <div><button type="button" data-k="brake">Brake</button><button type="button" data-k="gas">Gas</button></div>
+  </div>
+  <div id="arms" role="group" aria-label="Gun">
+    <div id="aimPads"><button type="button" data-k="up" aria-label="Gun up"><svg viewBox="0 0 24 24"><path d="m4 16 8-9 8 9"/></svg></button><button type="button" data-k="port" aria-label="Turret left"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8"/></svg></button><button type="button" data-k="down" aria-label="Gun down"><svg viewBox="0 0 24 24"><path d="m4 8 8 9 8-9"/></svg></button><button type="button" data-k="starboard" aria-label="Turret right"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8"/></svg></button></div>
+    <div id="gun"><p><b id="gunState">Loaded</b><span id="gunFar"></span></p><i><b id="loading"></b></i><p id="gunDid"></p><button id="shell" type="button"></button><button id="fire" type="button" data-k="fire">Fire</button></div>
   </div>
   <div id="windows"><section id="forces" hidden aria-labelledby="forcesTitle">
     <h2 id="forcesTitle">Driving forces</h2>
@@ -155,7 +163,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <section class="planning"><p id="outlook" role="status"></p></section>
   <div id="cars" class="running">
     <figure><svg role="img" aria-label="Damage to the car named beside it, seen from above"></svg><figcaption><b id="mine">Red car</b><span id="parts">All parts attached.</span></figcaption></figure>
-    <figure id="other" hidden><svg role="img" aria-label="Damage to the blue car, seen from above"></svg><figcaption><b>Blue car</b><span id="otherCar"></span></figcaption></figure>
+    <figure id="other" hidden><svg role="img" aria-label="Damage to the blue car, seen from above"></svg><figcaption><b id="theirs">Blue car</b><span id="otherCar"></span></figcaption></figure>
   </div>
   <section class="center running"><table id="results"><thead><tr><th>Car</th><th>Hit at<small>km/h</small></th><th>Speed change<small>km/h</small></th><th>Force<small>g</small></th><th>Dent<small>cm</small></th></tr></thead><tbody></tbody></table></section>
   <section class="testing preset"><label for="speed">Impact speed <output id="speedOut"></output></label>
@@ -195,11 +203,12 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <section><h2>Graphics</h2><div class="set" id="quality"></div></section>
   <section><h2>Speed check</h2><p id="noCard" role="alert" hidden><b>This browser is not using your graphics card, so it shows simple graphics and may stutter.</b> Turn on hardware (or graphics) acceleration in the browser's settings, then restart the browser.</p><p id="pace">Measuring</p><button id="test" type="button">Run speed test</button><p id="result" role="status"></p></section>
   <p class="keys planning">Keys: arrows move (with Shift 1 m), Q and E turn, Delete removes, Ctrl+Z undoes, Enter starts.</p>
-  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, X crash test center, 1–9 crash tests, R repair, P pause, K replay (Space plays, left and right step), T playback speed, B show, C camera, Z free camera (nature park), V steering, H handling, G drive and steering, F driving forces, I impact forces, E and Q gear up and down (manual gears), M sound.</p>
+  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, X crash test center, 1–9 crash tests, R repair, P pause, K replay (Space plays, left and right step), T playback speed, B show, C camera, Z free camera (nature park), V steering, H handling, G drive and steering, in the tank arrows aim, Space fires and E changes the shell, F driving forces, I impact forces, E and Q gear up and down (manual gears), M sound.</p>
 </aside>
 <dialog id="tune" aria-labelledby="tuneTitle">
   <header><h1 id="tuneTitle">Drive and steering</h1><button id="tuneClose" type="button">Close</button></header>
   <p id="tuneCar"></p>
+  <p id="tuneTank">It steers by driving its two tracks at different speeds, so there is nothing to set here.</p>
   <div id="tuneEasy"><p>This works with realistic handling only.</p><button id="tuneReal" type="button">Switch to realistic</button></div>
   <div id="tuneParts">
     <h2>Driven wheels</h2><div class="set" id="driven"></div>
@@ -222,7 +231,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <div class="traffic"><label>Traffic in the nature park<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></div>
   <h2>One car</h2><div class="set" id="walls"></div>
   <h2>Two cars</h2><div class="set" id="others"></div>
-  <p class="keys">Drive with W A S D or the arrow keys. Space is the handbrake: off the gas it slows the car, with gas and steering it swings the tail out. H switches the handling, F shows the driving forces and I the impact forces, V switches the steering, R repairs the car (in the park on the nearest road), Esc opens this menu.</p>
+  <p class="keys">Drive with W A S D or the arrow keys. Space is the handbrake: off the gas it slows the car, with gas and steering it swings the tail out. H switches the handling, F shows the driving forces and I the impact forces, V switches the steering. In the tank the arrow keys aim, Space fires and E changes the shell. R repairs the car (in the park on the nearest road), Esc opens this menu.</p>
   <button id="menuClose" type="button">Close menu</button>
 </dialog>
 <script type="module" src="./src/main.ts"></script>

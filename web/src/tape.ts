@@ -1,5 +1,6 @@
 // Records what was seen, for the replay. Keeps the snapshots the physics sends anyway and works out every moment in between.
 import type { Snapshot } from './worker.ts';
+import { T, tanksAt } from './shells.ts';
 
 export const LENGTH = { drive: 20, test: 30 };   // s kept: the last ones of a drive, the first ones of a crash test
 const CALM = 0.0075, HOT = 0.0018;               // s between two kept snapshots, and while metal bends
@@ -18,7 +19,8 @@ export class Tape {
   hits: number[] = [];         // when, in s of the recording
   size = 0; private far = -9; private loss = 0; private seen = -1; private hot = 0; private still = 0; private cut = false; private deep = 0; private hitAt = -9;
 
-  clear() { this.frames = []; this.hits = []; this.size = this.loss = this.hot = this.still = this.deep = 0; this.seen = -1; this.cut = false; this.hitAt = this.far = -9; }
+  private shot = -9; private marked = -9; private turned = 0;
+  clear() { this.shot = this.marked = -9; this.turned = 0; this.frames = []; this.hits = []; this.size = this.loss = this.hot = this.still = this.deep = 0; this.seen = -1; this.cut = false; this.hitAt = this.far = -9; }
   get start() { return this.frames[0]?.t ?? 0; }
   get end() { return this.frames.at(-1)?.t ?? 0; }
   get length() { return this.end - this.start; }
@@ -27,7 +29,9 @@ export class Tape {
     const now = s.stats.time, loss = s.stats.plastic + s.stats.fracture, dt = now - this.seen;
     if (this.seen >= 0 && dt <= 0) return;
     if (this.seen >= 0 && (loss - this.loss) / dt > POWER) this.hot = now + HOT_FOR;
-    this.still = (drive ? Math.hypot(s.stats.vx, s.stats.vy) < 0.3 : s.asleep.every(v => v)) && now > this.hot && this.seen >= 0 ? this.still + dt : 0;
+    if (s.shots) this.shot = now; // a shell is worth a replay as well, and a tank that aims or fires is not at rest
+    const turned = s.tanks?.reduce((n, t) => n + (t ? t[T.turret] + t[T.lift] : 0), 0) ?? 0, busy = now - this.shot < 3 || Math.abs(turned - this.turned) > 1e-4; this.turned = turned;
+    this.still = !busy && (drive ? Math.hypot(s.stats.vx, s.stats.vy) < 0.3 : s.asleep.every(v => v)) && now > this.hot && this.seen >= 0 ? this.still + dt : 0;
     this.seen = now; this.loss = loss;
     const last = this.frames.at(-1), gap = last ? now - last.s.stats.time : 1;
     if (this.still > REST) { this.cut = true; return; }
@@ -37,6 +41,7 @@ export class Tape {
     if (s.traffic) { if (t - this.far < CALM && !this.cut) s.traffic = undefined; else this.far = t; } // cars far away need no closer look
     const size = weigh(s, last?.s);
     this.frames.push({ t, s, cut: this.cut, dents, gas, size }); this.size += size; this.cut = false;
+    if (this.shot > this.marked) { this.marked = this.shot; if (t - this.hitAt > APART) this.hits.push(Math.max(0, t - 0.03)); this.hitAt = t; }
     const deep = Math.max(...dents, ...(s.cars ?? []).map(c => c.dent));
     if (deep > this.deep + HIT) { if (t - this.hitAt > APART) this.hits.push(Math.max(0, t - 0.03)); this.hitAt = t; this.deep = deep; }
     while (this.frames.length > 2 && (this.size > ROOM || (drive && this.length > LENGTH.drive))) { this.frames.shift(); this.size -= this.frames[0].size; this.frames[0].size = weigh(this.frames[0].s); this.size += this.frames[0].size; }
@@ -56,7 +61,7 @@ export class Tape {
       const of = (x?: Frame) => x?.s.slots.find(o => o.slot === s.slot && o.use === s.use), was = of(a); if (!was) return s;
       return { ...s, asleep: s.asleep && was.asleep, pos: path(of(before)?.pos, was.pos, s.pos, of(after)?.pos), spin: s.spin.map((v, k) => turn(was.spin[k], v, u)) };
     });
-    const s: Snapshot = { ...b.s, stats, slots, pos: path(before?.s.pos, a.s.pos, b.s.pos, after?.s.pos), spin: b.s.spin.map((v, k) => turn(a.s.spin[k], v, u)), asleep: b.s.asleep.map((v, k) => v && a.s.asleep[k]) };
+    const s: Snapshot = { ...b.s, tanks: tanksAt(a.s, b.s, u), stats, slots, pos: path(before?.s.pos, a.s.pos, b.s.pos, after?.s.pos), spin: b.s.spin.map((v, k) => turn(a.s.spin[k], v, u)), asleep: b.s.asleep.map((v, k) => v && a.s.asleep[k]) };
     return { s, a: a.s, b: b.s, u, far, dents: a.dents, gas: a.gas };
   }
   /** The two moments around `t` for which the traffic farther away is known. */

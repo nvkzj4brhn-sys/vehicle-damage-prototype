@@ -2,7 +2,7 @@
 
 A browser-based car crash simulator. Damage comes from a node-beam (soft-body) physics simulation written in C++ and compiled to WebAssembly.
 
-**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a sedan, a sports car, a hatchback, an SUV or a large European cab-over truck, each with its own body and its own structure of points and beams, that dent, crumple and crack their windows around walls, poles, a ramp and a parked second vehicle, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
+**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a sedan, a sports car, a hatchback, an SUV, a large European cab-over truck or a tank with a working gun, each with its own body and its own structure of points and beams, that dent, crumple and crack their windows around walls, poles, a ramp and a parked second vehicle, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
 
 Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
 
@@ -26,6 +26,7 @@ Pick one in the menu under Vehicles, for driving, for the crash tests and, one b
 | Hatchback | 1.2 t | 4.04 m | 890 nodes, 4,876 beams |
 | SUV | 2.05 t | 4.72 m | 890 nodes, 4,840 beams |
 | Truck | 8.1 t | 6.10 m | 648 nodes, 3,611 beams |
+| Tank | 45 t | 7.2 m, 9.6 with the gun | 255 nodes, 2,244 beams |
 
 The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder frame with cross-members, a double-walled cab on four braced mounts with the engine under it, a bumper, steps, tanks, wind panels and a fifth wheel. Behind the cab everything gives way where it is hit: the frame's end folds, and the tanks, the side panels, the rear mudguards, the tail bar and the trailer plate have points and beams of their own. A frontal crash pushes the cab's front wall toward the driver, as there is no hood to crush. It has one structure, whatever the settings under Crash detail and Car structure say.
 
@@ -42,6 +43,31 @@ The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder f
 | Direct steering | The front wheels turn at once (default) |
 | Mouse steering | Grab the steering wheel at the bottom of the screen with the mouse and turn it around its middle: half a turn is full lock. It stays where it is held and springs back when let go. Gas, brakes and handbrake stay on the keyboard |
 | Smooth steering | A and D turn a simulated steering wheel, shown on the screen. It takes about half a second to turn fully and springs back when let go |
+
+## The tank
+
+Pick it under Vehicles, as your car or as the other one. It belongs to no real army and no real model.
+
+| Key | What it does |
+| --- | --- |
+| W A S D | Drive. It steers with its tracks and can turn on the spot |
+| Arrow keys | Turn the turret, lift and lower the gun. Slowly at first, for fine aiming |
+| Space | Fire. Loading takes 3 s |
+| E | Change the shell |
+| C | Behind the gun, gunner's sight, commander's hatch, free |
+
+On a touch screen there are buttons for all of this. The ring shows where a shell fired now would hit; it is red on a vehicle. The panel says how far away that is and what the last shell did.
+
+| Shell | How it flies | What it does |
+| --- | --- | --- |
+| High explosive | 17 kg at 900 m/s | Goes off on what it meets. Pushes and tears everything within 6 m: wrecks a car, knocks down breakable things, breaks a tank's track, but not its armor |
+| Armor piercing | 8 kg at 1,550 m/s | Goes through cars and leaves a hole, also through several. A tank stops it in front, or it bounces off the sloped plate; through the side or the rear it gets in, and if it meets the ammunition the turret is thrown off |
+
+A shell is a point with a weight that flies under gravity and air drag; every step of 0.5 ms checks its way against the ground, walls, trees, loose things and every triangle of every vehicle. The barrel slides back and the recoil rocks the tank. Turret and gun are parts of the same beam structure on motors, and the gun keeps its height while the hull pitches. Slow motion and the replay show the shell in flight. What a shell tears off is slowed by the air and lies still after a few seconds, so that wrecks cost no computing time. The tank rolls over cars and flattens them. With a broken track it limps and turns around that side.
+
+What it leaves out: the armor has thicknesses, but is not cut open, so no hole is drawn; the crew and splinters do not exist; walls, trees and rocks stop shells but stay whole; the track is drawn around the wheels and only its side pieces are part of the structure. Nobody but you fires: another tank just stands there. In crash tests the tank rolls like the other vehicles and has no gun. It drives the same with both kinds of handling. The window "Driving forces" shows the first four of its sixteen wheels.
+
+`physics/src/tank.cpp` has the tracks, the gun and the shells, `web/src/garage/tank.ts` the structure and the metal, `web/src/tracks.ts` and `gunfire.ts` draw tracks, fire and smoke. `tools/tank-textures.py` paints the camouflage. `physics/tests/tank.test.ts` checks it.
 
 ## Bumps and rocks
 
@@ -126,7 +152,7 @@ Until something hits a car, it keeps exactly the speed and direction it was give
 
 ## Car structure
 
-Four builds of the player's car to compare; the truck has only one. The numbers are the sedan's. Switching repeats the current crash. The body, the engine and the driving are the same, and traffic and police keep the basic build.
+Four builds of the player's car to compare; the truck and the tank have only one. The numbers are the sedan's. Switching repeats the current crash. The body, the engine and the driving are the same, and traffic and police keep the basic build.
 
 | Setting | Structure | Difference | Computing time |
 | --- | --- | --- | --- |

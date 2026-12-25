@@ -244,6 +244,28 @@ async function vehicleTest() {
   console.log('vehicles: every kind drives and crashes');
   await page.close();
 }
+// The tank: its own keys, the gun, what the shell does, and the replay of it.
+async function tankTest() {
+  const page = await open({ width: 1000, height: 660 });
+  await settle(page, 0.3); await page.click('#menuClose');
+  assert.ok(!await page.locator('#gun').isVisible(), 'a car has no gun');
+  const run = () => page.evaluate(() => document.body.dataset.run), was = await run();
+  await page.locator('[data-pick=vehicle]').selectOption('tank'); await page.waitForFunction(r => document.body.dataset.run !== r, was); await settle(page, 0.6); await page.locator('[data-pick=vehicle]').blur();
+  assert.ok(await page.locator('#gun').isVisible()); assert.equal(await page.locator('#gunState').textContent(), 'Loaded');
+  await page.keyboard.press('e'); assert.equal(await page.locator('#shell').textContent(), 'Armor piercing'); await page.keyboard.press('e'); assert.equal(await page.locator('#shell').textContent(), 'High explosive');
+  await page.click('#cameras [data-v=seat]'); assert.ok(await page.locator('#sight').isVisible());
+  await page.keyboard.down('ArrowDown'); await page.waitForTimeout(700); await page.keyboard.up('ArrowDown'); // from the wall down to the height of a car
+  await page.keyboard.down('ArrowRight'); await page.waitForFunction(() => document.body.dataset.aim === '5', null, { timeout: 40000 }); await page.keyboard.up('ArrowRight'); await page.waitForTimeout(600);
+  await page.screenshot({ path: `${out}/tank-sight.png` });
+  await page.keyboard.press(' '); await page.waitForFunction(() => /^Loading/.test(document.getElementById('gunState').textContent)); await page.waitForTimeout(300);
+  assert.match(await page.locator('#otherCar').textContent(), /^Dent [1-9]/, 'the shell wrecks the car'); assert.equal(await page.locator('#gunDid').textContent(), 'Exploded on target');
+  await page.click('#cameras [data-v=chase]'); await page.waitForTimeout(500); await page.screenshot({ path: `${out}/tank-hit.png` });
+  await page.keyboard.down('w'); await page.waitForFunction(() => +document.getElementById('v').textContent > 8, null, { timeout: 30000 }); await page.keyboard.up('w');
+  await page.keyboard.press('k'); await page.waitForTimeout(500); assert.ok(!await page.locator('#gun').isVisible(), 'no gun in the replay'); await page.keyboard.press('k');
+  await page.keyboard.press('r'); await page.waitForFunction(() => document.getElementById('gunState').textContent === 'Loaded' && !document.getElementById('gunDid').textContent);
+  console.log('tank: aims, fires and wrecks a car');
+  await page.close();
+}
 async function parkTest() {
   const page = await open({ width: 1000, height: 660 });
   page.on('console', m => { if (/useProgram|Shader Error/.test(m.text())) errors.push(m.text()); });
@@ -385,7 +407,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });

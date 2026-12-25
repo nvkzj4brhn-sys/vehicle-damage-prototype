@@ -22,6 +22,7 @@ export const VOICES: Record<string, Voice> = {
   // Eight cylinders that breathe out left, left, right, left ...: the uneven bubbling.
   sports: { cylinders: 8, at: [1600, 4800], notes: [[82, 1, 0.017], [178, 0.8, 0.01], [410, 0.5, 0.006], [980, 0.24, 0.003]], uneven: 0.12, knock: 0.03, loud: 1.1, shake: [1, 0.55, 1, 0.8, 0.5, 1, 0.6, 0.9] },
   truck: { cylinders: 6, at: [700, 1700], notes: [[62, 1, 0.026], [135, 0.7, 0.014], [330, 0.4, 0.007], [900, 0.2, 0.003]], uneven: 0.14, knock: 0.4, loud: 1.15 }, // a diesel knocks
+  tank: { cylinders: 12, at: [900, 2200], notes: [[48, 1, 0.03], [96, 0.8, 0.016], [240, 0.45, 0.008], [700, 0.2, 0.003]], uneven: 0.12, knock: 0.3, loud: 1.3 },
 };
 const CYCLES = 6; // of two turns each: no two sound quite alike
 
@@ -84,6 +85,26 @@ export function flapLoop(rate: number): Float32Array {
 }
 /** Turns a second the flat tire's list of samples was made for. */
 export const FLAPS = 8;
+/** A big gun: a hard crack, a blow in the chest, and the echo rolling away. */
+export function cannon(rate: number): Float32Array {
+  const d = new Float32Array(Math.round(rate * 1.9)), r = dice(90); let low = 0, deep = 0;
+  for (let i = 0; i < d.length; i++) { const t = i / rate, n = r() * 2 - 1; low += (n - low) * 0.12; deep += (n - deep) * 0.025; d[i] = n * 0.9 * Math.exp(-t / 0.012) + low * 3.2 * Math.exp(-t / 0.09) + deep * 5 * (Math.exp(-t / 0.28) + 0.35 * Math.exp(-(((t - 0.45) / 0.2) ** 2)) + 0.2 * Math.exp(-(((t - 0.95) / 0.3) ** 2))); }
+  strike(d, rate, 0, 41, 2.2, 0.16, false); strike(d, rate, 0, 78, 1.2, 0.07, false); return level(d);
+}
+/** Something that blows up: slower than a gun, with pieces that come down. */
+export function blast(rate: number): Float32Array {
+  const d = new Float32Array(Math.round(rate * 1.7)), r = dice(91); let low = 0, deep = 0;
+  for (let i = 0; i < d.length; i++) { const t = i / rate, n = r() * 2 - 1, on = Math.min(1, t / 0.006); low += (n - low) * 0.2; deep += (n - deep) * 0.035; d[i] = on * (n * 0.35 * Math.exp(-t / 0.03) + low * 2.6 * Math.exp(-t / 0.14) + deep * 5 * Math.exp(-t / 0.42)); }
+  strike(d, rate, 0, 36, 1.8, 0.2, false); for (let k = 0; k < 30; k++) strike(d, rate, Math.floor((0.25 + r() * 1.1) * rate), 700 + r() * 2600, 0.05 * r(), 0.01, false, r() * 6);
+  return level(d);
+}
+/** The links of a track running over its wheels, at `LINKS` a second. */
+export const LINKS = 40;
+export function clatterLoop(rate: number): Float32Array {
+  const n = 20, d = new Float32Array(Math.round(rate * n / LINKS)), r = dice(92);
+  for (let k = 0; k < n; k++) { const at = Math.floor((k + (r() - 0.5) * 0.25 + 1) * rate / LINKS) % d.length, hard = 0.5 + r() * 0.8; strike(d, rate, at, 130 + r() * 40, hard, 0.012, true); strike(d, rate, at, 900 + r() * 700, hard * 0.35, 0.006, true, r() * 6); strike(d, rate, at, 2600 + r() * 1800, hard * 0.16, 0.004, true, r() * 6); }
+  return level(d);
+}
 /** A tire that bursts. */
 export function burst(rate: number): Float32Array {
   const d = new Float32Array(Math.round(rate * 0.5)), r = dice(80); let low = 0;

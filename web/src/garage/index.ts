@@ -6,26 +6,28 @@ import { makeCar, type Build } from './car.ts';
 import { FORMS } from './forms.ts';
 import { fitShell } from './shell.ts';
 import { makeTruck, truckBody } from './truck.ts';
+import { makeTank, tankBody } from './tank.ts';
 
 export type { Build };
-export const MODELS = [...Object.keys(FORMS), 'truck'];
-/** The truck comes in one build only: it is all heavy steel, and light enough to calculate. */
-export const buildsOf = (id: string): Build[] => (id === 'truck' ? ['fine'] : ['fine', 'basic', 'nodes', 'zones', 'both']);
+export const MODELS = [...Object.keys(FORMS), 'truck', 'tank'];
+/** Truck and tank come in one build only: they are all heavy steel, and light enough to calculate. */
+export const buildsOf = (id: string): Build[] => (id === 'truck' || id === 'tank' ? ['fine'] : ['fine', 'basic', 'nodes', 'zones', 'both']);
 const cars = new Map<string, CarFile>(), bodies = new Map<string, BodyMesh[]>();
 /** The visible body. */
 export function bodyOf(id: string): BodyMesh[] {
-  let b = bodies.get(id); if (!b) bodies.set(id, b = id === 'truck' ? truckBody() : makeBody(id));
+  let b = bodies.get(id); if (!b) bodies.set(id, b = id === 'truck' ? truckBody() : id === 'tank' ? tankBody() : makeBody(id));
   return b;
 }
 /** The beam structure. */
 export function carOf(id: string, build: Build): CarFile {
   if (!buildsOf(id).includes(build)) build = 'fine';
   const key = `${id} ${build}`; let c = cars.get(key);
-  if (!c) cars.set(key, c = fitShell(id === 'truck' ? makeTruck() : makeCar(id, build), bodyOf(id)));
+  if (!c) cars.set(key, c = id === 'tank' ? makeTank() : fitShell(id === 'truck' ? makeTruck() : makeCar(id, build), bodyOf(id)));
   return c;
 }
 /** Its outline from above: length, width, how far its middle lies ahead of the point it is placed by, and how much farther away a camera has to be than for the sedan. */
 export function sizeOf(id = 'sedan') {
+  if (id === 'tank') return { long: 7.2, wide: 3.56, ahead: 0.12, view: 1.9 };
   const f = FORMS[id];
   return f ? { long: f.halfLength * 2, wide: f.halfWidth * 2, ahead: 0, view: id === 'suv' ? 1.1 : 1 } : { long: 6.1, wide: 2.5, ahead: 0.25, view: 1.75 };
 }

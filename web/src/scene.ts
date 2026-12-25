@@ -13,10 +13,14 @@ import tireNormal from './textures/tire-normal.webp';
 import { LOOKS } from './looks.ts';
 import { truckRim } from './rims.ts';
 import { Steam } from './steam.ts';
+import { Gunfire } from './gunfire.ts';
+import { Tracks, tankWheel } from './tracks.ts';
+import { T, type Flying, type Shot } from './shells.ts';
+import { SIGHT } from './garage/tank.ts';
 import { radiator, type Stats } from './sim.ts';
 import { ANCHORS, cabinOf, wheelShape, type Cabin, type CabinMesh } from './garage/cabin.ts';
 import { bodyOf, sizeOf } from './structures.ts';
-import { HALF, WATER, type Land } from './land.ts';
+import { groundAt, HALF, WATER, type Land } from './land.ts';
 import { buildYard, yardAt } from './yard.ts';
 import { drawYard } from './yardview.ts';
 import { HAZE, Nature, seeThrough } from './nature.ts';
@@ -98,6 +102,7 @@ function wheelMaker(vehicle: string, wheels: CarFile['wheels']) {
     alloy: new THREE.MeshStandardMaterial({ color: '#c3c7cb', roughness: 0.3, metalness: 0.75, vertexColors: true }),
     steel: new THREE.MeshStandardMaterial({ color: '#8b8d90', roughness: 0.4, metalness: 0.8, vertexColors: true }),
     dark: new THREE.MeshStandardMaterial({ color: '#26282a', roughness: 0.6, metalness: 0.3, vertexColors: true, side: THREE.DoubleSide }),
+    army: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75, metalness: 0.15, vertexColors: true, side: THREE.DoubleSide }),
   };
   const kinds = new Map<string, THREE.Mesh[]>(), paints = rims, tire = rubber;
   const parts = ({ radius, width }: { radius: number; width: number }) => {
@@ -117,6 +122,10 @@ function wheelMaker(vehicle: string, wheels: CarFile['wheels']) {
     kinds.set(key, list);
     return list;
   };
+  if (vehicle === 'tank') {
+    const shapes = new Map<number, THREE.BufferGeometry>(), army = rims.army;
+    return (k: number) => { const kind = Math.max(10, k & ~1), g = new THREE.Group(), geo = shapes.get(kind) ?? shapes.set(kind, tankWheel(k)).get(kind)!, m = new THREE.Mesh(geo, army); if (k % 2) m.rotation.x = Math.PI; m.receiveShadow = true; m.renderOrder = ORDER.wheels; g.add(m); return g; };
+  }
   return (k: number) => {
     const g = new THREE.Group(), turned = new THREE.Group(), w = wheels[k];
     if (w.name.endsWith('R')) turned.rotation.x = Math.PI;
@@ -141,6 +150,7 @@ interface CarView {
   wheels: { group: THREE.Group; right: number; left: number; top: number; bottom: number }[];
   beamGeo: THREE.BufferGeometry; beamLines: THREE.LineSegments;
   use?: string;   // which traffic car it shows
+  tracks?: Tracks; // of a tank
   still: boolean; fresh: boolean; unseen: number; drawn: boolean; // drawn since it fell asleep, so there is nothing to redo
 }
 
@@ -198,6 +208,19 @@ function policed(s: Parameters<typeof chipped>[0] & { uniforms: Record<string, T
     vec4 look = texture2D`);
 }
 
+/** A tank's paint: three colours in large patches, dust below, and the colour the car has in this test only as a band around the turret and a ring on the gun. */
+function camouflaged(s: Parameters<typeof chipped>[0]) {
+  chipped(s);
+  s.fragmentShader = s.fragmentShader.replace('diffuseColor.rgb = look.rgb * mix(vec3(1.0), diffuseColor.rgb, smoothstep(0.65, 0.95, look.a));', `
+    vec3 q = vRest + 0.35 * sin(vRest.yzx * 2.7 + 0.8) + 0.13 * sin(vRest.zxy * 7.3), own = diffuseColor.rgb;
+    float one = sin(q.x * 1.35 + 0.7) + sin(q.y * 2.1 + q.z * 1.4) + 0.6 * sin(q.x * 2.3 - q.y * 1.7 + 2.0), two = sin(q.x * 1.7 - 2.1) + sin(q.y * 1.6 - q.z * 2.2 + 1.0) + 0.6 * sin(q.x * 2.9 + q.y * 2.4), edge = 0.02 + fwidth(one);
+    vec3 cover = mix(vec3(0.125, 0.15, 0.062), vec3(0.135, 0.078, 0.04), smoothstep(0.55 - edge, 0.55 + edge, one));
+    cover = mix(cover, vec3(0.026, 0.029, 0.024), smoothstep(1.05 - edge, 1.05 + edge, two));
+    cover = mix(cover, vec3(0.27, 0.215, 0.14), (1.0 - smoothstep(0.55, 1.35, vRest.z + 0.25 * look.g * sin(q.x * 3.1))) * 0.55 + 0.05);
+    float band = max(step(abs(vRest.x + 1.42), 0.1) * step(1.6, vRest.z) * step(abs(vRest.z - 1.92), 0.7), step(abs(vRest.x - 4.32), 0.09) * step(1.7, vRest.z));
+    diffuseColor.rgb = look.rgb * mix(cover, own, band * step(-2.0, vRest.x));`).replace('metalnessFactor = mix(metalnessFactor, 0.75, bare);', 'metalnessFactor = 0.75 * bare; roughnessFactor = mix(0.93, 0.5, max(primer, bare));'); // dull paint
+}
+
 /** The same surface without reflections and fine relief: several times cheaper to draw. */
 function simple(m: THREE.MeshStandardMaterial): THREE.Material {
   const shiny = m.metalness > 0.7 ? 1.5 : 1; // bare metal lives off its reflections: make up for some of that
@@ -205,7 +228,7 @@ function simple(m: THREE.MeshStandardMaterial): THREE.Material {
     color: m.color.clone().multiplyScalar(shiny), map: m.map, aoMap: m.aoMap, vertexColors: m.vertexColors, emissive: m.emissive, emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity,
     side: m.side, transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite,
   });
-  if (m.onBeforeCompile === chipped || m.onBeforeCompile === policed) s.onBeforeCompile = m.onBeforeCompile;
+  if (m.onBeforeCompile === chipped || m.onBeforeCompile === policed || m.onBeforeCompile === camouflaged) s.onBeforeCompile = m.onBeforeCompile;
   return s;
 }
 
@@ -230,7 +253,7 @@ export type Quality = 'auto' | 'full' | 'simple';
 const outsides = new Map<string, Kit['maps']>();
 function outsideOf(vehicle: string) {
   let o = outsides.get(vehicle); const l = LOOKS[vehicle];
-  if (!o) outsides.set(vehicle, o = { map: picture(l.color, true), aoMap: picture(l.surface), normalMap: picture(l.normal) });
+  if (!o) outsides.set(vehicle, o = { map: picture(l.color, true, l.repeat), aoMap: picture(l.surface, false, l.repeat), normalMap: picture(l.normal, false, l.repeat) });
   return o;
 }
 
@@ -377,7 +400,7 @@ export class Scene {
     this.scene.environmentIntensity = 0.38;
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world);
-    this.world.add(this.obstacles, this.steam.points);
+    this.world.add(this.obstacles, this.steam.points, this.gunfire.group);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
@@ -431,6 +454,7 @@ export class Scene {
     this.world.remove(c.body, c.beamLines);
     for (const m of c.meshes) m.geometry.dispose();
     if (c.inside) for (const m of [c.inside.hand, ...c.inside.needles]) m.geometry.dispose();
+    if (c.tracks) { this.world.remove(c.tracks.mesh); c.tracks.mesh.dispose(); }
     c.beamGeo.dispose(); (c.beamLines.material as THREE.Material).dispose();
     for (const w of c.wheels) w.group.visible = false;
   }
@@ -458,8 +482,9 @@ export class Scene {
     return name;
   }
   /** Gives a car's own paint the pictures of this vehicle. */
-  private repaint(paint: THREE.MeshStandardMaterial, maps: Kit['maps']) {
-    for (const m of [paint, this.twins.get(paint) as THREE.MeshStandardMaterial | undefined]) if (m) { Object.assign(m, maps); if (m.roughnessMap) m.roughnessMap = maps.aoMap; if (m.normalMap && (m as THREE.Material as THREE.MeshLambertMaterial).isMeshLambertMaterial) m.normalMap = null; }
+  private repaint(paint: THREE.MeshStandardMaterial, maps: Kit['maps'], army = false) {
+    const how = army ? camouflaged : chipped;
+    for (const m of [paint, this.twins.get(paint) as THREE.MeshStandardMaterial | undefined]) if (m) { if (m.onBeforeCompile !== how) { m.onBeforeCompile = how; m.needsUpdate = true; } Object.assign(m, maps); if (m.roughnessMap) m.roughnessMap = maps.aoMap; if (m.normalMap && (m as THREE.Material as THREE.MeshLambertMaterial).isMeshLambertMaterial) m.normalMap = null; }
   }
 
   /** Makes sure there are this many cars to show. */
@@ -470,7 +495,7 @@ export class Scene {
       const model = this.models[i] ?? this.models[0], kit = this.kit(model), key = `${i} ${model.vehicle}`, paint = this.materials[PAINT(i)] as THREE.MeshStandardMaterial;
       let wheels = this.wheels.get(key);
       if (!wheels) this.wheels.set(key, wheels = model.car.wheels.map((_, k) => { const g = kit.makeWheel(k); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; }));
-      this.repaint(paint, kit.maps);
+      this.repaint(paint, kit.maps, !!model.car.tank);
       const c = this.cars[i] = this.makeCar(model, paint, wheels, true);
       if (this.preset) c.skin.setObstacles(this.preset, this.park ? this.land : undefined);
       this.warm = Math.max(this.warm, 1);
@@ -503,14 +528,15 @@ export class Scene {
       group.add(mesh);
       return mesh;
     });
-    const inside = rich ? this.furnish(group, cabin, body.length - 1) : undefined;
+    const tracks = car.tank && new Tracks(car, (this.plain ? this.twin(rims!.army) : rims!.army)); if (tracks) { tracks.mesh.renderOrder = ORDER.wheels; this.world.add(tracks.mesh); }
+    const inside = rich && cabin.meshes.length ? this.furnish(group, cabin, body.length - 1) : undefined;
     const beamGeo = new THREE.BufferGeometry(), buf = (n: number) => new THREE.BufferAttribute(new Float32Array(n), 3).setUsage(THREE.DynamicDrawUsage);
     beamGeo.setAttribute('position', buf(beams.length * 6));
     beamGeo.setAttribute('color', buf(beams.length * 6));
     const beamLines = new THREE.LineSegments(beamGeo, new THREE.LineBasicMaterial({ vertexColors: true }));
     beamLines.frustumCulled = false;
     this.world.add(group, beamLines);
-    return { model, inside, beams, frame: [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3], skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false, fresh: true, unseen: 0, drawn: true };
+    return { model, inside, tracks, beams, frame: [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3], skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false, fresh: true, unseen: 0, drawn: true };
   }
 
   /** Puts the steering wheel and the needles into a car. */
@@ -595,7 +621,7 @@ export class Scene {
     this.cars.forEach((c, i) => {
       c.body.visible = v !== 'beams' && i < this.count;
       c.beamLines.visible = v !== 'body' && i < this.count;
-      for (const w of c.wheels) w.group.visible = i < this.count;
+      for (const w of c.wheels) w.group.visible = i < this.count; if (c.tracks) c.tracks.mesh.visible = i < this.count;
       c.still = false;
     });
     for (const c of this.real) this.showReal(c, !!c.use);
@@ -879,7 +905,7 @@ export class Scene {
   }
   /** The driver sees more at once, and things that are much closer. */
   private lens() {
-    Object.assign(this.camera, { fov: this.seat ? this.cars[0]?.inside?.cabin.look.view ?? 60 : 38, near: this.seat ? 0.1 : this.park ? 0.3 : 0.2 }); this.camera.updateProjectionMatrix();
+    Object.assign(this.camera, { fov: this.seat ? (this.cars[0] ? this.kit(this.cars[0].model).cabin.look.view : 60) : 38, near: this.seat ? 0.1 : this.park ? 0.3 : 0.2 }); this.camera.updateProjectionMatrix();
   }
   get seated() { return this.seat; }
   /** The driver turns their head, by angles in radians. Let go, and they look ahead again. */
@@ -949,11 +975,11 @@ export class Scene {
 
   /** A fresh car: forget cracks and dents. */
   repair() {
-    this.steam.clear(); this.air = [1, 1, 1, 1];
+    this.steam.clear(); this.air = [1, 1, 1, 1]; this.tanks = undefined;
     this.windows.clear(); this.last = undefined; this.hits = [];
     if (this.center && !this.look3) this.pan(this.aim[0] - this.seen[0], this.aim[1] - this.seen[1]);
     for (const c of this.cars) {
-      c.skin.reset(); c.still = false;
+      c.skin.reset(); c.still = false; c.tracks?.reset();
       c.skin.meshes.forEach((m, i) => { if (m.kind === 'glass') c.meshes[i].material = this.pane(c, 0); });
     }
   }
@@ -971,6 +997,7 @@ export class Scene {
     this.view1 = sizeOf(cars[Math.min(this.focus, this.count - 1)].model.vehicle).view;
     this.carAt.set((pos[f] + pos[b]) / 2, 0.6 + Math.max(0, (pos[f + 2] + pos[b + 2]) / 2 - 0.2), -(pos[f + 1] + pos[b + 1]) / 2);
     this.carDir.set(pos[f] - pos[b], 0, -(pos[f + 1] - pos[b + 1]));
+    this.lookAlong(cars[Math.min(this.focus, this.count - 1)], this.count > 1 ? pos.subarray(starts[Math.min(this.focus, this.count - 1)]) : pos);
     this.rise = (pos[f + 2] - pos[b + 2]) / Math.max(this.carDir.length(), 0.3); this.carDir.normalize();
     this.sun.target.position.set(this.driving || this.trails ? this.carAt.x : -1, 0, this.driving || this.trails ? this.carAt.z : 0);
     if (this.park) { // moves in whole shadow pixels, or the shadows of the trees would flicker
@@ -1016,13 +1043,14 @@ export class Scene {
       }
     }
     cars.forEach((c, k) => {
-      if (asleep[k] && c.still) return;
+      if (asleep[k] && c.still && !c.tracks) return;
       c.still = !!asleep[k];
-      this.draw(c, pos.subarray(starts[k], starts[k + 1]), strain.subarray(strains[k], strains[k + 1]), spin.slice(k * 4, k * 4 + 4));
+      this.draw(c, pos.subarray(starts[k], starts[k + 1]), strain.subarray(strains[k], strains[k + 1]), spin.slice(k * 4, k * 4 + 4), this.tanks?.[k]);
     });
   }
 
-  private draw(c: CarView, pos: Float32Array, strain: Float32Array, spin: number[]) {
+  private draw(c: CarView, pos: Float32Array, strain: Float32Array, spin: number[], tank?: Float32Array) {
+    if (c.tracks) { spin = c.model.car.wheels.map((w, i) => (tank?.[T.way + i % 2] ?? 0) / w.radius); c.tracks.update(pos, tank, this.now, (x, y) => this.groundHeight(x, y)); }
     this.placeWheels(c, pos, spin);
     if (c.body.visible || (this.seat && c === this.cars[0])) {
       c.skin.update(pos, strain, true);
@@ -1050,6 +1078,32 @@ export class Scene {
     c.beamGeo.attributes.position.needsUpdate = c.beamGeo.attributes.color.needsUpdate = true;
   }
 
+  private gunfire = new Gunfire(ORDER.marks); private tanks?: (Float32Array | undefined)[]; private now = 0;
+  private gun = { of: undefined as CarFile | undefined, ends: [0, 0], nodes: [] as number[], middle: [0, 0], dir: new THREE.Vector3(1, 0, 0), flat: new THREE.Vector3(1, 0, 0), at: new THREE.Vector3(), aim: new THREE.Vector3(), on: false };
+  /** Numbers of each car that is a tank, see shells.ts, before `update`; `time`: s of the run. */
+  setTanks(tanks: (Float32Array | undefined)[] | undefined, time: number) { this.tanks = tanks; this.now = time; }
+  /** What shells have done, those in the air, and where the player's gun points, after `update`. `rate`: how fast time runs. `aiming`: the player has the gun in hand. */
+  setShells(log: Shot[], flying: Flying[], time: number, rate: number, aiming: boolean) {
+    this.gunfire.update(log, flying, time, rate, this.renderer.domElement.height);
+    const n = this.tanks?.[0], g = this.gun, s = this.gunfire.aim, on = aiming && !!n && n[T.what] > 0 && !n[T.dead]; s.visible = on;
+    if (!on) { g.on = false; return; }
+    const to = new THREE.Vector3(n[T.at], n[T.at + 1], n[T.at + 2]), away = to.distanceTo(new THREE.Vector3(this.camera.position.x, -this.camera.position.z, this.camera.position.y));
+    if (!g.on || g.aim.distanceTo(to) > away * 0.12) g.aim.copy(to); else g.aim.lerp(to, 0.4); // where it points jumps from a near thing to a far one
+    g.on = true; s.position.copy(g.aim); s.material.color.set(n[T.what] === 5 ? '#ff5a3c' : '#ffffff'); s.material.opacity = n[T.reload] > 0 ? 0.45 : 1;
+  }
+  /** m from the camera. */
+  awayFrom([x, y, z]: number[]) { return this.camera.position.distanceTo(new THREE.Vector3(x, z, -y)); }
+  /** How high the ground is there. */
+  private groundHeight(x: number, y: number) { return this.park && this.land ? groundAt(this.land.height, x, y, [0, 0, 0])[0] : this.preset?.yard ? yardAt(buildYard(), x, y)[0] : 0; }
+  /** Finds out where the player's gun is and where it points, for the cameras. */
+  private lookAlong(c: CarView, pos: Float32Array) {
+    const { car } = c.model, g = this.gun; if (!car.tank) { g.of = undefined; return; }
+    if (g.of !== car) { const at = new Map(car.nodes.map((n, i) => [n.id, i * 3])), on = car.nodes.flatMap((n, i) => (n.part === 'turret' ? [i * 3] : [])); g.of = car; g.ends = [at.get(car.tank.front)!, at.get(car.tank.back)!]; g.nodes = on; g.middle = [0, 2].map(k => on.reduce((s, i) => s + car.nodes[i / 3].pos[k], 0) / on.length); }
+    const [f, b] = g.ends; g.at.set(0, 0, 0); for (const i of g.nodes) { g.at.x += pos[i]; g.at.y += pos[i + 2]; g.at.z -= pos[i + 1]; } g.at.divideScalar(g.nodes.length);
+    g.dir.set(pos[f] - pos[b], pos[f + 2] - pos[b + 2], pos[b + 1] - pos[f + 1]).normalize(); g.flat.set(g.dir.x, 0, g.dir.z).normalize();
+  }
+  /** A place on the turret, given in the tank's own axes as it was built. */
+  private onTurret([x, y, z]: readonly number[]) { const g = this.gun, right = new THREE.Vector3(-g.flat.z, 0, g.flat.x); return g.at.clone().addScaledVector(g.flat, x - g.middle[0]).addScaledVector(right, -y).add(new THREE.Vector3(0, z - g.middle[1], 0)); }
   private steam = new Steam();
   private air = [1, 1, 1, 1];
   private cooler: { car?: CarFile; nodes: number[] } = { nodes: [] };
@@ -1093,7 +1147,7 @@ export class Scene {
       w.group.position.copy(r).add(l).multiplyScalar(0.5);
       w.group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(front, axis, front.clone().cross(axis)));
       w.group.rotateY(spin[i]);
-      if (c === this.cars[0]) this.flatten(w.group, this.air[i]);
+      if (c === this.cars[0] && !c.tracks) this.flatten(w.group, this.air[i]);
     });
   }
 
@@ -1145,6 +1199,13 @@ export class Scene {
     const now = performance.now(), ease = this.snap ? 1 : 1 - Math.exp(-(now - this.lastFrame) / 170);
     this.sinceLast = now - this.lastFrame; this.lastFrame = now;
     if (this.flight) { this.controls.target.copy(this.camera.position).addScaledVector(this.lookingAt(), 10); return; }
+    const armed = this.gun.of && !this.tanks?.[this.focus]?.[T.dead];
+    if (this.seat && this.gun.of) { // through the gunner's sight
+      const h = this.head, g = this.gun; if (!h.held) { const k = Math.exp(-this.sinceLast / 140); h.yaw *= k; h.pitch *= k; }
+      this.camera.position.copy(this.onTurret(SIGHT.eye)); this.camera.up.set(0, 1, 0);
+      this.controls.target.copy(this.camera.position).add(new THREE.Vector3().copy(g.dir).applyAxisAngle(this.camera.up, h.yaw).add(new THREE.Vector3(0, h.pitch, 0)).multiplyScalar(10)); this.camera.lookAt(this.controls.target);
+      return;
+    }
     if (this.seat) {
       const c = this.cars[0], h = this.head; if (!c?.inside) return;
       const eye = this.world.matrixWorld.clone().multiply(this.frameOf(c, 'eye')), to = new THREE.Quaternion().setFromRotationMatrix(eye);
@@ -1154,6 +1215,11 @@ export class Scene {
       this.camera.position.setFromMatrixPosition(eye);
       this.camera.quaternion.copy(h.turn).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(h.pitch - c.inside.cabin.look.down, h.yaw, 0, 'YXZ')));
       this.controls.target.copy(this.camera.position).add(this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(10));
+      return;
+    }
+    if (this.hood && this.gun.of) { // the commander looks out of the hatch, along the gun
+      this.camera.position.copy(this.onTurret(SIGHT.hatch)); this.controls.target.copy(this.camera.position).addScaledVector(this.gun.flat, 10); this.controls.target.y += Math.max(-1.5, Math.min(1.5, this.gun.dir.y * 6)) - 1;
+      this.camera.lookAt(this.controls.target);
       return;
     }
     if (this.hood) {
@@ -1169,7 +1235,7 @@ export class Scene {
     // Look between where the car points and where it is going, so that a slide shows as a slide.
     const speed = this.going.length(), along = speed > 0.1 ? this.going.dot(this.carDir) / speed : 1;
     const drift = 1.2 * Math.max(0, (along + 0.4) / 1.4) * Math.min(1, speed / 8);
-    const way = this.carDir.clone().addScaledVector(this.going, drift / Math.max(speed, 0.1)), turn = Math.atan2(way.z, way.x) - this.angle;
+    const way = armed ? this.gun.flat.clone() : this.carDir.clone().addScaledVector(this.going, drift / Math.max(speed, 0.1)), turn = Math.atan2(way.z, way.x) - this.angle;
     this.angle += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
     // Only the angle and a little of the distance trail behind. The car itself stays put in the picture and answers at once.
     this.back += (Math.min(speed, 45) * 0.045 - this.back) * ease;

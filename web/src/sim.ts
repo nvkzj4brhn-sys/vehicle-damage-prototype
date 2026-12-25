@@ -35,6 +35,8 @@ export interface CarFile {
   }[];
   frame: { front: string; back: string };
   engine: string[];
+  /** Tracks instead of steered wheels, and a gun: see garage/tank.ts. `front` and `back`: muzzle and breech. Of each beam of a motor, `a` is the end on the part that turns around `axis` through `at`. */
+  tank?: { tracks: string[]; front: string; back: string; motors: { part: string; at: number[]; axis: number[]; low: number; high: number; beams: number[] }[] };
 }
 
 const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 'startEnergy', 'kinetic', 'stored',
@@ -84,6 +86,7 @@ export class Sim {
   private stops: number[] = [];
 
   private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, slots: SlotCar[] = [], setup?: Setup, others: CarFile[] = []) {
+    if (car.tank) setup = undefined; // it drives the same in both ways of handling
     this.p = p; this.setup = setup;
     const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle));
     const made = new Map<string, CarFile>(); this.slots = slots.map(({ vehicle, car }) => ({ vehicle, car: made.get(vehicle) ?? made.set(vehicle, adapt(car, vehicleOf(vehicle))).get(vehicle)! }));
@@ -203,6 +206,19 @@ export class Sim {
   smooth(how: boolean | 'mouse') { this.p._sim_smooth(0, how === 'mouse' ? 2 : +how); }
   /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
   controls(c: Controls) { this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); }
+  /** The gun of a tank: which way the player turns the turret (1 left) and the barrel (1 up), whether they fire, and the shell: 0 high explosive, 1 armor piercing. */
+  gun(turn: number, lift: number, fire: boolean, kind: number, car = 0) { this.p._sim_gun(car, turn, lift, +fire, kind); }
+  /** Of a tank: see `sim_tank` in physics/src/api.cpp. `aim`: also where a shell fired now would hit, which takes a moment to work out. */
+  tank(aim = false, car = 0): Float32Array | undefined { const o = this.p._sim_tank(car, +aim) >> 3; return o ? Float32Array.from(this.p.HEAPF64.subarray(o, o + TANK)) : undefined; }
+  /** Shells in the air, 7 numbers each, and what shells have done lately, 8 each: see physics/src/api.cpp. */
+  shells() { const all = (n: number, at: number, w: number) => Float32Array.from(this.p.HEAPF64.subarray(at >> 3, (at >> 3) + n * w)); return { shells: all(this.p._sim_shells(), this.p._sim_shell_list(), 7), shots: all(this.p._sim_shots(), this.p._sim_shot_list(), 8) }; }
+  /** What shells have done since the last call. */
+  shotsSince() { const n = this.p._sim_shot_count(), all = Math.min(n - this.told, this.p._sim_shots()); this.told = n; if (all <= 0) return; const end = (this.p._sim_shot_list() >> 3) + this.p._sim_shots() * 8; return Float64Array.from(this.p.HEAPF64.subarray(end - all * 8, end)); }
+  private told = 0;
+  /** Whether a tank is among the player's cars. */
+  get armed() { return this.cars.some(c => c.tank); }
+  /** A shell out of nowhere. For tests. */
+  shoot(kind: number, at: number[], v: number[]) { this.p._sim_shoot(kind, ...at, ...v); }
   step(n: number, dt = DT) { this.p._sim_step(dt, n); }
   /** Puts traffic car `slot` into the world as good as new. `at`: xyz per node. */
   put(slot: number, at: Float32Array, v: number[], yaw: number, police = false) {
@@ -270,7 +286,7 @@ export class Sim {
 /** See `sim_forces` in physics/src/api.cpp: 0 centre of mass, 3 velocity, 6 roll, pitch and yaw speed, 9 ahead, 12 left, 15 clutch, then per wheel from 16 on, 20 numbers each:
  *  0 touching point, 3 normal, 6 forward, 9 load, 10 force along and 11 across, 12 slip, 13 slip angle, 14 tread speed, 15 how far the spring is pressed in, 16 its force, 17 brake temperature, 18 attached, 19 lean. */
 export type Forces = Float64Array;
-export const IMPACT = 32;
+export const IMPACT = 32, TANK = 13;
 export const wheelbase = (car: CarFile) => { const x = (w: number) => car.nodes.find(n => n.id === car.wheels[w].left)!.pos[0]; return x(0) - x(2); };
 let names: string[] | undefined;
 function text(p: any, at: number) { let s = ''; for (; p.HEAPU8[at]; at++) s += String.fromCharCode(p.HEAPU8[at]); return s; }
@@ -361,6 +377,15 @@ function load(p: any, car: CarFile, placed: number[][], dx: number, dy: number) 
   car.parts.forEach((q, i) => { if (q.hull) p._sim_hull(i + 1); });
   if (car.heft || car.grip || car.tail) p._sim_heft(car.heft ?? 1, car.power ?? 1, car.grip ?? 1, car.tail ?? 1);
   p._sim_frame(id(car.frame.front), id(car.frame.back));
+  if (car.tank) {
+    const at = new Map(car.nodes.map(n => [n.id, n.pos]));
+    p._sim_tracks(...car.tank.tracks.map(t => partIndex.get(t)));
+    for (const m of car.tank.motors) {
+      p._sim_motor(partIndex.get(m.part), ...m.axis, m.low, m.high);
+      for (const b of m.beams) p._sim_motor_beam(beams[b], ...[car.beams[b].a, car.beams[b].b].flatMap(n => at.get(n)!.map((v, k) => v - m.at[k])));
+    }
+    p._sim_gun_nodes(id(car.tank.front), id(car.tank.back));
+  }
   for (const n of car.engine) p._sim_engine_node(id(n));
 }
 
@@ -380,6 +405,7 @@ function nearestX(preset: Preset, placed: number[][]): number {
   return Number.isFinite(best) ? best : 0;
 }
 
+const SCRAP = 1.6; // m: what is farther than this from its place has been torn off with everything around it
 /** Deepest movement of any body node relative to the passenger cabin, in metres. Scraps torn mostly off the body don't count. */
 function dentMeter(car: CarFile) {
   const id = new Map(car.nodes.map((n, i) => [n.id, i])), own: number[][] = car.nodes.map(() => []);
@@ -415,7 +441,7 @@ function dentMeter(car: CarFile) {
       locals(pos, at);
       for (let q = 0; q < body.length; q++) {
         const u = at[q * 3] - rest[q * 3], v = at[q * 3 + 1] - rest[q * 3 + 1], w = at[q * 3 + 2] - rest[q * 3 + 2], moved = Math.sqrt(u * u + v * v + w * w);
-        if (moved <= worst) continue;
+        if (moved <= worst || moved > SCRAP) continue;
         const beams = own[body[q]]; let held = 0, bent = false;
         for (const k of beams) { if (strain[k] >= 0) held++; if (Math.abs(strain[k]) > 0.03) bent = true; }
         if (held >= beams.length * 0.6 && (moved > slack || bent)) worst = moved;
@@ -425,7 +451,7 @@ function dentMeter(car: CarFile) {
   };
   const of = (f: (n: CarFile['nodes'][number]) => boolean) => car.nodes.flatMap((n, i) => (f(n) ? [i] : []));
   const floor = Math.min(...car.nodes.filter(n => n.zone === 'cabin').map(n => n.pos[2])) + 0.42; // the floor and the rails above it
-  const hulls = car.parts.filter(p => p.hull).map(p => p.id);
+  const hulls = car.tank ? [] : car.parts.filter(p => p.hull).map(p => p.id);
   // A cab sways on its mounts and the frame below it twists, which is no dent: each is measured by itself.
   const meters = [meter(of(n => n.part === 'body'), of(n => n.zone === 'cabin' && n.part === 'body' && n.pos[2] < floor && (!hulls.length || Math.abs(n.pos[1]) < 0.5)), hulls.length ? 0.25 : 0)];
   for (const h of hulls) {

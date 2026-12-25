@@ -190,12 +190,13 @@ void World::engineHealth(Car& car, double dt) {
   if (!car.engineBeams.empty() && ++car.healthTick % 40 == 1) {  // it runs worse with each torn mount, and not at all without any
     double strain = 0;
     for (int i : car.engineBeams) strain += beams[i].alive ? std::min(strainOf(i), 0.5) : 1;
-    drive.health = car.drowned ? 0 : std::clamp(1 - (strain / car.engineBeams.size() - 0.03) / 0.9, 0.0, 1.0);
+    drive.health = car.drowned || car.dead ? 0 : std::clamp(1 - (strain / car.engineBeams.size() - 0.03) / 0.9, 0.0, 1.0);
     if (car.suffers) { coolEngine(car, dt * 40); checkWheels(car, dt * 40); }
   }
 }
 
 void World::vehicleForces(Car& car, double dt) {
+  if (car.tracked) return tankForces(car, dt);
   if (car.tune.real > 0 && !coasting && car.wheels.size() == 4) return realForces(car, dt);
   std::vector<Wheel>& wheels = car.wheels;
   Drivetrain& drive = car.drive;
@@ -491,6 +492,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     w.ground = on;
     car.trip = 0; car.stick = 1; car.loose = 0;
   }
+  if (car.tracked) { tires.tipping = 1; tires.rear = 1; }
   const double tipping = tires.tipping / (car.stick * car.stick) * (1 - car.trip);
   // What tips a skidding car goes straight into its body, from side to side: through the suspension it would tear the arms off.
   const Wheel& opposite = car.wheels[(&w - car.wheels.data()) ^ 1];

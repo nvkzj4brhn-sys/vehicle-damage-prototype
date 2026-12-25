@@ -43,6 +43,16 @@ The structure, the time step, the tire's brush model and the collision system ar
 
 Contacts, tires and brakes were tuned for 1.4 tonnes. Each vehicle file can carry `heft`, its weight compared with that, which scales these stiffnesses, and for easy handling `power`, `grip` and `tail` (the rear tires' share), so that tall and heavy vehicles neither tip in every bend nor spin when braking. The files of the ordinary cars leave out what they do not need.
 
+## The tank
+
+`Car::tracked` switches a vehicle from tires and driveshafts to `tankForces` in `physics/src/tank.cpp`; nothing else about the cars changes, and their tests give the same numbers to the last digit as before.
+
+- **Tracks.** Every track is one speed that its wheels share. Engine, brake and steering push the two tracks; the wheels' tire model gives the grip. The track's side pieces are part of the collision surface and carry what they touch along, so it climbs and crosses cars.
+- **Gun.** Turret and gun are parts of beams held by "motor" beams whose lengths follow two angles. A controller keeps the gun's height over the horizon. `calmGun` damps the barrel's own swinging with forces that add up to nothing.
+- **Shells.** Checked along their whole way in every step, at most 0.8 m. High explosive gives every node within 6 m a speed that falls with distance and with the vehicle's weight. Armor piercing compares the steel along its way, thickness divided by the angle, with what it can still get through, and loses energy in each layer. The energy given to the metal is in the energy account.
+- **Computing time.** Scraps blown far away used to make a part's box as big as their flight, which put every pole and every other part "near" it. Boxes now leave out scraps (`dropScraps`), beams near poles are listed once every 10 steps (`findPosts`) instead of tested in every step, and scraps come to rest (`slowScraps`). In one bad case, a wreck in many pieces, that took the load from about 175% of real time to 30%; a wreck that has come to rest costs almost nothing.
+- **Not modelled.** Splinters, blast behind walls, torn armor, a track that is a chain of its own.
+
 ## Stages 2 to 6: what was built
 
 Realistic handling is in `physics/src/realistic.cpp`. Every number that makes one vehicle differ from another is in `cars/vehicles.json`; the list of names is in `physics/src/tune.h`. Its shape, points and beams come from `web/src/garage`. A new car is an entry in `cars/vehicles.json` and one in `web/src/garage/forms.ts`, without touching the physics.

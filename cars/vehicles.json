@@ -58,5 +58,17 @@
     "brakes": { "brakes": 53000, "brakeF": 0.7, "handbrake": 13000 },
     "steering": { "steerMax": 0.72, "steerTime": 0.3, "ackermann": 0.7 },
     "air": { "drag": 3.2, "liftF": 0, "liftR": 0 }
+  },
+  {
+    "id": "tank", "name": "Tank", "about": "45 tonnes on tracks. Its gun fires explosive and armor-piercing shells",
+    "body": { "mass": 45000, "front": 0.5, "cog": 1.0, "lift": 0, "track": 0, "camberF": 0, "camberR": 0, "toeF": 0.1, "toeR": 0.2 },
+    "suspension": { "springF": 230000, "springR": 200000, "progressF": 2500000, "progressR": 2500000, "compressF": 17500, "compressR": 13000, "reboundF": 32000, "reboundR": 24000, "barF": 110000, "barR": 85000 },
+    "tires": { "gripF": 0.8, "gripR": 0.85, "slide": 0.86, "loadSense": 0.05, "loadRef": 19900, "treadF": 4.5, "treadR": 5, "loose": 0.4 },
+    "engine": { "torque": [600, 1100, 1700, 2500, 2550, 2500, 2150, 1700], "idle": 550, "redline": 2100, "flywheel": 3, "clutch": 4200, "engineBrake": 700 },
+    "gearbox": { "gear": [9.2, 6.6, 4.8, 3.5, 2.6, 1.9, 1.4, 1.05], "reverse": 9, "final": 2.8, "shiftTime": 0.3 },
+    "drive": { "driveF": 0, "preF": 0, "preR": 300, "preC": 0, "rampF": 0, "rampR": 0, "rampC": 0 },
+    "brakes": { "brakes": 53000, "brakeF": 0.7, "handbrake": 13000 },
+    "steering": { "steerMax": 0.72, "steerTime": 0.3, "ackermann": 0.7 },
+    "air": { "drag": 3.2, "liftF": 0, "liftR": 0 }
   }
 ]

@@ -43,6 +43,7 @@ export function tuneOf(v: Vehicle, { aids, manual, front, lock }: Omit<Setup, 'v
 
 /** The car's structure with this vehicle's weight, ride height, track, camber, toe and springs. */
 export function adapt(car: CarFile, v: Vehicle): CarFile {
+  if (car.tank) return car; // it drives the same in both ways of handling
   const G = 9.81, b = v.body, at = new Map(car.nodes.map((n, i) => [n.id, i]));
   const hung = car.nodes.map(n => n.zone === 'suspension');
   const pos = car.nodes.map((n, i) => (hung[i] ? [n.pos[0], n.pos[1] + Math.sign(n.pos[1]) * b.track / 2, n.pos[2] - b.lift] : [...n.pos]));

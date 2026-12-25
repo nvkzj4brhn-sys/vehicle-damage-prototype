@@ -24,7 +24,7 @@ export interface Kind { shape: Shape; car: CarFile; pull: number; bend: number; 
 
 const shapes = new Map<string, Shape>();
 export function shapeOf(id: string): Shape {
-  if (!KINDS.includes(id)) id = 'sedan'; // all builds of the sedan look the same
+  if (!KINDS.includes(id) && id !== 'tank') id = 'sedan'; // all builds of the sedan look the same
   let s = shapes.get(id); if (s) return s;
   const car = carOf(id, 'basic'), { long, wide, ahead } = sizeOf(id), at = (w: number) => car.nodes.find(n => n.id === car.wheels[w].left)!.pos;
   const nose = long / 2 + ahead + 0.1, tail = long / 2 - ahead + 0.1, side = wide / 2 + 0.07, a = nose - side + 0.05, b = side - tail - 0.05;

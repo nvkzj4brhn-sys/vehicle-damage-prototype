@@ -21,6 +21,7 @@ struct Node {
   double radius;     // clearance kept between the node and the ground
   double shell = 0;  // how far the visible skin lies outside the node: obstacles are met there
   double cover = 0;  // the same for other cars: more at the nose and tail, where the skin stands far out
+  bool buckled = false;  // see World::buckle
   int axle = -1;     // for the outer end of an axle, which carries the tire: the other end
 };
 
@@ -112,6 +113,7 @@ enum class PartState { fixed, loose, off };
 struct Part {
   int car = 0;
   bool isBody = false, isWheel = false, isBlock = false;  // a block: the engine, solid metal
+  bool fitted = false;            // a turret, gun or track: never touches its own vehicle while it is on it
   bool isHull = false;            // a truck's cab: comes off like a part, but is a box like a car's body, not a sheet of metal
   bool solid() const { return isBody || isHull; }
   double wheelReach = 0;          // how far its tire reaches from the end of the axle
@@ -130,6 +132,21 @@ struct Drivetrain {
   double rpm = 900, shiftTimer = 0, health = 1;
   double omega = 90, grab = 0, twist = 0;  // realistic driving: the engine's speed in rad/s, how far the clutch is closed, and the twist of the shafts
 };
+
+// A tank's track: all its wheels turn as one.
+struct Track { int part = -1; double speed = 0, next = 0, inertia = 1, load = 0, pushed = 0, way = 0; bool broken = false; };  // way: how far it has run, m
+// Beams whose length follows a motor: they carry a part that turns around `axis` through `at`, in the vehicle's own axes when new.
+struct MotorBeam { int beam; Vec3 a, b; double length; };  // a: end on the part that turns
+struct Motor { Vec3 axis; std::vector<MotorBeam> beams; int part = -1; double low = -1e9, high = 1e9, angle = 0, rate = 0, shift = 0, was = 0, wasShift = 0; };  // shift: how far the part has slid back
+struct Gun {
+  int front = -1, back = -1, kind = 0;     // muzzle and breech; 0 high explosive, 1 armor piercing
+  double turn = 0, lift = 0; bool fire = false;  // what the player wants, -1 to 1
+  double reload = 0, firedAt = -1, kick = 0; Vec3 push{};
+  double want = 0, seen = 0, tilt = 0, lifting = 0; bool steady = false;  // its height over the horizon, rad
+};
+struct Shell { Vec3 at, v; int kind = 0, owner = 0; double born = 0; bool gone = false; };
+// 0, 1 fired; 2 burst, 7 on the ground; 3 through metal, 4 bounced, 5 dust, 6 ammunition, 8, 9 left or right track broken.
+struct Shot { double time; int kind; Vec3 at, way; };
 
 // One vehicle. Its nodes, beams and parts sit next to each other in the world's lists.
 // What a car feels from obstacles, other cars and the ground against its body: only for display, it changes nothing.
@@ -196,8 +213,12 @@ struct Car {
   bool rolls = false;      // crash test center: rolls on after a hit instead of braking
   int broken = 0;          // beams
   bool tumbles = false, drowned = false;
+  bool tracked = false, dead = false;      // a tank; and its engine has been shot
+  Track tracks[2]; std::vector<Motor> motors; Gun gun;  // left and right; the turret, then the gun
   bool asleep = false;     // standing still with nothing near: skipped until something comes close
   double stillFor = 0;
+  bool blasted = false; double blastedAt = 0;  // by a shell
+  struct Post { int post, beam; }; std::vector<Post> nearPosts;  // the beams that could touch a pole before the next search
   Box bounds{};
 };
 
@@ -258,6 +279,10 @@ class World {
   std::vector<Piece> pieces;
   std::vector<Bond> bonds;
   int torn = 0;                       // places of bonds
+  std::vector<Shell> shells; std::vector<Shot> shots; int shotCount = 0;  // in the air; what they did, the last ones
+  struct Met { double u = 2; int what = 0, index = 0; Vec3 n{}; };  // 1 ground, 2 solid, 3 pole, 4 piece, 5 triangle of a car, 6 tree
+  Met aimed(const Car& c, Vec3& at) const;
+  void shoot(int kind, Vec3 at, Vec3 v) { shells.push_back({at, v, kind, -1, time}); }  // for tests
   const Terrain* terrain = nullptr;   // flat ground at 0 without one
   const Terrain* yard = nullptr;      // or a patch of bumps and rocks on the flat ground, which is 0 along its edge
   int ground = 0;                     // 0 dry asphalt; see kGrounds in realistic.cpp
@@ -272,6 +297,25 @@ class World {
 
   void tossEngine(int car, Vec3 by, Vec3 v);  // for tests: tears it out and throws it
  private:
+  int sideOf(int node) const;
+  Vec3 beltAt(int node, Vec3 out) const;
+  void dragBelt(int node, Vec3 belt, Vec3 f);
+  void tankForces(Car& c, double dt);
+  void gunForces(Car& c, double dt);
+  void calmGun(const Car& c, double dt);
+  void motorForces(Car& c, double dt);
+  void note(int kind, Vec3 at, Vec3 way);
+  void fire(Car& c);
+  Met trace(Vec3 a, Vec3 b, int out) const;
+  void kicked(Car& c, Vec3 at, Vec3 gained);
+  void buckle(int node);
+  void shove(int node, Vec3 dv);
+  void tear(Bond& b);
+  void burst(Vec3 at, double strength);
+  void breakTracks(Car& c, Vec3 at, double reach);
+  void cookOff(Car& c);
+  bool pierce(Shell& s, Vec3 at, int triangle, Vec3 n);
+  void stepShells(double dt);
   void beamForces(const Car& c, double dt);
   void specialForces(const Car& c, double dt);
   void packBeams();
@@ -299,6 +343,9 @@ class World {
   void push(int node, Vec3 f) { force[node] = force[node] + f; }
   void couple(int a, int b, Vec3 moment);
   void poleForces(Car& c, double dt);
+  void findPosts(Car& c);
+  void dropScraps(Part& p);
+  void slowScraps(Car& c);
   struct PoleHit { double depth, nx, ny, u; };  // u = position along the beam
   struct Side { float x = 0, y = 0; double depth = 0, energy = 0; };          // the side a beam met a pole from; 0, 0 = not touching
   double poleStiffness(const Beam& b) const;

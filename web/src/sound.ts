@@ -1,6 +1,7 @@
 // All sound is made here from the lists of samples in tones.ts and from noise, so there are no audio files to load.
 import type { Stats } from './sim.ts';
-import { burst, clank, crunch, engineLoop, FLAPS, flapLoop, shatter, squealLoop, VOICES } from './tones.ts';
+import { DID } from './shells.ts';
+import { blast, cannon, clatterLoop, LINKS, burst, clank, crunch, engineLoop, FLAPS, flapLoop, shatter, squealLoop, VOICES } from './tones.ts';
 
 export class Sound {
   on: boolean;
@@ -42,7 +43,7 @@ export class Sound {
   /** The replay jumps: what happened in between makes no sound. */
   skipTo(s: Stats, glass: number) { this.last = s; this.glass = glass; }
 
-  hush() { const n = this.nodes; if (n) for (const g of [n.engine, n.road, n.wind, n.skid, n.scrub, n.crunch, n.scrape, n.siren, n.flap, n.steam]) g.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.04); }
+  hush() { const n = this.nodes; if (n) for (const g of [n.engine, n.road, n.wind, n.skid, n.scrub, n.crunch, n.scrape, n.siren, n.flap, n.steam, n.clatter]) g.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.04); }
 
   /** Which car's engine is heard. */
   voice(vehicle: string) { this.vehicle = vehicle; if (this.nodes && this.nodes.running !== vehicle) this.nodes.motor(vehicle); }
@@ -54,6 +55,16 @@ export class Sound {
     const n = this.nodes; if (!n || !this.on) return;
     const t = this.ctx!.currentTime, s = Math.max(0.4, rate ** 0.4), f = 760 + 330 * Math.sin(t * 2.2) + (near > 0.75 ? 90 * Math.sin(t * 19) : 0); // up and down, trembling when close
     n.siren.gain.setTargetAtTime(near * near * 0.075, t, 0.08); n.wail.setTargetAtTime(f * s, t, 0.03); n.wail2.setTargetAtTime(f * 1.006 * s, t, 0.03);
+  }
+
+  /** What a shell has done, `away` metres from whoever listens. The sound needs its time to get there. */
+  shot(kind: number, away: number, rate: number) {
+    const n = this.nodes; if (!n || !this.on || rate === 0) return;
+    const slow = Math.max(0.35, rate ** 0.4), later = Math.min(2.5, away / 343) / slow, loud = 1 / (1 + (away / 70) ** 1.2);
+    if (kind === DID.fired || kind === DID.firedDart) n.play(n.cannon, Math.min(1.4, 1.5 * loud), slow * (kind ? 1.12 : 1), later);
+    else if (kind === DID.burst || kind === DID.ground || kind === DID.ammunition) n.play(n.blast, Math.min(1.5, (kind === DID.ammunition ? 2.2 : 1.7) * loud), slow * (kind === DID.ammunition ? 0.72 : 0.92 + Math.random() * 0.16), later);
+    else if (kind === DID.dust) n.play(n.burst, 0.5 * loud, slow * 0.7, later);
+    else { n.play(pick(n.clanks), 0.9 * loud, slow * 0.55, later); n.play(pick(n.crunches), 0.8 * loud, slow * 1.2, later); }
   }
 
   /** `rate` is the playback speed: slow motion also lowers the pitch. `glass` counts cracks and breaks so far. */
@@ -77,8 +88,10 @@ export class Sound {
     to(n.road.gain, Math.min(0.15, speed / 230)); to(n.wind.gain, Math.min(0.11, (speed / 75) ** 2 * 0.11));
 
     // Tires: they scrub when they slide a little, and squeal when they slide on asphalt.
-    const slide = Math.max(0, s.skid - 0.8), squeal = Math.min(1, slide / 4);
+    const tracks = n.running === 'tank', slide = tracks ? 0 : Math.max(0, s.skid - 0.8), squeal = Math.min(1, slide / 4);
     to(n.skid.gain, 0.13 * squeal, 0.05); to(n.scrub.gain, Math.min(0.11, slide * 0.03), 0.04); to(n.squeal, (0.86 + Math.min(s.skid, 9) * 0.035) * slow, 0.06);
+
+    to(n.clatter.gain, tracks && driving ? Math.min(0.3, speed * 0.05 + s.skid * 0.03) : 0, 0.06); if (tracks) to(n.clatterRate, Math.min(3, Math.max(0.12, (speed + s.skid * 0.4) / 0.165 / LINKS)) * slow, 0.05);
 
     // Broken down: a flat tire beats once a turn, and a leaking radiator hisses.
     const air = [s.air0, s.air1, s.air2, s.air3], flat = 1 - Math.min(...air), before = [was.air0, was.air1, was.air2, was.air3];
@@ -131,6 +144,7 @@ export function build(ctx: BaseAudioContext, vehicle: string) {
   const skid = gain(0, out), squeal = loop(clip(squealLoop(rate)), filter('lowpass', 3800, 0.5, skid));
   const scrub = gain(0, out); noise.connect(filter('bandpass', 700, 0.8, scrub));
   const flap = gain(0, out), flapping = loop(clip(flapLoop(rate)), flap);
+  const clatter = gain(0, out), links = loop(clip(clatterLoop(rate)), filter('lowpass', 3200, 0.4, clatter));
   const steam = gain(0, out); noise.connect(filter('highpass', 4200, 0.6, steam));
   const crunched = gain(0, out), grind = filter('bandpass', 400, 0.7, crunched); noise.connect(grind);
   const scrape = gain(0, out); noise.connect(filter('highpass', 2600, 0.7, scrape));
@@ -138,14 +152,14 @@ export function build(ctx: BaseAudioContext, vehicle: string) {
   const siren = gain(0, out), horn = filter('bandpass', 1500, 0.8, siren), wail = osc('square', 760, gain(0.5, horn)), wail2 = osc('sawtooth', 765, gain(0.5, horn));
   let sounding = 0;
   return {
-    noise, engine, road, wind, skid, scrub, scrape, siren, flap, steam, slowly, fast, motor, crunch: crunched, ear, wail: wail.frequency, wail2: wail2.frequency,
+    noise, engine, road, wind, skid, scrub, scrape, siren, flap, steam, clatter, clatterRate: links.playbackRate, cannon: clip(cannon(rate)), blast: clip(blast(rate)), slowly, fast, motor, crunch: crunched, ear, wail: wail.frequency, wail2: wail2.frequency,
     get running() { return running; }, get slowRate() { return motors[0].playbackRate; }, get fastRate() { return motors[1].playbackRate; },
     tone: low.frequency, squeal: squeal.playbackRate, flapRate: flapping.playbackRate, grind: grind.frequency,
     crunches: [1, 2, 3, 4].map(k => clip(crunch(rate, k))), clanks: [1, 2, 3].map(k => clip(clank(rate, k))), shatter: clip(shatter(rate)), burst: clip(burst(rate)),
     /** Plays one of them once. Never more than a dozen at a time: in a long crash the rest would only be mud. */
-    play: (b: AudioBuffer, loud: number, speed: number) => {
+    play: (b: AudioBuffer, loud: number, speed: number, later = 0) => {
       if (sounding >= 12) return;
-      const g = gain(loud, out), s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = speed; s.connect(g); s.start(); sounding++; s.onended = () => { sounding--; g.disconnect(); };
+      const g = gain(loud, out), s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = speed; s.connect(g); s.start(ctx.currentTime + later); sounding++; s.onended = () => { sounding--; g.disconnect(); };
     },
     /** A dull blow that starts at once and dies away. */
     thud: (loud: number, slow: number) => {
