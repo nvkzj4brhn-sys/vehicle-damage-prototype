@@ -207,8 +207,9 @@ void World::fire(Car& car) {
   note(g.kind, pos[g.front], way);
 }
 
-/** What lies first on the way from a to b. `not`: a car that is left out. */
+/** What lies first on the way from a to b. `out`: a car that is left out, -2: all of them. */
 World::Met World::trace(Vec3 a, Vec3 b, int out) const {
+  const bool noCars = out == -2;
   Met m; const Vec3 d = b - a;
   auto take = [&](double u, int what, int index, Vec3 n) { if (u >= 0 && u <= 1 && u < m.u) { m.u = u; m.what = what; m.index = index; m.n = n; } };
   auto height = [&](Vec3 p) { return terrain ? terrain->at(p.x, p.y).height : yard && yard->covers(p.x, p.y, 0) ? yard->at(p.x, p.y).height : 0.0; };
@@ -255,6 +256,7 @@ World::Met World::trace(Vec3 a, Vec3 b, int out) const {
   }
   const Vec3 lo{std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)}, hi{std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
   auto near = [&](const Box& o) { return lo.x < o.hi.x + 0.3 && hi.x > o.lo.x - 0.3 && lo.y < o.hi.y + 0.3 && hi.y > o.lo.y - 0.3 && lo.z < o.hi.z + 0.3 && hi.z > o.lo.z - 0.3; };
+  if (noCars) return m;
   for (size_t k = 0; k < cars.size(); k++) if (int(k) != out && near(cars[k].bounds)) for (int q = cars[k].body; q < cars[k].endPart; q++) if (near(parts[q].bounds)) for (int t : parts[q].surface) {
     const Vec3 p = pos[triangles[t].a], e = pos[triangles[t].b] - p, f = pos[triangles[t].c] - p, h = cross(d, f);
     const double det = dot(e, h); if (std::fabs(det) < 1e-12) continue;
@@ -306,21 +308,12 @@ void World::slowScraps(Car& c) {
 
 void World::tear(Bond& b) { for (int i = 0; i < 4; i++) if (b.whole >> i & 1) { b.whole &= ~(1 << i); b.held--; torn++; } rouse(pieces[b.a]); if (b.b >= 0) rouse(pieces[b.b]); }
 
-void World::burst(Vec3 at, double strength) {
+// The pressure and the splinters take their time, see blast.cpp. Right at the shell everything happens at once.
+void World::burst(Vec3 at, Vec3 axis, double strength) {
+  startBlast(at, axis, strength);
   for (Car& c : cars) {
     const Box& o = c.bounds;
     if (at.x < o.lo.x - kReach || at.x > o.hi.x + kReach || at.y < o.lo.y - kReach || at.y > o.hi.y + kReach || at.z > o.hi.z + kReach || at.z < o.lo.z - kReach) continue;
-    const double most = strength / std::pow(c.heft, c.tracked ? 0.85 : 0.45); Vec3 gained{};  // armor shrugs it off, a truck's sheet metal does not
-    for (int i = c.firstNode; i < c.endNode; i++) {
-      const Vec3 d = pos[i] - at; const double r = length(d); if (r > kReach) continue;
-      const double u = r / 0.95, dv = most * (1 / (1 + u * u) - 0.02);
-      if (dv < 0.05) continue;
-      const Vec3 way = unit(d + Vec3{0, 0, 0.12 + 0.2 * r}), more = way * dv;
-      shove(i, more); gained = gained + more * nodes[i].mass;
-    }
-    if (dot(gained, gained) < 1) continue;
-    kicked(c, at, gained);
-    c.blasted = true; c.blastedAt = time;
     const double close = c.tracked ? 0 : 0.6 / std::pow(c.heft, 0.2), joints = 2.2 * close;
     for (int i = c.firstBeam; i < c.endBeam; i++) if (beams[i].alive) {
       const Beam& b = beams[i]; const double r = length((pos[b.a] + pos[b.b]) * 0.5 - at);
@@ -399,6 +392,7 @@ bool World::pierce(Shell& s, Vec3 at, int triangle, Vec3 n) {
     if (along > -0.5 && length(d - way * along) < 1.15 && left > 0) cookOff(c);
   }
   note(bounced ? 4 : through ? 3 : 10, at, bounced ? way - n * (2 * dot(way, n)) : way * -1);
+  mark(triangle, at, way, bounced ? 0.06 : c.tracked ? 0.045 : 0.04, !through ? 2 : dot(way, cross(pos[t.b] - pos[t.a], pos[t.c] - pos[t.a])) > 0 ? 1 : 0, nullptr, time);
   if (bounced) { s.v = (s.v - n * (2 * dot(s.v, n))) * 0.55; return true; }
   if (!through || after < 150) return false;
   s.v = way * after;
@@ -416,7 +410,9 @@ void World::stepShells(double dt) {
       const Vec3 hit = s.at + (to - s.at) * m.u, way = unit(s.v); left *= 1 - m.u;
       if (s.kind == 0) {  // goes off as soon as it meets anything: a little inside, if that is a car
         const Vec3 at = hit + (m.what == 5 && cars[carOf_[triangles[m.index].a]].heft < 10 ? way * 0.35 : m.n * 0.1);
-        note(m.what == 1 ? 7 : 2, at, m.n); s.gone = true; burst(at, 38);
+        note(m.what == 1 ? 7 : 2, at, m.n); s.gone = true;
+        if (m.what == 5) mark(m.index, hit, way, cars[carOf_[triangles[m.index].a]].tracked ? 0.16 : 0.11, cars[carOf_[triangles[m.index].a]].tracked ? 2 : 0, nullptr, time);
+        burst(at, way, 38);
         continue;
       }
       s.at = hit + way * 0.003;

@@ -230,6 +230,7 @@ void World::start() {
     reachOf(int(i), j) = float(std::min(kPartReach, 0.95 * length(pos[i] - pos[j])));
   }
   for (size_t i = 0; i < triangles.size(); i++) parts[partOf_[triangles[i].a]].surface.push_back(int(i));
+  for (size_t i = triangles.size(); i-- > 0;) cars[carOf_[triangles[i].a]].firstTriangle = int(i);
   if (terrain) {  // empty places, filled by findTrees
     treePosts_ = int(posts_.size()); treePoles_ = int(poles.size());
     nearTrees_.assign(kTreePlaces, -1);
@@ -1195,6 +1196,7 @@ void World::step(double dt) {
   surfaceForces(dt);
   pieceForces(dt);
   if (!shells.empty()) stepShells(dt);
+  if (!blasts.empty()) stepBlasts(dt);
   if (partTick_ % kSettleSteps == 0) settleParts(dt * kSettleSteps);
   double blend = std::min(1.0, dt * 2 * M_PI * kFilterHz);
   for (Car& c : cars) {

@@ -33,7 +33,7 @@ export interface Snapshot {
   pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[][]; asleep: boolean[]; spin: number[]; cars?: CarReport[]; pieces?: Float32Array; rate: number; load: number; behind: boolean; build: Build; vehicles: string[]; // what the cars are
  
   impacts: Float64Array; forces?: Forces; traffic?: Float32Array; slots: SlotState[]; police?: Chase;
-  tanks?: (Float32Array | undefined)[]; fire?: Float32Array; shots?: Float64Array; // see shells.ts: the numbers of each car that is a tank, the shells in the air, and what they have done since the last snapshot
+  tanks?: (Float32Array | undefined)[]; fire?: Float32Array; shots?: Float64Array; holes?: Float64Array; // see shells.ts and holes.ts: the numbers of each car that is a tank, the shells in the air, and what they have done since the last snapshot
   // see `pack` in traffic.ts
 }
 export type FromWorker = Snapshot | { type: 'land'; land: Land; settled: Float32Array[] } | { type: 'error'; message: string };
@@ -62,7 +62,7 @@ function tanks(at: number) {
   if (!sim!.armed) return {};
   const look = !!preset?.drive && at - pointedAt > AIM_EVERY, all = Array.from({ length: sim!.carCount }, (_, c) => sim!.tank(look && !c, c)), mine = all[0];
   if (mine) { if (look) { pointed = mine; pointedAt = at; } else if (pointed) mine.set(pointed.subarray(9), 9); }
-  const { shells } = sim!.shells(); return { tanks: all, fire: shells.length ? shells : undefined, shots: sim!.shotsSince() };
+  const { shells } = sim!.shells(); return { tanks: all, fire: shells.length ? shells : undefined, shots: sim!.shotsSince(), holes: sim!.holesSince() };
 }
 function post(at: number, currentRate: number, load: number, behind: boolean) {
   const pos = sim!.positions(), strain = sim!.strain(), stats = sim!.stats(pos, strain, !preset?.drive); // the energies are shown in crash tests only

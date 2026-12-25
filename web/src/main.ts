@@ -1,3 +1,4 @@
+import { HoleLog } from './holes.ts';
 import { carOf, STRUCTURES, type Build, type Structure } from './structures.ts';
 import { ASPHALT, HALF, HIGHWAY, SIDE, SIZE, WATER, type Land } from './land.ts';
 import { COLORS } from './center.ts';
@@ -46,7 +47,7 @@ function start() {
   const tape = new Tape();
   let replay: { t: number; playing: boolean; speed: number; jumped: boolean; shown?: { t: number; m: Moment } } | undefined, slow = 1 / 10;
   const ages: number[] = []; // how old the latest snapshots were on arrival. The physics has its own clock, which can drift from the page's.
-  const shots = new ShotLog(); let told0 = -1; // up to when what shells have done has been heard
+  const pierced = new HoleLog(), shots = new ShotLog(); let told0 = -1; // up to when what shells have done has been heard
   const sound = new Sound(), menu = $<HTMLDialogElement>('menu');
   let maps: DamageMap[], roof: number, floor: number, nose = 0, tail = 0; // places in the list of positions
   const learn = () => {
@@ -78,7 +79,7 @@ function start() {
     if (data.run !== run) return;
     wear(data.vehicles, data.build);
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
-    shots.add(data.shots); snaps.push(data);
+    shots.add(data.shots); pierced.add(data.holes, data.asleep.length, data.slots); snaps.push(data);
     if (snaps.length > 40) snaps.shift();
     maxDent = Math.max(maxDent, data.stats.dent); otherDent = Math.max(otherDent, data.stats.otherDent);
     if (!replay) tape.add(data, !!preset.drive, [maxDent, otherDent], Math.max(+held.gas, +(held.brake && data.stats.gear < 0)));
@@ -99,7 +100,7 @@ function start() {
       }
     }
     if (!planner.editing) wear(wanted(), build);
-    scene.repair(); sound.reset(); shots.clear(); told0 = -1;
+    scene.repair(); sound.reset(); shots.clear(); pierced.clear(); told0 = -1;
     if (preset.park && !land) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
     tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++;
     tell();
@@ -352,6 +353,8 @@ function start() {
     else if (k === 'c') { if (planner.editing) planner.tilt(); else { scene.switchCamera(); showFlying(); } }
     else if (k === 'k' && !menu.open) watch();
     else if (k === 'z' && (preset.park || replay)) setFlying(!scene.flying);
+    else if (k === 'j' && (pierced.cars.size || scene.flying)) seeHits();
+    else if (k === 'u') markHoles();
     else if (k === 'm') mute();
     else if (k === 'v') setSteering(STEERINGS[(STEERINGS.indexOf(steering) + 1) % STEERINGS.length]);
     else if (k === 'h' && preset.drive) pick('handling', picks.handling === 'easy' ? 'realistic' : 'easy');
@@ -421,7 +424,15 @@ function start() {
     const on = scene.flying; air.keys.clear(); air.fingers.clear(); air.speed = [0, 0, 0]; document.body.classList.toggle('flying', on); document.body.dataset.flying = String(on);
     $('fly').setAttribute('aria-pressed', String(on)); sync();
   };
-  const setFlying = (on: boolean) => { if (on === scene.flying || (on && !preset.park && !replay)) return; release(); $('fly').blur(); if (on) scene.setFlying(true); else scene.resetCamera(); showFlying(); };
+  const setFlying = (on: boolean) => { if (on === scene.flying || (on && !preset.park && !replay)) return; air.pace = 15; release(); $('fly').blur(); if (on) scene.setFlying(true); else scene.resetCamera(); showFlying(); };
+  /** The free camera goes to what the last shell did, or back. */
+  const seeHits = () => {
+    $('seeHits').blur(); if (scene.flying) { scene.resetCamera(); return showFlying(); }
+    const w = pierced.worst(replay ? replay.shown?.m.s.stats.time ?? 0 : snaps.at(-1)?.stats.time ?? 0); if (!w) return;
+    release(); scene.lookAtHoles(w.key, w.holes); air.pace = 2.5; showFlying();
+  };
+  const markHoles = () => { scene.markHoles = !scene.markHoles; $('markHoles').setAttribute('aria-pressed', String(scene.markHoles)); $('markHoles').blur(); };
+  $('seeHits').onclick = seeHits; $('markHoles').onclick = markHoles;
   const flyOn = (now: number) => {
     const dt = Math.min(0.1, (now - air.at) / 1000); air.at = now;
     if (!scene.flying) return;
@@ -530,6 +541,7 @@ function start() {
       if (b.forces) scene.setForces(b.forces, a?.forces, u);
       scene.setImpact(b.impacts, t.time);
       if (preset.park) scene.updateTraffic(a, b, u);
+      scene.setHoles(pierced, was.time + (t.time - was.time) * u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
       if (paused || menu.open) safely(() => sound.hush());
@@ -545,7 +557,7 @@ function start() {
 
   /** Shells and what they do, seen and heard. */
   function fireworks(a: Snapshot | undefined, b: Snapshot, t: number, speed: number, silent = false) {
-    scene.setShells(shots.all, b.tanks || shots.all.length ? shellsAt(a, b, t, shots) : [], t, speed, armed() && !replay && !scene.flying);
+    scene.setShells(shots.all, b.tanks || shots.all.length ? shellsAt(a, b, t, shots) : [], t, speed, armed() && !replay && !scene.flying, pierced);
     if (!silent && !paused && !menu.open && told0 >= 0 && t > told0) for (const s of shots.between(told0, t)) safely(() => sound.shot(s.kind, scene.awayFrom(s.at), speed));
     told0 = t;
   }
@@ -563,6 +575,7 @@ function start() {
     if (m.b.forces) scene.setForces(m.b.forces, m.a.forces, m.u);
     scene.setImpact(m.a.impacts, t.time);
     if (preset.park) scene.updateTraffic({ traffic: m.far.a.traffic, slots: [] }, { traffic: m.far.b.traffic, slots: s.slots }, m.far.u);
+    scene.setHoles(pierced, t.time);
     safely(() => { if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); sound.siren(preset.park ? scene.siren(s.pos) : 0, r.speed); } });
     r.jumped = false;
     if (chart && preset.park && now - placed > 45) { placed = now; safely(() => place(s.pos)); }
@@ -627,6 +640,8 @@ function start() {
     const over = s.pos[roof] - s.pos[floor] < 0.3;
     const mine0 = s.tanks?.[0], gone = mine0 && (mine0[T.dead] || (mine0[T.broken] && mine0[T.broken + 1]));
     if (mine0 && preset.drive) { const left = mine0[T.reload], far = mine0[T.what] ? Math.hypot(mine0[T.at] - s.pos[floor - 2], mine0[T.at + 1] - s.pos[floor - 1]) : 0; say('gunState', mine0[T.dead] ? 'Destroyed' : left > 0 ? `Loading ${left.toFixed(1)} s` : 'Loaded'); document.body.dataset.aim = String(mine0[T.what]); say('gunFar', far ? `${far.toFixed(0)} m` : 'Out of range'); say('gunDid', lastShot(shots.all, s.stats.time)); $('loading').style.width = `${(100 - left / RELOAD * 100).toFixed(0)}%`; $('gun').classList.toggle('ready', left <= 0 && !mine0[T.dead]); }
+    const holed = pierced.count(s.stats.time), some = holed.through + holed.marks > 0; $('holes').hidden = !some; $('seeHits').textContent = scene.flying ? 'Back (J)' : 'See hits (J)'; document.body.dataset.holes = `${holed.through} ${holed.marks}`;
+    if (some) { say('holeCount', `${holed.through} hole${holed.through === 1 ? '' : 's'}`); say('holeSizes', holed.through ? (holed.big - holed.small < 1 ? `${holed.big.toFixed(0)} mm` : `${holed.small.toFixed(1)} to ${holed.big.toFixed(0)} mm`) : ''); say('holePits', holed.marks ? `${holed.marks} pits, not through` : ''); }
     const wet = !!preset.park && s.pos[floor] < WATER - 0.2;
     $('stuck').hidden = !preset.drive || !(over || wet || t.engine < 0.05 || (front.length > 0 && front.every(v => v === 2)) || !!gone);
     const what = car.tank ? 'tank' : 'car';

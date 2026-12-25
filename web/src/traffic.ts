@@ -56,7 +56,7 @@ const keyOf = (t: Thing): Key => t.car ?? t.id;
 function inWay(c: Driver, shells: Float32Array) {
   for (let o = 0; o < shells.length; o += 7) {
     const vx = shells[o + 3], vy = shells[o + 4], l = Math.hypot(vx, vy) || 1, dx = c.px - shells[o], dy = c.py - shells[o + 1], on = (dx * vx + dy * vy) / l;
-    if (on > -10 && on < 20 + l * 0.05 && Math.abs(dx * vy - dy * vx) / l < 7) return true;
+    if (on > -10 && on < 20 + l * 0.05 && Math.abs(dx * vy - dy * vx) / l < 12) return true;
   }
   return false;
 }

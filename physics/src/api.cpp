@@ -99,6 +99,15 @@ API double* sim_shell_list() { static std::vector<double> out; out.clear(); for 
 API int sim_shots() { return int(w->shots.size()); }
 API int sim_shot_count() { return w->shotCount; }  // ever
 API double* sim_shot_list() { static std::vector<double> out; out.clear(); for (const Shot& s : w->shots) for (double v : {s.time, double(s.kind), s.at.x, s.at.y, s.at.z, s.way.x, s.way.y, s.way.z}) out.push_back(v); out.push_back(0); return out.data(); }
+API int sim_hole_count() { return w->holeCount; }  // ever
+API int sim_holes() { return int(w->holes.size()); }
+// Of each 18 numbers. The triangle counts from the first of its car.
+API double* sim_hole_list(int from) {
+  static std::vector<double> out; out.clear();
+  for (size_t i = size_t(from); i < w->holes.size(); i++) { const Hole& h = w->holes[i]; const int first = w->cars[h.car].firstTriangle;
+    for (double v : {h.time, double(h.car), double(h.triangle - first), h.u, h.v, h.wayU, h.wayV, h.wayN, h.size, double(h.kind), h.at.x, h.at.y, h.at.z, h.born, h.from.x, h.from.y, h.from.z, 0.0}) out.push_back(v); }
+  out.push_back(0); return out.data();
+}
 API void sim_cooler(int car, int beam) { w->cars[car].cooler.push_back(beam); }
 API void sim_puncture(int car, int wheel) { w->cars[car].wheels[wheel].hiss = 1.6; }  // for tests
 API void sim_push(int car, int on) { w->cars[car].pushing = on; }

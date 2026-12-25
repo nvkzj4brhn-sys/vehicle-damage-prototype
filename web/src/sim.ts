@@ -215,6 +215,9 @@ export class Sim {
   /** What shells have done since the last call. */
   shotsSince() { const n = this.p._sim_shot_count(), all = Math.min(n - this.told, this.p._sim_shots()); this.told = n; if (all <= 0) return; const end = (this.p._sim_shot_list() >> 3) + this.p._sim_shots() * 8; return Float64Array.from(this.p.HEAPF64.subarray(end - all * 8, end)); }
   private told = 0;
+  /** Holes made since the last call, see holes.ts. */
+  holesSince() { const n = this.p._sim_hole_count(), have = this.p._sim_holes(), all = Math.min(n - this.pierced, have); this.pierced = n; if (all <= 0) return; const at = this.p._sim_hole_list(have - all) >> 3; return Float64Array.from(this.p.HEAPF64.subarray(at, at + all * 18)); }
+  private pierced = 0;
   /** Whether a tank is among the player's cars. */
   get armed() { return this.cars.some(c => c.tank); }
   /** A shell out of nowhere. For tests. */

@@ -2,8 +2,9 @@
 // on the list of what happened, never on the picture before: so slow motion and the replay show the same, also backwards.
 import * as THREE from 'three';
 import { DID, type Flying, type Shot } from './shells.ts';
+import { frontAt, WENT, type Hole, type HoleLog } from './holes.ts';
 
-const MOST = 700, BURNS = 45, MARKS = 40; // soft dots at once, s a wreck burns, scorched places
+const MOST = 1400, BURNS = 45, MARKS = 40; // soft dots at once, s a wreck burns, scorched places
 const FIRE = [1, 0.42, 0.07], HOT = [1, 0.8, 0.45], SMOKE = [0.62, 0.61, 0.58], DARK = [0.1, 0.095, 0.09], EARTH = [0.3, 0.23, 0.155], DUST = [0.55, 0.49, 0.39];
 /** A number from 0 to 1 that belongs to these two: the same every time. */
 const dice = (a: number, b: number) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -13,7 +14,7 @@ export class Gunfire {
   private dots: THREE.Points; private place = new Float32Array(MOST * 3); private look = new Float32Array(MOST * 4); private tone = new Float32Array(MOST * 4); private n = 0;
   private marks: THREE.InstancedMesh; private shown = '';
   private streaks: THREE.InstancedMesh; private shells: THREE.InstancedMesh; private darts: THREE.InstancedMesh;
-  readonly aim: THREE.Sprite;
+  readonly aim: THREE.Sprite; private fronts: THREE.Mesh[];
 
   constructor(order: number) {
     const g = new THREE.BufferGeometry(), list = (a: Float32Array, n: number) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
@@ -32,6 +33,11 @@ export class Gunfire {
     this.darts = new THREE.InstancedMesh(lathe([[0.001, -0.34], [0.05, -0.34], [0.045, -0.26], [0.014, -0.22], [0.014, 0.28], [0.001, 0.36]]), steel, 8);
     for (const m of [this.streaks, this.shells, this.darts]) { m.count = 0; m.frustumCulled = false; } this.streaks.renderOrder = 9;
     this.aim = new THREE.Sprite(new THREE.SpriteMaterial({ map: ring(), sizeAttenuation: false, depthTest: false, depthWrite: false, transparent: true, fog: false })); this.aim.scale.setScalar(0.034); this.aim.renderOrder = 20; this.aim.visible = false;
+    // The front of the pressure: air pressed together bends the light, which shows as a thin shell. Gone in a twentieth of a second, so it is mostly seen in slow motion.
+    this.fronts = [0, 1].map(() => new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { strong: { value: 0 } },
+      vertexShader: 'varying float vEdge; void main() { vec4 p = modelViewMatrix * vec4(position, 1.); vEdge = 1. - abs(dot(normalize(normalMatrix * normal), normalize(p.xyz))); gl_Position = projectionMatrix * p; }',
+      fragmentShader: 'uniform float strong; varying float vEdge; void main() { gl_FragColor = vec4(.97, .98, 1., strong * (.05 + .75 * pow(vEdge, 5.))); }' })));
+    for (const m of this.fronts) { m.visible = false; m.frustumCulled = false; m.renderOrder = 7; this.group.add(m); }
     this.group.add(this.dots, this.marks, this.streaks, this.shells, this.darts, this.aim);
   }
 
@@ -88,10 +94,23 @@ export class Gunfire {
     }
   }
 
+  /** Splinters on their way to the first thing they hit, and the spark there. */
+  private splinters(holes: HoleLog, t: number) {
+    for (const all of holes.cars.values()) for (let i = all.length - 1; i >= 0; i--) {
+      const h: Hole = all[i]; if (h.t < t - 0.5) break; if (h.kind === WENT.wave || h.born < 0) continue;
+      const age = t - h.t; if (age > 0) { if (age < 0.07) this.dot(h.at, (0.05 + h.size * 9) * (1 - age / 0.09), 0.9, HOT, 1, 0, 1); continue; }
+      if (t < h.born) continue;
+      const u = (t - h.born) / Math.max(h.t - h.born, 1e-6), far = Math.hypot(...h.at.map((v, k) => v - h.from[k])) || 1;
+      for (let k = 0; k < 4; k++) { const w = u - k * 0.05 / far; if (w > 0) this.dot(h.at.map((v, a) => h.from[a] + (v - h.from[a]) * w), 0.035 + h.size * 2.5, 0.95 - k * 0.2, k ? FIRE : HOT, 1, 0, 1); }
+    }
+  }
   /** `log`: what has happened, `t`: the moment to show, `rate`: how fast time runs, `tall`: height of the picture in dots. */
-  update(log: Shot[], flying: Flying[], t: number, rate: number, tall: number) {
+  update(log: Shot[], flying: Flying[], t: number, rate: number, tall: number, holes: HoleLog) {
     this.n = 0; let marks = ''; const burnt: Shot[] = [];
     for (const s of log) { const age = t - s.t; if (age < 0) continue; if (s.kind === DID.ground || s.kind === DID.ammunition) { burnt.push(s); marks += s.id + ' '; } if (age < (s.kind === DID.ammunition ? BURNS + 4 : 6)) this.show(s, age); }
+    this.splinters(holes, t);
+    const going = log.filter(s => (s.kind === DID.burst || s.kind === DID.ground) && t >= s.t && t < s.t + 0.05).slice(-2);
+    this.fronts.forEach((f, k) => { const s = going[k]; f.visible = !!s; if (!s) return; const r = frontAt(t - s.t); f.position.fromArray(s.at); f.scale.setScalar(Math.max(0.1, r)); (f.material as THREE.ShaderMaterial).uniforms.strong.value = Math.min(1, 5 / (r + 1)) * (1 - (t - s.t) / 0.05); });
     const g = this.dots.geometry; for (const k of ['position', 'look', 'tone']) { const a = g.attributes[k] as THREE.BufferAttribute; a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); if (this.n) a.needsUpdate = true; } g.setDrawRange(0, this.n); this.dots.visible = this.n > 0;
     (this.dots.material as THREE.ShaderMaterial).uniforms.tall.value = tall;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), z = new THREE.Vector3(0, 0, 1), v = new THREE.Vector3(), p = new THREE.Vector3(), size = new THREE.Vector3(), count = [0, 0, 0];

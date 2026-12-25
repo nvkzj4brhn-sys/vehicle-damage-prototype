@@ -260,10 +260,14 @@ async function tankTest() {
   await page.keyboard.press(' '); await page.waitForFunction(() => /^Loading/.test(document.getElementById('gunState').textContent)); await page.waitForTimeout(300);
   assert.match(await page.locator('#otherCar').textContent(), /^Dent [1-9]/, 'the shell wrecks the car'); assert.equal(await page.locator('#gunDid').textContent(), 'Exploded on target');
   await page.click('#cameras [data-v=chase]'); await page.waitForTimeout(500); await page.screenshot({ path: `${out}/tank-hit.png` });
+  const [through, pits] = (await page.evaluate(() => document.body.dataset.holes)).split(' ').map(Number); assert.ok(through > 100 && pits > 50, `splinters leave holes, ${through}`); assert.match(await page.locator('#holeSizes').textContent(), /^[1-9]\.\d to 110 mm$/);
+  await page.keyboard.press('u'); assert.equal(await page.locator('#markHoles').getAttribute('aria-pressed'), 'true'); await page.click('#seeHits'); assert.equal(await page.evaluate(() => document.body.dataset.flying), 'true');
+  await page.waitForTimeout(800); await page.screenshot({ path: `${out}/tank-holes.png` }); await page.keyboard.press('j'); assert.equal(await page.evaluate(() => document.body.dataset.flying), 'false'); await page.keyboard.press('u');
   await page.keyboard.down('w'); await page.waitForFunction(() => +document.getElementById('v').textContent > 8, null, { timeout: 30000 }); await page.keyboard.up('w');
   await page.keyboard.press('k'); await page.waitForTimeout(500); assert.ok(!await page.locator('#gun').isVisible(), 'no gun in the replay'); await page.keyboard.press('k');
   await page.keyboard.press('r'); await page.waitForFunction(() => document.getElementById('gunState').textContent === 'Loaded' && !document.getElementById('gunDid').textContent);
-  console.log('tank: aims, fires and wrecks a car');
+  assert.ok(!await page.locator('#holes').isVisible(), 'a repaired car has no holes');
+  console.log('tank: aims, fires and wrecks a car, and the holes show');
   await page.close();
 }
 async function parkTest() {

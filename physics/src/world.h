@@ -148,6 +148,16 @@ struct Shell { Vec3 at, v; int kind = 0, owner = 0; double born = 0; bool gone =
 // 0, 1 fired; 2 burst, 7 on the ground; 3 through metal, 4 bounced, 5 dust, 6 ammunition, 8, 9 left or right track broken.
 struct Shot { double time; int kind; Vec3 at, way; };
 
+// Where a splinter or a shell went into metal. `u`, `v`: where on the triangle, `wayU`, `wayV`, `wayN`: which way, both in the triangle's own terms, so that
+// the page can find the place on the undamaged car. Kinds: 0 in, 1 out again, 2 only a mark, 3 the pressure has reached this car (`size`: how much of it stands free).
+struct Hole { double time; int car, triangle; double u, v, wayU, wayV, wayN, size; int kind; Vec3 at, from; double born; };
+// A burst going on, see blast.cpp. `pushes`: what the front will do to each point once it gets there.
+struct Blast {
+  struct Push { float r; int node; Vec3 dv; };
+  struct Late { double when; int car, a, b, c; Vec3 dv, at, way; double mass, energy; };  // what a splinter does once it is there
+  std::vector<Late> late; Vec3 at, axis; double born = 0, front = 0; unsigned seed = 0; std::vector<Push> pushes; size_t next = 0; int thrown = 0;
+};
+
 // One vehicle. Its nodes, beams and parts sit next to each other in the world's lists.
 // What a car feels from obstacles, other cars and the ground against its body: only for display, it changes nothing.
 struct Impact {
@@ -218,6 +228,7 @@ struct Car {
   bool asleep = false;     // standing still with nothing near: skipped until something comes close
   double stillFor = 0;
   bool blasted = false; double blastedAt = 0;  // by a shell
+  int firstTriangle = 0, splinters = 0; double pierced = 0;  // holes from the last burst; J of splinters that went into its engine
   struct Post { int post, beam; }; std::vector<Post> nearPosts;  // the beams that could touch a pole before the next search
   Box bounds{};
 };
@@ -282,6 +293,7 @@ class World {
   std::vector<Shell> shells; std::vector<Shot> shots; int shotCount = 0;  // in the air; what they did, the last ones
   struct Met { double u = 2; int what = 0, index = 0; Vec3 n{}; };  // 1 ground, 2 solid, 3 pole, 4 piece, 5 triangle of a car, 6 tree
   Met aimed(const Car& c, Vec3& at) const;
+  std::vector<Hole> holes; int holeCount = 0; std::vector<Blast> blasts;
   void shoot(int kind, Vec3 at, Vec3 v) { shells.push_back({at, v, kind, -1, time}); }  // for tests
   const Terrain* terrain = nullptr;   // flat ground at 0 without one
   const Terrain* yard = nullptr;      // or a patch of bumps and rocks on the flat ground, which is 0 along its edge
@@ -311,7 +323,12 @@ class World {
   void buckle(int node);
   void shove(int node, Vec3 dv);
   void tear(Bond& b);
-  void burst(Vec3 at, double strength);
+  void burst(Vec3 at, Vec3 axis, double strength);
+  void mark(int triangle, Vec3 at, Vec3 way, double size, int kind, const Blast* from, double when);
+  void startBlast(Vec3 at, Vec3 axis, double strength);
+  void stepBlasts(double dt);
+  void splinters(Blast& b);
+  void hurt(Car& c, Vec3 at, Vec3 way, double mass, double energy);
   void breakTracks(Car& c, Vec3 at, double reach);
   void cookOff(Car& c);
   bool pierce(Shell& s, Vec3 at, int triangle, Vec3 n);

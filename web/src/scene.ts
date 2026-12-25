@@ -16,6 +16,7 @@ import { Steam } from './steam.ts';
 import { Gunfire } from './gunfire.ts';
 import { Tracks, tankWheel } from './tracks.ts';
 import { T, type Flying, type Shot } from './shells.ts';
+import { HoleView, type Holed, type HoleLog } from './holes.ts';
 import { SIGHT } from './garage/tank.ts';
 import { radiator, type Stats } from './sim.ts';
 import { ANCHORS, cabinOf, wheelShape, type Cabin, type CabinMesh } from './garage/cabin.ts';
@@ -144,6 +145,7 @@ export type Place = typeof SEATS[number];
 
 /** Everything drawn for one car. */
 interface CarView {
+  shape: BodyMesh[]; holes?: Holed['holes']; moved?: boolean; // for its holes
   model: Model; frame: [number, number]; beams: [number, number][];
   skin: Skin; body: THREE.Group; meshes: THREE.Mesh[]; paint: THREE.Material;
   inside?: Inside; // only the cars that one drives or crashes have an interior
@@ -536,7 +538,7 @@ export class Scene {
     const beamLines = new THREE.LineSegments(beamGeo, new THREE.LineBasicMaterial({ vertexColors: true }));
     beamLines.frustumCulled = false;
     this.world.add(group, beamLines);
-    return { model, inside, tracks, beams, frame: [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3], skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false, fresh: true, unseen: 0, drawn: true };
+    return { shape: body, model, inside, tracks, beams, frame: [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3], skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false, fresh: true, unseen: 0, drawn: true };
   }
 
   /** Puts the steering wheel and the needles into a car. */
@@ -795,7 +797,7 @@ export class Scene {
         this.showReal(c, true); c.fresh = true;
       }
       this.roofs[i] = s.pos;
-      if (s.asleep && c.still) return;
+      if (s.asleep && c.still && !c.skin.due) return;
       c.still = s.asleep;
       // Behind the camera, where not even its shadow can be seen, every fourth picture will do. More seldom could lose track of how it has turned.
       const seen = c.fresh || this.inView(s.pos[0], s.pos[1], s.pos[2], 10); c.fresh = false;
@@ -1043,13 +1045,14 @@ export class Scene {
       }
     }
     cars.forEach((c, k) => {
-      if (asleep[k] && c.still && !c.tracks) return;
+      if (asleep[k] && c.still && !c.tracks && !c.skin.due) return;
       c.still = !!asleep[k];
       this.draw(c, pos.subarray(starts[k], starts[k + 1]), strain.subarray(strains[k], strains[k + 1]), spin.slice(k * 4, k * 4 + 4), this.tanks?.[k]);
     });
   }
 
   private draw(c: CarView, pos: Float32Array, strain: Float32Array, spin: number[], tank?: Float32Array) {
+    c.moved = true;
     if (c.tracks) { spin = c.model.car.wheels.map((w, i) => (tank?.[T.way + i % 2] ?? 0) / w.radius); c.tracks.update(pos, tank, this.now, (x, y) => this.groundHeight(x, y)); }
     this.placeWheels(c, pos, spin);
     if (c.body.visible || (this.seat && c === this.cars[0])) {
@@ -1083,13 +1086,35 @@ export class Scene {
   /** Numbers of each car that is a tank, see shells.ts, before `update`; `time`: s of the run. */
   setTanks(tanks: (Float32Array | undefined)[] | undefined, time: number) { this.tanks = tanks; this.now = time; }
   /** What shells have done, those in the air, and where the player's gun points, after `update`. `rate`: how fast time runs. `aiming`: the player has the gun in hand. */
-  setShells(log: Shot[], flying: Flying[], time: number, rate: number, aiming: boolean) {
-    this.gunfire.update(log, flying, time, rate, this.renderer.domElement.height);
+  setShells(log: Shot[], flying: Flying[], time: number, rate: number, aiming: boolean, holes: HoleLog) {
+    this.gunfire.update(log, flying, time, rate, this.renderer.domElement.height, holes);
     const n = this.tanks?.[0], g = this.gun, s = this.gunfire.aim, on = aiming && !!n && n[T.what] > 0 && !n[T.dead]; s.visible = on;
     if (!on) { g.on = false; return; }
     const to = new THREE.Vector3(n[T.at], n[T.at + 1], n[T.at + 2]), away = to.distanceTo(new THREE.Vector3(this.camera.position.x, -this.camera.position.z, this.camera.position.y));
     if (!g.on || g.aim.distanceTo(to) > away * 0.12) g.aim.copy(to); else g.aim.lerp(to, 0.4); // where it points jumps from a near thing to a far one
     g.on = true; s.position.copy(g.aim); s.material.color.set(n[T.what] === 5 ? '#ff5a3c' : '#ffffff'); s.material.opacity = n[T.reload] > 0 ? 0.45 : 1;
+  }
+  private holes = new HoleView(ORDER.glass - 0.5, SUN);
+  /** Shows every hole there is at this time, after `update` and `updateTraffic`. */
+  setHoles(log: HoleLog, time: number) {
+    if (!log.cars.size && !this.cars.some(c => c.holes?.of) && !this.real.some(c => c.holes?.of)) return;
+    this.holes.update([...this.cars.map((view, k) => ({ view, key: `c${k}`, on: k < this.count })), ...this.real.map(view => ({ view, key: view.use ?? '', on: !!view.use }))], log, time, this.renderer.domElement.height);
+  }
+  get markHoles() { return this.holes.marked; }
+  set markHoles(on: boolean) { this.holes.marked = on; }
+  /** The free camera goes close to these places, on the side they were hit from. */
+  lookAtHoles(key: string, holes: { at: number[]; from: number[]; born: number }[]) {
+    const i = +key.slice(1), c = /^c\d+$/.test(key) ? this.cars[i] : this.real.find(r => r.use === key), mid = new THREE.Vector3();
+    // The middle one along each axis: a door that was thrown 50 m away must not pull the camera off the wreck.
+    const a = c?.holes?.mesh.visible ? c.holes.mesh.geometry.attributes.mid : undefined, middle = (v: number[]) => v.sort((x, y) => x - y)[v.length >> 1];
+    const list = a ? Array.from({ length: c!.holes!.mesh.geometry.instanceCount }, (_, k) => [a.getX(k), a.getY(k), a.getZ(k)]) : holes.map(h => h.at);
+    mid.set(middle(list.map(p => p[0])), middle(list.map(p => p[2])), -middle(list.map(p => p[1])));
+    this.setFlying(true); if (!this.flight) return;
+    const away = new THREE.Vector3(this.carAt.x - mid.x, 0, this.carAt.z - mid.z); if (away.length() < 3) away.set(0.6, 0, 1); away.setLength(4.4);
+    const burst = holes.find(h => h.born >= 0)?.from, side = burst && new THREE.Vector3(burst[0] - mid.x, 0, -burst[1] - mid.z), far = side?.length() ?? 0; // where it burst, if that was beside the car: there might be a wall behind it
+    if (side && far > 1.8) away.copy(side).setLength(Math.max(2.4, Math.min(4.4, far - 0.4)));
+    this.camera.position.copy(mid).add(away); this.camera.position.y = Math.max(mid.y + 1.6, this.groundHeight(this.camera.position.x, -this.camera.position.z) + 0.8);
+    const d = mid.clone().sub(this.camera.position).normalize(); this.flight.yaw = Math.atan2(d.z, d.x); this.flight.pitch = Math.asin(d.y);
   }
   /** m from the camera. */
   awayFrom([x, y, z]: number[]) { return this.camera.position.distanceTo(new THREE.Vector3(x, z, -y)); }
@@ -1254,6 +1279,7 @@ export class Scene {
 
   /** Draw everything once, seen or not, while the menu covers the view. Otherwise the first crash waits for the graphics card. */
   private getReady() {
+    if (this.cars.some(c => c.tracks)) this.holes.prepare([...this.cars, ...this.real]);
     const hidden: THREE.Object3D[] = [], glass: THREE.Mesh[] = [];
     this.scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
     for (const c of this.cars) c.meshes.forEach((m, i) => { if (c.skin.meshes[i].kind === 'glass' && m.material === this.materials.glass && i % 2) { glass.push(m); m.material = this.materials.cracked; } });

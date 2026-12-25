@@ -157,6 +157,10 @@ export class Skin {
   /** For each mesh: when that window cracked and when it broke. */
   private broke = new Float64Array(0);
   private upright = true;                // at the start the car may face any way, but in a replay it may also lie on its roof
+  /** A window is broken by something other than its frame: a splinter or pressure. `level`: 1 cracked, 2 gone. */
+  breakPane(i: number, level: 1 | 2, when: number) { for (let k = 0; k < level; k++) this.broke[i * 2 + k] = Math.min(this.broke[i * 2 + k], when); }
+  /** Whether a window still has to be shown broken. */
+  get due() { return this.meshes.some((m, i) => m.kind === 'glass' && m.damage < this.brokenAt(i)); }
   private brokenAt(i: number) { return this.clock >= this.broke[i * 2 + 1] ? 2 : this.clock >= this.broke[i * 2] ? 1 : 0; }
   /** Another moment of the same run: the shape must be found anew, but the windows are remembered. */
   rewind() { this.reset(this.broke); this.upright = false; }
@@ -219,7 +223,7 @@ export class Skin {
   update(nodes: Float32Array, beamStrain: Float32Array, lazy = false) {
     this.findTrees(nodes[0], nodes[1]);
     const moved = new Map<number[], boolean>();
-    const glass = new Set<number[]>(); if (this.replay) this.meshes.forEach((m, i) => { if (m.kind === 'glass' && m.damage !== this.brokenAt(i)) glass.add(m.nodes); });
+    const glass = new Set<number[]>(); this.meshes.forEach((m, i) => { if (m.kind === 'glass' && (this.replay ? m.damage !== this.brokenAt(i) : m.damage < this.brokenAt(i))) glass.add(m.nodes); });
     for (const m of this.meshes) {
       if (!moved.has(m.nodes)) moved.set(m.nodes, lazy && !this.fresh && !glass.has(m.nodes) && this.carry(m, nodes, beamStrain));
       m.fresh = !moved.get(m.nodes);
@@ -365,8 +369,8 @@ export class Skin {
     this.native.normals(count, corners, ptr(pos), ptr(m.idx), ptr(m.twin), ptr(this.sums), ptr(m.normal));
     if (glass) {
       const stretch = this.native.stretch(corners, ptr(pos), ptr(m.allIdx), ptr(m.restEdge));
-      const now = this.replay ? this.brokenAt(at0) : Math.max(m.damage, stretch > SHATTER || m.hidden ? 2 : stretch > CRACK ? 1 : 0); // glass never heals
-      if (!this.replay) for (let k = m.damage; k < now; k++) this.broke[at0 * 2 + k] = this.clock;
+      const now = this.replay ? this.brokenAt(at0) : Math.max(m.damage, this.brokenAt(at0), stretch > SHATTER || m.hidden ? 2 : stretch > CRACK ? 1 : 0); // glass never heals
+      if (!this.replay) for (let k = m.damage; k < now; k++) this.broke[at0 * 2 + k] = Math.min(this.broke[at0 * 2 + k], this.clock);
       m.damage = now;
       if (m.damage === 2) m.idx.fill(0);
     }
