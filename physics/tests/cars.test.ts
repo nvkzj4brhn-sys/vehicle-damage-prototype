@@ -82,7 +82,7 @@ test('a mirrored head-on gives both cars the same damage', async t => {
 });
 
 test('free drive: the parked car sleeps, wakes when hit, and is dented', async t => {
-  const sim = await Sim.create(car, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: { x: TRUCK ? 90 : 40, y: 0.2, heading: Math.PI / 2 } }, 0);
+  const sim = await Sim.create(car, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: { x: TRUCK ? 90 : 40, y: 0.2, heading: Math.PI / 2 } }, 0);
   let slept = false;
   sim.controls({ ...NO_INPUT, gas: 1 });
   for (let i = 0; i < 100 && sim.stats().impactTime < 0; i++) { sim.step(200); slept ||= sim.asleep(1); }

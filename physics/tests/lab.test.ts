@@ -87,7 +87,7 @@ test('the impact forces fit the crash', async t => {
   assert.equal(f[30], 1); assert.ok(Math.abs(g - s.peakG) < 1.5, `${s.peakG}`); assert.ok(f[16] * 3.6 > 54 && f[16] * 3.6 < 85 && f[15] - f[14] < 0.3);
   assert.ok(f[6] > 0.9 * f[13] && f[7] < 0.2 * f[13], 'from the front'); assert.ok(f[24] < -0.9 * f[13], 'pushed back');
   const rear = (await hit('rear', 50)).f; assert.ok(rear[7] > 0.8 * rear[13] && rear[6] < 0.3 * rear[13], 'from the rear');
-  const still = await Sim.create(car, { ...PRESETS.find(p => p.drive && !p.park)!, boxes: [], poles: [], ramps: [], other: undefined }, 50); still.step(4000); assert.equal(still.impacts()[30], 0, 'driving is no impact');
+  const still = await Sim.create(car, { ...PRESETS.find(p => p.drive && !p.park)!, boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 50); still.step(4000); assert.equal(still.impacts()[30], 0, 'driving is no impact');
 });
 
 test('everything behind the cab of the truck gives way', { skip: !TRUCK && 'only the truck' }, async t => {

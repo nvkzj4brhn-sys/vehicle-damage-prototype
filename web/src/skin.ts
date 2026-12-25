@@ -2,6 +2,7 @@
 //
 // Every structure node carries a rotation, estimated from how its neighbours have moved. Each skin point follows its
 // nearest nodes of the same part, blended smoothly, so nearby points always move alike: no cracks and no spikes.
+import { buildYard, yardAt, type Yard } from './yard.ts';
 import { groundAt, HALF, TREE_CELL, TREE_SIDE, type Land } from './land.ts';
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
@@ -66,6 +67,7 @@ export class Skin {
   private nodeBeams: number[][];
   private partBeams: Map<number[], number[]>;
   private land?: Land;
+  private yard?: Yard;
   private fixed = 0;           // how many of the solids are not trees
   private treesAt = [1e9, 0];
   private solids: { x: number; y: number; reach: number; close: (x: number, y: number) => boolean; push: (p: Float32Array, i: number, nodeX: number, nodeY: number) => void }[] = [];
@@ -168,7 +170,7 @@ export class Skin {
 
   /** Obstacles the skin must not poke into: the physics stops the nodes, but the skin sits a little outside them. */
   setObstacles(p: Preset, land?: Land) {
-    this.solids = []; this.land = land; this.treesAt = [1e9, 0];
+    this.solids = []; this.land = land; this.yard = !land && p.yard ? buildYard() : undefined; this.treesAt = [1e9, 0];
     if (land) p = { ...p, boxes: land.buildings.map(b => ({ ...b, height: b.base + b.height })) };
     for (const b of p.boxes) {
       const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
@@ -263,7 +265,12 @@ export class Skin {
   }
   /** Whether an obstacle might touch this part, so that its skin must be kept out of it point by point. */
   private nearSolid(list: number[], p: Float32Array) {
+    if (this.yard && this.overYard(p, list[0]) && list.some(i => { const g = yardAt(this.yard!, p[i * 3], p[i * 3 + 1])[0]; return g > 0 && p[i * 3 + 2] < g + 0.1; })) return true; // a rock could stand up between its points
     return this.solids.some(o => list.some(i => o.close(p[i * 3], p[i * 3 + 1])));
+  }
+  private overYard(p: Float32Array, node: number) {
+    const { left, low, along, across, cell } = this.yard!, x = p[node * 3], y = p[node * 3 + 1];
+    return x > left - 8 && y > low - 8 && x < left + along * cell + 8 && y < low + across * cell + 8;
   }
 
   /** Start from the way the car faces: the search below cannot find a half turn by itself. */
@@ -346,6 +353,9 @@ export class Skin {
       for (let k = 0; k < near.length; k++) near[k].push(pos, o, p[bindNode[o / 3 * FOLLOW] * 3], p[bindNode[o / 3 * FOLLOW] * 3 + 1]);
       m.pushed = Math.max(m.pushed, Math.abs(pos[o] - x), Math.abs(pos[o + 1] - y), Math.abs(pos[o + 2] - z));
     }
+    if (this.yard && this.overYard(p, m.nodes[0])) for (let o = 0; o < pos.length; o += 3) if (pos[o + 2] < 4) {
+      const g = yardAt(this.yard, pos[o], pos[o + 1], SPOT)[0]; if (g > 0 && pos[o + 2] < g + 0.01) pos[o + 2] = g + 0.01;
+    }
     if (this.land) { // nor below hilly ground
       const height = this.land.height, g = [0, 0, 0]; let top = -Infinity;
       for (const i of m.nodes) { groundAt(height, p[i * 3], p[i * 3 + 1], g); if (g[0] > top) top = g[0]; }
@@ -362,6 +372,7 @@ export class Skin {
     }
   }
 }
+const SPOT = [0, 0, 0];
 function dist(p: Float32Array, i: number, j: number) {
   const x = p[i * 3] - p[j * 3], y = p[i * 3 + 1] - p[j * 3 + 1], z = p[i * 3 + 2] - p[j * 3 + 2];
   return Math.sqrt(x * x + y * y + z * z);

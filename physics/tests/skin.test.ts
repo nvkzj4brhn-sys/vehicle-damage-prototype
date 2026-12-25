@@ -126,7 +126,7 @@ test('the pictures and soft shadows made in Blender fit this body', () => {
 
 test('metal wrinkles from a light crash on, and not from hard driving', async t => {
   const most = (sim: Sim) => { const skin = new Skin(car, body); skin.update(sim.positions(), sim.strain()); return Math.max(...skin.meshes.map((m, k) => (body[k].kind === 'paint' ? m.crush.reduce((a, b) => Math.max(a, b), 0) : 0))); };
-  const drive = await Sim.create(car, { ...PRESETS.find(p => p.drive && !p.park)!, boxes: [], poles: [], ramps: [], other: undefined }, 0);
+  const drive = await Sim.create(car, { ...PRESETS.find(p => p.drive && !p.park)!, boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0);
   for (let i = 0; i < 12; i++) { drive.controls({ ...NO_INPUT, gas: i % 4 < 3 ? 1 : 0, brake: i % 4 < 3 ? 0 : 1, steer: i % 2 ? 1 : -1 }); drive.step(1000); }
   const driven = most(drive); // before the next car: the calculation is shared
   const bump = await Sim.create(car, PRESETS.find(p => p.id === 'wall')!, 15); bump.step(2000);

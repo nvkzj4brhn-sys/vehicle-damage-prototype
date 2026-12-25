@@ -5,7 +5,7 @@ import { faults } from '../../web/src/faults.ts';
 import { PRESETS, type Preset } from '../../web/src/presets.ts';
 import { NO_INPUT, Sim, type Controls } from '../../web/src/sim.ts';
 
-const car = carFor(KIND), flat: Preset = { ...PRESETS.find(p => p.id === 'drive')!, boxes: [], poles: [], ramps: [], other: undefined };
+const car = carFor(KIND), flat: Preset = { ...PRESETS.find(p => p.id === 'drive')!, boxes: [], poles: [], ramps: [], yard: false, other: undefined };
 const wall = (x = 9) => ({ boxes: [{ x, y: 0, halfX: 0.5, halfY: 3, height: 1.5, yaw: 0 }] });
 const both = [undefined, { vehicle: KIND, aids: 'all' as const, manual: false }]; // easy and realistic handling
 const make = async (kmh: number, extra: Partial<Preset>, setup: (typeof both)[number], on = true) => { const s = await Sim.create(car, { ...flat, ...extra }, kmh, undefined, false, undefined, undefined, setup); s.suffers(on); return s; };

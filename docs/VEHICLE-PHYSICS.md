@@ -88,7 +88,7 @@ Sedan, braking from 80 km/h, steady bend at 50 km/h. Computing time is the same 
 
 - All use the same double wishbone suspension on every wheel, the truck too: a real one has rigid axles.
 - The truck has one structure, coarser than the cars' for its size, and no trailer.
-- Tires are rigid discs: they do not deform, burst, heat up or wear.
+- Tires are rigid discs: they do not deform, heat up or wear. A burst one is a smaller disc with less grip.
 - Springs, tires and roads are plausible, not fitted to measured data.
 - In rough driving the energy account can be off by up to about 3%, most with the light hatchback; in the ordinary maneuvers of the tests it stays within 1%.
 - The engine has no temperature, and a crushed radiator does not stop it.

@@ -21,6 +21,8 @@ export interface Preset {
   about: string;
   /** Takes place in the nature park of land.ts instead of on flat ground; the start and the other car's place come from there. */
   park?: boolean;
+  /** With the bumps and rocks of yard.ts beside it. */
+  yard?: boolean;
   /** The crash test center: these cars and nothing else, each with its own place, direction (radians) and speed (km/h). */
   cars?: CarDef[];
   center?: boolean;
@@ -32,7 +34,7 @@ export interface Preset {
 const deg = Math.PI / 180;
 export const PRESETS: Preset[] = [
   {
-    id: 'drive', name: 'Free drive', about: 'Walls, poles, a ramp and a parked car', drive: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], other: { x: 20, y: -6.5, heading: 100 * deg },
+    id: 'drive', name: 'Free drive', about: 'Walls, a ramp, a track of bumps and rocks to climb', drive: true, yard: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], other: { x: 20, y: -6.5, heading: 100 * deg },
     boxes: [
       { x: 71, y: 0, halfX: 1, halfY: 6, height: 1.8, yaw: 0 },
       { x: 42, y: 13, halfX: 1.5, halfY: 1, height: 1.5, yaw: 0.3 },

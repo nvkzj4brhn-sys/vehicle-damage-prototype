@@ -41,7 +41,7 @@ constexpr double kSoftGrip = 0.62, kSoftDrag = 5;  // grip kept, and extra rolli
 constexpr double kDrowned = 0.35;       // m of water above the car's floor that stop the engine
 constexpr double kLeakFrom = 0.022, kLeakFull = 0.1, kDrains = 25;  // bending of the metal around the radiator; s until it is empty
 constexpr double kSeizes = 126;        // degrees from which an engine is ruined
-constexpr double kBurst = 0.06, kBurstDown = 0.18, kFlatRadius = 0.2, kFlatGrip = 0.4, kFlatTread = 0.6, kFlatDrag = 0.2, kFlatPull = 0.013;  // m a tire may be pressed in by an obstacle, and by the ground after a jump; what a flat one loses, how much harder it rolls, and rad by which it drags the steering to its side
+constexpr double kBurst = 0.06, kBurstDown = 0.18, kFlatRadius = 0.2, kFlatGrip = 0.4, kFlatTread = 0.6, kFlatDrag = 0.2, kTireHalfWidth = 0.08, kSteerPlay = 0.24, kSteerStop = 60000, kSteerDamp = 100, kFlatPull = 0.013;  // m a tire may be pressed in by an obstacle, and by the ground after a jump; what a flat one loses, how much harder it rolls, and rad by which it drags the steering to its side
 constexpr double kGears[] = {3.6, 2.1, 1.4, 1.05, 0.85};
 constexpr double kReverse = 3.5, kFinalDrive = 3.9, kEfficiency = 0.9, kUpshiftTime = 0.09, kDownshiftTime = 0.04;
 constexpr double kTorqueCurve[][2] = {{0, 180}, {1000, 225}, {2500, 330}, {4000, 365}, {6000, 345}, {6800, 300}, {7300, 0}};  // rpm, N m
@@ -375,6 +375,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   Vec3 across = pos[w.left] - pos[w.right], turning = vel[w.left] - vel[w.right];
   double width = length(across);
   auto reachToward = [&](Vec3 n) { double c = dot(n, axis); return radius * std::sqrt(std::max(0.0, 1 - c * c)); };  // tilted wheels reach less far
+  bool stone = false;
   auto touch = [&](Vec3 n, double dist, bool obstacle) {
     double depth = reachToward(n) - dist;
     if (depth <= 0) return;
@@ -386,7 +387,11 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     push(w.left, tip); push(w.right, tip * -1);
     e_.contact += 0.5 * kTireStiffness * car.heft * depth * depth - (push0 * vn + dot(tip, turning)) * dt;
     e_.tires -= damp * vn * dt;
-    push(w.right, n * (f / 2)); push(w.left, n * (f / 2));
+    if (stone && w.steered) {  // from ahead it pushes next to the pivot of the steering, as on real cars, or every stone would tear the wheel around
+      const int inner = dot(pos[w.left] - pos[w.top], pos[w.left] - pos[w.top]) < dot(pos[w.right] - pos[w.top], pos[w.right] - pos[w.top]) ? w.left : w.right;
+      const Vec3 up{0, 0, n.z * f}, back{n.x * f, n.y * f, 0};
+      push(w.right, up * 0.5); push(w.left, up * 0.5); push(inner, back);
+    } else { push(w.right, n * (f / 2)); push(w.left, n * (f / 2)); }
     if (obstacle) feel(car, n * f, hub - n * dist);
     if (f > best) { best = load = f; normal = n; reach = std::max(dist, 0.1); }
   };
@@ -395,6 +400,52 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     Terrain::Spot s = terrain->smoothAt(hub.x, hub.y);
     touch(s.up, (hub.z - s.height) * s.up.z, false);
     firm = s.firm;
+  } else if (yard && yard->covers(hub.x, hub.y, 1) && hub.z < 6 + yard->highest(hub.x - 0.8, hub.y - 0.8, hub.x + 0.8, hub.y + 0.8) && yard->highest(hub.x - 0.8, hub.y - 0.8, hub.x + 0.8, hub.y + 0.8) > 0) {
+    // Holes and rocks smaller than the wheel: it is a round disc that meets them wherever they are nearest to its hub, in up to
+    // two places, one below and one ahead. As wide as the tire: the highest ground under its middle and its two edges counts.
+    const double rough = kReal ? surfaceAt(1).rough : 0, half = kTireHalfWidth * (car.heft > 2 ? 1.6 : 1);
+    const Vec3 along = cross(axis, {0, 0, 1}), way = length(along) > 0.05 ? unit(along) : Vec3{1, 0, 0}, out = cross({0, 0, 1}, way);
+    constexpr int kLooks = 19;
+    const double step = 2.1 * radius / (kLooks - 1);
+    if (w.steered && !coasting && beams[w.steerRod].alive && std::fabs(w.askew) < 0.1) {
+      // The stop of the steering. At full lock a stone could press the wheel past the point where its rod folds over to the other side.
+      const Vec3 ahead = unit(pos[car.frameFront] - pos[car.frameBack]);
+      const double off = std::atan2(ahead.x * way.y - ahead.y * way.x, ahead.x * way.x + ahead.y * way.y) - car.steer, over = std::fabs(off) - kSteerPlay;
+      if (over > 0 && over < 1.5) {
+        const Vec3 arm = pos[w.left] - pos[w.right];
+        const double turning = cross(arm, vel[w.left] - vel[w.right]).z / dot(arm, arm);
+        const Vec3 back{0, 0, car.heft * (-kSteerStop * std::copysign(std::min(over, 0.4), off) - kSteerDamp * turning)};
+        couple(w.right, w.left, back); couple(w.mountA, w.mountB, back * -1);
+      }
+    }
+    double at[kLooks], high[kLooks], lean[kLooks];
+    for (int i = 0; i < kLooks; i++) {
+      at[i] = (i - (kLooks - 1) / 2) * step;
+      const double x = hub.x + way.x * at[i], y = hub.y + way.y * at[i];
+      const double a = yard->smoothAt(x + out.x * half, y + out.y * half).height, b = yard->smoothAt(x - out.x * half, y - out.y * half).height;
+      high[i] = std::max({a, b, yard->smoothAt(x, y).height}); lean[i] = std::clamp((a - b) / (2 * half), -1.0, 1.0);
+      if (Vec3 up; rough > 0) high[i] += bumpAt(x, y, rough, up);
+    }
+    // The nearest point of each straight piece between two of these places; then the pieces nearer than both their neighbours.
+    double far[kLooks - 1], where[kLooks - 1];
+    for (int i = 0; i + 1 < kLooks; i++) {
+      const double dz = high[i + 1] - high[i], u = std::clamp((-at[i] * step + (hub.z - high[i]) * dz) / (step * step + dz * dz), 0.0, 1.0);
+      where[i] = u; far[i] = std::hypot(at[i] + u * step, high[i] + u * dz - hub.z);
+    }
+    int found = 0; double last = -1e9;
+    for (int i = 0; i + 1 < kLooks && found < 3; i++) {
+      if (far[i] >= radius || (i > 0 && far[i - 1] < far[i]) || (i + 2 < kLooks && far[i + 1] <= far[i])) continue;
+      const double u = where[i], s = at[i] + u * step, z = high[i] + u * (high[i + 1] - high[i]);
+      if (s - last < 0.25 * radius || far[i] < 1e-3) continue;  // the same place once more
+      Vec3 n = (way * -s + Vec3{0, 0, hub.z - z}) * (1 / far[i]);
+      const double tilt = lean[i] + u * (lean[i + 1] - lean[i]);
+      const Vec3 to = way * s + Vec3{0, 0, z - hub.z};
+      n = unit(n - out * (tilt * std::max(n.z, 0.0)));
+      const double c = dot(n, axis), most = half / radius;  // the push meets the tread, so its lever is no longer than half the tire's width
+      if (std::fabs(c) > most) n = unit(n - axis * (c - std::copysign(most, c)));
+      stone = true; touch(n, -dot(to, n), false); stone = false;
+      last = s; found++;
+    }
   } else if (const double rough = kReal ? surfaceAt(1).rough : 0; rough > 0) {
     Vec3 up; double h = bumpAt(hub.x, hub.y, rough, up);
     touch(up, (hub.z - h) * up.z, false);

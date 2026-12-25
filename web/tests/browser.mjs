@@ -157,6 +157,19 @@ async function breakdownTest() {
   await page.locator('aside .breakdowns').uncheck(); await ram(); assert.equal(await said(), ''); await page.close();
 }
 
+// The bumps and rocks: a start there, driving onto them, Repair goes back to the same place, and the wall is where it was.
+async function yardTest() {
+  const page = await open({ width: 1100, height: 760 }); await page.keyboard.press('0'); await settle(page, 0.3);
+  const again = () => page.waitForFunction(() => +document.body.dataset.time < 0.5);
+  for (const [spot, seconds] of [['bumps', 9], ['rocks', 9]]) {
+    await page.selectOption('[data-pick=spot]', spot); await again(); await page.keyboard.down('w'); await page.waitForFunction(() => +document.getElementById('v').textContent > 9); await page.keyboard.up('w');
+    for (let i = 0; i < 200 && await page.evaluate(() => +document.body.dataset.time) < seconds; i++) { const slow = await num(page, 'v') < 10; await page.keyboard[slow ? 'down' : 'up']('w'); await page.waitForTimeout(60); }
+    await page.keyboard.up('w'); await page.screenshot({ path: `${out}/yard-${spot}.png` }); assert.ok(await num(page, 'dent') < 8, `${spot}: ${await num(page, 'dent')} cm, ${await page.evaluate(() => [document.body.dataset.time, document.getElementById('v').textContent].join(' s, '))} km/h`);
+    await page.keyboard.press('r'); await again(); assert.equal(await page.locator('[data-pick=spot]').inputValue(), spot);
+  }
+  await page.selectOption('[data-pick=spot]', 'start'); await again(); await page.keyboard.down('w'); await page.waitForFunction(() => +document.getElementById('dent').textContent > 5); await page.keyboard.up('w'); await page.close();
+}
+
 // The replay: starts before the hit, plays, stops, steps, jumps, and the run goes on afterwards.
 async function replayTest() {
   const page = await open({ width: 1100, height: 760 }); await settle(page, 0.3);
@@ -372,7 +385,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });

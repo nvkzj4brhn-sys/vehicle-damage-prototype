@@ -32,7 +32,7 @@ test('each kind of part comes off in at least one crash, up to the 120 km/h the 
 });
 
 test('driving hard keeps every part attached', async () => {
-  const sim = await Sim.create(car, { ...PRESETS[0], boxes: [], poles: [], ramps: [] }, 0);
+  const sim = await Sim.create(car, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false }, 0);
   for (const c of [{ gas: 1 }, { gas: 1, steer: 1 }, { gas: 0.5, steer: -1 }, { brake: 1 }, { handbrake: 1, steer: 1 }, { gas: 1, steer: -1 }, { brake: 1 }]) {
     sim.controls({ ...NO_INPUT, ...c }); sim.step(4000);
     assert.ok(sim.parts().every(s => s === 0), JSON.stringify(c));
@@ -45,7 +45,7 @@ test('wild driving on a flat road never turns a wheel over, breaks anything or b
   for (const smooth of [false, true]) for (let seed = 0; seed < 10; seed++) {
     let r = seed * 7919 + 13;
     const random = () => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648;
-    const sim = await Sim.create(car, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: undefined }, 40 + random() * 100);
+    const sim = await Sim.create(car, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 40 + random() * 100);
     sim.smooth(smooth);
     sim.step(200);
     let over = false;
@@ -93,7 +93,7 @@ test('a loose part lands on the car instead of falling through it', { skip: TRUC
   const removed = car.beams.map((b, i) => (b.joint?.startsWith('hood') ? i : -1)).filter(i => i >= 0), shift = (i: number) => i - removed.filter(r => r < i).length;
   for (const w of cut.wheels) { w.links = w.links.map(shift); if (w.steerRod >= 0) w.steerRod = shift(w.steerRod); }
   for (const n of cut.nodes) if (n.part === 'hood') { n.pos[0] -= 1.86; n.pos[2] += 1; }
-  const sim = await Sim.create(cut, { ...PRESETS[0], boxes: [], poles: [], ramps: [] }, 0);
+  const sim = await Sim.create(cut, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false }, 0);
   sim.controls({ ...NO_INPUT, handbrake: 1 });
   sim.step(6000);
   const pos = sim.positions(), hood = middle(pos, ofPart('hood'))[2], roof = middle(pos, car.nodes.flatMap((n, i) => (n.part === 'body' && n.pos[2] > (KIND === 'sports' ? 1.05 : KIND === 'suv' ? 1.5 : 1.2) ? [i] : [])))[2];
@@ -104,7 +104,7 @@ test('a loose part lands on the car instead of falling through it', { skip: TRUC
 test('an engine that has come off lands with a thud and stays, instead of bouncing', async t => {
   const ids = car.nodes.flatMap((n, i) => (car.engine!.includes(n.id) ? [i] : []));
   for (const [drop, kmh] of [[1, 0], [2, 0], [1, 50], [0.5, 100]]) {
-    const s = await Sim.create(car, { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], other: undefined }, 0); s.step(200); s.tossEngine([0, 5, drop], [kmh / 3.6, 0, 0]);
+    const s = await Sim.create(car, { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0); s.step(200); s.tossEngine([0, 5, drop], [kmh / 3.6, 0, 0]);
     let low = 9, hop = 0, z = 0;
     for (let k = 0; k < 300; k++) { s.step(20); const p = s.positions(); z = ids.reduce((a, i) => a + p[i * 3 + 2] / ids.length, 0); low = Math.min(low, z); hop = Math.max(hop, z - low); }
     t.diagnostic(`dropped ${drop} m at ${kmh} km/h: comes up again by ${(hop * 100).toFixed(0)} cm`); assert.ok(hop < (KIND === 'hatch' || KIND === 'suv' ? 0.35 : 0.15) && z < 0.4); // theirs lies across, long and flat: rolling over its end lifts the middle

@@ -43,6 +43,22 @@ The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder f
 | Mouse steering | Grab the steering wheel at the bottom of the screen with the mouse and turn it around its middle: half a turn is full lock. It stays where it is held and springs back when let go. Gas, brakes and handbrake stay on the keyboard |
 | Smooth steering | A and D turn a simulated steering wheel, shown on the screen. It takes about half a second to turn fully and springs back when let go |
 
+## Bumps and rocks
+
+To the right of the wall and the ramp of the free drive. "Start at" in the side panel puts the car right in front of them, and Repair then brings it back there.
+
+| Lane | What is on it |
+| --- | --- |
+| Waves | Long waves, three speed bumps and a low table |
+| Washboard | Ripples 1 m apart, then cobbles |
+| Twist | Humps left and right in turn, 18 and then 30 cm high, which leave a wheel in the air. In the realistic sedan the last ones need a run-up |
+| Potholes | 26 holes, 7 to 16 cm deep, and two pairs of curbs |
+| Jumps | A round crest and a table 95 cm high |
+
+Behind the lanes three ways lead through boulders and up a hill 3 m high: easy, medium with ledges of 18 cm, and hard with ledges of 30 cm at the steepest. Every vehicle gets up the easy one. The hard one is for the all-wheel drive SUV; the others mostly get stuck there.
+
+`web/src/yard.ts` holds the shape as plain formulas over a grid of 20 cm, `web/src/yardview.ts` draws it. On this ground a wheel is a round disc as wide as its tire that touches wherever it is nearest to its hub (`tireForces` in `physics/src/vehicle.cpp`), so it meets the face of a stone before it is on top of it. `physics/tests/yard.test.ts` drives all of it. The stones do not move or break.
+
 ## Breakdowns
 
 What breaks stays broken until you repair the car (R). A panel at the lower left says what it is. It can be switched off in the menu.

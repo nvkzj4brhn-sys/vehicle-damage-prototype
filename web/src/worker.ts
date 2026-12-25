@@ -99,7 +99,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
         const p = old.positions(), n = carOf(vehicles[0], build), at = (id: string) => n.nodes.findIndex(q => q.id === id) * 3, f = at(n.frame.front), b = at(n.frame.back);
         place = nearestRoad(parkLand()!, p[f], p[f + 1], Math.atan2(p[f + 1] - p[b + 1], p[f] - p[b]));
       }
-      if (chosen.park) settled ??= await settle((c, vehicle) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: undefined }, 0, DT, false, undefined, undefined, trafficSetup(vehicle)));
+      if (chosen.park) settled ??= await settle((c, vehicle) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0, DT, false, undefined, undefined, trafficSetup(vehicle)));
       const [car, ...others] = data.vehicles.map(v => carOf(v, wanted));
       const next = await Sim.create(car, chosen, data.speed, DT, false, place, chosen.park ? slotCars() : undefined, chosen.drive ? data.setup : undefined, others);
       if (chosen.drive) { next.ground(data.ground ?? 0); next.brakes(brakes); next.suffers(breakdowns); }

@@ -11,7 +11,7 @@ import { REAL, settle, Traffic } from '../../web/src/traffic.ts';
 
 const read = (f: string): CarFile => JSON.parse(readFileSync(new URL(`../../cars/${f}.json`, import.meta.url), 'utf8'));
 const basic = read('sedan-basic'), mine = read(process.env.CAR ?? 'sedan'), park = PRESETS.find(p => p.park)!;
-const settled = await settle((c, vehicle) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], other: undefined }, 0, DT, false, undefined, undefined, trafficSetup(vehicle)));
+const settled = await settle((c, vehicle) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0, DT, false, undefined, undefined, trafficSetup(vehicle)));
 await Sim.create(basic, park, 0);
 const land = parkLand()!;
 /** Point `i` of the right-hand lane of a road, and the direction there. */

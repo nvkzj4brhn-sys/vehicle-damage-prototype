@@ -101,7 +101,7 @@ const Box kNowhere{{1e9, 1e9, 1e9}, {-1e9, -1e9, -1e9}};
 }  // namespace
 
 Terrain::Spot Terrain::at(double x, double y) const {
-  double gx = std::clamp((x + half) / cell, 0.0, side - 1.001), gy = std::clamp((y + half) / cell, 0.0, side - 1.001);
+  double gx = std::clamp((x - left) / cell, 0.0, side - 1.001), gy = std::clamp((y - low) / cell, 0.0, rows - 1.001);
   int i = int(gx), j = int(gy), o = j * side + i;
   double u = gx - i, v = gy - j, b = height[o + 1], c = height[o + side], h, sx, sy;
   if (u + v < 1) { double a = height[o]; sx = b - a; sy = c - a; h = a + sx * u + sy * v; }
@@ -111,7 +111,7 @@ Terrain::Spot Terrain::at(double x, double y) const {
 }
 // A quadratic B-spline through the heights. On the flat triangles a fast wheel would hit an edge about every metre and hop.
 Terrain::Spot Terrain::smoothAt(double x, double y) const {
-  const double gx = std::clamp((x + half) / cell, 1.0, side - 2.001), gy = std::clamp((y + half) / cell, 1.0, side - 2.001);
+  const double gx = std::clamp((x - left) / cell, 1.0, side - 2.001), gy = std::clamp((y - low) / cell, 1.0, rows - 2.001);
   const int i = int(gx + 0.5), j = int(gy + 0.5);
   const double u = gx - i, v = gy - j;
   const double wx[] = {0.5 * (0.5 - u) * (0.5 - u), 0.75 - u * u, 0.5 * (0.5 + u) * (0.5 + u)}, dx[] = {u - 0.5, -2 * u, u + 0.5};
@@ -124,9 +124,9 @@ Terrain::Spot Terrain::smoothAt(double x, double y) const {
   return {h, unit({-sx / cell, -sy / cell, 1}), at(x, y).firm};
 }
 double Terrain::highest(double x0, double y0, double x1, double y1) const {
-  auto to = [&](double v, int up) { return std::clamp(int(std::floor((v + half) / cell)) + up, 0, side - 1); };
+  auto to = [&](double v, double from, int many, int up) { return std::clamp(int(std::floor((v - from) / cell)) + up, 0, many - 1); };
   double top = -1e9;
-  for (int j = to(y0, 0); j <= to(y1, 1); j++) for (int i = to(x0, 0); i <= to(x1, 1); i++) top = std::max(top, double(height[j * side + i]));
+  for (int j = to(y0, low, rows, 0); j <= to(y1, low, rows, 1); j++) for (int i = to(x0, left, side, 0); i <= to(x1, left, side, 1); i++) top = std::max(top, double(height[j * side + i]));
   return top;
 }
 
@@ -415,6 +415,8 @@ void World::findPairs() {
     for (int i : p.nodes) { Vec3 v = vel[i] - p.speed; p.spread = std::max(p.spread, dot(v, v)); }
     p.spread = std::sqrt(p.spread);
     grow(c.bounds, p.bounds.lo); grow(c.bounds, p.bounds.hi);
+    if (yard) p.groundTop = p.bounds.hi.x > yard->left && p.bounds.lo.x < yard->left + yard->side * yard->cell && p.bounds.hi.y > yard->low && p.bounds.lo.y < yard->low + yard->rows * yard->cell
+        ? yard->highest(p.bounds.lo.x - 0.5, p.bounds.lo.y - 0.5, p.bounds.hi.x + 0.5, p.bounds.hi.y + 0.5) : 0;
     if (terrain) p.groundTop = terrain->highest(p.bounds.lo.x - 0.5, p.bounds.lo.y - 0.5, p.bounds.hi.x + 0.5, p.bounds.hi.y + 0.5);
   }
   if (terrain) findTrees();
@@ -945,8 +947,8 @@ void World::deadContact(int i, Vec3 n, double depth, double k, double dt) {
 void World::groundForces(Car& c, double dt) {
   for (int i = c.firstNode; i < c.endNode; i++) {
     force[i].z -= nodes[i].mass * kGravity;
-    if (terrain) {
-      const Terrain& t = *terrain;
+    if (terrain || (yard && parts[partOf_[i]].groundTop > 0 && yard->covers(pos[i].x, pos[i].y, 0))) {
+      const Terrain& t = terrain ? *terrain : *yard;
       if (pos[i].z < t.water) {  // the water carries part of the weight and slows everything down
         double lift = kFloat * nodes[i].mass * kGravity, k = kWaterDrag * nodes[i].mass;
         force[i] = force[i] - vel[i] * k; force[i].z += lift;

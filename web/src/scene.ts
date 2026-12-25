@@ -17,6 +17,8 @@ import { radiator, type Stats } from './sim.ts';
 import { ANCHORS, cabinOf, wheelShape, type Cabin, type CabinMesh } from './garage/cabin.ts';
 import { bodyOf, sizeOf } from './structures.ts';
 import { HALF, WATER, type Land } from './land.ts';
+import { buildYard, yardAt } from './yard.ts';
+import { drawYard } from './yardview.ts';
 import { HAZE, Nature, seeThrough } from './nature.ts';
 import { ForceView, ImpactView } from './forces.ts';
 import { IMPACT, type Forces } from './sim.ts';
@@ -294,6 +296,7 @@ export class Scene {
   private labMarks = new THREE.Group();
   private driveMarks = new THREE.Group();
   private laneMarks = new THREE.Group();
+  private yard?: THREE.Group;
   private cars: CarView[] = [];
   private count = 1;          // cars in this preset
   private view: View = 'body';
@@ -683,6 +686,8 @@ export class Scene {
     Object.assign(this.controls, { maxDistance: this.center ? 260 : 80, mouseButtons: { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }, touches: { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN } });
     this.driving = !!p.drive; this.trails = !p.drive && (!!p.other || !!p.tumble);
     this.labMarks.visible = !p.drive && !p.center; this.driveMarks.visible = (!!p.drive && !p.park) || this.center; this.laneMarks.visible = !!p.drive && !p.park;
+    if (p.yard && !this.yard) { this.world.add(this.yard = drawYard(buildYard(), ORDER.obstacles, ORDER.marks)); this.warm = Math.max(this.warm, 1); }
+    if (this.yard) this.yard.visible = !!p.yard;
     this.resetCamera();
   }
 
@@ -1171,6 +1176,10 @@ export class Scene {
     const dir = new THREE.Vector3(Math.cos(this.angle), 0, Math.sin(this.angle)), far = (this.camera.aspect < 1 ? 8.6 : 6.6) * this.view1 + this.back;
     this.camera.position.copy(this.carAt).addScaledVector(dir, -far); this.camera.position.y += 2.1 * this.view1;
     this.controls.target.copy(this.carAt).addScaledVector(dir, 1.5); this.controls.target.y += (this.view1 - 1) * 0.9;
+    if (this.preset?.yard) { // up the rocks it goes along too
+      const high = yardAt(buildYard(), this.carAt.x, -this.carAt.z)[0] > 0.4 ? Math.max(-0.4, Math.min(0.4, this.rise * Math.max(0, dir.dot(this.carDir)))) : 0;
+      this.climb += (high - this.climb) * ease * 0.4; this.camera.position.y -= this.climb * far * 0.75; this.controls.target.y += this.climb * 1.5;
+    }
     if (this.park) { // on a slope the camera goes along with the hill
       this.climb += (Math.max(-0.4, Math.min(0.4, this.rise * Math.max(0, dir.dot(this.carDir)))) - this.climb) * ease * 0.6;
       this.camera.position.y -= this.climb * far * 0.75; this.controls.target.addScaledVector(dir, 6.5); this.controls.target.y += this.climb * 8 - 0.45; // look ahead, at the landscape and the next bend
@@ -1209,6 +1218,9 @@ export class Scene {
       this.lookedFrom.copy(at);
       if (this.crowd) { const d = this.camera.getWorldDirection(new THREE.Vector3()), l = Math.hypot(d.x, d.z) || 1; this.crowd.draw(at.x, -at.z, d.x / l, -d.z / l); }
       this.hideUnseen();
+    } else if (this.preset?.yard && !this.seat && !this.hood && !this.flight) {
+      const at = this.camera.position, low = yardAt(buildYard(), at.x, -at.z)[0] + 0.5;
+      if (at.y < low) { at.y = low; this.camera.lookAt(this.controls.target); }
     } else if (this.flight) { this.camera.position.y = Math.max(this.camera.position.y, 0.3); this.controls.target.copy(this.camera.position).addScaledVector(this.lookingAt(), 10); this.camera.lookAt(this.controls.target); }
     this.renderer.render(this.scene, this.camera);
   }

@@ -10,7 +10,7 @@ import { follow } from './robot.ts';
 import { adapt, GROUNDS, VEHICLES, vehicleOf, type Aids } from '../../web/src/vehicles.ts';
 
 const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
-const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], other: undefined };
+const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], yard: false, other: undefined };
 const ALL = VEHICLES.map(v => v.id), deg = 180 / Math.PI;
 interface Options { speed?: number; aids?: Aids; ground?: number; manual?: boolean; extra?: Partial<Preset>; front?: number; lock?: number }
 async function make(vehicle: string, { speed = 0, aids = 'all', ground = 0, manual = false, extra = {}, front, lock }: Options = {}) {

@@ -2,6 +2,7 @@
 import createFast from './generated/physics.mjs';
 import createPlain from './generated/physics-plain.mjs';
 import { FAST } from './generated/skin.ts';
+import { buildYard } from './yard.ts';
 import { buildLand, CELL, groundAt, HALF, SIDE, TREE_CELL, TREE_SIDE, WATER, type Land } from './land.ts';
 import { build } from './breakable.ts';
 import type { Preset } from './presets.ts';
@@ -119,7 +120,7 @@ export class Sim {
       // In a crash test the other car's nearest point is at x = 0. In free drive its position is given directly.
       const x = preset.drive ? o.x : -Math.min(...there.map(n => n[0]));
       const start = preset.drive ? 0 : -Math.max(...own.map(n => n[0])) - preset.gap;
-      load(p, car, own, start, 0); load(p, second, there, x, o.y);
+      load(p, car, own, preset.drive && place ? place.x : start, preset.drive && place ? place.y : 0); load(p, second, there, x, o.y);
       p._sim_velocity(0, v, 0, 0);
       if (o.moving) p._sim_velocity(1, -v, 0, 0);
       else p._sim_controls(1, 0, 0, 0, 1);
@@ -130,6 +131,7 @@ export class Sim {
     }
     if (!preset.drive && !preset.cars) p._sim_coast();
     if (ice) p._sim_ice();
+    if (preset.yard) { theYard(p); p._sim_yard(); }
     const omega = p._sim_max_frequency();
     if (dt * omega >= 2) throw new Error(`Car file: too stiff or too light to simulate (needs a time step under ${(2000 / omega).toFixed(2)} ms)`);
     for (const b of preset.boxes) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.height, b.yaw);
@@ -282,6 +284,13 @@ function theLand(p: any): Land {
   p.HEAPF32.set(made.height, p._land_height() >> 2); p.HEAPU8.set(made.firm, p._land_firm()); p.HEAPF32.set(made.trees, p._land_trees() >> 2);
   return made;
 }
+/** The bumps and rocks of the free drive, likewise. */
+function theYard(p: any) {
+  if (yardThere) return;
+  const y = buildYard(), at = p._yard_size(y.along, y.across, y.cell, y.left, y.low); p.HEAPF32.set(y.height, at >> 2);
+  yardThere = true;
+}
+let yardThere = false;
 /** The park once a drive there has started. */
 export const parkLand = () => made;
 

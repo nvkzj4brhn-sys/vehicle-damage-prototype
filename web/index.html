@@ -59,7 +59,7 @@ dialog [aria-pressed=true] small{color:#dedad0}#menuClose{width:100%}
 #quality,#detail{grid-template-columns:repeat(3,1fr)}#test{width:100%;margin-top:8px}.structure{grid-template-columns:1fr!important}.structureAbout,.only,#pace,#noCard,#result{margin:6px 0 0;font-size:14px;overflow-wrap:anywhere}
 .keys{margin:0;font-size:14px;color:var(--soft)}
 body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.drive) #pedals,#pedals{display:none}
-#hint{position:absolute;left:16px;top:14px;margin:0;font-size:17px}body.park #hint{max-width:calc(100% - 246px)}body:is(.park,.seated) :is(#hint,#status){background:#f4f2ecd9;padding:3px 10px;border-radius:4px}
+#hint{position:absolute;left:16px;top:14px;margin:0;font-size:17px}body.park #hint{max-width:calc(100% - 246px)}body:is(.drive,.seated) :is(#hint,#status){background:#f4f2ecd9;padding:3px 10px;border-radius:4px}
 #map{display:none;position:absolute;right:14px;top:14px;width:200px;height:200px;border:2px solid var(--ink);border-radius:4px;background:#d6dbb4}body.park #map{display:block}body:not(.park) .traffic.park,body:not(.park,.replaying) #fly{display:none}dialog :is(.traffic,.slide){margin-top:18px}dialog :is(.traffic,.slide) label{font-size:18px}body.park #stuck{top:max(16%,228px)}
 #wheel{display:none;position:absolute;right:14px;bottom:14px;width:104px;height:104px;pointer-events:none}body.drive.smooth #wheel{display:block}#rim{fill:none;stroke:var(--ink);stroke-width:9;transform-origin:0 0}#rim .back{stroke:#f4f2ecb3;stroke-width:15}#rim path{stroke:inherit;stroke-width:inherit;transition:none}#rim .top{stroke:var(--hi)}
 body.drive.mouse #wheel{pointer-events:auto;touch-action:none;cursor:grab;width:min(230px,34vh);height:min(230px,34vh);right:50%;bottom:10px;transform:translateX(50%);border-radius:50%}body.mouse.turning #wheel{cursor:grabbing}body.mouse #rim{stroke-width:7}body.mouse #rim .back{stroke-width:11}
@@ -85,7 +85,7 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
 #go button:nth-child(3){grid-column:1/-1}
 #tune{position:fixed;inset:14px auto auto 14px;margin:0;width:min(400px,calc(100vw - 28px));padding:16px 18px;border:2px solid var(--ink);border-radius:4px;z-index:5}#tune h1{font-size:26px}#tune p{margin:8px 0;font-size:15px}#tune h2{margin:14px 0 6px;font-size:16px}#driven{grid-template-columns:repeat(3,minmax(0,1fr))}
 #tune output{font-size:20px;font-variant-numeric:tabular-nums}#sharing{margin-top:10px}#tuneReset,#tuneReal,dialog .tuneOpen{width:100%}dialog .tuneOpen{margin-top:8px;text-align:left;padding:8px 12px;font-weight:700}body.realistic #tuneEasy,body:not(.realistic) #tuneParts{display:none}
-.picks{display:grid;gap:6px}.picks label{gap:10px}.picks select{width:178px;flex:none;min-height:38px}body:not(.realistic) .real,body.park #groundPick,body:not(.park) #weatherPick{display:none}
+.picks{display:grid;gap:6px}.picks label{gap:10px}.picks select{width:178px;flex:none;min-height:38px}body:not(.realistic) .real,body.park #groundPick,body.park #spotPick,body:not(.park) #weatherPick{display:none}
 #windows{position:absolute;left:14px;top:52px;right:14px;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;pointer-events:none}body.park #windows{right:228px}#windows h2{font-size:15px;margin:0 0 4px}#impactOn{width:100%;margin-top:6px}#impactWhen{margin-left:8px}
 #windows section{background:#f4f2ecea;padding:8px 12px;border-radius:4px;font-size:14px;pointer-events:none;font-variant-numeric:tabular-nums}#windows section[hidden]{display:none}
 #windows th{font-weight:500;color:var(--soft);text-align:right;padding:0 0 2px 10px}#windows tbody th{text-align:left;padding-left:0}#windows td{text-align:right;font-weight:700;padding-left:10px}#windows dl{grid-template-columns:repeat(7,auto);margin-top:6px;gap:2px 14px}#windows dd{font-size:18px}
@@ -161,7 +161,8 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <section class="testing preset"><label for="speed">Impact speed <output id="speedOut"></output></label>
     <input id="speed" type="range" min="10" max="120" step="1" value="56"></section>
   <section class="preset picks"><h2>Vehicles</h2>
-    <label>Your car<select data-pick="vehicle"></select></label><label id="otherPick">Other car<select data-pick="other"></select></label></section>
+    <label>Your car<select data-pick="vehicle"></select></label><label id="otherPick">Other car<select data-pick="other"></select></label>
+    <label id="spotPick" class="driving">Start at<select data-pick="spot"></select></label></section>
   <div class="set"><button id="crash" type="button">Crash again</button><button id="pause" class="running" type="button">Pause</button><button id="replay" class="running" type="button" disabled>Replay</button><button id="change" class="center running" type="button">Change the setup</button></div>
   <section class="planning"><h2>Add</h2><div class="set" id="adds"></div><h3>Breakable</h3><div class="set" id="breaks"></div></section>
   <section class="planning"><h2>On the plan</h2><div class="set" id="items"></div>

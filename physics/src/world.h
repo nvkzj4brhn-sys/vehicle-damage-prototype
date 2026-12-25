@@ -53,7 +53,8 @@ struct Pole { double x, y, radius, height = 1e9; };
 
 // Hilly ground: heights on a square grid with flat triangles in between, exactly as drawn (see groundAt in web/src/land.ts).
 struct Terrain {
-  int side = 0; double cell = 1, half = 0;   // corners per side, their distance, and half the whole width
+  int side = 0, rows = 0; double cell = 1, half = 0;   // corners along x and along y, their distance, and half the whole width
+  double left = 0, low = 0;                  // where the first corner is
   std::vector<float> height;
   std::vector<unsigned char> firm;           // 255 asphalt ... 40 grass
   int treeSide = 0; double treeCell = 1;
@@ -63,6 +64,7 @@ struct Terrain {
   Spot at(double x, double y) const;
   Spot smoothAt(double x, double y) const;  // the same ground without the edges of its triangles, for wheels to roll on
   double highest(double x0, double y0, double x1, double y1) const;
+  bool covers(double x, double y, double more) const { return x > left - more && y > low - more && x < left + (side - 1) * cell + more && y < low + (rows - 1) * cell + more; }
 };
 struct Triangle { int a, b, c; f4 lo{}, hi{}; Vec3 facing{}; double size = 0; };  // piece of a car's outer surface, front side out
 
@@ -257,6 +259,7 @@ class World {
   std::vector<Bond> bonds;
   int torn = 0;                       // places of bonds
   const Terrain* terrain = nullptr;   // flat ground at 0 without one
+  const Terrain* yard = nullptr;      // or a patch of bumps and rocks on the flat ground, which is 0 along its edge
   int ground = 0;                     // 0 dry asphalt; see kGrounds in realistic.cpp
   bool ice = false;                   // no friction with the ground and no air drag, to test that momentum is conserved
   bool coasting = false;              // crash test: no driver; tires glide until impact, then the brakes lock

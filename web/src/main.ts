@@ -13,6 +13,7 @@ import { Tape, type Moment } from './tape.ts';
 import { KINDS } from './fleet.ts';
 import { MOST, PACK } from './traffic.ts';
 import { SIDES, writeForces, writeImpact } from './forces.ts';
+import { STARTS } from './yard.ts';
 import { GROUNDS, LOCK, standard, vehicleOf, VEHICLES, WEATHER, type Tuning, type Aids, type Setup } from './vehicles.ts';
 import type { Detail, FromWorker, Snapshot, ToWorker } from './worker.ts';
 import PhysicsWorker from './worker.ts?worker&inline';
@@ -61,7 +62,7 @@ function start() {
   const wanted = () => (preset.center ? preset.cars!.map(c => c.vehicle ?? 'sedan') : preset.other ? [picks.vehicle, picks.other] : [picks.vehicle]);
   let focus = 0; // the car whose values are shown
   learn();
-  const picks = { handling: 'realistic', vehicle: 'sedan', other: 'sedan', aids: 'all', gears: 'automatic', ground: '0', weather: '0' };
+  const picks = { handling: 'realistic', vehicle: 'sedan', other: 'sedan', aids: 'all', gears: 'automatic', ground: '0', weather: '0', spot: 'start' };
   const setup = (): Setup => ({ vehicle: picks.vehicle, aids: picks.aids as Aids, manual: picks.gears === 'manual', ...tuned[picks.vehicle] });
   let tuned: Record<string, Tuning> = {}; // what the player changed, for each car
   const ground = () => Number(preset.park ? picks.weather : picks.ground), showGround = () => scene.setGround(Number(picks.ground), Number(picks.weather));
@@ -100,7 +101,7 @@ function start() {
     if (preset.park && !land) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
     tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++;
     tell();
-    send({ type: 'start', vehicles: wanted(), layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, setup: preset.drive && picks.handling === 'realistic' ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: here ? undefined : asked });
+    send({ type: 'start', vehicles: wanted(), layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, setup: preset.drive && picks.handling === 'realistic' ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: preset.yard ? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked });
     sync();
   };
   /** How fast the physics should run. */
@@ -183,14 +184,15 @@ function start() {
     handling: [['realistic', 'Realistic', 'Real grip, weight and suspension'], ['easy', 'Easy', 'Extra grip and power, and help with drifting']],
     vehicle: VEHICLES.map(v => [v.id, v.name, v.about]), other: VEHICLES.map(v => [v.id, v.name]),
     aids: [['all', 'All on'], ['abs', 'Only ABS'], ['none', 'None']], gears: [['automatic', 'Automatic'], ['manual', 'Manual (E, Q)']],
-    ground: GROUNDS.map((n, i) => [String(i), n]), weather: WEATHER.map(([n, i]) => [String(i), n]),
+    ground: GROUNDS.map((n, i) => [String(i), n]), weather: WEATHER.map(([n, i]) => [String(i), n]), spot: STARTS.map(s => [s.id, s.name]),
   };
   /** Another car or handling: the same test again, seen from where that car needs it. */
   const changed = () => { wear(wanted(), build); scene.setPreset(preset); showFlying(); crash(); };
   const pick = (id: keyof typeof picks, v: string) => {
     if (!LISTS[id].some(o => o[0] === v) || picks[id] === v) return;
     picks[id] = v;
-    if (id !== 'ground' && id !== 'weather') try { localStorage.setItem(id, v); } catch { /* private window */ }
+    if (id !== 'ground' && id !== 'weather' && id !== 'spot') try { localStorage.setItem(id, v); } catch { /* private window */ }
+    if (id === 'spot') return crash();
     if (id === 'ground' || id === 'weather') { send({ type: 'ground', kind: ground() }); showGround(); }
     else if (id === 'aids' || id === 'gears') sendTuning();
     else if (id === 'vehicle' ? !preset.center : id === 'other' ? preset.other : preset.drive) return changed();
