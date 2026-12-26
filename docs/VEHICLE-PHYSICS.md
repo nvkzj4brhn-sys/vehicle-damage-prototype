@@ -94,6 +94,12 @@ A held key asks for as much steering as the front tires can use at that speed, o
 
 The player can change the driven wheels and the steering lock of each vehicle, also while driving (`Tuning` in `web/src/vehicles.ts`). A limited slip differential moves to the axle that is driven. The end stops in the front suspension move with the lock. The angle is the average of both front wheels; the inner one turns further, up to 62 degrees. Weight and balance stay the same: a converted car does not get other parts.
 
+### Tuning and upgrades
+
+`web/src/upgrades.ts` changes the numbers of a vehicle before they go to the physics: factors on the torque curve, the clutch, the gearbox, the differentials, the tires, the springs, the dampers, the anti-roll bars and the lift. Nothing chosen means the very same numbers as before, which a test checks. Height, springs and weight are part of the structure (`rebuilt`, then `adapt`), so for these the car is put together again. Slicks have one number of their own in the physics, `bald`: without grooves a tire loses up to 38% of its grip in the wet and on loose ground.
+
+The limits of the sliders come from trials: dampers above 175% together with the stiffest springs and the lightest car made the sports car shake itself apart, so they end at 150%; slicks end at 14% more grip, because with 28% the sedan rolled over in an ordinary bend.
+
 ### Measured
 
 | | Sedan | Sports car | Hatchback | Rally car | SUV | Truck |

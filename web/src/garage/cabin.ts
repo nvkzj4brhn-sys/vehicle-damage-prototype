@@ -54,7 +54,8 @@ function carRoom(id: string): Room {
     seat: { y, wide: 0.5, back: eyeX - 0.1, front: eyeX + 0.44, top: inside(0.45), tall: inside(1.03) - inside(0.45), lean: 0.24, low: floor + 0.04 },
     bench: F.doors.length > 1 && id !== 'rally' ? { back: along(-0.99), front: along(-0.55), top: inside(0.45), tall: inside(1.0) - inside(0.45), lean: 0.2, half: 0.6 + wider * 0.6, places: 3 } : undefined,
     wheel: { x: dash - 0.16, z: line - 0.07, radius: 0.182, tilt: 0.42 }, eye: [eyeX, y, eyeZ], down: 0.1, view: 60,
-    visor: { at: header, slope: Math.atan2(roof.z - belt(base.front), base.front - roof.front), long: 0.105, wide: 0.36 },
+    visor: { at: [header[0] - 0.03, Math.min(y, roof.halfWidth - 0.26), header[2] - 0.03], // clear of the glass and the pillars
+       slope: Math.atan2(roof.z - belt(base.front), base.front - roof.front), long: 0.105, wide: 0.34 },
     doors: F.doors.map(d => ({ id: d.id, back: d.back + 0.012, front: d.front - 0.012, low: lerp(F.sill, belt(0), 0.13), high: 0.022, y: x => F.halfWidthAt(x) - 0.09 })),
     lining: id === 'rally' ? '#d9dad8' : id === 'sports' ? '#4a4a4d' : '#b7b2a8', mirror: [roof.front + 0.1, 0, roof.z - 0.135],
   };

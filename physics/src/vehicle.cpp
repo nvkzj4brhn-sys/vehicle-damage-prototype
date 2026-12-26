@@ -484,7 +484,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     const Tune& t = car.tune;
     const double relative = std::max(load, 50.0) / t.loadRef, soft = std::clamp((1 - on.grip) / 0.4, 0.0, 1.0) * (on.water > 0.5 || on.grip < 0.2 ? 0 : 1);
     tires.tipping = 1;
-    tires.peak = (w.steered ? t.gripF : t.gripR) * on.grip * (1 + 0.25 * t.loose * soft);
+    tires.peak = (w.steered ? t.gripF : t.gripR) * on.grip * (1 + 0.25 * t.loose * soft) * (1 - 0.38 * t.bald * std::max(on.water, soft));
     tires.slide = tires.peak * std::min(1.0, t.slide * on.slide);
     tires.front = tires.rear = std::clamp(1 - t.loadSense * std::log2(relative), 0.6, 1.25);  // more load, but less than that more grip
     const double lean = dot(axis, normal); tires.front *= 1 - std::min(0.5, 1.5 * lean * lean); tires.rear *= 1 - std::min(0.5, 1.5 * lean * lean);  // on its edge it has less tread down

@@ -3,6 +3,9 @@ import { carOf, STRUCTURES, trailersFor, type Build, type Structure } from './st
 import { Laps, lapTime } from './circuit.ts';
 import { ASPHALT, HALF, HIGHWAY, SIDE, SIZE, WATER, type Land } from './land.ts';
 import { COLORS } from './center.ts';
+import { airOf, styled, type Style } from './garage/extras.ts';
+import { GarageView } from './garageview.ts';
+import { anew, cleaned } from './upgrades.ts';
 import { blendAngle } from './crowd.ts';
 import { DamageMap } from './damage.ts';
 import { PRESETS, type Preset } from './presets.ts';
@@ -28,8 +31,10 @@ const STEP = 0.5; // ms: one step of the physics
 const DELAY = 20; // ms: draw slightly in the past so there is always a snapshot on both sides
 
 function start() {
-  let scene: Scene;
-  const models = () => vehicles.map((vehicle, i) => ({ vehicle, car: cars[i] }));
+  let scene: Scene, preset = PRESETS[0];
+  /** What the player put on each kind of car; undefined: nothing. */
+  const styles: Record<string, Style | undefined> = {}, dressed = () => (preset.center ? undefined : styles[vehicles[0]]);
+  const models = () => vehicles.map((vehicle, i) => ({ vehicle, car: cars[i], style: i ? undefined : dressed() }));
   let quality: Quality = 'auto', detail: Detail = 'auto', structure: Structure = 'current', build: Build = 'fine';
   let vehicles = ['sedan', 'sedan'], cars = vehicles.map(v => carOf(v, build)), car = cars[0]; // what is on the screen; the player's comes first
   try { const d = localStorage.getItem('detail'); if (d === 'fine' || d === 'basic') detail = d; const s = localStorage.getItem('structure'); if (s && s in STRUCTURES) structure = s as Structure; } catch { /* private window */ }
@@ -42,7 +47,7 @@ function start() {
 
   const worker = new PhysicsWorker();
   const send = (m: ToWorker) => worker.postMessage(m);
-  let preset = PRESETS[0], run = 0, rate = 1, paused = false, view: View = 'body', maxDent = 0, otherDent = 0;
+  let run = 0, rate = 1, paused = false, view: View = 'body', maxDent = 0, otherDent = 0;
   const lands: (Land | undefined)[] = [], charts: HTMLCanvasElement[] = [], here = () => +!!preset.race; // the park and the race track
   let laps: Laps | undefined;
   let snaps: Snapshot[] = [];
@@ -75,7 +80,7 @@ function start() {
   let focus = 0; // the car whose values are shown
   learn();
   const picks = { handling: 'realistic', vehicle: 'sedan', other: 'sedan', aids: 'all', gears: 'automatic', ground: '0', weather: '0', spot: 'start' };
-  const setup = (): Setup => ({ vehicle: picks.vehicle, aids: picks.aids as Aids, manual: picks.gears === 'manual', ...tuned[picks.vehicle] });
+  const setup = (): Setup => ({ vehicle: picks.vehicle, aids: picks.aids as Aids, manual: picks.gears === 'manual', ...tuned[picks.vehicle], air: airOf(styles[picks.vehicle] ?? {}) });
   let tuned: Record<string, Tuning> = {}; // what the player changed, for each car
   const ground = () => Number(preset.park ? picks.weather : picks.ground), showGround = () => scene.setGround(Number(picks.ground), Number(picks.weather));
   let forces = false, impact = false, felt: { f: Float64Array; time: number } | undefined;
@@ -117,7 +122,7 @@ function start() {
       }
     }
     if (!planner.editing) wear(wanted(), build);
-    scene.repair(); sound.reset(); shots.clear(); pierced.clear(); told0 = -1;
+    scene.setCars(models()); scene.repair(); sound.reset(); shots.clear(); pierced.clear(); told0 = -1;
     if (preset.park && !preset.race && !lands[0]) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
     tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps();
     tell();
@@ -244,28 +249,36 @@ function start() {
   const tune = $<HTMLDialogElement>('tune'), share = $<HTMLInputElement>('share'), lock = $<HTMLInputElement>('lock'), DRIVES = [['fwd', 'FWD', 'Front wheels'], ['rwd', 'RWD', 'Rear wheels'], ['awd', 'AWD', 'All wheels']];
   try {
     const kept = JSON.parse(localStorage.getItem('tuning') ?? '{}'), number = (v: unknown, a: number, b: number) => (typeof v === 'number' && v >= a && v <= b ? v : undefined);
-    for (const v of VEHICLES) if (kept?.[v.id]) tuned[v.id] = { front: number(kept[v.id].front, 0, 1), lock: number(kept[v.id].lock, LOCK.least, LOCK.most) };
+    for (const v of VEHICLES) if (kept?.[v.id]) tuned[v.id] = { front: number(kept[v.id].front, 0, 1), lock: number(kept[v.id].lock, LOCK.least, LOCK.most), more: cleaned(v, kept[v.id].more) };
+    const worn = JSON.parse(localStorage.getItem('style') ?? '{}'); for (const v of VEHICLES) { const s = styled(v.id, worn?.[v.id]); if (Object.keys(s).length) styles[v.id] = s; }
   } catch { /* private window, or not ours */ }
   const now = () => { const s = standard(vehicleOf(picks.vehicle)), t = tuned[picks.vehicle]; return { front: t?.front ?? s.front, lock: t?.lock ?? s.lock }; };
   const sendTuning = () => { const { vehicle: _, ...rest } = setup(); send({ type: 'aids', ...rest }); };
-  const change = (t?: Tuning) => {
-    if (t) tuned[picks.vehicle] = { ...tuned[picks.vehicle], ...t }; else delete tuned[picks.vehicle];
+  let restart = false;
+  const change = (t?: Tuning, done = true) => {
+    const was = tuned[picks.vehicle]?.more ?? {}; if (t) tuned[picks.vehicle] = { ...tuned[picks.vehicle], ...t }; else delete tuned[picks.vehicle];
     try { localStorage.setItem('tuning', JSON.stringify(tuned)); } catch { /* private window */ }
-    sendTuning(); showTuning();
+    restart ||= anew(was, tuned[picks.vehicle]?.more ?? {}); sendTuning(); showTuning();
+    if (done && restart && picks.handling === 'realistic') { restart = false; crash(); } // another weight or height: put together again
   };
+  const garage = new GarageView({ button, turned: () => showTuning(), tune: (u, done) => (u ? change({ more: cleaned(vehicleOf(picks.vehicle), u) }, done) : change()), style: s => {
+    const v = picks.vehicle, next = styled(v, s ?? {}); styles[v] = Object.keys(next).length ? next : undefined;
+    try { localStorage.setItem('style', JSON.stringify(styles)); } catch { /* private window */ }
+    scene.setCars(models()); scene.setPreset(preset); sendTuning(); showTuning();
+  } });
   const showTuning = () => {
+    garage.show(vehicleOf(picks.vehicle), tuned[picks.vehicle]?.more ?? {}, styles[picks.vehicle] ?? {});
     const { front, lock: angle } = now(), all = front > 0 && front < 1, v = vehicleOf(picks.vehicle);
-    $('tuneCar').textContent = `${v.name}. Changes work at once, also while driving.`;
+    $('tuneCar').textContent = `${v.name}. Most changes work at once, also while driving; for height, springs and weight the car is set down anew.`;
     for (const b of $('driven').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === (front === 1 ? 'fwd' : front === 0 ? 'rwd' : 'awd')));
     $('sharing').hidden = !all; if (all) share.value = String(Math.round(front * 100));
     $('shareOut').textContent = `${Math.round(front * 100)}%`; lock.value = String(angle); $('lockOut').textContent = `${angle}°`;
-    $<HTMLButtonElement>('tuneReset').disabled = JSON.stringify(now()) === JSON.stringify(standard(v));
+    $<HTMLButtonElement>('tuneReset').disabled = garage.looks ? !styles[v.id] : JSON.stringify(now()) === JSON.stringify(standard(v)) && !Object.keys(tuned[v.id]?.more ?? {}).length;
   };
   lock.min = String(LOCK.least); lock.max = String(LOCK.most);
   $('driven').append(...DRIVES.map(([v, n, about]) => button(n, () => { const own = standard(vehicleOf(picks.vehicle)).front; change({ front: v === 'fwd' ? 1 : v === 'rwd' ? 0 : own > 0 && own < 1 ? own : 0.4 }); }, v, about)));
   share.oninput = () => change({ front: Number(share.value) / 100 });
   lock.oninput = () => change({ lock: Number(lock.value) });
-  $('tuneReset').onclick = () => change();
   $('tuneReal').onclick = () => pick('handling', 'realistic');
   const openTune = () => { if (tune.open) return tune.close(); if (!preset.drive) choose(0); if (menu.open) menu.close(); showTuning(); tune.show(); (document.activeElement as HTMLElement)?.blur(); };
   tune.addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail) b.blur(); }); // else Space, the handbrake, would press it again
@@ -302,7 +315,7 @@ function start() {
   seats.onchange = () => { crew.which = Number(seats.value); seats.blur(); if (snaps.length) writeDummy(replay?.shown?.m.s ?? snaps.at(-1)!); };
   let listed = '';
   const writeDummy = (s: Snapshot) => {
-    const d = s.dummies, n = (d?.length ?? 0) / EACH, inCars = (s.aboard ?? []).flatMap((c, k) => Array.from({ length: c }, (_, i) => `${s.aboard!.length > 1 ? `${preset.cars ? COLORS[preset.cars[k].paint][0] : k ? 'Blue' : 'Red'} car: ` : ''}${SEAT_NAMES[i]}`)).map(t => t[0].toUpperCase() + t.slice(1)), names = [...inCars, ...Array.from({ length: n - inCars.length }, (_, i) => `Standing${n - inCars.length > 1 ? ` ${i + 1}` : ''}`)], key = names.join();
+    const d = s.dummies, n = (d?.length ?? 0) / EACH, inCars = (s.aboard ?? []).flatMap((c, k) => Array.from({ length: c }, (_, i) => `${s.aboard!.length > 1 ? `${preset.cars ? COLORS[preset.cars[k].paint][0] : k ? 'Blue' : dressed()?.color ? 'Your' : 'Red'} car: ` : ''}${SEAT_NAMES[i]}`)).map(t => t[0].toUpperCase() + t.slice(1)), names = [...inCars, ...Array.from({ length: n - inCars.length }, (_, i) => `Standing${n - inCars.length > 1 ? ` ${i + 1}` : ''}`)], key = names.join();
     if (key !== listed) { listed = key; crew.which = inCars.length < n ? inCars.length : Math.min(crew.which, Math.max(0, n - 1)); seats.replaceChildren(...names.map((t, i) => new Option(t, String(i)))); seats.value = String(crew.which); }
     $('dummies').querySelector('table')!.hidden = seats.hidden = !n;
     if (!n) return say('dummySays', vehicles.every(v => v === 'tank') ? 'Nobody sits in the tank.' : 'No dummies here. Turn them on in the panel.');
@@ -762,7 +775,7 @@ function start() {
     say('broken', String(mine ? mine.broken : t.brokenBeams));
     const rows = $('results').querySelectorAll('tbody tr');
     s.cars?.forEach((c, k) => { const hit = c.hitAt >= 0; [hit ? (c.hitSpeed * 3.6).toFixed(0) : '–', hit ? (c.change * 3.6).toFixed(0) : '–', hit ? c.peakG.toFixed(0) : '–', dentCm(c.dent)].forEach((v, i) => { const d = rows[k]?.children[i + 1]; if (d && d.textContent !== v) d.textContent = v; }); });
-    say('mine', `${mine ? COLORS[preset.cars![focus].paint][0] : 'Red'} ${vehicles[mine ? focus : 0] === 'tank' ? 'tank' : 'car'}`); say('theirs', `Blue ${vehicles[1] === 'tank' ? 'tank' : 'car'}`);
+    say('mine', `${mine ? COLORS[preset.cars![focus].paint][0] : dressed()?.color ? 'Your' : 'Red'} ${vehicles[mine ? focus : 0] === 'tank' ? 'tank' : 'car'}`); say('theirs', `Blue ${vehicles[1] === 'tank' ? 'tank' : 'car'}`);
     say('gear', t.gear < 0 ? 'R' : t.gear === 0 ? 'N' : String(t.gear));
     if (tune.open && s.forces) { const f = s.forces, a = [0, 1].map(k => Math.asin(Math.max(-1, Math.min(1, f[22 + k * 20] * f[12] + f[23 + k * 20] * f[13] + f[24 + k * 20] * f[14]))) * 57.3); say('turned', `${Math.abs((a[0] + a[1]) / 2).toFixed(0)}°`); }
     if (crew.seen) writeDummy(s);

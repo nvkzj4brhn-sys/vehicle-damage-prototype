@@ -94,7 +94,7 @@ export class Sim {
   private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, slots: SlotCar[] = [], setup?: Setup, others: CarFile[] = [], riders?: Riders, tows: Tow[] = []) {
     if (car.tank) setup = undefined; // it drives the same in both ways of handling
     this.p = p; this.setup = setup;
-    const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle));
+    const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle), setup.more);
     const made = new Map<string, CarFile>(); this.slots = slots.map(({ vehicle, car }) => ({ vehicle, car: made.get(vehicle) ?? made.set(vehicle, adapt(car, vehicleOf(vehicle))).get(vehicle)! }));
     this.slots.forEach(({ car: c }, i) => { this.slotAt.push(this.slotAt[i] + c.nodes.length); this.slotBeamAt.push(this.slotBeamAt[i] + c.beams.length + c.struts.length); });
     this.nodeCount = car.nodes.length;

@@ -1,6 +1,7 @@
 // Turns the sedan into the vehicles of cars/vehicles.json: same body, other weight, suspension, tires, drivetrain and air.
 import list from '../../cars/vehicles.json' with { type: 'json' };
 import type { CarFile } from './sim.ts';
+import { rebuilt, upgrade, type Air, type Upgrades } from './upgrades.ts';
 
 export type Vehicle = (typeof list)[number];
 export const VEHICLES: Vehicle[] = list;
@@ -12,8 +13,8 @@ export const GROUNDS = ['Dry asphalt', 'Wet asphalt', 'Gravel', 'Dirt', 'Mud', '
 export const WEATHER: [string, number][] = [['Dry', 0], ['Rain', 1], ['Snow', 7], ['Frost', 8]];
 /** Share of its weight in the sedan that every part of the structure keeps: lighter ones would need smaller time steps. */
 const LIGHTEST = 0.7, LINKS = 2;
-/** What the player changed on a vehicle. `front`: share of the engine's force that goes to the front wheels: 1 front-, 0 rear-wheel drive. `lock`: how far the front wheels turn, degrees. */
-export interface Tuning { front?: number; lock?: number }
+/** What the player changed on a vehicle. `front`: share of the engine's force that goes to the front wheels: 1 front-, 0 rear-wheel drive. `lock`: how far the front wheels turn, degrees. `more`: see upgrades.ts. `air`: what the body parts add. */
+export interface Tuning { front?: number; lock?: number; more?: Upgrades; air?: Air }
 export interface Setup extends Tuning { vehicle: string; aids: Aids; manual: boolean }
 export const LOCK = { least: 15, most: 55 };
 export const standard = (v: Vehicle) => ({ front: v.drive.driveF, lock: Math.round(v.steering.steerMax * 180 / Math.PI) });
@@ -32,18 +33,20 @@ export function stopOf(v: Vehicle, lock?: number, wheelbase = 2.7) {
 }
 
 /** The numbers for the physics, by the names in physics/src/tune.h. */
-export function tuneOf(v: Vehicle, { aids, manual, front, lock }: Omit<Setup, 'vehicle'>): Record<string, number> {
+export function tuneOf(v: Vehicle, { aids, manual, front, lock, more, air }: Omit<Setup, 'vehicle'>): Record<string, number> {
   const { torque, ...engine } = v.engine, { gear, ...gearbox } = v.gearbox;
-  return {
+  const t: Record<string, number> = {
     real: 1, abs: +(aids !== 'none'), tc: +(aids === 'all'), esc: +(aids === 'all'), manual: +manual,
     ...v.suspension, ...v.tires, ...engine, ...gearbox, ...driveOf(v, front), ...v.brakes, ...v.steering, ...(lock ? { steerMax: lock * Math.PI / 180 } : {}), ...v.air,
     ...Object.fromEntries(torque.map((n, i) => [`torque${i}`, n])), gears: gear.length, ...Object.fromEntries(gear.map((n, i) => [`gear${i + 1}`, n])),
   };
+  return more || air ? upgrade(v, t, more ?? {}, air) : t;
 }
 
 /** The car's structure with this vehicle's weight, ride height, track, camber, toe and springs. */
-export function adapt(car: CarFile, v: Vehicle): CarFile {
+export function adapt(car: CarFile, v: Vehicle, more?: Upgrades): CarFile {
   if (car.tank) return car; // it drives the same in both ways of handling
+  if (more) v = rebuilt(v, more);
   const G = 9.81, b = v.body, at = new Map(car.nodes.map((n, i) => [n.id, i]));
   const hung = car.nodes.map(n => n.zone === 'suspension');
   const pos = car.nodes.map((n, i) => (hung[i] ? [n.pos[0], n.pos[1] + Math.sign(n.pos[1]) * b.track / 2, n.pos[2] - b.lift] : [...n.pos]));

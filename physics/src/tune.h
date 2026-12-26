@@ -11,7 +11,7 @@
   X(barF) X(barR)  /* anti-roll bars, N/m between the two struts of an axle */ \
   X(gripF) X(gripR) X(slide) /* friction at `loadRef`; share of it left when sliding fast */ \
   X(loadSense) X(loadRef) /* share of grip lost per doubling of the load; N */ \
-  X(treadF) X(treadR) X(loose) /* stiffness of the tread, 1 = ordinary; 0 road tire, 1 off-road tire */ \
+  X(treadF) X(treadR) X(loose) X(bald) /* stiffness of the tread, 1 = ordinary; 0 road tire, 1 off-road tire; 1 no grooves to let water out */ \
   X(torque0) X(torque1) X(torque2) X(torque3) X(torque4) X(torque5) X(torque6) X(torque7) /* N m at full gas, evenly spaced from 0 to redline */ \
   X(idle) X(redline) X(flywheel) X(clutch) X(engineBrake) /* rpm, rpm, kg m2, N m it can pass on, N m */ \
   X(gears) X(gear1) X(gear2) X(gear3) X(gear4) X(gear5) X(gear6) X(gear7) X(gear8) X(reverse) X(final) X(shiftTime) \

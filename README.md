@@ -6,11 +6,11 @@ A browser-based car crash simulator. Damage comes from a node-beam (soft-body) p
 
 Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
 
-H switches between two kinds of handling, F opens the window "Driving forces" and I the window "Impact forces", G opens the window for the driven wheels (FWD, RWD, AWD with adjustable share) and the largest steering angle (15 to 55 degrees). It is remembered for each car and works with realistic handling. The "Braking power" slider in the side panel and the menu goes from 25 to 200% and works with both kinds of handling, also while driving.
+H switches between two kinds of handling, F opens the window "Driving forces" and I the window "Impact forces", G opens the garage: driven wheels (FWD, RWD, AWD with adjustable share), the largest steering angle (15 to 55 degrees), tuning, upgrades, body parts and paint. It is remembered for each car and works with realistic handling. The "Braking power" slider in the side panel and the menu goes from 25 to 200% and works with both kinds of handling, also while driving.
 
 | Handling | What it is |
 | --- | --- |
-| Realistic (default) | Six vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 500 hp sports car, a front-wheel drive hatchback, a 380 hp rally car, an all-wheel drive SUV and a cab-over truck. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
+| Realistic (default) | Six vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 450 hp sports car, a front-wheel drive hatchback, a 335 hp rally car, an all-wheel drive SUV and a cab-over truck. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
 | Easy | Any of the vehicles with extra grip and power, and help with drifting. The table below describes it |
 
 [How the vehicle physics works, and how close it comes](docs/VEHICLE-PHYSICS.md). The numbers for driving are in `cars/vehicles.json`; the shapes and structures are in `web/src/garage`.
@@ -31,7 +31,7 @@ Pick one in the menu under Vehicles, for driving, for the crash tests and, one b
 
 The truck is a two-axle tractor for semi-trailers: a ladder frame with cross-members, a double-walled cab on four braced mounts with the engine under it, a bumper, steps, tanks, wind panels and a fifth wheel. Behind the cab everything gives way where it is hit: the frame's end folds, and the tanks, the side panels, the rear mudguards, the tail bar and the trailer plate have points and beams of their own. A frontal crash pushes the cab's front wall toward the driver, as there is no hood to crush. It has one structure, whatever the settings under Crash detail and Car structure say.
 
-**Rally car.** A stripped hatchback with 380 hp on all four wheels, long soft suspension, a roll cage and gravel tires. The tires grip less than the sports car's on asphalt and far more than the others' on gravel, dirt and grass, and the soft springs take jumps and ruts. It never drives in the park's traffic.
+**Rally car.** A stripped hatchback with 335 hp on all four wheels, long soft suspension, a roll cage and gravel tires. The tires grip less than the sports car's on asphalt and far more than the others' on gravel, dirt and grass, and the soft springs take jumps and ruts. It never drives in the park's traffic.
 
 **Driver's seat.** Under Camera, or with C, you sit inside and drive from there; drag to look around. Every vehicle has its own seats, a bench or bunks, a dashboard with working speed and rev needles, a steering wheel that turns with the front wheels, sun visors, door panels and a lining. All of it hangs on the same structure as the body, so it bends along in a crash. The interiors share one picture sheet of 2048 x 1024 (about 260 KB with its relief) and one material. Only the cars you drive or crash have them; traffic keeps plain seats. The mirrors, the map and the fuel gauge are painted on and show nothing real, and nobody sits in the seats.
 
@@ -145,6 +145,23 @@ K or the Replay button shows the last crash again, starting just before the last
 | Go on | K, Esc or Close goes back to where the run stopped |
 
 Kept are up to the last 20 s of a drive, or the first 30 s of a crash test, in at most 90 MB, so less with many real cars around. A car that stands still is not recorded any more after 2 s, so a crash is not lost while one looks at it. The replay computes no physics: `web/src/tape.ts` keeps snapshots the physics sent, every 8 ms and up to every 4 ms while metal bends, and draws smooth curves through them. So in between it is an estimate, at 1/500 noticeably. Slow motion while driving computes every step (0.5 ms) for real. A repair or a new test clears the recording, and it cannot be saved.
+
+## The garage
+
+G opens it, also while driving. Everything is remembered for each vehicle, and one button brings back the standard.
+
+| Tab | What there is |
+| --- | --- |
+| Drive | Driven wheels, most steering angle |
+| Engine | Four ready-made sets (street, track, drift, off-road), three stages of more power, quicker gear changes, gearing, differential, weight |
+| Tires | Sport, slicks, all-terrain, drift; brake balance |
+| Suspension | Ride height, springs, shock absorbers, both anti-roll bars |
+| Body parts | Rear wings, splitter, bull bar, lamps, hood scoop and vents, roof rack, light bar and box, skirts, wide arches, mud flaps, exhaust tips. The rally car and the truck take only some of them |
+| Paint | Colors, finish, stripes, window tint, wheels |
+
+Tuning works with realistic handling only; looks work everywhere except in the crash test center, where each car keeps the color it is known by. Wings and splitters press the car down more the faster it goes, and slow it a little. The added parts bend and come off with the panel they sit on, but the structure does not know them: a bull bar does not protect, and a roof box weighs nothing. Extreme settings are allowed to be bad: high up, on soft springs and sticky tires, a car tips over in a fast bend, and the window says so.
+
+`web/src/upgrades.ts` holds the settings and what they do, `web/src/garage/extras.ts` the body parts and paint, `web/src/garageview.ts` the window.
 
 ## The race track
 

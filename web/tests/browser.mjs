@@ -317,6 +317,22 @@ async function trailerTest() {
   await page.close();
 }
 
+// The garage: every tab, upgrades that need the car put together again, parts and paint, all of it remembered, and a crash with parts on.
+async function garageTest() {
+  const page = await open({ width: 1100, height: 760 }); await settle(page, 0.3); page.on('console', m => { if (/useProgram|Shader Error/.test(m.text())) errors.push(m.text()); });
+  const kept = k => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}').sedan, k), run = () => page.evaluate(() => document.body.dataset.run), pick = (box, v) => page.click(`#${box} [data-v="${v}"]`);
+  await page.click('[data-v=drive]'); await page.keyboard.press('g'); await pick('garageTabs', 'tab-power'); const plain = await page.locator('#powerSays').textContent();
+  await pick('t-engine', 'turbo'); assert.notEqual(await page.locator('#powerSays').textContent(), plain); assert.deepEqual((await kept('tuning')).more, { engine: 'turbo' });
+  let was = await run(); await pick('sets', 'Track'); await page.waitForFunction(r => document.body.dataset.run !== r && Number(document.body.dataset.time) > 0.2, was); assert.equal((await kept('tuning')).more.height, -30);
+  await pick('garageTabs', 'tab-ride'); await page.locator('#t-height').fill('50'); await page.locator('#t-spring').fill('60'); assert.ok(await page.locator('#tippy').isVisible()); await page.screenshot({ path: `${out}/garage-ride.png` });
+  await page.click('#tuneReset'); assert.ok(await page.locator('#tuneReset').isDisabled() && !await page.locator('#tippy').isVisible());
+  await pick('garageTabs', 'tab-body'); assert.ok(await page.locator('#tuneReset').isDisabled()); for (const [k, v] of [['wing', 'gt'], ['front', 'bull'], ['roof', 'rack'], ['arches', 'wide']]) await pick('s-' + k, v); await page.screenshot({ path: `${out}/garage-body.png` });
+  await pick('garageTabs', 'tab-paint'); await pick('c-color', '#1f5fa8'); await pick('s-stripes', 'twin'); await pick('s-rims', 'five'); await pick('s-tint', 'dark'); await page.waitForTimeout(500); await page.screenshot({ path: `${out}/garage-paint.png` });
+  await page.reload(); await settle(page, 0.3); assert.deepEqual(await kept('style'), { wing: 'gt', front: 'bull', roof: 'rack', arches: 'wide', stripes: 'twin', tint: 'dark', rims: 'five', color: '#1f5fa8' });
+  await page.keyboard.press('1'); await settle(page, 1.2); assert.ok(await num(page, 'dent') > 10); await page.screenshot({ path: `${out}/garage-crash.png` }); assert.match(await page.locator('#mine').textContent(), /Your car/);
+  await page.keyboard.press('x'); await page.waitForTimeout(400); await page.keyboard.press('0'); await page.keyboard.press('g'); await pick('garageTabs', 'tab-paint'); await page.click('#tuneReset'); assert.equal(await kept('style'), undefined);
+  console.log('garage: tuned, dressed, remembered and crashed'); await page.close();
+}
 // The race track: nobody else there, the clock starts at the line, and one can go to the park and back.
 async function trackTest() {
   const page = await open({ width: 1000, height: 660 }); await page.waitForFunction(() => document.body.dataset.time);
@@ -475,7 +491,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('trailer') ? [trailerTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('track') ? [trackTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('trailer') ? [trailerTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('garage') ? [garageTest] : []), ...(wanted('track') ? [trackTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });
