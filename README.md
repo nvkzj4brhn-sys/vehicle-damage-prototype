@@ -196,6 +196,8 @@ Tuning works with realistic handling only; looks work everywhere except in the c
 
 `web/src/upgrades.ts` holds the settings and what they do, `web/src/garage/extras.ts` the body parts, kits and paint, `web/src/garage/wheels.ts` the wheels, `web/src/garageview.ts` the window.
 
+**Le Mans hybrid.** The electric motor can be set to Balanced, Attack, Save, Unlimited (all of it all the time, from a battery that never runs empty) or Off.
+
 **Nitrous.** Hold Shift or L with the gas down. The bottle is full again after a restart (R). Electric cars and the tank take none.
 
 ## The engine workshop

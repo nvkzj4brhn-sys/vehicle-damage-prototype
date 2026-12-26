@@ -34,7 +34,7 @@ export const PARTS = {
     ['stock', 'Standard', 'As built'], ['chip', 'Stage 1', '20% more: new software and air filter'], ['cams', 'Stage 2', '45% more: camshafts, intake and exhaust'], ['turbo', 'Big turbo', 'Up to 85% more, but it wakes up late'],
   ] },
   nitro: { name: 'Nitrous oxide', of: [['stock', 'None', 'As built'], ['small', 'Small bottle', '25% more for 8 seconds'], ['large', 'Two bottles', '45% more for 10 seconds']] },
-  hybrid: { name: 'Electric motor', of: [['stock', 'Balanced', 'Three quarters by itself, all of it with the boost key'], ['attack', 'Attack', 'Always all of it: empty sooner'], ['save', 'Save', 'A third by itself, all of it with the boost key'], ['off', 'Off', 'Only the combustion engine']] },
+  hybrid: { name: 'Electric motor', of: [['stock', 'Balanced', 'Three quarters by itself, all of it with the boost key'], ['attack', 'Attack', 'Always all of it: empty sooner'], ['save', 'Save', 'A third by itself, all of it with the boost key'], ['endless', 'Unlimited', 'Always all of it, and the battery never runs empty'], ['off', 'Off', 'Only the combustion engine']] },
   gearbox: { name: 'Gear changes', of: [['stock', 'Standard', 'As built'], ['quick', 'Sport', 'Twice as quick'], ['race', 'Racing', 'Four times as quick']] },
   diff: { name: 'Differential', of: [['stock', 'Standard', 'As built'], ['open', 'Open', 'Turns easily, spins one wheel'], ['sport', 'Limited slip', 'Both wheels pull out of a bend'], ['locked', 'Locked', 'Both wheels turn as one: for drifting and mud']] },
   discs: { name: 'Brakes', of: [['stock', 'Standard', 'As built'], ['sport', 'Sport', '15% stronger, and they stay cooler'], ['carbon', 'Carbon ceramic', '30% stronger, hardly ever fade, 14 kg lighter']] },
@@ -89,7 +89,8 @@ export function upgrade(v: Vehicle, t: Record<string, number>, u: Upgrades, air?
   }
   if (engine) { engine.forEach((by, i) => { t[`torque${i}`] *= by; }); t.clutch *= Math.max(...engine); }
   if (u.nitro && u.nitro !== 'stock') { const large = u.nitro === 'large'; t.nitro = large ? 0.45 : 0.25; t.nitroFor = large ? 10 : 8; t.clutch *= 1 + t.nitro; }
-  if (u.hybrid === 'off') t.eMotor = t.eRegen = 0; else if (u.hybrid) t.eShare = u.hybrid === 'attack' ? 1 : u.hybrid === 'save' ? 1 / 3 : 0;
+  if (u.hybrid === 'off') t.eMotor = t.eRegen = 0; else if (u.hybrid) t.eShare = u.hybrid === 'attack' || u.hybrid === 'endless' ? 1 : u.hybrid === 'save' ? 1 / 3 : 0;
+  if (u.hybrid === 'endless') t.eStore *= 1e6; // so much in the battery that nobody ever gets to the end of it
   times(u.gearbox === 'quick' ? 0.5 : u.gearbox === 'race' ? 0.25 : undefined, 'shiftTime');
   if (u.diff && u.diff !== 'stock') {
     const heavy = v.body.mass / 1400, [pre, ramp] = u.diff === 'open' ? [0, 0] : u.diff === 'sport' ? [80, 0.35] : [1500, 1];

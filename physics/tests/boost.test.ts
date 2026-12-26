@@ -27,6 +27,13 @@ test('hybrid: the settings and the boost key', only('proto'), async t => {
   assert.ok(Math.abs(got.boost.v - got.attack.v) < 0.5, 'the key gives all of it');
 });
 
+test('hybrid: the unlimited battery gives all of the motor for as long as one likes', only('proto'), async t => {
+  const s = await make('proto', { hybrid: 'endless' }, 180), from = s.stats().charge; let least = Infinity;
+  for (let k = 0; k < 40; k++) { const a = run(s, { gas: 1 }, 1); least = Math.min(least, a.motor); } const endless = speed(s) * 3.6, left = s.stats().charge;
+  const s2 = await make('proto', { hybrid: 'attack' }, 180), used = run(s2, { gas: 1 }, 40), empty = speed(s2) * 3.6;
+  t.diagnostic(`after 40 s of full gas ${endless.toFixed(0)} km/h against ${empty.toFixed(0)}, motor never below ${least.toFixed(0)} kW`); assert.ok(from - left < 0.001 && least > 150); assert.ok(used.charge < 0.1 && endless > empty + 5);
+});
+
 test('nitrous: pushes while the key is held, and runs out', only('sedan'), async t => {
   const got: number[] = [];
   for (const [more, boost] of [[{}, 1], [{ nitro: 'small' }, 0], [{ nitro: 'small' }, 1], [{ nitro: 'large' }, 1]] as [Upgrades, number][]) { const s = await make('sedan', more, 80); run(s, { gas: 1, boost }, 5); got.push(speed(s) * 3.6); assert.equal(s.stats().brokenBeams, 0); }

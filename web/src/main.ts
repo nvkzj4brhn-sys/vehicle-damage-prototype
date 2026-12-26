@@ -851,7 +851,7 @@ function start() {
     if (crew.seen) writeDummy(s);
     if (impact) writeImpact(s.impacts, focus * IMPACT, t.time, blows);
     if (forces && s.forces) { writeForces(s.forces, felt, t.time, cells); felt = { f: s.forces, time: t.time }; }
-    const p = extraPower(); $('extraPower').hidden = !(p.nitro || p.motor); if (p.nitro || p.motor) { $('hasMotor').hidden = $('hasBattery').hidden = !p.motor; $('hasNitro').hidden = !p.nitro; if (p.motor) { say('battery', `${Math.round(t.charge * 100)}%`); const kw = Math.round(t.motor / 5) * 5; say('motor', kw < 0 ? `+${-kw}` : String(kw)); say('motorName', kw < 0 ? 'Recharging' : 'Electric motor'); } if (p.nitro) say('nitro', `${Math.round(t.nitro * 100)}%`); }
+    const p = extraPower(); $('extraPower').hidden = !(p.nitro || p.motor); if (p.nitro || p.motor) { $('hasMotor').hidden = $('hasBattery').hidden = !p.motor; $('hasNitro').hidden = !p.nitro; if (p.motor) { say('battery', moreNow()?.hybrid === 'endless' ? '∞' : `${Math.round(t.charge * 100)}%`); const kw = Math.round(t.motor / 5) * 5; say('motor', kw < 0 ? `+${-kw}` : String(kw)); say('motorName', kw < 0 ? 'Recharging' : 'Electric motor'); } if (p.nitro) say('nitro', `${Math.round(t.nitro * 100)}%`); }
     say('rpm', String(Math.round(t.rpm / 50) * 50));
     say('engine', `${Math.round(t.engine * 100)}%`);
     const partsLine = (which: number) => {
