@@ -215,6 +215,8 @@ export class Sim {
   controls(c: Controls) { this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); }
   /** The gun of a tank: which way the player turns the turret (1 left) and the barrel (1 up), whether they fire, and the shell: 0 high explosive, 1 armor piercing. */
   gun(turn: number, lift: number, fire: boolean, kind: number, car = 0) { this.p._sim_gun(car, turn, lift, +fire, kind); }
+  /** Whether the gun is stabilized: `on` keeps its height while the tank pitches, `hold` also its bearing while the tank turns. */
+  stabilizer(on: boolean, hold: boolean, car = 0) { this.p._sim_stabilizer(car, +on, +hold); }
   /** Of a tank: see `sim_tank` in physics/src/api.cpp. `aim`: also where a shell fired now would hit, which takes a moment to work out. */
   tank(aim = false, car = 0): Float32Array | undefined { const o = this.p._sim_tank(car, +aim) >> 3; return o ? Float32Array.from(this.p.HEAPF64.subarray(o, o + TANK)) : undefined; }
   /** Shells in the air, 7 numbers each, and what shells have done lately, 8 each: see physics/src/api.cpp. */
@@ -300,7 +302,7 @@ export class Sim {
 /** See `sim_forces` in physics/src/api.cpp: 0 centre of mass, 3 velocity, 6 roll, pitch and yaw speed, 9 ahead, 12 left, 15 clutch, then per wheel from 16 on, 20 numbers each:
  *  0 touching point, 3 normal, 6 forward, 9 load, 10 force along and 11 across, 12 slip, 13 slip angle, 14 tread speed, 15 how far the spring is pressed in, 16 its force, 17 brake temperature, 18 attached, 19 lean. */
 export type Forces = Float64Array;
-export const IMPACT = 32, TANK = 13;
+export const IMPACT = 32, TANK = 15;
 export const wheelbase = (car: CarFile) => { const x = (w: number) => car.nodes.find(n => n.id === car.wheels[w].left)!.pos[0]; return x(0) - x(2); };
 let names: string[] | undefined;
 function text(p: any, at: number) { let s = ''; for (; p.HEAPU8[at]; at++) s += String.fromCharCode(p.HEAPU8[at]); return s; }

@@ -9,9 +9,10 @@ constexpr double kPower = 1.1e6, kPull = 330000, kTop = 19, kBackTop = 9;   // W
 constexpr double kTurnPull = 340000, kTurnGain = 4e5, kTurnMost = 0.8, kTurnSide = 4.5, kSlipping = 1.9;  // N, N per m/s, rad/s, m/s2; tracks slip in a turn: they must run this much faster apart than wheels
 constexpr double kBrake = 200000, kRolling = 0.03;                           // N per track; share of the load
 constexpr double kGearTop[] = {4.5, 8.5, 13, 19.5}, kIdle = 800, kRedline = 2600;
-constexpr double kTurretRate = 0.7, kTurretPull = 2.5, kTurretStop = 7, kLiftRate = 0.16, kLiftPull = 14, kLiftGain = 16, kLiftMost = 0.8;  // rad/s, rad/s2
+constexpr double kTurretRate = 0.7, kTurretPull = 2.5, kTurretStop = 7, kLiftRate = 0.16, kTurretMost = 1.1;  // rad/s, rad/s2
+constexpr double kGyro = 250, kTrim = 6, kSwift = 40, kLiftPull = 60, kLiftGain = 20, kLiftMost = 2;  // the stabilizer: 1/s, 1/s, rad/s2, rad/s2, 1/s, rad/s
 constexpr double kDragging = 0.4;                                             // of the weight on wheels without a track, which dig in and roll over what is left of it
-constexpr double kCalm = 25;                                                 // 1/s
+constexpr double kCalm = 120;                                                 // 1/s
 constexpr double kReload = 3, kKick = 0.03, kSlide = 0.3;                    // s, s the recoil pushes, m the barrel slides back
 struct Kind { double mass, speed, drag, gas; };                              // drag: 1/m; gas: what the powder adds to the recoil
 constexpr Kind kKinds[] = {{17, 900, 1.4e-4, 1.3}, {8, 1550, 5e-5, 1.45}};   // high explosive, armor piercing
@@ -110,48 +111,84 @@ void World::tankForces(Car& car, double dt) {
   if (!coasting) gunForces(car, dt);
 }
 
-// The turret turns with the hull, but the gun keeps its height over the horizon while the hull pitches, as in real tanks.
+// Turret and gun. With the stabilizer the gun keeps its height over the horizon while the hull pitches, and on request (`hold`) also its bearing
+// while the hull turns. Without it both are locked to the hull and go wherever that goes.
 // The barrel is a long truss that would swing for seconds after every shot and every stop of the turret, which a real one does not. So whatever
-// turret and gun do besides moving as one solid piece is slowed. These forces add up to nothing: the tank as a whole does not feel them.
+// turret and gun do besides moving as two solid pieces is slowed, and so is any turning of the gun against the turret that its motor did not ask for.
+// These forces add up to nothing: the tank as a whole does not feel them.
+struct Rigid {  // how a group of nodes moves as one
+  double mass = 0; Vec3 at{}, v{}, w{}; double in[6] = {}, inv[6] = {};  // xx yy zz xy xz yz
+  static Vec3 times(const double* m, Vec3 a) { return {m[0] * a.x + m[3] * a.y + m[4] * a.z, m[3] * a.x + m[1] * a.y + m[5] * a.z, m[4] * a.x + m[5] * a.y + m[2] * a.z}; }
+};
 void World::calmGun(const Car& car, double dt) {
   const std::vector<int>* lists[] = {&parts[car.motors[0].part].nodes, &parts[car.motors[1].part].nodes};
-  double mass = 0; Vec3 at{}, v{};
-  for (auto* l : lists) for (int i : *l) { mass += nodes[i].mass; at = at + pos[i] * nodes[i].mass; v = v + vel[i] * nodes[i].mass; }
-  at = at * (1 / mass); v = v * (1 / mass);
-  double xx = 0, yy = 0, zz = 0, xy = 0, xz = 0, yz = 0; Vec3 L{};
-  for (auto* l : lists) for (int i : *l) {
-    const Vec3 r = pos[i] - at; const double m = nodes[i].mass; L = L + cross(r, vel[i] - v) * m;
-    xx += m * (r.y * r.y + r.z * r.z); yy += m * (r.x * r.x + r.z * r.z); zz += m * (r.x * r.x + r.y * r.y); xy -= m * r.x * r.y; xz -= m * r.x * r.z; yz -= m * r.y * r.z;
+  Rigid both[2];
+  for (int k = 0; k < 2; k++) {
+    Rigid& s = both[k]; Vec3 L{};
+    for (int i : *lists[k]) { s.mass += nodes[i].mass; s.at = s.at + pos[i] * nodes[i].mass; s.v = s.v + vel[i] * nodes[i].mass; }
+    s.at = s.at * (1 / s.mass); s.v = s.v * (1 / s.mass);
+    for (int i : *lists[k]) {
+      const Vec3 r = pos[i] - s.at; const double m = nodes[i].mass; L = L + cross(r, vel[i] - s.v) * m;
+      s.in[0] += m * (r.y * r.y + r.z * r.z); s.in[1] += m * (r.x * r.x + r.z * r.z); s.in[2] += m * (r.x * r.x + r.y * r.y); s.in[3] -= m * r.x * r.y; s.in[4] -= m * r.x * r.z; s.in[5] -= m * r.y * r.z;
+    }
+    const double *q = s.in, a = q[1] * q[2] - q[5] * q[5], b = q[4] * q[5] - q[3] * q[2], c = q[3] * q[5] - q[4] * q[1], det = q[0] * a + q[3] * b + q[4] * c;
+    if (!(det > 0)) return;
+    const double all[] = {a, q[0] * q[2] - q[4] * q[4], q[0] * q[1] - q[3] * q[3], b, c, q[3] * q[4] - q[0] * q[5]};
+    for (int n = 0; n < 6; n++) s.inv[n] = all[n] / det;
+    s.w = Rigid::times(s.inv, L);
   }
-  const double a = yy * zz - yz * yz, b = xz * yz - xy * zz, c = xy * yz - xz * yy, det = xx * a + xy * b + xz * c;
-  if (!(det > 0)) return;
-  const Vec3 w{(a * L.x + b * L.y + c * L.z) / det, (b * L.x + (xx * zz - xz * xz) * L.y + (xy * xz - xx * yz) * L.z) / det, (c * L.x + (xy * xz - xx * yz) * L.y + (xx * yy - xy * xy) * L.z) / det};
-  for (auto* l : lists) for (int i : *l) { const Vec3 own = vel[i] - v - cross(w, pos[i] - at), f = own * (-kCalm * nodes[i].mass); push(i, f); e_.damping -= dot(f, vel[i]) * dt; }
+  const Motor& lift = car.motors[1];
+  const Vec3 along = unit(pos[car.gun.front] - pos[car.gun.back]), up = unit(cross(cross(along, Vec3{0, 0, 1}), along)), over = cross(along, up);
+  // Turning with its motor; stabilized, its height changes only as it should seen from the ground.
+  const Vec3 asked = both[0].w + over * (car.gun.level ? car.gun.pace - dot(both[0].w, over) : lift.rate);
+  const Vec3 slow = (both[1].w - asked) * -kCalm, back = Rigid::times(both[0].inv, Rigid::times(both[1].in, slow)) * -1;  // on the gun, and what the turret gets for it
+  for (int k = 0; k < 2; k++) for (int i : *lists[k]) {
+    const Rigid& s = both[k]; const Vec3 r = pos[i] - s.at, own = vel[i] - s.v - cross(s.w, r), f = (own * -kCalm + cross(k ? slow : back, r)) * nodes[i].mass;
+    push(i, f); e_.damping -= dot(f, vel[i]) * dt;
+  }
 }
 void World::gunForces(Car& car, double dt) {
   Gun& g = car.gun;
   if (car.motors.size() < 2) return;
   Motor &turret = car.motors[0], &lift = car.motors[1];
   const bool power = !car.dead && parts[turret.part].state != PartState::off, up = parts[lift.part].state != PartState::off;
+  // The stabilizer. Gyros say how fast the hull turns, and turret and gun turn against that at once, before an error has built up; what is
+  // left over is taken from the way the barrel really points. All angles are seen from the ground.
+  const Vec3 ahead = unit(pos[car.frameFront] - pos[car.frameBack]), side = pos[car.wheels[0].mountA] - pos[car.wheels[1].mountA], left = unit(side - ahead * dot(side, ahead)), top = cross(ahead, left);
+  const Vec3 flat = ahead * std::cos(turret.angle) + left * std::sin(turret.angle), barrel = unit(pos[g.front] - pos[g.back]);  // where the turret faces, in the plane of its ring
+  const double tilt = std::asin(std::clamp(flat.z, -1.0, 1.0)), heading = std::atan2(flat.y, flat.x), points = std::asin(std::clamp(barrel.z, -1.0, 1.0)), bears = std::atan2(barrel.y, barrel.x);
+  if (!g.steady) { g.steady = true; g.tilt = tilt; g.want = tilt + lift.angle; g.wasHeading = heading; g.bearing = bears; g.off = g.offSide = 0; }
+  const double tipping = (tilt - g.tilt) / dt, swinging = std::remainder(heading - g.wasHeading, 2 * M_PI) / dt - turret.rate;  // of the hull, along and around the gun
+  g.tilt = tilt; g.wasHeading = heading;
+  const double soft = std::min(1.0, dt * kGyro); g.tips += (tipping - g.tips) * soft; g.swings += (swinging - g.swings) * soft;
+  const bool level = top.z > 0.5;  // not on its side
   const double goal = power ? g.turn * kTurretRate : 0;
-  const double pull = std::fabs(goal) < std::fabs(turret.rate) || goal * turret.rate < 0 ? kTurretStop : kTurretPull;  // it stops at once: aiming is easier
-  turret.rate += std::clamp(goal - turret.rate, -pull * dt, pull * dt);
+  const double pull = std::fabs(goal) < std::fabs(g.turning) || goal * g.turning < 0 ? kTurretStop : kTurretPull;  // it stops at once: aiming is easier
+  g.turning += std::clamp(goal - g.turning, -pull * dt, pull * dt);
+  if (power && g.stable && g.hold && level) {
+    g.bearing = std::remainder(g.bearing + g.turning * dt, 2 * M_PI);
+    const double lag = std::remainder(g.bearing - heading, 2 * M_PI), rest = std::remainder(g.bearing - bears, 2 * M_PI);
+    g.offSide = std::clamp(g.offSide + std::clamp(rest, -0.02, 0.02) * kTrim * dt, -0.03, 0.03);
+    const double rate = std::clamp(g.turning - g.swings + kLiftGain * (lag + g.offSide), -kTurretMost, kTurretMost);
+    turret.rate += std::clamp(rate - turret.rate, -kSwift * dt, kSwift * dt);
+    if (std::fabs(lag) > 0.12) g.bearing = std::remainder(heading + std::copysign(0.12, lag), 2 * M_PI);  // the hull turns faster than the turret can
+  } else { turret.rate += std::clamp(g.turning - turret.rate, -kTurretStop * dt, kTurretStop * dt); g.bearing = heading; g.offSide = 0; }
   turret.angle = std::remainder(turret.angle + turret.rate * dt, 2 * M_PI);
-  // How far the hull tips where the gun points. Taken from the gun itself the barrel's own swinging would drive the motor.
-  const Vec3 ahead = unit(pos[car.frameFront] - pos[car.frameBack]), left = unit(pos[car.wheels[0].mountA] - pos[car.wheels[1].mountA]);
-  const double now = std::asin(std::clamp(ahead.z * std::cos(turret.angle) + left.z * std::sin(turret.angle), -1.0, 1.0));
-  if (!g.steady) { g.steady = true; g.tilt = now; g.want = now + lift.angle; }
-  g.tilt += (now - g.tilt) * std::min(1.0, dt * 40);
-  g.seen = g.tilt + lift.angle;
+  g.level = false;
   if (power && up) {
     g.lifting += std::clamp(g.lift - g.lifting, -6 * dt, 6 * dt);
-    g.want = std::clamp(g.want + g.lifting * kLiftRate * dt, -0.6, 0.75);
-    const double low = std::cos(turret.angle) < -0.1 ? std::max(lift.low, 0.0) : lift.low;
-    lift.rate += std::clamp(std::clamp(kLiftGain * (g.want - g.seen), -kLiftMost, kLiftMost) - lift.rate, -kLiftPull * dt, kLiftPull * dt);
+    const double low = std::cos(turret.angle) < -0.1 ? std::max(lift.low, 0.0) : lift.low, turns = g.lifting * kLiftRate;
+    if (g.stable && level) {
+      g.want = std::clamp(g.want + turns * dt, -0.6, 0.75);
+      g.off = std::clamp(g.off + std::clamp(g.want - points, -0.02, 0.02) * kTrim * dt, -0.03, 0.03);
+      const double rate = std::clamp(turns - g.tips + kLiftGain * (g.want - tilt - lift.angle + g.off), -kLiftMost, kLiftMost);
+      lift.rate += std::clamp(rate - lift.rate, -kLiftPull * dt, kLiftPull * dt);
+      g.level = true; g.pace = std::clamp(turns + kLiftGain * (g.want - points), -kLiftMost, kLiftMost);
+    } else { lift.rate = turns; g.want = tilt + lift.angle; g.off = 0; }
     lift.angle += lift.rate * dt;
     if (lift.angle > lift.high || lift.angle < low) { // at its stop it does not wind up any further
-      lift.angle = lift.angle > lift.high ? std::max(lift.high, lift.angle - 0.6 * dt) : std::min(low, lift.angle + 0.6 * dt); lift.rate = 0;
-      g.want = std::clamp(g.want, g.seen - 0.01, g.seen + 0.01);
+      lift.angle = lift.angle > lift.high ? std::max(lift.high, lift.angle - 0.6 * dt) : std::min(low, lift.angle + 0.6 * dt); lift.rate = 0; g.level = false;
+      g.want = std::clamp(g.want, tilt + lift.angle - 0.01, tilt + lift.angle + 0.01);
     }
   }
   if (up && parts[turret.part].state != PartState::off) calmGun(car, dt);

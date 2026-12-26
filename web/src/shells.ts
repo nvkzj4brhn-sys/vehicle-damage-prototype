@@ -1,8 +1,8 @@
 // What the page knows about tanks and their shells: numbers from the physics, in between two of its snapshots. No graphics here.
 import type { Snapshot } from './worker.ts';
 
-/** Places in the numbers of one tank, see `sim_tank` in physics/src/api.cpp. `way`: how far the left and the right track have run, m. */
-export const T = { turret: 0, lift: 1, reload: 2, kind: 3, way: 4, broken: 6, dead: 8, what: 9, at: 10 } as const;
+/** Places in the numbers of one tank, see `sim_tank` in physics/src/api.cpp. `height` and `bearing`: where the stabilizer keeps the gun pointed, rad from the horizon and from x. `way`: how far the left and the right track have run, m. */
+export const T = { turret: 0, lift: 1, reload: 2, kind: 3, way: 4, broken: 6, dead: 8, what: 9, at: 10, height: 13, bearing: 14 } as const;
 /** Numbers per shell in the air (place, velocity, kind) and per thing that shells have done (time, kind, place, way). */
 export const SHELL = 7, SHOT = 8;
 /** Kinds of the latter. A shell that bursts on the ground is a kind of its own, because it throws up earth. */
@@ -41,8 +41,21 @@ export function tanksAt(a: Seen | undefined, b: Seen, u: number): Snapshot['tank
     const from = a.tanks![i]; if (!to || !from) return to;
     const out = to.slice(); for (const k of [T.way, T.way + 1]) if (Math.abs(to[k] - from[k]) < 500) out[k] = from[k] + (to[k] - from[k]) * u; // it starts again at 1000 m
     out[T.reload] = to[T.reload] > from[T.reload] ? to[T.reload] : from[T.reload] + (to[T.reload] - from[T.reload]) * u;
+    for (const k of [T.height, T.bearing]) { const d = to[k] - from[k]; out[k] = from[k] + Math.atan2(Math.sin(d), Math.cos(d)) * u; }
     return out;
   });
+}
+
+/** What the gunner's sight magnifies, and how much it then shows from top to bottom, degrees. */
+export const ZOOMS = [2, 4, 8, 16] as const;
+export const sightAngle = (zoom: number) => 2 * Math.atan(Math.tan(24 * Math.PI / 360) * ZOOMS[0] / zoom) * 180 / Math.PI;
+/** Speed and air drag of each shell, as in physics/src/tank.cpp. */
+const FLIGHT = [[900, 1.4e-4], [1550, 5e-5]];
+/** How far below the line of the barrel a shell is after so many metres, rad: where the marks for the range go in the gunner's sight. */
+export function drop(kind: number, range: number) {
+  let [v, drag] = FLIGHT[kind], x = 0, z = 0, fall = 0; const dt = 0.005;
+  while (x < range) { fall += (9.81 - drag * v * fall) * dt; v -= drag * v * v * dt; x += v * dt; z += fall * dt; }
+  return Math.atan2(z, range);
 }
 
 const along = (p: ArrayLike<number>, o: number, q: number[]) => { // how far ahead of a shell this place is on its way, in s, and how far beside it, m

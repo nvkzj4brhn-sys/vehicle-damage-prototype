@@ -54,7 +54,11 @@ Pick it under Vehicles, as your car or as the other one. It belongs to no real a
 | Arrow keys | Turn the turret, lift and lower the gun. Slowly at first, for fine aiming |
 | Space | Fire. Loading takes 3 s |
 | E | Change the shell |
+| Q | Gunner's sight, then zoom: 2, 4, 8 and 16 times. In the sight also the mouse wheel, + and − |
+| L | Stabilizer on or off |
 | C | Behind the gun, gunner's sight, commander's hatch, free |
+
+The stabilizer keeps the gun at its height while the tank pitches and brakes, and in the gunner's sight also in its direction while the tank turns. In the other views the turret turns along with the tank, so that you keep looking where you drive. The sight has marks for the range of the shell that is loaded, in metres, and the closer you zoom, the slower the gun turns.
 
 On a touch screen there are buttons for all of this. The ring shows where a shell fired now would hit; it is red on a vehicle. The panel says how far away that is and what the last shell did.
 

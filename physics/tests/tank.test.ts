@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { carOf } from '../../web/src/garage/index.ts';
 import { PRESETS, type Preset } from '../../web/src/presets.ts';
-import { DID, lastShot, shellsAt, ShotLog, T, tanksAt } from '../../web/src/shells.ts';
+import { DID, drop, lastShot, sightAngle, shellsAt, ShotLog, T, tanksAt } from '../../web/src/shells.ts';
 import { NO_INPUT, Sim } from '../../web/src/sim.ts';
 
 const ONCE = { skip: (process.env.CAR ?? 'sedan') !== 'sedan' };
@@ -94,4 +94,21 @@ test('its tracks grip grass almost like a road, while ice stays slippery', ONCE,
   };
   const [road, grass, ice] = [await slide(0), await slide(5), await slide(8)]; t.diagnostic(`sideways ${road.toFixed(1)} on the road, ${grass.toFixed(1)} on grass, ${ice.toFixed(1)} m/s on ice`);
   assert.ok(grass < 1 && grass < road + 0.5 && ice > 2);
+});
+
+/** How far the barrel strays from the horizon and from its bearing, mrad, while something shakes the tank. */
+const strays = async (on: boolean, hold: boolean, shake: (s: Sim, k: number) => void, steps = 60) => {
+  const s = await alone(); s.stabilizer(on, hold); s.step(400); let low = 9, high = -9, side = 0, from: number | undefined;
+  for (let k = 0; k < steps; k++) { shake(s, k); s.step(200); const p = s.positions(), up = lift(p, muzzle, breech), way = turned(p, muzzle, breech); from ??= way; low = Math.min(low, up); high = Math.max(high, up); side = Math.max(side, Math.abs(Math.atan2(Math.sin(way - from), Math.cos(way - from)))); }
+  return { up: (high - low) * 1000, side: side * 1000, broken: s.stats().brokenBeams };
+};
+test('the stabilizer keeps the gun still while the tank stops hard, fires and turns', ONCE, async t => {
+  const stop = (s: Sim, k: number) => s.controls({ ...NO_INPUT, ...(k < 40 ? { gas: 1 } : { brake: 1 }) }), fire = (s: Sim, k: number) => s.gun(0, 0, k === 5, 0), turn = (s: Sim) => s.controls({ ...NO_INPUT, gas: 0.5, steer: 1 });
+  const [a, b, c, d, e] = await Promise.all([strays(true, false, stop), strays(false, false, stop), strays(true, false, fire, 30), strays(false, false, fire, 30), strays(true, true, turn, 30)]);
+  t.diagnostic(`stopping ${a.up.toFixed(1)} mrad, without ${b.up.toFixed(1)}; firing ${c.up.toFixed(1)}, without ${d.up.toFixed(1)}; turning ${e.side.toFixed(1)} sideways`);
+  assert.ok(a.up < 6 && b.up > 60); assert.ok(c.up < 3 && d.up > 8); assert.ok(e.side < 6); assert.equal(a.broken + c.broken + e.broken, 0);
+});
+test('the marks in the sight agree with how shells fly, and the zoom with the angle', ONCE, async () => {
+  for (const kind of [0, 1]) { const s = await alone({ boxes: [] }); s.shoot(kind, [0, 0, 30], [kind ? 1550 : 900, 0, 0]); let far = 0, low = 0; for (let k = 0; k < 40; k++) { s.step(50); const f = s.shells().shells; if (f.length) { far = f[0]; low = 30 - f[2]; } } assert.ok(far > 700); assert.ok(Math.abs(Math.atan2(low, far) - drop(kind, far)) < 1e-4, `${kind}: ${low} m lower after ${far}`); }
+  assert.ok(Math.abs(Math.tan(sightAngle(2) * Math.PI / 360) / Math.tan(sightAngle(16) * Math.PI / 360) - 8) < 1e-9);
 });

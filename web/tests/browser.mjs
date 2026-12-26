@@ -282,7 +282,12 @@ async function tankTest() {
   await page.keyboard.press('k'); await page.waitForTimeout(500); assert.ok(!await page.locator('#gun').isVisible(), 'no gun in the replay'); await page.keyboard.press('k');
   await page.keyboard.press('r'); await page.waitForFunction(() => document.getElementById('gunState').textContent === 'Loaded' && !document.getElementById('gunDid').textContent);
   assert.ok(!await page.locator('#holes').isVisible(), 'a repaired car has no holes');
-  console.log('tank: aims, fires and wrecks a car, and the holes show');
+  // The sight zooms, and the stabilizer can be switched off.
+  await page.click('#cameras [data-v=chase]'); assert.equal(await page.locator('#zoom').textContent(), 'Sight'); await page.keyboard.press('q'); await page.waitForFunction(() => document.body.classList.contains('seated'));
+  for (const z of [4, 8, 16]) { await page.keyboard.press('q'); await page.waitForFunction(z => document.getElementById('sightZoom').textContent === `${z}×`, z); } assert.ok(await page.locator('#ladder i').count() >= 3); await page.screenshot({ path: `${out}/tank-zoom.png` });
+  await page.mouse.move(300, 300); await page.mouse.wheel(0, 100); await page.waitForFunction(() => document.getElementById('zoom').textContent === 'Zoom 8×');
+  await page.keyboard.press('l'); assert.equal(await page.locator('#stabilizer').textContent(), 'Stabilizer off'); await page.keyboard.press('l'); assert.equal(await page.locator('#stabilizer').getAttribute('aria-pressed'), 'true');
+  console.log('tank: aims, fires and wrecks a car, the holes show, and the sight zooms');
   await page.close();
 }
 async function parkTest() {

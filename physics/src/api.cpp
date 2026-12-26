@@ -84,13 +84,14 @@ API void sim_tracks(int left, int right) { Car& c = w->cars.back(); c.tracked = 
 API void sim_motor(int part, double x, double y, double z, double low, double high) { Motor m; m.axis = {x, y, z}; m.part = w->cars.back().body + part; m.low = low; m.high = high; w->cars.back().motors.push_back(m); }
 API void sim_motor_beam(int beam, double ax, double ay, double az, double bx, double by, double bz) { const Vec3 a{ax, ay, az}, b{bx, by, bz}; w->cars.back().motors.back().beams.push_back({beam, a, b, length(a - b)}); }
 API void sim_gun_nodes(int front, int back) { w->cars.back().gun.front = front; w->cars.back().gun.back = back; }
+API void sim_stabilizer(int car, int on, int hold) { Gun& g = w->cars[car].gun; g.stable = on; g.hold = hold; }
 API void sim_gun(int car, double turn, double lift, int fire, int kind) { Gun& g = w->cars[car].gun; g.turn = turn; g.lift = lift; g.fire = fire; g.kind = kind; }
 API void sim_shoot(int kind, double x, double y, double z, double vx, double vy, double vz) { w->shoot(kind, {x, y, z}, {vx, vy, vz}); }  // for tests
 // Of a tank: turret angle, gun angle, s until it is loaded, shell chosen, how far each track has run, whether each is broken, dead, and with `aim` what the gun points at (0: too far away) and where.
 API double* sim_tank(int car, int aim) {
   const Car& c = w->cars[car]; static double out[16]; if (!c.tracked) return nullptr;
   Vec3 at{}; const int what = aim && c.gun.front >= 0 ? w->aimed(c, at).what : 0;
-  double s[] = {c.motors.empty() ? 0 : c.motors[0].angle, c.motors.empty() ? 0 : c.motors[1].angle, c.gun.reload, double(c.gun.kind), c.tracks[0].way, c.tracks[1].way, double(c.tracks[0].broken), double(c.tracks[1].broken), double(c.dead), double(what), at.x, at.y, at.z};
+  double s[] = {c.motors.empty() ? 0 : c.motors[0].angle, c.motors.empty() ? 0 : c.motors[1].angle, c.gun.reload, double(c.gun.kind), c.tracks[0].way, c.tracks[1].way, double(c.tracks[0].broken), double(c.tracks[1].broken), double(c.dead), double(what), at.x, at.y, at.z, c.gun.want, c.gun.bearing};
   std::copy(std::begin(s), std::end(s), out); return out;
 }
 API int sim_shells() { return int(w->shells.size()); }

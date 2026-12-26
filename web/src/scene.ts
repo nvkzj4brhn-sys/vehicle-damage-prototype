@@ -18,6 +18,7 @@ import { Tracks, tankWheel } from './tracks.ts';
 import { T, type Flying, type Shot } from './shells.ts';
 import { HoleView, type Holed, type HoleLog } from './holes.ts';
 import { SIGHT } from './garage/tank.ts';
+import { sightAngle, ZOOMS } from './shells.ts';
 import { radiator, type Stats } from './sim.ts';
 import { ANCHORS, cabinOf, wheelShape, type Cabin, type CabinMesh } from './garage/cabin.ts';
 import { bodyOf, sizeOf } from './structures.ts';
@@ -925,11 +926,11 @@ export class Scene {
   }
   /** The driver sees more at once, and things that are much closer. */
   private lens() {
-    Object.assign(this.camera, { fov: this.seat ? (this.cars[0] ? this.kit(this.cars[0].model).cabin.look.view : 60) : 38, near: this.seat ? 0.1 : this.park ? 0.3 : 0.2 }); this.camera.updateProjectionMatrix();
+    Object.assign(this.camera, { fov: this.seat && this.cars[0]?.model.car.tank ? sightAngle(this.zoomed) : this.seat ? (this.cars[0] ? this.kit(this.cars[0].model).cabin.look.view : 60) : 38, near: this.seat ? 0.1 : this.park ? 0.3 : 0.2 }); this.camera.updateProjectionMatrix();
   }
   get seated() { return this.seat; }
   /** The driver turns their head, by angles in radians. Let go, and they look ahead again. */
-  turnHead(right: number, up: number) { const h = this.head; h.held = true; h.yaw = Math.max(-2.6, Math.min(2.6, h.yaw - right)); h.pitch = Math.max(-1, Math.min(1, h.pitch + up)); }
+  turnHead(right: number, up: number) { const h = this.head, k = this.gun.of ? ZOOMS[0] / this.zoomed : 1; h.held = true; h.yaw = Math.max(-2.6, Math.min(2.6, h.yaw - right * k)); h.pitch = Math.max(-1, Math.min(1, h.pitch + up * k)); }
   releaseHead() { this.head.held = false; }
   /** Cars that have been hit so far: the picture of the whole crash moves along with them. */
   setHits(cars: number[]) { this.hits = cars; }
@@ -1100,7 +1101,11 @@ export class Scene {
   }
 
   private gunfire = new Gunfire(ORDER.marks); private tanks?: (Float32Array | undefined)[]; private now = 0;
-  private gun = { of: undefined as CarFile | undefined, ends: [0, 0], nodes: [] as number[], middle: [0, 0], dir: new THREE.Vector3(1, 0, 0), flat: new THREE.Vector3(1, 0, 0), at: new THREE.Vector3(), aim: new THREE.Vector3(), on: false };
+  private gun = { of: undefined as CarFile | undefined, ends: [0, 0], nodes: [] as number[], middle: [0, 0], dir: new THREE.Vector3(1, 0, 0), flat: new THREE.Vector3(1, 0, 0), at: new THREE.Vector3(), aim: new THREE.Vector3(), on: false, line: new THREE.Vector3(1, 0, 0), below: 0, beside: 0, far: 100 };
+  /** The gunner's sight magnifies this much; the picture follows softly. */
+  zoom: number = ZOOMS[0]; private zoomed: number = ZOOMS[0];
+  /** What a picture without magnification would show from top to bottom, over what the sight shows now. */
+  get magnified() { return this.zoomed; }
   /** Numbers of each car that is a tank, see shells.ts, before `update`; `time`: s of the run. */
   setTanks(tanks: (Float32Array | undefined)[] | undefined, time: number) { this.tanks = tanks; this.now = time; }
   /** What shells have done, those in the air, and where the player's gun points, after `update`. `rate`: how fast time runs. `aiming`: the player has the gun in hand. */
@@ -1110,8 +1115,16 @@ export class Scene {
     if (!on) { g.on = false; return; }
     const to = new THREE.Vector3(n[T.at], n[T.at + 1], n[T.at + 2]), away = to.distanceTo(new THREE.Vector3(this.camera.position.x, -this.camera.position.z, this.camera.position.y));
     if (!g.on || g.aim.distanceTo(to) > away * 0.12) g.aim.copy(to); else g.aim.lerp(to, 0.4); // where it points jumps from a near thing to a far one
+    if (this.seat) { // the ring keeps its place under the steady line of sight; the world runs past behind it
+      const eye = this.gunEye, d = new THREE.Vector3(to.x, to.z, -to.y).sub(eye), below = Math.asin(d.y / d.length()) - Math.asin(g.line.y), side = Math.atan2(-d.z, d.x) - Math.atan2(-g.line.z, g.line.x), k = g.on ? 0.15 : 1;
+      g.below += (Math.max(-0.2, Math.min(0.2, below)) - g.below) * k; g.beside += (Math.max(-0.2, Math.min(0.2, Math.atan2(Math.sin(side), Math.cos(side)))) - g.beside) * k; g.far = d.length();
+      const up = Math.asin(g.line.y) + g.below, way = Math.atan2(-g.line.z, g.line.x) + g.beside;
+      g.aim.set(Math.cos(up) * Math.cos(way), Math.cos(up) * Math.sin(way), Math.sin(up)).multiplyScalar(g.far).add(new THREE.Vector3(eye.x, -eye.z, eye.y)); // z up, as in the physics
+    }
+    s.scale.setScalar(this.seat ? 0.034 * ZOOMS[0] / this.zoomed : 0.034);
     g.on = true; s.position.copy(g.aim); s.material.color.set(n[T.what] === 5 ? '#ff5a3c' : '#ffffff'); s.material.opacity = n[T.reload] > 0 ? 0.45 : 1;
   }
+  private gunEye = new THREE.Vector3();
   private crew = new DummyView(ORDER.inside);
   /** The crash test dummies, after `update`. */
   setDummies(d: Float32Array | undefined, cramped: boolean[] = []) { this.crew.cramped = cramped; this.crew.headless = this.seat && !this.flight; this.crew.set(d); }
@@ -1156,7 +1169,10 @@ export class Scene {
     if (g.of !== car) { const at = new Map(car.nodes.map((n, i) => [n.id, i * 3])), on = car.nodes.flatMap((n, i) => (n.part === 'turret' ? [i * 3] : [])); g.of = car; g.ends = [at.get(car.tank.front)!, at.get(car.tank.back)!]; g.nodes = on; g.middle = [0, 2].map(k => on.reduce((s, i) => s + car.nodes[i / 3].pos[k], 0) / on.length); }
     const [f, b] = g.ends; g.at.set(0, 0, 0); for (const i of g.nodes) { g.at.x += pos[i]; g.at.y += pos[i + 2]; g.at.z -= pos[i + 1]; } g.at.divideScalar(g.nodes.length);
     g.dir.set(pos[f] - pos[b], pos[f + 2] - pos[b + 2], pos[b + 1] - pos[f + 1]).normalize(); g.flat.set(g.dir.x, 0, g.dir.z).normalize();
+    const n = this.tanks?.[this.focus]; g.line.copy(g.dir); // the sight has its own steady mirror: it shows where the gun should point, not how the barrel swings
+    if (n && !n[T.dead]) { const up = n[T.height], way = n[T.bearing]; this.steadied.set(Math.cos(up) * Math.cos(way), Math.sin(up), -Math.cos(up) * Math.sin(way)); if (this.steadied.dot(g.dir) > 0.995) g.line.copy(this.steadied); }
   }
+  private steadied = new THREE.Vector3();
   /** A place on the turret, given in the tank's own axes as it was built. */
   private onTurret([x, y, z]: readonly number[]) { const g = this.gun, right = new THREE.Vector3(-g.flat.z, 0, g.flat.x); return g.at.clone().addScaledVector(g.flat, x - g.middle[0]).addScaledVector(right, -y).add(new THREE.Vector3(0, z - g.middle[1], 0)); }
   private steam = new Steam();
@@ -1257,8 +1273,9 @@ export class Scene {
     const armed = this.gun.of && !this.tanks?.[this.focus]?.[T.dead];
     if (this.seat && this.gun.of) { // through the gunner's sight
       const h = this.head, g = this.gun; if (!h.held) { const k = Math.exp(-this.sinceLast / 140); h.yaw *= k; h.pitch *= k; }
-      this.camera.position.copy(this.onTurret(SIGHT.eye)); this.camera.up.set(0, 1, 0);
-      this.controls.target.copy(this.camera.position).add(new THREE.Vector3().copy(g.dir).applyAxisAngle(this.camera.up, h.yaw).add(new THREE.Vector3(0, h.pitch, 0)).multiplyScalar(10)); this.camera.lookAt(this.controls.target);
+      if (this.zoomed !== this.zoom) { this.zoomed *= (this.zoom / this.zoomed) ** (1 - Math.exp(-this.sinceLast / 70)); if (Math.abs(this.zoomed / this.zoom - 1) < 0.003) this.zoomed = this.zoom; this.lens(); }
+      const [ex, ey, ez] = SIGHT.eye; this.camera.position.copy(this.onTurret([ex, ey * Math.max(0, 2 - this.zoomed / ZOOMS[0]), ez])); this.gunEye.copy(this.camera.position); this.camera.up.set(0, 1, 0);
+      this.controls.target.copy(this.camera.position).add(new THREE.Vector3().copy(g.line).applyAxisAngle(this.camera.up, h.yaw).add(new THREE.Vector3(0, h.pitch, 0)).multiplyScalar(10)); this.camera.lookAt(this.controls.target);
       return;
     }
     if (this.seat) {

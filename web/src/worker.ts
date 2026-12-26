@@ -22,7 +22,7 @@ export type ToWorker =
   | { type: 'aids' } & Omit<Setup, 'vehicle'>
   | { type: 'ground'; kind: number }     // see GROUNDS
   | { type: 'shift'; up: number }        // 1 or -1
-  | { type: 'gun'; turn: number; lift: number; fire: boolean; kind: number } // of the player's tank, see Sim.gun
+  | { type: 'gun'; turn: number; lift: number; fire: boolean; kind: number; stable: boolean; hold: boolean } // of the player's tank, see Sim.gun and Sim.stabilizer
   | { type: 'police'; on: boolean }
   | { type: 'traffic'; count: number }; // cars driving in the park
 /** A traffic car that is real at the moment. `use` changes when the slot gets another car. */
@@ -58,7 +58,7 @@ async function measure() {
   return best / (50 * DT * 1000);
 }
 
-let gun = { turn: 0, lift: 0, fire: false, kind: 0 }, trigger = false, pointed: Float32Array | undefined, pointedAt = 0; // trigger: pressed, though perhaps only for a moment
+let gun = { turn: 0, lift: 0, fire: false, kind: 0, stable: true, hold: false }, trigger = false, pointed: Float32Array | undefined, pointedAt = 0; // trigger: pressed, though perhaps only for a moment
 const AIM_EVERY = 30; // ms between two looks at what the gun points at: each follows a shell all the way
 function tanks(at: number) {
   if (!sim!.armed) return {};
@@ -137,7 +137,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   }
 };
 
-const aim = () => { if (sim?.armed && preset?.drive) sim.gun(gun.turn, gun.lift, gun.fire || trigger, gun.kind); };
+const aim = () => { if (sim?.armed && preset?.drive) { sim.gun(gun.turn, gun.lift, gun.fire || trigger, gun.kind); sim.stabilizer(gun.stable, gun.hold); } };
 setInterval(() => {
   if (!sim) return;
   const now = wall(), elapsed = Math.min(now - last, 100);

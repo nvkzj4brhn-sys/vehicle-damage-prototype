@@ -9,7 +9,7 @@ import { Planner } from './planner.ts';
 import { Scene, type View, type Quality, SEATS } from './scene.ts';
 import { IMPACT, NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
-import { lastShot, RELOAD, SHELLS, shellsAt, ShotLog, T, tanksAt } from './shells.ts';
+import { drop, lastShot, RELOAD, SHELLS, sightAngle, ZOOMS, shellsAt, ShotLog, T, tanksAt } from './shells.ts';
 import { faults } from './faults.ts';
 import { between, cramped, EACH, LIMITS, MOST_RIDERS, R, READ, SEAT_NAMES, valueOf, type Riders } from './dummies.ts';
 import { Tape, type Moment } from './tape.ts';
@@ -358,6 +358,7 @@ function start() {
   $('replay').onclick = watch; $('tapeClose').onclick = leave; $('tapePlay').onclick = play; $('tapeBack').onclick = () => nudge(-1); $('tapeOn').onclick = () => nudge(1);
   $('pause').onclick = pause;
   $('change').onclick = () => edit();
+  $('stabilizer').onclick = () => { stabilize(!stable); $('stabilizer').blur(); }; $('zoom').onclick = () => { zoom(0); $('zoom').blur(); };
   $('shell').onclick = () => { arm(1 - kind); $('shell').blur(); };
   $('camera').onclick = () => { scene.switchCamera(); showFlying(); };
   $('cameras').append(...SEATS.map(p => button({ chase: 'Behind', seat: 'Driver’s seat', hood: 'Hood', free: 'Free' }[p], () => { scene.setCamera(p); showFlying(); }, p)));
@@ -400,6 +401,9 @@ function start() {
     else if (k === 'i' && !planner.editing) showImpact(!impact);
     else if (k === 'y' && !planner.editing) showDummies(!crew.seen);
     else if (k === 'e' && armed() && !scene.flying && !replay) arm(1 - kind);
+    else if (k === 'q' && armed() && !scene.flying && !replay) zoom(0);
+    else if ((k === '+' || k === '=' || k === '-') && armed() && !scene.flying && !replay) zoom(k === '-' ? -1 : 1);
+    else if (k === 'l' && armed() && !replay) stabilize(!stable);
     else if ((k === 'e' || k === 'q') && preset.drive && !scene.flying && !replay) send({ type: 'shift', up: k === 'e' ? 1 : -1 });
     else if (k === 'escape' && !menu.open && !e.repeat) { e.preventDefault(); openMenu(); }
   });
@@ -413,14 +417,30 @@ function start() {
   /** Whether the player sits in a tank. */
   const armed = () => !!preset.drive && !!cars[0].tank;
   let kind = 0, pointing = 0, pointedAt = 0, gunSent = ''; // the shell, and for how long the turret has been turning
-  const arm = (k: number) => { kind = k; showShell(); };
+  const arm = (k: number) => { kind = k; showShell(); marked = ''; };
+  let stable = true; try { stable = localStorage.getItem('stabilizer') !== 'off'; } catch { /* private window */ }
+  const stabilize = (on: boolean) => { stable = on; try { localStorage.setItem('stabilizer', on ? 'on' : 'off'); } catch { /* private window */ } point(performance.now()); sync(); };
+  /** The sight's next magnification; from another camera, first of all the sight. `way` 0: on to the next, and from the last back to the first. */
+  const zoom = (way: number) => {
+    if (!scene.seated) { if (way >= 0) { scene.setCamera('seat'); showFlying(); } return; }
+    const i = ZOOMS.indexOf(scene.zoom as typeof ZOOMS[number]) + (way || 1); scene.zoom = ZOOMS[way ? Math.max(0, Math.min(ZOOMS.length - 1, i)) : i % ZOOMS.length]; sync();
+  };
+  /** Marks for the range in the sight: this far below the line of the barrel the shell comes down. */
+  let marked = '';
+  const markSight = () => {
+    if (!armed() || !scene.seated) return;
+    const high = $('sight').clientHeight, now = `${kind} ${high} ${scene.magnified.toFixed(2)}`; if (now === marked) return; marked = now;
+    const pixels = (a: number) => Math.tan(a) / Math.tan(sightAngle(scene.magnified) * Math.PI / 360) * high / 2; let last = 0;
+    $('ladder').replaceChildren(...[500, 1000, 1500, 2000, 2500, 3000].flatMap(m => { const y = pixels(drop(kind, m)); if (y - last < 15 || y > high * 0.42) return []; last = y; const i = document.createElement('i'); i.style.top = `${y.toFixed(1)}px`; i.textContent = String(m); return [i]; }));
+    say('sightZoom', `${Math.round(scene.magnified * 10) / 10}×`);
+  };
   const showShell = () => { $('shell').textContent = SHELLS[kind]; $('shell').setAttribute('aria-label', `Shell: ${SHELLS[kind]}. Press for the other kind (E)`); };
   showShell();
   /** Once per picture: turret and gun start slowly, so that a tap moves them only a little; through the sight even less. */
   const point = (now: number) => {
     const dt = Math.min(0.1, (now - pointedAt) / 1000); pointedAt = now; if (!armed()) return;
     const turn = +held.port - +held.starboard, lift = +held.up - +held.down; pointing = turn || lift ? pointing + dt : 0;
-    const pace = Math.round(20 * Math.min(1, 0.15 + pointing * 1.5) * (scene.seated ? 0.35 : 1)) / 20, g = { turn: turn * pace, lift: lift * pace, fire: held.fire, kind }, text = JSON.stringify(g);
+    const pace = Math.round(200 * Math.min(1, 0.15 + pointing * 1.5) * (scene.seated ? 0.35 * (ZOOMS[0] / scene.zoom) ** 0.8 : 1)) / 200, g = { turn: turn * pace, lift: lift * pace, fire: held.fire, kind, stable, hold: scene.seated }, text = JSON.stringify(g);
     if (text !== gunSent) { gunSent = text; send({ type: 'gun', ...g }); }
   };
   let sent = JSON.stringify(NO_INPUT);
@@ -490,7 +510,10 @@ function start() {
     scene.fly(apart * 0.15, -dx * 0.03, dy * 0.03);
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) view3d.addEventListener(type, e => { air.fingers.delete(e.pointerId); if (!air.fingers.size) scene.releaseHead(); if (preset.drive) sync(); });
-  view3d.addEventListener('wheel', e => { if (!scene.flying) return; e.preventDefault(); air.pace = Math.max(3, Math.min(120, air.pace * Math.exp(-Math.sign(e.deltaY) * 0.2))); }, { passive: false });
+  let rolled = 0;
+  view3d.addEventListener('wheel', e => {
+    if (armed() && scene.seated && !scene.flying) { e.preventDefault(); if (e.timeStamp - rolled > 90) { rolled = e.timeStamp; zoom(e.deltaY < 0 ? 1 : -1); } return; } // a touchpad sends many small ones
+    if (!scene.flying) return; e.preventDefault(); air.pace = Math.max(3, Math.min(120, air.pace * Math.exp(-Math.sign(e.deltaY) * 0.2))); }, { passive: false });
   const release = () => { air.keys.clear(); air.fast = false; letGo(); for (const k in held) held[k as keyof typeof held] = false; steerCar(); point(performance.now()); };
   const key = (e: KeyboardEvent, down: boolean) => {
     if (e.key === 'Shift') air.fast = down;
@@ -521,11 +544,12 @@ function start() {
     for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(replay ? replay.speed : rate)); press('views', view); press('quality', quality); press('detail', detail); press('cameras', scene.flying ? '' : scene.camera1);
     document.body.classList.toggle('seated', scene.seated); document.body.classList.toggle('tank', armed());
     for (const b of $('cameras').children) if (/seat|hood/.test((b as HTMLElement).dataset.v!)) b.textContent = (b as HTMLElement).dataset.v === 'seat' ? (armed() ? 'Gunner’s sight' : 'Driver’s seat') : armed() ? 'Commander' : 'Hood';
+    $('stabilizer').textContent = `Stabilizer ${stable ? 'on' : 'off'}`; $('stabilizer').setAttribute('aria-pressed', String(stable)); $('zoom').textContent = scene.seated ? `Zoom ${scene.zoom}×` : 'Sight';
     for (const id of ['steering', 'steeringMenu']) press(id, steering);
     document.body.classList.toggle('smooth', steering !== 'direct'); document.body.classList.toggle('mouse', steering === 'mouse');
     scene.setLift(replay ? 0.1 : steering === 'mouse' && preset.drive && !matchMedia('(pointer:coarse)').matches ? 0.1 : 0);
     $('replay').textContent = replay ? 'Close the replay' : 'Replay'; $('replay').setAttribute('aria-pressed', String(!!replay)); if (replay) { $('tapePlay').textContent = replay.playing ? 'Pause' : 'Play'; speeds.value = String(replay.speed); }
-    $('hint').textContent = replay ? (scene.flying ? 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around. Z goes back.' : 'Replay: drag to look around, C changes the camera, Z flies freely. Space plays, left and right step.') : armed() && !scene.flying ? 'W A S D drive, the arrow keys aim, Space fires, E changes the shell, C the view.' : scene.seated && steering !== 'mouse' ? 'Drive with W A S D or the arrow keys. Drag to look around, C changes the camera.' : scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' : 'Drive with W A S D or the arrow keys. Space is the handbrake.'; document.body.classList.toggle('realistic', picks.handling === 'realistic');
+    $('hint').textContent = replay ? (scene.flying ? 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around. Z goes back.' : 'Replay: drag to look around, C changes the camera, Z flies freely. Space plays, left and right step.') : armed() && !scene.flying ? 'W A S D drive, the arrow keys aim, Space fires, E changes the shell, Q sight and zoom, C the view.' : scene.seated && steering !== 'mouse' ? 'Drive with W A S D or the arrow keys. Drag to look around, C changes the camera.' : scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' : 'Drive with W A S D or the arrow keys. Space is the handbrake.'; document.body.classList.toggle('realistic', picks.handling === 'realistic');
     for (const s of document.querySelectorAll<HTMLSelectElement>('[data-pick]')) s.value = picks[s.dataset.pick as keyof typeof picks];
     press('handlingMenu', picks.handling); press('vehicleMenu', picks.vehicle); $('otherPick').hidden = !preset.other; showStructure();
     if (!preset.drive) tune.close(); showTuning();
@@ -590,7 +614,7 @@ function start() {
       if (chart && preset.park && now - placed > 45) { placed = now; safely(() => place(pos)); }
       if (now - shown > 90) { shown = now; safely(() => readout(b)); }
     }
-    flyOn(now); point(now);
+    flyOn(now); point(now); markSight();
     scene.render(now);
   }
 

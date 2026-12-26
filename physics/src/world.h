@@ -142,7 +142,8 @@ struct Gun {
   int front = -1, back = -1, kind = 0;     // muzzle and breech; 0 high explosive, 1 armor piercing
   double turn = 0, lift = 0; bool fire = false;  // what the player wants, -1 to 1
   double reload = 0, firedAt = -1, kick = 0; Vec3 push{};
-  double want = 0, seen = 0, tilt = 0, lifting = 0; bool steady = false;  // its height over the horizon, rad
+  bool stable = true, hold = false, steady = false, level = false;  // stabilizer on; keeps the bearing too; its gyros have started
+  double want = 0, bearing = 0, tilt = 0, wasHeading = 0, lifting = 0, turning = 0, tips = 0, swings = 0, off = 0, offSide = 0, pace = 0;  // height over the horizon and bearing it keeps, rad
 };
 struct Shell { Vec3 at, v; int kind = 0, owner = 0; double born = 0; bool gone = false; };
 // 0, 1 fired; 2 burst, 7 on the ground; 3 through metal, 4 bounced, 5 dust, 6 ammunition, 8, 9 left or right track broken.
