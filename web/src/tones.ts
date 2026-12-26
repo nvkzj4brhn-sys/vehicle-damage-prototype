@@ -24,7 +24,7 @@ export const VOICES: Record<string, Voice> = {
   // Eight cylinders that breathe out left, left, right, left ...: the uneven bubbling.
   sports: { cylinders: 8, at: [1600, 4800], notes: [[82, 1, 0.017], [178, 0.8, 0.01], [410, 0.5, 0.006], [980, 0.24, 0.003]], uneven: 0.12, knock: 0.03, loud: 1.1, shake: [1, 0.55, 1, 0.8, 0.5, 1, 0.6, 0.9] },
   buggy: { cylinders: 4, at: [1600, 4300], notes: [[96, 1, 0.017], [205, 0.75, 0.01], [470, 0.6, 0.006], [1300, 0.34, 0.003]], uneven: 0.22, knock: 0.08, loud: 1.15, shake: [1, 0.6, 0.95, 0.55] }, // a boxer without much of a silencer
-  proto: { cylinders: 8, at: [2000, 5600], notes: [[118, 1, 0.012], [262, 0.7, 0.007], [610, 0.62, 0.0042], [1500, 0.34, 0.0024]], uneven: 0.1, knock: 0.03, loud: 1.3, hum: [[12, 0.05], [13, 0.03]] }, // even beats, and the straight gears of a racing gearbox
+  proto: { cylinders: 8, at: [2000, 5600], notes: [], uneven: 0, knock: 0, loud: 0.6, whine: [[12, 1], [13, 0.6], [24, 0.18], [25, 0.1]] }, // only the high song of its straight racing gears and its motor, none of the engine's rumble
   truck: { cylinders: 6, at: [700, 1700], notes: [[62, 1, 0.026], [135, 0.7, 0.014], [330, 0.4, 0.007], [900, 0.2, 0.003]], uneven: 0.14, knock: 0.4, loud: 1.15 }, // a diesel knocks
   tank: { cylinders: 12, at: [900, 2200], notes: [[48, 1, 0.03], [96, 0.8, 0.016], [240, 0.45, 0.008], [700, 0.2, 0.003]], uneven: 0.12, knock: 0.3, loud: 1.3 },
 };
