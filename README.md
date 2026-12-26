@@ -46,7 +46,7 @@ The truck is a two-axle tractor for semi-trailers: a ladder frame with cross-mem
 | --- | --- |
 | Handbrake off the gas | Above about 50 km/h it slows the car, with the tail held in line. Slower than that it swings the car round |
 | Handbrake with gas and steering | Starts a drift (easy handling). Keep holding steering and gas to stay in it. Holding the handbrake for more than a second turns the car across the road, and from about 120 km/h it then rolls over |
-| Handbrake while steering | Starts a drift (realistic handling). Pull it for about half a second, then give gas: hold the steering for a wide slide, steer the other way to straighten. The car helps you catch it. Holding the handbrake for more than a second still turns the car across the road |
+| Handbrake while steering | Starts a drift (realistic handling). Pull it for about half a second, then give gas: hold the steering for a wide slide, steer the other way to catch it. The car helps a little, but who pulls long at high speed and never countersteers can spin. Holding the handbrake for more than a second still turns the car across the road |
 | Direct steering | The front wheels turn at once (default) |
 | Mouse left/right | Just move the mouse: the middle of the picture is straight ahead, and toward the left or right edge the wheels turn fully. No button and no pulling down; a bar at the bottom shows where you are. A and D still work and take over until the mouse moves again. Gas, brakes and handbrake stay on the keyboard |
 | Mouse wheel | Grab the steering wheel at the bottom of the screen with the mouse and turn it around its middle: half a turn is full lock. It stays where it is held and springs back when let go. Gas, brakes and handbrake stay on the keyboard |

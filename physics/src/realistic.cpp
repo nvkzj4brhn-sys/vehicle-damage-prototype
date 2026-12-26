@@ -22,7 +22,7 @@ constexpr double kBendFront = 0.6, kBendRear = 0.3;      // ABS: the least share
 // A drift begun with the handbrake. Alone, a car with its rear wheels locked is right round within a second, too fast to catch.
 // So the driver gets help until it runs straight again: past the wanted angle the lever eases off, the front wheels point where
 // the car is going, the gas closes and the outer front brake holds the nose. Holding the lever for longer still turns the car across.
-constexpr double kSlideHeld = 0.5, kSlideCaught = 0.2;      // rad: the angle with the steering held into the slide, and with countersteering
+constexpr double kSlideHeld = 0.56, kSlideCaught = 0.3, kSlideLeft = 0.1;     // rad: the angle with the steering held into the slide, and with countersteering; share of the help missing while it is held in: who does not countersteer can spin
 constexpr double kSlideLead = 0.38, kSlideFull = 0.25;        // s it looks ahead, and rad past that angle for all of the help
 constexpr double kSlideAcross = 1, kSlideLong = 1;           // rad more once the lever has been pulled for longer than this, s
 constexpr double kKeySlip = 0.65;                        // a held key turns the wheels to this share of the slip angle with the most grip
@@ -125,7 +125,7 @@ void World::realForces(Car& car, double dt) {
   if (car.drift > 0) {
     const double side = out < 0 ? -1 : 1, into = std::clamp(-wish * side, 0.0, 1.0);
     const double most = kSlideCaught + (kSlideHeld - kSlideCaught) * into + kSlideAcross * std::clamp((car.pulled - kSlideLong) / 0.5, 0.0, 1.0);
-    over = car.drift * std::clamp((side * (out + kSlideLead * car.slideRate) - most) / kSlideFull, 0.0, 1.0);
+    over = (1 - kSlideLeft * into) * car.drift * std::clamp((side * (out + kSlideLead * car.slideRate) - most) / kSlideFull, 0.0, 1.0);
     const double caught = heading + side * 0.8 * best;
     if (over > 0 && (caught - goal) * side > 0) goal += (caught - goal) * over;
     goal = std::clamp(goal, -t.steerMax, t.steerMax);
