@@ -63,7 +63,7 @@ test('the engine is pushed back and tears off its mounts in a very hard crash, n
   assert.ok(light[0] === 0 && light[1] > 0.6 && hard[0] > 0 && hard[1] < 0.1);
 });
 
-test('the engine never passes through the car, however fast it hits', async t => {
+test('the engine never passes through the car, however fast it hits', { skip: (KIND === 'proto' || KIND === 'buggy') && 'its engine is behind the seats' }, async t => {
   const engine = car.engine.map(e => car.nodes.findIndex(n => n.id === e)), seat = pick(p => p[2] < 0.6 && rail(p) && p[0] < -0.8 && p[0] > -1.7), tail = pick(p => p[2] < 0.6 && rail(p) && p[0] < -1.7);
   const mean = (p: Float32Array, l: number[]) => [0, 1, 2].map(k => l.reduce((s, i) => s + p[i * 3 + k], 0) / l.length);
   for (const [id, speed] of [['wall', 90], ['wall', 120], ['wall', 160], ['wall', 200], ['pole', 120], ['offset', 120], ['overlap', 120], ['angled', 120], ['headon', 120]] as const) {

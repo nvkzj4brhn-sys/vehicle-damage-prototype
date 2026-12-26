@@ -6,6 +6,8 @@ import { PRESETS, type Preset } from '../../web/src/presets.ts';
 import { DT, NO_INPUT, Sim } from '../../web/src/sim.ts';
 import { cleaned, offered, type Upgrades } from '../../web/src/upgrades.ts';
 import { vehicleOf } from '../../web/src/vehicles.ts';
+import { IDEAS, OWN, cleanDesign } from '../../web/src/engine/design.ts';
+import { analyse } from '../../web/src/engine/model.ts';
 
 const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], yard: false, other: undefined };
 const only = (id: string) => ({ skip: KIND !== id && `only for ${id}` }), speed = (s: Sim) => Math.hypot(s.forces()[3], s.forces()[4]);
@@ -45,4 +47,12 @@ test('only what fits is offered', only('sedan'), () => {
   const of = (id: string, k: 'nitro' | 'hybrid') => offered(vehicleOf(id), k);
   assert.ok(of('sedan', 'nitro') && of('proto', 'nitro') && !of('limo', 'nitro') && !of('tank', 'nitro')); assert.ok(of('proto', 'hybrid') && !of('sedan', 'hybrid'));
   assert.deepEqual(cleaned(vehicleOf('sedan'), { nitro: 'large', hybrid: 'attack' }), { nitro: 'large' }); assert.deepEqual(cleaned(vehicleOf('limo'), { nitro: 'large' }), {});
+});
+test('with 1400 hp it runs straight again after a touch of the wheel above 300 km/h', { skip: KIND !== 'proto' }, async t => {
+  const own = cleanDesign({ ...IDEAS.find(i => i[0] === 'Dragster V8')![2], boost: 2 }, OWN.proto), car = carFor(KIND), at = (id: string) => car.nodes.findIndex(n => n.id === id) * 3, F = at(car.frame.front), B = at(car.frame.back);
+  const sim = await Sim.create(car, flat, 280, DT, false, undefined, undefined, { vehicle: KIND, aids: 'all', manual: false, more: { own } }), speed = () => Math.hypot(sim.of(0).vx, sim.of(0).vy) * 3.6;
+  const heading = () => { const p = sim.positions(); return Math.atan2(p[F + 1] - p[B + 1], p[F] - p[B]) * 180 / Math.PI; }; assert.ok(analyse(own).hp > 1300);
+  sim.controls({ ...NO_INPUT, gas: 1 }); for (let i = 0; i < 60 && speed() < 312; i++) sim.step(200); assert.ok(speed() > 305 && Math.abs(sim.of(0).y) < 0.3, `${speed()} km/h, ${sim.of(0).y} m aside`);
+  sim.controls({ ...NO_INPUT, gas: 1, steer: 0.6 }); sim.step(200); sim.controls({ ...NO_INPUT, gas: 1 }); sim.step(800); const was = heading(); sim.step(800); const turns = (heading() - was) / 0.4;
+  t.diagnostic(`${speed().toFixed(0)} km/h, still turning ${turns.toFixed(2)} degrees/s`); assert.ok(Math.abs(turns) < 1.5);
 });

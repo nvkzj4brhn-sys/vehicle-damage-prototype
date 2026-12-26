@@ -87,7 +87,7 @@
     "id": "proto", "name": "Le Mans hybrid", "about": "A 595 hp V8 drives the rear wheels, a 270 hp electric motor the front ones above 120 km/h. 1080 kg, and more downforce than weight at top speed", "hybrid": { "eMotor": 200000, "eTorque": 1500, "eFrom": 33, "eStore": 4000000, "eRegen": 200000 },
     "body": { "mass": 1080, "front": 0.475, "cog": 0.31, "lift": 0, "track": 0, "camberF": -1.5, "camberR": -1.2, "toeF": 0.1, "toeR": 0.9, "carriers": [3, 3] },
     "suspension": { "springF": 90000, "springR": 100000, "progressF": 900000, "progressR": 900000, "compressF": 3000, "compressR": 3300, "reboundF": 4700, "reboundR": 5100, "barF": 30000, "barR": 16000 },
-    "tires": { "gripF": 1.95, "gripR": 1.75, "slide": 0.84, "loadSense": 0.05, "loadRef": 2650, "treadF": 1.6, "treadR": 1.5, "loose": 0, "bald": 1 },
+    "tires": { "gripF": 1.95, "gripR": 1.75, "slide": 0.84, "loadSense": 0.05, "loadRef": 2650, "treadF": 1.6, "treadR": 1.9, "loose": 0, "bald": 1 },
     "engine": { "torque": [220, 420, 560, 640, 655, 640, 590, 470], "idle": 1200, "redline": 8400, "flywheel": 0.08, "clutch": 1200, "engineBrake": 80 },
     "gearbox": { "gear": [2.3, 1.85, 1.55, 1.31, 1.11, 0.94, 0.81], "reverse": 3, "final": 3.75, "shiftTime": 0.05 },
     "drive": { "driveF": 0, "preF": 0, "preR": 0, "preC": 0, "rampF": 0, "rampR": 0.05, "rampC": 0, "tcBack": 3 },
