@@ -40,6 +40,7 @@ const STIFF = 0.0008;                    // a part whose nodes all kept their pl
 const CRACK = 0.012, SHATTER = 0.05;     // average edge stretch of a window
 const WRINKLE = 0.085, WRINKLE_FULL = 0.4;
 
+const SHOVED = 0.5; // and one obstacle could push it into the next by this much
 const NEAR = 0.2; // the skin lies at most this far outside its nodes
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
@@ -69,9 +70,13 @@ export class Skin {
   private partBeams: Map<number[], number[]>;
   private land?: Land;
   private yard?: Yard;
+  private nearby: Skin['solids'] = []; // those that any part of the car could touch in this picture
+  private around = new Float64Array(4); // work space: the rectangle a part covers
+  private tops = new Map<number[], number>(); // highest ground below each part, in this picture
   private fixed = 0;           // how many of the solids are not trees
   private treesAt = [1e9, 0];
-  private solids: { x: number; y: number; reach: number; close: (x: number, y: number) => boolean; push: (p: Float32Array, i: number, nodeX: number, nodeY: number) => void }[] = [];
+  /** `apart`: surely more than this margin away from everything in a rectangle [x from, y from, x to, y to]. Most are, and need no look at the points one by one. */
+  private solids: { x: number; y: number; reach: number; apart: (r: ArrayLike<number>, margin: number) => boolean; close: (x: number, y: number) => boolean; push: (p: Float32Array, i: number, nodeX: number, nodeY: number) => void }[] = [];
 
   constructor(car: CarFile, body: BodyMesh[]) {
     const n = car.nodes.length, index = new Map(car.nodes.map((v, i) => [v.id, i]));
@@ -179,7 +184,7 @@ export class Skin {
     if (land) p = { ...p, boxes: [...land.buildings, ...land.walls].map(b => ({ ...b, height: b.base + b.height })) };
     for (const b of p.boxes) {
       const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
-      this.solids.push({ x: b.x, y: b.y, reach: Math.hypot(b.halfX, b.halfY), close: (px, py) => Math.abs(c * (px - b.x) + s * (py - b.y)) < b.halfX + NEAR && Math.abs(c * (py - b.y) - s * (px - b.x)) < b.halfY + NEAR, push: (q, i) => {
+      this.solids.push({ x: b.x, y: b.y, reach: Math.hypot(b.halfX, b.halfY), apart: beside(b.x, b.y, c, s, -b.halfX, b.halfX, b.halfY), close: (px, py) => Math.abs(c * (px - b.x) + s * (py - b.y)) < b.halfX + NEAR && Math.abs(c * (py - b.y) - s * (px - b.x)) < b.halfY + NEAR, push: (q, i) => {
         const dx = q[i] - b.x, dy = q[i + 1] - b.y, x = c * dx + s * dy, y = -s * dx + c * dy;
         const px = b.halfX - Math.abs(x), py = b.halfY - Math.abs(y), pz = b.height - q[i + 2];
         if (px <= 0 || py <= 0 || pz <= 0) return;
@@ -191,7 +196,7 @@ export class Skin {
     for (const o of p.poles) this.addPole(o);
     for (const r of p.ramps ?? []) {
       const c = Math.cos(r.yaw), s = Math.sin(r.yaw);
-      this.solids.push({ x: r.x, y: r.y, reach: Math.hypot(r.length, r.halfWidth), close: (px, py) => { const x = c * (px - r.x) + s * (py - r.y); return x > -NEAR && x < r.length + NEAR && Math.abs(c * (py - r.y) - s * (px - r.x)) < r.halfWidth + NEAR; }, push: (q, i) => {
+      this.solids.push({ x: r.x, y: r.y, reach: Math.hypot(r.length, r.halfWidth), apart: beside(r.x, r.y, c, s, 0, r.length, r.halfWidth), close: (px, py) => { const x = c * (px - r.x) + s * (py - r.y); return x > -NEAR && x < r.length + NEAR && Math.abs(c * (py - r.y) - s * (px - r.x)) < r.halfWidth + NEAR; }, push: (q, i) => {
         const dx = q[i] - r.x, dy = q[i + 1] - r.y, x = c * dx + s * dy, y = -s * dx + c * dy;
         const up = x / r.length * r.height - q[i + 2], end = r.length - x, side = r.halfWidth - Math.abs(y);
         if (x <= 0 || end <= 0 || side <= 0 || up <= 0) return;
@@ -203,7 +208,7 @@ export class Skin {
     this.fixed = this.solids.length;
   }
   private addPole(o: { x: number; y: number; radius: number }) {
-    this.solids.push({ x: o.x, y: o.y, reach: o.radius, close: (px, py) => Math.hypot(px - o.x, py - o.y) < o.radius + NEAR, push: (q, i, nodeX, nodeY) => {
+    this.solids.push({ x: o.x, y: o.y, reach: o.radius, apart: (r, m) => o.x + o.radius + m < r[0] || o.x - o.radius - m > r[2] || o.y + o.radius + m < r[1] || o.y - o.radius - m > r[3], close: (px, py) => Math.hypot(px - o.x, py - o.y) < o.radius + NEAR, push: (q, i, nodeX, nodeY) => {
       const dx = q[i] - o.x, dy = q[i + 1] - o.y;
       if (dx * dx + dy * dy >= o.radius * o.radius) return;
       // Out on the side of the structure behind it, or a deep dent would show metal behind the pole.
@@ -223,6 +228,9 @@ export class Skin {
   /** `lazy`: parts that only moved, without changing shape, get a new `matrix` instead of new points. Saves most of the work. */
   update(nodes: Float32Array, beamStrain: Float32Array, lazy = false) {
     this.findTrees(nodes[0], nodes[1]);
+    const r = this.around; r[0] = r[1] = Infinity; r[2] = r[3] = -Infinity;
+    for (let i = 0; i < nodes.length; i += 3) { const x = nodes[i], y = nodes[i + 1]; if (x < r[0]) r[0] = x; if (x > r[2]) r[2] = x; if (y < r[1]) r[1] = y; if (y > r[3]) r[3] = y; }
+    this.nearby = this.solids.filter(o => !o.apart(r, 1.5)); // a race track has hundreds of solids
     const moved = new Map<number[], boolean>();
     const glass = new Set<number[]>(); this.meshes.forEach((m, i) => { if (m.kind === 'glass' && (this.replay ? m.damage !== this.brokenAt(i) : m.damage < this.brokenAt(i))) glass.add(m.nodes); });
     for (const m of this.meshes) {
@@ -234,12 +242,13 @@ export class Skin {
     if (this.fresh) this.face(nodes);
     this.nodeBeams.forEach((list, i) => {
       let s = 0, held = 0;
-      for (const b of list) { s += beamStrain[b] < 0 ? WRINKLE_FULL : Math.min(beamStrain[b], WRINKLE_FULL); if (beamStrain[b] >= 0) held++; }
+      for (let k = 0; k < list.length; k++) { const b = list[k]; s += beamStrain[b] < 0 ? WRINKLE_FULL : Math.min(beamStrain[b], WRINKLE_FULL); if (beamStrain[b] >= 0) held++; }
       this.hold[i] = Math.min(1, Math.max(0.001, (held / list.length - 0.45) / 0.3));
       this.moves[i * 16 + 15] = s / list.length / WRINKLE_FULL;
     });
     // Each round only turns part of the way. After a start or a pause, finish the turn before the shape is kept.
     for (let i = catchUp ? 5 : 1; i > 0; i--) this.rotations(nodes, beamStrain);
+    this.tops.clear();
     for (const [i, m] of this.meshes.entries()) if (m.fresh) { this.deform(m, nodes, i); m.matrix.set(IDENTITY); }
     if (lazy) for (const [part, still] of moved) if (!still) this.shaped.set(part, { nodes: nodes.slice(), broken: this.broken(part, beamStrain), turn: [0, 0, 0, 1] });
   }
@@ -270,9 +279,11 @@ export class Skin {
   }
   /** Whether an obstacle might touch this part, so that its skin must be kept out of it point by point. */
   private nearSolid(list: number[], p: Float32Array) {
-    if (this.yard && this.overYard(p, list[0]) && list.some(i => { const g = yardAt(this.yard!, p[i * 3], p[i * 3 + 1])[0]; return g > 0 && p[i * 3 + 2] < g + 0.1; })) return true; // a rock could stand up between its points
+    const r = this.around; r[0] = r[1] = Infinity; r[2] = r[3] = -Infinity; let low = Infinity;
+    for (const i of list) { const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2]; if (x < r[0]) r[0] = x; if (x > r[2]) r[2] = x; if (y < r[1]) r[1] = y; if (y > r[3]) r[3] = y; if (z < low) low = z; }
+    if (this.yard && this.overYard(p, list[0]) && low < highest(this.yard, r) + 0.1 && list.some(i => { const g = yardAt(this.yard!, p[i * 3], p[i * 3 + 1], SPOT)[0]; return g > 0 && p[i * 3 + 2] < g + 0.1; })) return true; // a rock could stand up between its points
     const x = p[list[0] * 3], y = p[list[0] * 3 + 1];
-    return this.solids.some(o => Math.hypot(o.x - x, o.y - y) < o.reach + 9 && list.some(i => o.close(p[i * 3], p[i * 3 + 1])));
+    return this.nearby.some(o => !o.apart(r, NEAR) && Math.hypot(o.x - x, o.y - y) < o.reach + 9 && list.some(i => o.close(p[i * 3], p[i * 3 + 1])));
   }
   private overYard(p: Float32Array, node: number) {
     const { left, low, along, across, cell } = this.yard!, x = p[node * 3], y = p[node * 3 + 1];
@@ -348,28 +359,36 @@ export class Skin {
 
   private deform(m: SkinMesh, p: Float32Array, at0: number) {
     const at = m.bindNode[0] * 3; // any node of this part: loose parts can lie far from the car
-    const near = this.solids.filter(o => Math.hypot(o.x - p[at], o.y - p[at + 1]) < o.reach + 8); // the truck is over 6 m long
     const { pos, bindNode } = m, glass = m.kind === 'glass', count = pos.length / 3, corners = m.idx.length, ptr = (l: { byteOffset: number }) => l.byteOffset;
     this.native.place(count, ptr(m.rest), ptr(bindNode), ptr(m.bindWeight), ptr(this.moves), ptr(this.hold), ptr(m.wrinkle), glass ? 0 : 1, ptr(pos), ptr(m.crush), ptr(m.split));
     // Tears are judged on the car's own shape. Moving points out of an obstacle can stretch a triangle around its corner,
     // but such a triangle lies inside the solid obstacle, out of sight.
     m.hidden = this.native.tears(corners, ptr(pos), ptr(m.allIdx), ptr(m.tearAt), ptr(m.split), ptr(m.idx));
     m.pushed = 0;
+    let near = this.nearby.filter(o => Math.hypot(o.x - p[at], o.y - p[at + 1]) < o.reach + 8); // the truck is over 6 m long
+    const over = this.yard && this.overYard(p, m.nodes[0]) ? this.yard : undefined, r = this.around;
+    if (near.length || over) {
+      r[0] = r[1] = Infinity; r[2] = r[3] = -Infinity;
+      for (let o = 0; o < pos.length; o += 3) { const x = pos[o], y = pos[o + 1]; if (x < r[0]) r[0] = x; if (x > r[2]) r[2] = x; if (y < r[1]) r[1] = y; if (y > r[3]) r[3] = y; }
+      near = near.filter(o => !o.apart(r, SHOVED)); // along a race track there are dozens, and none of them touches
+    }
     if (near.length) for (let o = 0; o < pos.length; o += 3) {
       const x = pos[o], y = pos[o + 1], z = pos[o + 2];
       for (let k = 0; k < near.length; k++) near[k].push(pos, o, p[bindNode[o / 3 * FOLLOW] * 3], p[bindNode[o / 3 * FOLLOW] * 3 + 1]);
       m.pushed = Math.max(m.pushed, Math.abs(pos[o] - x), Math.abs(pos[o + 1] - y), Math.abs(pos[o + 2] - z));
     }
-    if (this.yard && this.overYard(p, m.nodes[0])) for (let o = 0; o < pos.length; o += 3) if (pos[o + 2] < 14) {
-      let g = yardAt(this.yard, pos[o], pos[o + 1], SPOT)[0]; if (!(g > 0 && pos[o + 2] < g + 0.01)) continue;
+    if (over) for (let o = 0, top = Math.min(14, highest(over, r, near.length ? Infinity : 0) + 0.01); o < pos.length; o += 3) if (pos[o + 2] < top) {
+      let g = yardAt(over, pos[o], pos[o + 1], SPOT)[0]; if (!(g > 0 && pos[o + 2] < g + 0.01)) continue;
       const sx = SPOT[1], sy = SPOT[2], out = (g + 0.01 - pos[o + 2]) / (1 + sx * sx + sy * sy); // straight out of a steep stone, not up along it
-      if (sx * sx + sy * sy > 0.5) { pos[o] -= sx * out; pos[o + 1] -= sy * out; pos[o + 2] += out; g = yardAt(this.yard, pos[o], pos[o + 1], SPOT)[0]; }
+      if (sx * sx + sy * sy > 0.5) { pos[o] -= sx * out; pos[o + 1] -= sy * out; pos[o + 2] += out; g = yardAt(over, pos[o], pos[o + 1], SPOT)[0]; }
       if (g > 0 && pos[o + 2] < g + 0.01) pos[o + 2] = g + 0.01;
     }
     if (this.land) { // nor below hilly ground
-      const height = this.land.height, g = [0, 0, 0]; let top = -Infinity;
-      for (const i of m.nodes) { groundAt(height, p[i * 3], p[i * 3 + 1], g); if (g[0] > top) top = g[0]; }
-      top += 0.15;
+      const height = this.land.height, g = SPOT; let top = this.tops.get(m.nodes);
+      if (top === undefined) { // the same for all skin of one part
+        top = -Infinity; for (const i of m.nodes) { groundAt(height, p[i * 3], p[i * 3 + 1], g); if (g[0] > top) top = g[0]; }
+        this.tops.set(m.nodes, top += 0.15);
+      }
       for (let o = 0; o < pos.length; o += 3) if (pos[o + 2] < top) { groundAt(height, pos[o], pos[o + 1], g); if (pos[o + 2] < g[0] + 0.01) pos[o + 2] = g[0] + 0.01; }
     }
     this.native.normals(count, corners, ptr(pos), ptr(m.idx), ptr(m.twin), ptr(this.sums), ptr(m.normal));
@@ -383,6 +402,20 @@ export class Skin {
   }
 }
 const SPOT = [0, 0, 0];
+/** Of a turned rectangle: see `apart`. */
+const beside = (x: number, y: number, c: number, s: number, from: number, to: number, half: number) => (r: ArrayLike<number>, m: number) => {
+  const dx = (r[0] + r[2]) / 2 - x, dy = (r[1] + r[3]) / 2 - y, w = (r[2] - r[0]) / 2, h = (r[3] - r[1]) / 2;
+  const u = c * dx + s * dy, v = c * dy - s * dx, reachU = Math.abs(c) * w + Math.abs(s) * h + m, reachV = Math.abs(s) * w + Math.abs(c) * h + m;
+  return u + reachU < from || u - reachU > to || Math.abs(v) - reachV > half;
+};
+/** At least the highest ground of the yard within a rectangle, or `most` where looking would take longer than it saves. */
+function highest(l: Yard, r: ArrayLike<number>, most = 0) {
+  const cell = (v: number, n: number) => Math.min(n - 1, Math.max(0, Math.floor(v / l.cell)));
+  const i0 = cell(r[0] - l.left, l.along), i1 = cell(r[2] - l.left + l.cell, l.along), j0 = cell(r[1] - l.low, l.across), j1 = cell(r[3] - l.low + l.cell, l.across);
+  if (most || !((i1 - i0) * (j1 - j0) < 1500)) return Infinity;
+  let top = 0; for (let j = j0; j <= j1; j++) for (let o = j * l.along + i0, end = o + i1 - i0; o <= end; o++) if (l.height[o] > top) top = l.height[o];
+  return top;
+}
 function dist(p: Float32Array, i: number, j: number) {
   const x = p[i * 3] - p[j * 3], y = p[i * 3 + 1] - p[j * 3 + 1], z = p[i * 3 + 2] - p[j * 3 + 2];
   return Math.sqrt(x * x + y * y + z * z);

@@ -43,8 +43,9 @@ typedef float f4 __attribute__((vector_size(16)));
 // Four ordinary beams side by side, holding just what every step needs. Their `restLength` and `strain` live here while the
 // simulation runs; `Beam` has the rest. Broken beams stay in place without any strength.
 struct Quad {
-  int a[4], b[4], beam[4];
-  f4 stiffness, softness, damping, yield, rest, strain, perLength, longest, wear, crushed, squash, drag;
+  int a[4], b[4];
+  f4 stiffness, rest, damping, drag, yield, longest, crushed;   // read every step
+  f4 strain, wear, softness, perLength, squash; int beam[4];    // only while it bends or is crushed
 };
 
 // Solid with flat faces standing on the ground (wall, block, ramp). A point is inside when dot(n, p) < d for all faces.
@@ -236,6 +237,7 @@ struct Car {
   bool blasted = false; double blastedAt = 0;  // by a shell
   int firstTriangle = 0, splinters = 0; double pierced = 0;  // holes from the last burst; J of splinters that went into its engine
   struct Post { int post, beam; }; std::vector<Post> nearPosts;  // the beams that could touch a pole before the next search
+  std::vector<int> nearSolids, wheelSolids, wheelPoles;  // likewise, for its points and for its wheels
   Box bounds{};
 };
 
@@ -496,7 +498,8 @@ class World {
   void contactAt(int i, Vec3 normal, double depth, double stiffness, double friction, double dt);
 
   std::vector<Pole> posts_;       // the poles, then the upright edges of the blocks: beams could slip past those between two nodes
-  std::vector<Side> sides_;       // post x beam
+  std::vector<std::vector<Side>> sides_;  // post x car, then its beams. Empty until that car comes near the post: most never do
+  Side& sideOf(int post, int beam) { const Car& c = cars[carOf_[beams[beam].a]]; return sides_[size_t(post) * cars.size() + (&c - cars.data())][beam - c.firstBeam]; }
   int treePosts_ = -1, treePoles_ = -1;  // where the places for trees near a car start in those lists
   std::vector<int> nearTrees_;    // the tree square in each place, or -1
   struct Near { int node, part, first, count; double step; int wait = 0; Vec3 toward{}; };  // a node and the triangles of one part of the other car it could touch soon

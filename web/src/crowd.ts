@@ -10,6 +10,11 @@ export interface WheelPiece { geometry: THREE.BufferGeometry; material: THREE.Ma
 export interface KindLook { pieces: Piece[]; wheels: WheelPiece[]; places: number[][]; tires: { radius: number; width: number }[] }
 interface Flock extends KindLook { near: THREE.InstancedMesh[]; rims: THREE.InstancedMesh[]; far: THREE.InstancedMesh; tint: THREE.InstancedBufferAttribute; tintFar: THREE.InstancedBufferAttribute; nears: number; fars: number }
 
+/** All numbers `u` of the way from `a` to `b`. A plain loop: this runs for every point of every car in every picture. */
+export function mixed(a: Float32Array, b: Float32Array, u: number, out: Float32Array = new Float32Array(b.length)) {
+  for (let i = 0; i < out.length; i++) out[i] = a[i] + (b[i] - a[i]) * u;
+  return out;
+}
 /** `u` of the way from angle `a` to `b`, the short way round. */
 export function blendAngle(a: number, b: number, u: number) {
   const d = ((b - a + 3 * Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;

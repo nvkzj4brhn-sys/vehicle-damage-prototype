@@ -463,7 +463,8 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     Vec3 up; double h = bumpAt(hub.x, hub.y, rough, up);
     touch(up, (hub.z - h) * up.z, false);
   } else touch({0, 0, 1}, hub.z, false);
-  for (const Solid& o : solids) {  // out through the face the wheel is least deep in, so rounding a corner is smooth
+  for (int near : car.wheelSolids) {  // out through the face the wheel is least deep in, so rounding a corner is smooth
+    const Solid& o = solids[near];
     double least = 1e9, dist = 0; Vec3 n{};
     for (const Face& f : o.faces) {
       double d = dot(f.n, hub) - f.d, depth = reachToward(f.n) - d;
@@ -472,7 +473,8 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     }
     if (least > 0) touch(n, dist, !o.isRamp || (each && std::fabs(n.z) < 0.1));
   }
-  for (const Pole& o : poles) {
+  for (int near : car.wheelPoles) {
+    const Pole& o = poles[near];
     Vec3 d{hub.x - o.x, hub.y - o.y, 0};
     if (length(d) < o.radius + radius) touch(unit(d), length(d) - o.radius, true);
   }
