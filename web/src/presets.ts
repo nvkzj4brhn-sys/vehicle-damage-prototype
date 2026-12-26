@@ -21,6 +21,8 @@ export interface Preset {
   about: string;
   /** Takes place in the nature park of land.ts instead of on flat ground; the start and the other car's place come from there. */
   park?: boolean;
+  /** That ground is the race track instead: nobody else there, and laps are timed. */
+  race?: boolean;
   /** With the bumps and rocks of yard.ts beside it. */
   yard?: boolean;
   /** The crash test center: these cars and nothing else, each with its own place, direction (radians) and speed (km/h). */
@@ -58,5 +60,6 @@ export const PRESETS: Preset[] = [
   { id: 'rearend', name: 'Into its rear', about: 'Its trunk takes the hit', speed: 50, heading: 0, gap: 3, camera: [0, -8, 3.8], boxes: [], poles: [], other: { x: 0, y: 0.3, heading: 0 } },
   { id: 'tbone', name: 'Into its side', about: 'Its doors take the hit', speed: 50, heading: 0, gap: 3, camera: [-3.4, -6.6, 4.2], boxes: [], poles: [], other: { x: 0, y: 0, heading: 90 * deg } },
   { id: 'park', name: 'Nature park', about: 'Highway, winding hill roads, dirt roads and forest', drive: true, park: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [], other: { x: 0, y: 0, heading: 0 } },
+  { id: 'track', name: 'Race track', about: '3.5 km with twelve corners, hills, curbs, gravel traps and a lap clock', drive: true, park: true, race: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [] },
   { id: 'center', name: 'Crash test center', about: 'An empty space: place cars and obstacles, choose directions and speeds, and see what happens', center: true, speed: 0, heading: 0, gap: 0, camera: [0, -14, 7], boxes: [], poles: [], ramps: [], cars: [] },
 ];

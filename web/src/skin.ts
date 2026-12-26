@@ -175,7 +175,7 @@ export class Skin {
   /** Obstacles the skin must not poke into: the physics stops the nodes, but the skin sits a little outside them. */
   setObstacles(p: Preset, land?: Land) {
     this.solids = []; this.land = land; this.yard = !land && p.yard ? buildYard() : undefined; this.treesAt = [1e9, 0];
-    if (land) p = { ...p, boxes: land.buildings.map(b => ({ ...b, height: b.base + b.height })) };
+    if (land) p = { ...p, boxes: [...land.buildings, ...land.walls].map(b => ({ ...b, height: b.base + b.height })) };
     for (const b of p.boxes) {
       const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
       this.solids.push({ x: b.x, y: b.y, reach: Math.hypot(b.halfX, b.halfY), close: (px, py) => Math.abs(c * (px - b.x) + s * (py - b.y)) < b.halfX + NEAR && Math.abs(c * (py - b.y) - s * (px - b.x)) < b.halfY + NEAR, push: (q, i) => {
@@ -270,7 +270,8 @@ export class Skin {
   /** Whether an obstacle might touch this part, so that its skin must be kept out of it point by point. */
   private nearSolid(list: number[], p: Float32Array) {
     if (this.yard && this.overYard(p, list[0]) && list.some(i => { const g = yardAt(this.yard!, p[i * 3], p[i * 3 + 1])[0]; return g > 0 && p[i * 3 + 2] < g + 0.1; })) return true; // a rock could stand up between its points
-    return this.solids.some(o => list.some(i => o.close(p[i * 3], p[i * 3 + 1])));
+    const x = p[list[0] * 3], y = p[list[0] * 3 + 1];
+    return this.solids.some(o => Math.hypot(o.x - x, o.y - y) < o.reach + 9 && list.some(i => o.close(p[i * 3], p[i * 3 + 1])));
   }
   private overYard(p: Float32Array, node: number) {
     const { left, low, along, across, cell } = this.yard!, x = p[node * 3], y = p[node * 3 + 1];

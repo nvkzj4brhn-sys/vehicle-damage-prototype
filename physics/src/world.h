@@ -420,6 +420,8 @@ class World {
   void coolEngine(Car& c, double dt);
   void checkWheels(Car& c, double dt);
   Surface surfaceIn(int ground, double firm) const;
+  /** How deep a tire sinks into the gravel beside the race track, 0 to 1. */
+  static double deepIn(double firm) { return firm < 0.15 ? std::min(1.0, (0.15 - firm) / 0.08) : 0; }
   Surface surfaceAt(double firm) const { return surfaceIn(ground, firm); }
   double bumpAt(double x, double y, double rough, Vec3& up) const;
   void moreBraking(Car& c, double pedal, double dt);

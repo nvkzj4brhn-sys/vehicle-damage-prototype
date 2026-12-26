@@ -1,6 +1,7 @@
 // The nature park: hills, roads, forests and a lake, made from a list of road points and noise. The same on every run.
 // Used by the physics and by the picture, so that both see exactly the same ground. z is up, metres.
-import plan from '../../maps/park.json' with { type: 'json' };
+import park from '../../maps/park.json' with { type: 'json' };
+import { CLEAR, circuitPlan, wallsOf, type Wall } from './circuit.ts';
 
 export const SIZE = 4096, CELL = 2, SIDE = SIZE / CELL + 1, HALF = SIZE / 2;
 /** Trees and rocks stand at most one to a square of this size. */
@@ -14,7 +15,8 @@ export const HALF_WIDTH = [10.5, 3.6, 2.7, 1.7];
 const REACH = [75, 42, 36, 30], SHOULDER = [2.5, 1.6, 1.2, 0.8], GRADE = [0.05, 0.1, 0.13, 0.19], EVEN = [160, 34, 24, 14], FIRM = [255, 255, 150, 110], GRASS = 40;
 export const SPRUCE = 0, PINE = 1, BIRCH = 2, OAK = 3, ROCK = 4;
 
-export interface RoadPlan { name: string; kind: number; closed?: boolean; points: number[][] }
+/** `wide`: times the usual width. `even` and `grade`: how far its hills are evened out, m, and the steepest rise. `firm`: instead of what this kind of road has. */
+export interface RoadPlan { name: string; kind: number; closed?: boolean; points: number[][]; wide?: number; firm?: number; even?: number; grade?: number }
 export interface Building { x: number; y: number; halfX: number; halfY: number; yaw: number; base: number; height: number }
 /** `points`: x, y, z every 2 m. */
 export interface Road { name: string; kind: number; closed: boolean; points: Float32Array }
@@ -29,6 +31,8 @@ export interface Land {
   treeKind: Uint8Array; treeHeight: Float32Array;
   tiles: Map<number, RoadTile>; // key: tile index * 4 + kind
   roads: Road[]; buildings: Building[];
+  walls: Wall[];              // of the race track
+  race: boolean;
   start: { x: number; y: number; heading: number }; parked: { x: number; y: number; heading: number };
 }
 
@@ -55,6 +59,12 @@ export function dice(i: number, j: number, k = 0): number {
 }
 const clamp = (v: number, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v);
 const ease = (v: number) => { v = clamp(v); return v * v * (3 - 2 * v); };
+
+/** The ground of the race track before that was built: low, long hills, and high ones around it all. */
+function meadow(x: number, y: number): number {
+  const far = Math.hypot(x, y);
+  return 80 + 26 * noise(x / 520 + 40, y / 520 + 12) + 9 * noise(x / 210 + 3, y / 210 + 60) + 120 * ease((far - 850) / 700) * (0.55 + 0.7 * noise(x / 380 + 8, y / 380)) + 200 * ease((far - 1650) / 340);
+}
 
 /** The ground before any road was built. */
 export function wild(x: number, y: number): number {
@@ -90,7 +100,7 @@ export function nearestRoad(l: Land, x: number, y: number, heading: number) {
     if (d >= best) continue;
     best = d;
     let way = Math.atan2(p[i + 4] - p[i - 2], p[i + 3] - p[i - 3]);
-    if (Math.cos(way - heading) < 0) way += Math.PI;
+    if (!l.race && Math.cos(way - heading) < 0) way += Math.PI; // a race goes one way
     const off = r.kind === HIGHWAY ? 7.7 : r.kind === ASPHALT ? 1.7 : 0; // drive on the right
     at = { x: p[i] + off * Math.sin(way), y: p[i + 1] - off * Math.cos(way), heading: way };
   }
@@ -121,11 +131,11 @@ export function curve(points: number[][], closed = false, step = 2): number[][] 
 }
 
 /** Height along a road: follows the ground, but evened out and never too steep. `fixed` heights belong to roads it crosses. */
-function profile(ground: number[], fixed: number[], kind: number, closed: boolean): number[] {
+function profile(ground: number[], fixed: number[], kind: number, closed: boolean, over = EVEN[kind], grade = GRADE[kind]): number[] {
   const n = ground.length, keep = (h: number[]) => { for (let i = 0; i < n; i++) if (!Number.isNaN(fixed[i])) h[i] = fixed[i]; if (closed) h[n - 1] = h[0]; };
   let h = ground.map(v => Math.max(v, WATER + 1.6));
   keep(h);
-  const rounds = Math.round((EVEN[kind] / 2) ** 2 / 2), most = GRADE[kind] * 2;
+  const rounds = Math.round((over / 2) ** 2 / 2), most = grade * 2;
   const even = (times: number) => { for (let r = 0; r < times; r++) {
     const g = h.slice();
     for (let i = 0; i < n; i++) { const a = i ? g[i - 1] : closed ? g[n - 2] : g[0], b = i < n - 1 ? g[i + 1] : closed ? g[1] : g[n - 1]; h[i] = (a + 2 * g[i] + b) / 4; }
@@ -143,11 +153,12 @@ function profile(ground: number[], fixed: number[], kind: number, closed: boolea
   return h;
 }
 
-export function buildLand(): Land {
+export function buildLand(race = false): Land {
+  const plan: { roads: RoadPlan[]; lot?: number } = race ? circuitPlan() : park as unknown as { roads: RoadPlan[]; lot: number }, open = race ? meadow : wild;
   const height = new Float32Array(SIDE * SIDE), firm = new Uint8Array(SIDE * SIDE).fill(GRASS), woods = new Uint8Array(SIDE * SIDE);
   // The hills on a coarse grid, then smooth curves in between.
   const K = 4, coarse = SIZE / CELL / K + 3, base = new Float32Array(coarse * coarse);
-  for (let j = 0; j < coarse; j++) for (let i = 0; i < coarse; i++) base[j * coarse + i] = wild((i - 1) * K * CELL - HALF, (j - 1) * K * CELL - HALF);
+  for (let j = 0; j < coarse; j++) for (let i = 0; i < coarse; i++) base[j * coarse + i] = open((i - 1) * K * CELL - HALF, (j - 1) * K * CELL - HALF);
   const w = Array.from({ length: K }, (_, k) => { const t = k / K; return [(1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (-3 * t ** 3 + 3 * t * t + 3 * t + 1) / 6, t ** 3 / 6]; });
   const rows = new Float32Array(coarse * SIDE), at = (i: number, k: number) => Math.min(i + k, coarse - 1);
   for (let j = 0; j < coarse; j++) for (let x = 0; x < SIDE; x++) { const i = Math.floor(x / K), q = w[x % K], o = j * coarse; rows[j * SIDE + x] = base[o + i] * q[0] + base[o + at(i, 1)] * q[1] + base[o + at(i, 2)] * q[2] + base[o + at(i, 3)] * q[3]; }
@@ -157,12 +168,12 @@ export function buildLand(): Land {
   const clear = new Float32Array(SIDE * SIDE).fill(99); // distance to the nearest road's edge
   const sumW = new Float32Array(SIDE * SIDE), sumH = new Float32Array(SIDE * SIDE), near = new Int32Array(SIDE * SIDE), nearD = new Float32Array(SIDE * SIDE).fill(1e9);
   const tiles = new Map<number, RoadTile>(), roads: Road[] = [];
-  const all = (plan as unknown as { roads: RoadPlan[] }).roads.slice().sort((a, b) => a.kind - b.kind);
+  const all = plan.roads.slice().sort((a, b) => a.kind - b.kind);
 
-  const lay = (r: RoadPlan, width = 1, level = false) => {
-    const line = curve(r.points, r.closed), n = line.length, kind = r.kind, half = HALF_WIDTH[kind] * width, reach = REACH[kind] + half - HALF_WIDTH[kind];
+  const lay = (r: RoadPlan, width = r.wide ?? 1, level = false) => {
+    const line = curve(r.points, r.closed), n = line.length, kind = r.kind, half = HALF_WIDTH[kind] * width, edge = SHOULDER[kind] + (race && r.closed ? 13 : 0), reach = REACH[kind] + half - HALF_WIDTH[kind] + edge - SHOULDER[kind]; // beside a race track the ground stays level for a while
     const onOther = line.map(([x, y]) => { const o = Math.round((y + HALF) / CELL) * SIDE + Math.round((x + HALF) / CELL); return hard[o] > 0.98 ? groundAt(height, x, y)[0] : NaN; });
-    let up = profile(line.map(([x, y]) => groundAt(height, x, y)[0]), onOther, kind, !!r.closed);
+    let up = profile(line.map(([x, y]) => groundAt(height, x, y)[0]), onOther, kind, !!r.closed, r.even, r.grade);
     if (level) { const known = onOther.filter(v => !Number.isNaN(v)), m = known.length ? known[0] : up.reduce((s, v) => s + v / n, 0); up = up.map(() => m); }
     const touched: number[] = [], cells = Math.ceil(reach / CELL);
     line.forEach(([x, y], k) => {
@@ -184,12 +195,13 @@ export function buildLand(): Land {
         const d = Math.hypot(x - ax - t * ex, y - ay - t * ey);
         if (d < side) { side = d; along = (k + t) * 2; left = ex * (y - ay) - ey * (x - ax) >= 0 ? 1 : -1; past = !r.closed && ((k === 0 && raw < 0) || (k === n - 2 && raw > 1)); }
       }
-      const out = side - half - SHOULDER[kind], h = sumH[o] / sumW[o], bank = clamp(2.4 * Math.abs(h - height[o]), 5, reach - half - SHOULDER[kind]);
+      const out = side - half - edge, h = sumH[o] / sumW[o], bank = clamp(2.4 * Math.abs(h - height[o]), 5, reach - half - edge);
       const share = 1 - ease(out / bank), was = hard[o];
       height[o] += (h - height[o]) * share * (1 - was);
       hard[o] = Math.max(was, 1 - ease(out / 4));
       clear[o] = Math.min(clear[o], side - half);
-      firm[o] = Math.max(firm[o], GRASS + (FIRM[kind] - GRASS) * clamp((half + 1 - side) / 2) * (kind === HIGHWAY ? clamp(side - 1) : 1)); // grass between the highway's two sides
+      if (r.firm) firm[o] += (r.firm - firm[o]) * clamp((half + 1 - side) / 2); // deep gravel
+      else firm[o] = Math.max(firm[o], GRASS + (FIRM[kind] - GRASS) * clamp((half + (race ? 2 : 1) - side) / 2) * (kind === HIGHWAY ? clamp(side - 1) : 1)); // grass between the highway's two sides
       const ti = Math.min(TILES - 1, Math.floor(i / TILE)), tj = Math.min(TILES - 1, Math.floor(j / TILE));
       // Corners on the line between two squares belong to both.
       for (const a of i % TILE || !i || i === SIDE - 1 ? [ti] : [ti, ti - 1]) for (const b of j % TILE || !j || j === SIDE - 1 ? [tj] : [tj, tj - 1]) {
@@ -208,12 +220,13 @@ export function buildLand(): Land {
   };
   for (const kind of [HIGHWAY, ASPHALT]) for (const r of all) if (r.kind === kind) lay(r);
 
-  // The car park where the drive starts, beside the summit road, with the lodge behind it.
-  const main = roads.find(r => r.kind === ASPHALT)!.points, mark = Math.round((plan as any).lot / 2) * 3;
+  const buildings: Building[] = []; let start: Land['start'], parked: Land['parked'];
+  if (!race) { // The car park where the drive starts, beside the summit road, with the lodge behind it.
+  const main = roads.find(r => r.kind === ASPHALT)!.points, mark = Math.round(plan.lot! / 2) * 3;
   const way = Math.atan2(main[mark + 4] - main[mark - 2], main[mark + 3] - main[mark - 3]), beside = (d: number, on = 0) => [main[mark] + d * -Math.sin(way) + on * Math.cos(way), main[mark + 1] + d * Math.cos(way) + on * Math.sin(way)];
   lay({ name: 'Car park', kind: DIRT, points: [beside(0), beside(6), beside(15), beside(26)] }, 5.2, true);
   roads.pop(); // a yard, not a road
-  const [lx, ly] = beside(46, 3), buildings: Building[] = [];
+  const [lx, ly] = beside(46, 3);
   const [ex, ey] = beside(26), level = groundAt(height, ex, ey)[0]; // as high as the car park
   const yard = (x: number, y: number, radius: number) => { // level ground for a building
     const c = Math.ceil((radius + 14) / CELL), ci = Math.round((x + HALF) / CELL), cj = Math.round((y + HALF) / CELL);
@@ -221,13 +234,20 @@ export function buildLand(): Land {
     return level;
   };
   buildings.push({ x: lx, y: ly, halfX: 9, halfY: 4.5, yaw: way, base: yard(lx, ly, 11), height: 3.2 });
+  const [sx, sy] = beside(-1.7, -24), [px, py] = beside(21, 7);
+  start = nearestRoad({ roads, start: { x: 0, y: 0, heading: 0 } } as unknown as Land, sx, sy, way); parked = { x: px, y: py, heading: way + Math.PI / 2 };
+  } else { // behind the start line, in the first place of the grid
+    const p = roads[0].points, n = p.length / 3 - 1, i = (n - 8) * 3, way = Math.atan2(p[i + 4] - p[i + 1], p[i + 3] - p[i]);
+    start = parked = { x: p[i] - 2.6 * Math.sin(way), y: p[i + 1] + 2.6 * Math.cos(way), heading: way };
+  }
   for (const kind of [DIRT, TRACK]) for (const r of all) if (r.kind === kind) lay(r);
+  if (race) roads.length = 1; // the gravel beside it is no road
 
   // Small unevenness: rough in the wild, a little on unpaved roads, none on asphalt.
   for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) {
     const o = j * SIDE + i, x = i * CELL - HALF, y = j * CELL - HALF, soft = 1 - hard[o];
     if (soft > 0) height[o] += soft * (0.85 * noise(x / 31, y / 31) + 0.22 * noise(x / 7.3, y / 7.3));
-    if (hard[o] > 0 && firm[o] > GRASS && firm[o] < 200) height[o] += hard[o] * (firm[o] < 130 ? 0.09 : 0.04) * noise(x / 5.7 + 11, y / 5.7);
+    if (!race && hard[o] > 0 && firm[o] > GRASS && firm[o] < 200) height[o] += hard[o] * (firm[o] < 130 ? 0.09 : 0.04) * noise(x / 5.7 + 11, y / 5.7);
   }
 
   const trees = new Float32Array(TREE_SIDE * TREE_SIDE * 3), treeKind = new Uint8Array(TREE_SIDE * TREE_SIDE), treeHeight = new Float32Array(TREE_SIDE * TREE_SIDE);
@@ -239,6 +259,7 @@ export function buildLand(): Land {
     const steep = Math.hypot(g[1], g[2]), dense = forest(x, y), luck = dice(i, j, 3), q = j * TREE_SIDE + i;
     if (g[0] < WATER + 0.7 || Math.max(Math.abs(x), Math.abs(y)) > HALF - 12) continue;
     const high = clamp((g[0] - 175) / 70);
+    const room = race ? CLEAR : 0; if (clear[o] < room + 8 * dice(i, j, 10) * +race) continue;
     if (clear[o] > 4 && dice(i, j, 6) < 0.004 + 0.06 * clamp((steep - 0.45) * 2) + 0.012 * high) { // rocks, taller than a hood
       const r = 0.6 + 0.6 * luck; trees.set([x, y, r], q * 3); treeKind[q] = ROCK; treeHeight[q] = 1.3 + r * 0.9; continue;
     }
@@ -250,6 +271,6 @@ export function buildLand(): Land {
     trees.set([x, y, 0.05 + tall * (kind === OAK ? 0.021 : kind === BIRCH ? 0.011 : 0.0145)], q * 3); treeKind[q] = kind; treeHeight[q] = tall;
   }
   for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) { const o = j * SIDE + i; if (clear[o] > 0) woods[o] = 255 * clamp((forest(i * CELL - HALF, j * CELL - HALF) - 0.42) * 5) * clamp((clear[o] - 0.5) / 4); }
-  const [sx, sy] = beside(-1.7, -24), [px, py] = beside(21, 7);
-  return { height, firm, woods, trees, treeKind, treeHeight, tiles, roads, buildings, start: nearestRoad({ roads, start: { x: 0, y: 0, heading: 0 } } as unknown as Land, sx, sy, way), parked: { x: px, y: py, heading: way + Math.PI / 2 } };
+  const walls = race ? wallsOf(roads[0], (x, y) => groundAt(height, x, y)[0]) : [];
+  return { height, firm, woods, trees, treeKind, treeHeight, tiles, roads, buildings, walls, race, start, parked };
 }

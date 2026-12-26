@@ -514,7 +514,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   grip *= 1 - (kReal || w.steered ? kFlatGrip : 0.15) * lost;  // the easy handling does not let the tail go
   const double inBody = kBodyBrake * w.braked;
   w.most = tires.peak * grip * (kReal ? 1 + kLongGrip * std::min(1.0, on.grip / 0.3) : 1) * load * reach;
-  const double rolling = kRollingResistance * (kReal ? on.roll : 1 + kSoftDrag * (1 - firm)) + kFlatDrag * lost;
+  const double rolling = kRollingResistance * (kReal ? on.roll : 1 + kSoftDrag * (1 - firm) + 26 * deepIn(firm)) + kFlatDrag * lost;
   Vec3 forward = unit(cross(axis, normal));
   if (const double off = car.aim - car.steer; w.steered && off != 0 && beams[w.steerRod].alive) forward = forward * std::cos(off) + cross(normal, forward) * std::sin(off);
   // The steering is dragged to the side of the flat tire, and both front wheels with it.

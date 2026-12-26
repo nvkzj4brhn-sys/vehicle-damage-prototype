@@ -1,5 +1,6 @@
 import { HoleLog } from './holes.ts';
 import { carOf, STRUCTURES, trailersFor, type Build, type Structure } from './structures.ts';
+import { Laps, lapTime } from './circuit.ts';
 import { ASPHALT, HALF, HIGHWAY, SIDE, SIZE, WATER, type Land } from './land.ts';
 import { COLORS } from './center.ts';
 import { blendAngle } from './crowd.ts';
@@ -42,7 +43,8 @@ function start() {
   const worker = new PhysicsWorker();
   const send = (m: ToWorker) => worker.postMessage(m);
   let preset = PRESETS[0], run = 0, rate = 1, paused = false, view: View = 'body', maxDent = 0, otherDent = 0;
-  let land: Land | undefined, chart: HTMLCanvasElement | undefined;
+  const lands: (Land | undefined)[] = [], charts: HTMLCanvasElement[] = [], here = () => +!!preset.race; // the park and the race track
+  let laps: Laps | undefined;
   let snaps: Snapshot[] = [];
   // What was recorded, and the replay while one is shown: `t` in s of the recording.
   const tape = new Tape();
@@ -82,13 +84,14 @@ function start() {
   worker.onerror = () => fail('The physics could not start in this browser.');
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
     if (data.type === 'error') return fail(data.message);
-    if (data.type === 'land') { land = data.land; scene.setLand(land); scene.setTraffic(data.settled); chart = drawChart(land); return; }
+    if (data.type === 'land') { const k = +data.land.race; lands[k] = data.land; scene.setLand(data.land); if (data.settled) scene.setTraffic(data.settled); charts[k] = drawChart(data.land); if (k) { laps = new Laps(data.land.roads[0]); newLaps(); } return; }
     if (data.run !== run) return;
     wear(data.vehicles, data.build);
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
     shots.add(data.shots); pierced.add(data.holes, data.asleep.length, data.slots); snaps.push(data);
     if (snaps.length > 40) snaps.shift();
     maxDent = Math.max(maxDent, data.stats.dent); otherDent = Math.max(otherDent, data.stats.otherDent);
+    if (preset.race && laps) lapOn(data);
     if (!replay) tape.add(data, !!preset.drive, [maxDent, otherDent], Math.max(+held.gas, +(held.brake && data.stats.gear < 0)));
   };
 
@@ -115,8 +118,8 @@ function start() {
     }
     if (!planner.editing) wear(wanted(), build);
     scene.repair(); sound.reset(); shots.clear(); pierced.clear(); told0 = -1;
-    if (preset.park && !land) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
-    tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++;
+    if (preset.park && !preset.race && !lands[0]) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
+    tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps();
     tell();
     send({ type: 'start', riders: manned() ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, setup: preset.drive && picks.handling === 'realistic' ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: preset.yard ? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked });
     sync();
@@ -149,8 +152,8 @@ function start() {
     if (!preset.drive) speed.value = String(preset.speed);
     document.body.classList.toggle('drive', !!preset.drive);
     send({ type: 'autoSlow', on: auto.checked && !preset.drive });
-    document.body.classList.toggle('park', !!preset.park);
-    if (preset.park && !land) $('status').textContent = 'Building the nature park';
+    document.body.classList.toggle('park', !!preset.park); document.body.classList.toggle('race', !!preset.race);
+    if (preset.park && !lands[here()]) $('status').textContent = preset.race ? 'Building the race track' : 'Building the nature park';
     if (!preset.center) { wear(wanted(), build); scene.setPreset(preset); }
     showFlying();
     crash(false);
@@ -675,7 +678,7 @@ function start() {
       else safely(() => { sound.update(stats, !!preset.drive, Math.max(+held.gas, +(held.brake && stats.gear < 0)), rate, scene.glassDamage); sound.siren(preset.park ? scene.siren(pos) : 0, rate); });
       if (steering === 'mouse' && preset.drive) turnHand(now);
       else if (steering === 'smooth' && preset.drive) $('rim').style.transform = `rotate(${(-120 * (was.wheel + (t.wheel - was.wheel) * u)).toFixed(1)}deg)`;
-      if (chart && preset.park && now - placed > 45) { placed = now; safely(() => place(pos)); }
+      if (charts[here()] && preset.park && now - placed > 45) { placed = now; safely(() => place(pos)); if (preset.race) safely(showLaps); }
       if (now - shown > 90) { shown = now; safely(() => readout(b)); }
     }
     flyOn(now); aimMouse(Math.min(0.1, (now - pointedAt) / 1000)); point(now); markSight();
@@ -706,7 +709,7 @@ function start() {
     scene.setHoles(pierced, t.time);
     safely(() => { if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); sound.siren(preset.park ? scene.siren(s.pos) : 0, r.speed); } });
     r.jumped = false;
-    if (chart && preset.park && now - placed > 45) { placed = now; safely(() => place(s.pos)); }
+    if (charts[here()] && preset.park && now - placed > 45) { placed = now; safely(() => place(s.pos)); }
     if (document.activeElement !== slide || r.playing) slide.value = String((r.t - tape.start) / (tape.length || 1));
     say('tapeAt', `${(r.t - tape.start).toFixed(r.speed < 0.05 ? 3 : 2)} of ${tape.length.toFixed(1)} s`); document.body.dataset.replay = r.t.toFixed(4);
     if (now - shown > 90) { shown = now; safely(() => readout(s, m.dents)); }
@@ -719,8 +722,8 @@ function start() {
     if (c.width !== size) c.width = c.height = size;
     const g = c.getContext('2d')!, across = 1500, scale = size / across, f = nose, b = tail;
     const edge = HALF - across / 2, x = pos[f], y = pos[f + 1], cx = Math.max(-edge, Math.min(edge, x)), cy = Math.max(-edge, Math.min(edge, y));
-    const k = chart!.width / SIZE;
-    g.drawImage(chart!, (cx - across / 2 + HALF) * k, (HALF - cy - across / 2) * k, across * k, across * k, 0, 0, size, size);
+    const chart = charts[here()], k = chart.width / SIZE;
+    g.drawImage(chart, (cx - across / 2 + HALF) * k, (HALF - cy - across / 2) * k, across * k, across * k, 0, 0, size, size);
     g.fillStyle = '#1f5fa8'; g.strokeStyle = '#fff'; g.lineWidth = size / 160;
     for (const [tx, ty, cop] of scene.trafficSpots()) {
       if (cop) g.fillStyle = cop > 1 ? (performance.now() % 700 < 350 ? '#d8261c' : '#0b63ce') : '#1b1b1b'; else g.fillStyle = '#1f5fa8'; const u = (tx - cx) * scale + size / 2, v = (cy - ty) * scale + size / 2; if (u < -4 || v < -4 || u > size + 4 || v > size + 4) continue; g.beginPath(); g.arc(u, v, size / (cop > 1 ? 34 : cop ? 48 : 62), 0, 7); g.fill(); g.stroke(); }
@@ -728,6 +731,26 @@ function start() {
     const u = size / 22; g.beginPath(); g.moveTo(u * 1.1, 0); g.lineTo(-u * 0.8, u * 0.75); g.lineTo(-u * 0.4, 0); g.lineTo(-u * 0.8, -u * 0.75); g.closePath();
     g.fillStyle = '#d8261c'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = size / 110; g.stroke(); g.restore();
   }
+
+  // ---- laps on the race track. The best one is remembered for every car and way of handling.
+  const lapKey = () => `${picks.vehicle} ${picks.handling}`;
+  let bests: Record<string, { time: number; trace: number[] }> = {}, praised = 0;
+  try { const kept = JSON.parse(localStorage.getItem('laps') ?? '{}'); for (const [k, v] of Object.entries(kept ?? {}) as [string, any][]) if (v?.time > 0 && Array.isArray(v.trace) && v.trace.every((n: unknown) => typeof n === 'number')) bests[k] = v; } catch { /* private window, or not ours */ }
+  function newLaps() { if (!laps) return; laps.reset(); laps.best = bests[lapKey()]; praised = 0; showLaps(); }
+  function lapOn(s: Snapshot) {
+    const p = s.pos, x = (p[nose] + p[tail]) / 2, y = (p[nose + 1] + p[tail + 1]) / 2;
+    if (!laps!.update(x, y, s.stats.time)) return;
+    const best = laps!.best!; bests[lapKey()] = { time: best.time, trace: best.trace.map(v => Math.round(v * 100) / 100) }; praised = performance.now() + 6000;
+    try { localStorage.setItem('laps', JSON.stringify(bests)); } catch { /* private window */ }
+  }
+  function showLaps() {
+    if (!laps) return; const t = laps.times, ahead = t.ahead ?? 0, e = $('lapGap');
+    say('lapNumber', t.lap ? `Lap ${t.lap}` : 'Warm-up lap'); say('lapNow', t.lap ? lapTime(t.now).slice(0, -2) : '0:00.0');
+    say('lapGap', t.ahead === undefined ? '' : `${ahead < 0 ? '−' : '+'}${Math.abs(ahead).toFixed(2)}`); e.className = ahead < 0 ? 'fast' : 'slow';
+    say('lapLast', lapTime(t.last) + (t.last !== undefined && t.lastCut ? ' *' : '')); say('lapBest', lapTime(t.best));
+    say('lapSays', t.wrong ? 'Wrong way' : performance.now() < praised ? 'New best lap' : t.cut ? 'Off the track: this lap does not count' : t.lap ? '' : 'The clock starts at the line');
+  }
+  $('lapForget').onclick = () => { delete bests[lapKey()]; if (laps) laps.best = undefined; try { localStorage.setItem('laps', JSON.stringify(bests)); } catch { /* private window */ } showLaps(); $('lapForget').blur(); };
 
   /** Writes a text only when it has changed: every change makes the browser lay out the page again. */
   const say = (id: string, text: string) => { const e = $(id); if (e.textContent !== text) e.textContent = text; };
@@ -776,7 +799,7 @@ function start() {
     const wet = !!preset.park && s.pos[floor] < WATER - 0.2;
     $('stuck').hidden = !preset.drive || !(over || wet || t.engine < 0.05 || (front.length > 0 && front.every(v => v === 2)) || !!gone);
     const what = car.tank ? 'tank' : 'car';
-    say('stuck', `${wet ? `The ${what} is in the lake.` : over ? `The ${what} is on its side or roof.` : `The ${what} cannot drive any more.`} ${preset.park ? 'Press R to go on from the nearest road.' : 'Repair it to go on.'}`);
+    say('stuck', `${wet ? `The ${what} is in the lake.` : over ? `The ${what} is on its side or roof.` : `The ${what} cannot drive any more.`} ${preset.park ? preset.race ? 'Press R to go back onto the track.' : 'Press R to go on from the nearest road.' : 'Repair it to go on.'}`);
     const energy = { moving: t.kinetic, bent: t.plastic + t.fracture, heat: t.damping + t.friction + Math.max(t.stored, 0) };
     for (const [id, v] of Object.entries(energy)) {
       const pct = Math.min(100, Math.max(0, v / e * 100));

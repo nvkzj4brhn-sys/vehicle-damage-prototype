@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { sendFirst } from './crowd.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { drawCircuit } from './circuitview.ts';
 import { ASPHALT, BIRCH, CELL, dice, FAR, groundAt, HALF, HALF_WIDTH, HIGHWAY, OAK, PINE, ROCK, SIDE, SIZE, SPRUCE, TILE, TILES, TREE_CELL, TREE_SIDE, TRACK, DIRT, WATER, type Land } from './land.ts';
 
 export const HAZE = '#bfd0da';
@@ -36,7 +37,7 @@ function mottles() {
 /** Colours the ground from what lies there. `roads`: with lanes and markings, computed from the distance to the road's middle, so they stay sharp. */
 /** 0 dry, 1 rain, 2 snow, 3 frost. */
 const weather = { value: 0 };
-function groundMaterial(spots: THREE.Texture, roads: boolean) {
+function groundMaterial(spots: THREE.Texture, roads: boolean, race = false) {
   const m = new THREE.MeshLambertMaterial();
   m.onBeforeCompile = s => {
     s.uniforms.spots = { value: spots }; s.uniforms.weather = weather;
@@ -70,9 +71,10 @@ function groundMaterial(spots: THREE.Texture, roads: boolean) {
       vec3 soil = mix(vec3(0.20, 0.145, 0.085), vec3(0.34, 0.265, 0.17), close.b * 0.6 + wide.g * 0.5) * (0.65 + 0.6 * grain);
       float ruts = smoothstep(0.45, 0.1, abs(far.w - 0.78)), rutsD = smoothstep(0.6, 0.1, abs(far.z - 1.15));
       ground = mix(ground, mix(soil * 0.82, ground, (1.0 - ruts) * smoothstep(0.75, 0.2, far.w + rag * 0.5) * 0.85), track);
-      ground = mix(ground, soil * (1.12 - 0.22 * rutsD), dirt);
+      ground = mix(ground, ${race ? 'mix(vec3(0.30, 0.275, 0.235), vec3(0.50, 0.465, 0.40), close.b * 0.5 + grain * 0.5) * (0.8 + 0.3 * wide.g)' : 'soil * (1.12 - 0.22 * rutsD)'}, dirt);
       vec3 asphalt = vec3(0.075, 0.076, 0.08) * (0.75 + 0.5 * grain) * (0.88 + 0.3 * wide.g), chalk = vec3(0.62, 0.62, 0.6) * (0.7 + 0.35 * grain);
-      float tarLines = max(stripe(far.y - 3.3, 0.12, blur.y), stripe(vSide.y, 0.12, blur.y) * smoothstep(0.0, 0.04, 0.33 - fract(vAlong.y / 9.0))) * (1.0 - way);
+      float tarLines = ${race ? 'stripe(far.y - 3.41, 0.1, blur.y)' : `max(stripe(far.y - 3.3, 0.12, blur.y), stripe(vSide.y, 0.12, blur.y) * smoothstep(0.0, 0.04, 0.33 - fract(vAlong.y / 9.0))) * (1.0 - way)`};
+      ${race ? 'asphalt *= 1.25 - 0.38 * smoothstep(2.3, 0.7, far.y) * (0.7 + 0.5 * wide.g); // rubber where everybody drives' : ''}
       ground = mix(ground, mix(asphalt * 1.12, chalk, tarLines), tar);
       float joined = max(tar, dirt), middle = smoothstep(1.7 + blur.x, 1.7, far.x) * (1.0 - joined);
       float wayLines = max(max(stripe(far.x - 2.25, 0.16, blur.x), stripe(far.x - 9.65, 0.16, blur.x)) * (1.0 - joined), stripe(far.x - 5.95, 0.14, blur.x) * smoothstep(0.0, 0.03, 0.34 - fract(vAlong.x / 12.0)));
@@ -83,7 +85,7 @@ function groundMaterial(spots: THREE.Texture, roads: boolean) {
       else if (weather > 0.5) ground *= mix(0.72, 0.5, sealed);
       diffuseColor.rgb = ground;`);
   };
-  m.customProgramCacheKey = () => `ground${roads}`;
+  m.customProgramCacheKey = () => `ground${roads}${race}`;
   return m;
 }
 
@@ -221,7 +223,7 @@ export class Nature {
   constructor(land: Land, renderer: THREE.WebGLRenderer) {
     this.land = land;
     const spots = mottles();
-    this.plain = groundMaterial(spots, false); this.paved = groundMaterial(spots, true);
+    this.plain = groundMaterial(spots, false); this.paved = groundMaterial(spots, true, land.race);
     const idx: number[] = [];
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) { const a = j * RING + i; idx.push(a, a + 1, a + RING, a + 1, a + RING + 1, a + RING); } // the same diagonal as groundAt
     const rim: number[] = []; for (let k = 0; k < GRID; k++) rim.push(k); for (let k = 0; k < GRID; k++) rim.push(k * RING + GRID); for (let k = GRID; k > 0; k--) rim.push(GRID * RING + k); for (let k = GRID; k > 0; k--) rim.push(k * RING);
@@ -255,6 +257,7 @@ export class Nature {
         vec2 rip = slope(vLake / 9.0 + clock * vec2(0.03, 0.02)) + slope(mat2(0.8, 0.6, -0.6, 0.8) * vLake / 23.0 - clock * vec2(0.012, 0.016)) + slope(mat2(0.3, -0.954, 0.954, 0.3) * vLake / 61.0 + clock * vec2(0.006, -0.007));
         normal = normalize(normal + (viewMatrix * vec4(rip.x, 0.0, -rip.y, 0.0)).xyz * 0.9 / (1.0 + length(vViewPosition) / 60.0));`);
     };
+    if (land.race) this.group.add(drawCircuit(land, ORDER.ground - 0.5));
     const lake = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), this.water);
     lake.position.z = WATER; lake.renderOrder = ORDER.water; this.group.add(lake);
 
@@ -453,7 +456,7 @@ export class Nature {
       const gx = (i + dice(i, j, 20)) * step, gy = (j + dice(i, j, 21)) * step;
       if ((gx - x) ** 2 + (gy - y) ** 2 > reach * reach || Math.abs(gx) > HALF - 5 || Math.abs(gy) > HALF - 5) continue;
       const o = Math.round((gy + HALF) / CELL) * SIDE + Math.round((gx + HALF) / CELL), wood = land.woods[o] / 255, pick = dice(i, j, 22);
-      if (land.firm[o] > 46 || pick > (wood > 0.6 ? 0.42 : 0.85) || grass.count >= grass.instanceMatrix.count) continue;
+      if (land.firm[o] > 46 || land.firm[o] < 38 || pick > (wood > 0.6 ? 0.42 : 0.85) || grass.count >= grass.instanceMatrix.count) continue;
       const g = groundAt(land.height, gx, gy); if (g[0] < WATER + 0.3 || Math.hypot(g[1], g[2]) > 0.8) continue;
       const fern = wood > 0.6 && pick < 0.3, a = dice(i, j, 23) * 6.28, s = (fern ? 0.7 : 0.3) * (0.6 + 0.9 * dice(i, j, 24)), up = s * (fern ? 0.75 : 0.9);
       // Short beside a road, and leaning with the slope.

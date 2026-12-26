@@ -381,7 +381,7 @@ export class Scene {
   private preset?: Preset;
   private driving = false;
   private land?: Land;
-  private nature?: Nature;
+  private nature?: Nature; private natures: (Nature | undefined)[] = []; private lands: (Land | undefined)[] = []; // the park and the race track
   private crowd?: Crowd;      // traffic gliding along
   private real: CarView[] = []; // traffic cars that are real at the moment, one per slot
   private park = false;       // driving in the nature park
@@ -614,7 +614,7 @@ export class Scene {
   }
   private setSimple(on: boolean) {
     if (on === this.plain) return;
-    this.plain = on; this.sun.castShadow = !on; this.nature?.setRich(!on);
+    this.plain = on; this.sun.castShadow = !on; for (const o of this.natures) o?.setRich(!on);
     if (this.crowd) this.crowd.reach = on ? 28 : 48;
     const swap = (m: THREE.Material) => this.twin(m);
     for (const k in this.materials) this.materials[k] = swap(this.materials[k]) as THREE.MeshStandardMaterial;
@@ -660,7 +660,7 @@ export class Scene {
   private towed = 0;
   /** Puts the obstacles there and shows as many cars as needed. */
   place(p: Preset) {
-    this.preset = p; this.park = !!p.park;
+    this.preset = p; this.park = !!p.park; this.land = this.lands[+!!p.race]; this.nature = this.natures[+!!p.race];
     const { solids } = this, swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
     /** Repeats the stripes over a surface. */
     const repeat = (g: THREE.BufferGeometry, u: number, v: number) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * u, uv.getY(i) * v); return g; };
@@ -756,8 +756,8 @@ export class Scene {
       this.real.push(c); this.showReal(c, false);
     });
     this.crowd = new Crowd(KINDS.map((_, k) => this.lookOf(k, settled[k], makers[k])));
-    this.world.add(this.crowd.group); this.crowd.group.visible = this.park;
-    this.bars = new LightBars(fleet()[SEDAN].car, settled[SEDAN]); this.world.add(this.bars.group); this.bars.group.visible = this.park;
+    this.world.add(this.crowd.group); this.crowd.group.visible = this.park && !this.preset?.race;
+    this.bars = new LightBars(fleet()[SEDAN].car, settled[SEDAN]); this.world.add(this.bars.group); this.bars.group.visible = this.crowd.group.visible;
     if (this.preset) for (const r of this.real) r.skin.setObstacles(this.preset, this.park ? this.land : undefined);
     this.styled = undefined; this.setView(this.view); this.warm = Math.max(this.warm, 1);
   }
@@ -844,18 +844,19 @@ export class Scene {
   }
   private aimView() { this.camera.updateMatrixWorld(); this.view3.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)); }
   /** Place and way of every traffic car, for the map. */
-  *trafficSpots() { if (!this.crowd || !this.park) return; yield* this.crowd.spots(); }
+  *trafficSpots() { if (!this.crowd?.group.visible) return; yield* this.crowd.spots(); }
 
   /** How loud the nearest siren is for the player, 0 to 1. */
   siren(pos: Float32Array) {
-    let near = 0; if (this.crowd && this.park) for (const { p, on } of this.crowd.police()) if (on && Number.isFinite(p[0] + p[1])) near = Math.max(near, 1 - Math.hypot(p[0] - pos[0], p[1] - pos[1]) / 260);
+    let near = 0; if (this.crowd?.group.visible) for (const { p, on } of this.crowd.police()) if (on && Number.isFinite(p[0] + p[1])) near = Math.max(near, 1 - Math.hypot(p[0] - pos[0], p[1] - pos[1]) / 260);
     return near;
   }
 
   setLand(land: Land) {
-    this.land = land;
-    this.nature = new Nature(land, this.renderer);
-    this.world.add(this.nature.group);
+    const k = +land.race, nature = this.natures[k] = new Nature(land, this.renderer); this.lands[k] = land;
+    nature.setRich(!this.plain); this.world.add(nature.group);
+    if (k !== +!!this.preset?.race) { nature.group.visible = false; return; }
+    this.land = land; this.nature = nature;
     this.setPark(this.park);
     for (const c of [...this.cars, ...this.real]) if (this.preset) c.skin.setObstacles(this.preset, this.park ? land : undefined);
     this.nature.setRich(!this.plain); this.setGround(...this.surface);
@@ -864,9 +865,9 @@ export class Scene {
   private setPark(on: boolean) {
     this.park = on;
     const { nature, lab, sun } = this, wide = on || this.center, half = wide ? 46 : 22;
-    if (nature) nature.group.visible = on;
-    if (this.crowd) this.crowd.group.visible = this.bars!.group.visible = on;
-    if (!on) for (const c of this.real) { c.use = undefined; this.showReal(c, false); }
+    for (const o of this.natures) if (o) o.group.visible = on && o === nature;
+    const town = on && !this.preset?.race; if (this.crowd) this.crowd.group.visible = this.bars!.group.visible = town;
+    if (!town) for (const c of this.real) { c.use = undefined; this.showReal(c, false); }
     lab.floor.visible = !on;
     this.scene.environment = on && nature ? nature.environment : lab.environment;
     this.scene.environmentIntensity = on ? 0.55 : 0.38;

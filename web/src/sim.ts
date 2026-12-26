@@ -114,13 +114,13 @@ export class Sim {
     if (land) {
       p._sim_land();
       const at = place ?? land.start;
-      const mine = stand(car, land, at); load(p, car, mine, 0, 0); load(p, second, stand(second, land, land.parked), 0, 0);
+      const mine = stand(car, land, at); load(p, car, mine, 0, 0); if (free > 1) load(p, second, stand(second, land, land.parked), 0, 0);
       const ground = groundAt(land.height, at.x, at.y), cos = Math.cos(at.heading), sin = Math.sin(at.heading);
       p._sim_velocity(0, v * cos, v * sin, v * (ground[1] * cos + ground[2] * sin)); // along the slope, or a fast car would start in the air
-      p._sim_controls(1, 0, 0, 0, 1);
+      if (free > 1) p._sim_controls(1, 0, 0, 0, 1);
       tow([mine], () => [v * cos, v * sin, v * (ground[1] * cos + ground[2] * sin)], (x, y) => groundAt(land.height, x, y)[0]);
       this.slots.forEach(({ car }, i) => load(p, car, car.nodes.map(n => n.pos), 1e5 + i * 1000, 0));
-      for (const b of land.buildings) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.base + b.height, b.yaw);
+      for (const b of [...land.buildings, ...land.walls]) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.base + b.height, b.yaw);
     } else if (preset.cars) {
       preset.cars.forEach((c, k) => {
         load(p, this.cars[k], turn(this.cars[k], c.heading), c.x, c.y);
@@ -179,7 +179,7 @@ export class Sim {
   static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, slots?: SlotCar[], setup?: Setup, others?: CarFile[], riders?: Riders, tows?: Tow[]) {
     physics ??= createPhysics();
     const p = await physics;
-    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place, slots, setup, others, riders, tows);
+    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p, !!preset.race) : undefined, place, slots, setup, others, riders, tows);
   }
   /** Driver aids, manual shifting, driven wheels and the lock of the steering can change while driving. */
   aids(s: Omit<Setup, 'vehicle'>) {
@@ -321,16 +321,18 @@ export const IMPACT = 32, TANK = 15;
 export const wheelbase = (car: CarFile) => { const x = (w: number) => car.nodes.find(n => n.id === car.wheels[w].left)!.pos[0]; return x(0) - x(2); };
 let names: string[] | undefined;
 function text(p: any, at: number) { let s = ''; for (; p.HEAPU8[at]; at++) s += String.fromCharCode(p.HEAPU8[at]); return s; }
-let physics: Promise<any> | undefined, made: Land | undefined;
+let physics: Promise<any> | undefined; const made: (Land | undefined)[] = []; let laid = -1; // the park and the race track, and which of them the physics has
 
-/** The park, built on first use and then handed to the physics. */
-function theLand(p: any): Land {
-  if (made) return made;
-  made = buildLand();
+/** The park or the race track, built on first use and then handed to the physics. */
+function theLand(p: any, race: boolean): Land {
+  const k = +race, land = made[k] ??= buildLand(race);
+  if (laid === k) return land;
+  laid = k; standing[k] ??= land.trees.slice(); // the picture takes its own list away
   p._land_size(SIDE, CELL, HALF, TREE_SIDE, TREE_CELL, WATER);
-  p.HEAPF32.set(made.height, p._land_height() >> 2); p.HEAPU8.set(made.firm, p._land_firm()); p.HEAPF32.set(made.trees, p._land_trees() >> 2);
-  return made;
+  p.HEAPF32.set(land.height, p._land_height() >> 2); p.HEAPU8.set(land.firm, p._land_firm()); p.HEAPF32.set(standing[k], p._land_trees() >> 2);
+  return land;
 }
+const standing: Float32Array[] = [];
 /** The bumps and rocks of the free drive, likewise. */
 function theYard(p: any) {
   if (yardThere) return;
@@ -339,7 +341,7 @@ function theYard(p: any) {
 }
 let yardThere = false;
 /** The park once a drive there has started. */
-export const parkLand = () => made;
+export const parkLand = (race = false) => made[+race];
 
 /** Node positions of the car standing somewhere in the park, tilted like the ground there. */
 function stand(car: CarFile, land: Land, at: Place): number[][] {

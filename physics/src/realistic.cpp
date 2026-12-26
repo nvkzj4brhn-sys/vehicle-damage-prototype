@@ -253,10 +253,11 @@ Surface mix(const Surface& a, const Surface& b, double u) {
 }
 }  // namespace
 
-// `firm` is what the park's map says: 1 asphalt, 0.59 gravel road, 0.43 dirt track, 0.16 grass.
+// `firm` is what the park's map says: 1 asphalt, 0.59 gravel road, 0.43 dirt track, 0.16 grass, 0.06 the deep gravel beside the race track.
 // `ground` counts through kGrounds on the flat map; in the park 1, 7 and 8 are the weather: rain, snow and frost.
 Surface World::surfaceIn(int ground, double firm) const {
   if (!terrain) return kGrounds[ground];
+  if (const double d = deepIn(firm); d > 0) return mix(surfaceIn(ground, 0.15), {0.55, 1.2, 0.4, 32, 0.6, 0, 0}, d);
   const bool wet = ground == 1, snow = ground == 7, frost = ground == 8;
   if (snow) return kGrounds[7];
   const Surface road = kGrounds[wet ? 1 : frost ? 8 : 0], gravel = kGrounds[2], dirt = wet ? mix(kGrounds[3], kGrounds[4], 0.6) : kGrounds[3];
