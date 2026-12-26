@@ -51,7 +51,8 @@ export function adapt(car: CarFile, v: Vehicle, more?: Upgrades): CarFile {
   if (car.tank) return car; // it drives the same in both ways of handling
   if (more) v = rebuilt(v, more);
   // Wheel carriers that flex let the rear wheels steer by themselves, and at high speed the car then weaves without end.
-  const carriers = v.body.carriers?.[(more?.spring ?? 100) > 100 ? 1 : 0] ?? 1;
+  // The basic structure is stiffer there by itself: on its own springs half as much is enough, and with more it breaks away more suddenly in a drift.
+  const racing = (more?.spring ?? 100) > 100, given = v.body.carriers?.[racing ? 1 : 0] ?? 1, carriers = racing || car.nodes.length > 600 ? given : (1 + given) / 2;
   const G = 9.81, b = v.body, at = new Map(car.nodes.map((n, i) => [n.id, i]));
   const hung = car.nodes.map(n => n.zone === 'suspension');
   const pos = car.nodes.map((n, i) => (hung[i] ? [n.pos[0], n.pos[1] + Math.sign(n.pos[1]) * b.track / 2, n.pos[2] - b.lift] : [...n.pos]));

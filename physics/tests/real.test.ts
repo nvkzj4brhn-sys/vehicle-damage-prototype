@@ -204,17 +204,23 @@ test('without ABS the wheels lock and the car no longer steers; with ABS it does
 });
 
 test('a drift can be held with gas and countersteering, and released', async t => {
-  const s = await make('sports', { speed: 50, aids: 'none' }); let sum = 0, n = 0, least = 90, most = 0, was = 0, rate = 0;
-  go(s, { steer: 1, gas: 0.3 }, 0.5); go(s, { steer: 1, gas: 1 }, 0.8);
-  for (let k = 0; k < 200; k++) { // a simple driver: steers and gives gas by how far the car is sideways, and how fast that changes
-    const f = s.forces(), off = -Math.atan2(f[3] * f[12] + f[4] * f[13], f[3] * f[9] + f[4] * f[10]) * deg, more = 25 - off;
-    if (k) rate += ((off - was) / 0.02 - rate) * 0.4;
-    was = off;
-    go(s, { steer: 0.3 + more * 0.03 - rate * 0.012, gas: Math.max(0, Math.min(1, 0.5 + more * 0.02 - rate * 0.006)) }, 0.02);
-    if (k > 40) { sum += off; n++; least = Math.min(least, off); most = Math.max(most, off); }
+  // From several speeds and both ways: a single start may just miss or just make it, by a hair.
+  const runs: { mean: number; least: number; most: number }[] = [];
+  for (const kmh of [50, 58, 66, 74]) for (const way of [1, -1]) {
+    const s = await make('sports', { speed: kmh, aids: 'none' }), drive = (steer: number, gas: number, time: number) => go(s, { steer: steer * way, gas }, time); let sum = 0, n = 0, least = 90, most = 0, was = 0, rate = 0;
+    drive(1, 0.3, 0.5); drive(1, 1, 0.8);
+    for (let k = 0; k < 200; k++) { // a simple driver: steers and gives gas by how far the car is sideways, and how fast that changes
+      const f = s.forces(), off = -Math.atan2(f[3] * f[12] + f[4] * f[13], f[3] * f[9] + f[4] * f[10]) * deg * way, more = 25 - off;
+      if (k) rate += ((off - was) / 0.02 - rate) * 0.4;
+      was = off;
+      drive(0.3 + more * 0.03 - rate * 0.012, Math.max(0, Math.min(1, 0.5 + more * 0.02 - rate * 0.006)), 0.02);
+      if (k > 40) { sum += off; n++; least = Math.min(least, off); most = Math.max(most, off); }
+    }
+    go(s, {}, 2.5); assert.ok(look(s).off < 8, 'it does not come straight again'); whole(s); runs.push({ mean: sum / n, least, most });
   }
-  t.diagnostic(`${(sum / n).toFixed(0)} degrees sideways on average, ${least.toFixed(0)} to ${most.toFixed(0)}`);
-  go(s, {}, 2.5); assert.ok(sum / n > 12 && least > 5 && most < 45 && look(s).off < 8); whole(s);
+  const mean = (of: 'mean' | 'least' | 'most') => runs.reduce((a, r) => a + r[of], 0) / runs.length, spun = runs.filter(r => r.most > 70).length;
+  t.diagnostic(`${mean('mean').toFixed(0)} degrees sideways on average, ${mean('least').toFixed(0)} to ${mean('most').toFixed(0)}, ${spun} of ${runs.length} spun`);
+  assert.ok(mean('mean') > 12 && mean('least') > 5 && mean('most') < 45 && !spun);
 });
 
 test('a drift begun with the handbrake can be caught by countersteering', async t => {
