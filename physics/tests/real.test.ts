@@ -43,7 +43,8 @@ const balanced = (s: Sim) => { const e = s.stats(); assert.ok(Math.abs(e.error) 
 
 test('every vehicle has the weight, balance and ride height of its file, and parks still', async t => {
   for (const id of ALL) {
-    const v = vehicleOf(id), a = adapt(carFor(id), v), mass = a.nodes.reduce((s, n) => s + n.mass, 0), s = await make(id), q = look(s), sum = q.wheels.reduce((a, w) => a + w.load, 0);
+    const v = vehicleOf(id), a = adapt(carFor(id), v), mass = a.nodes.reduce((s, n) => s + n.mass, 0), s = await make(id); go(s, {}, 1); // firm shock absorbers take a second more to settle
+    const q = look(s), sum = q.wheels.reduce((a, w) => a + w.load, 0);
     const front = (q.wheels[0].load + q.wheels[1].load) / sum;
     go(s, {}, 20); const b = look(s);
     t.diagnostic(`${id}: ${mass.toFixed(0)} kg, ${(front * 100).toFixed(0)}% on the front wheels, moved ${(Math.hypot(b.x - q.x, b.y - q.y) * 1000).toFixed(1)} mm in 20 s`);
@@ -296,4 +297,16 @@ test('the park: every vehicle drives every sort of road, and the highway also in
   };
   for (const id of ALL) for (const [name, from, to, kmh] of [['Highway', 0, 800, 130], ['Summit road', 1500, 1900, 60], ['South ridge road', 100, 450, 50], ['Fox track', 100, 350, 35]] as const) await run(id, name, from, to, kmh);
   await run('sedan', 'Highway', 0, 500, 90, 1); await run('suv', 'Highway', 0, 500, 60, 7);
+});
+
+test('dune buggy and Le Mans car: full lock and full gas is one even bend, without swinging to and fro', async t => {
+  for (const [vehicle, speed] of [['buggy', 50], ['buggy', 80], ['buggy', 110], ['proto', 50], ['proto', 80]] as const) {
+    const s = await make(vehicle, { speed }), yaw: number[] = [];
+    go(s, { steer: 1, gas: 1 }, 8, q => yaw.push(q.yaw * deg));
+    let sum = 0; const from = 175, n = yaw.length - 26 - from;
+    for (let i = from; i < from + n; i++) { const near = yaw.slice(i - 25, i + 26); sum += (yaw[i] - near.reduce((a, b) => a + b) / near.length) ** 2; }
+    const swing = Math.sqrt(2 * sum / n);
+    t.diagnostic(`${vehicle} from ${speed} km/h: turning speed swings by ±${swing.toFixed(1)} deg/s`);
+    assert.ok(swing < 3); // the buggy swung by 6 to 7
+  }
 });

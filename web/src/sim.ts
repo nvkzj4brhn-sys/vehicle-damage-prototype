@@ -168,7 +168,7 @@ export class Sim {
       this.aids(setup);
     } else this.cars.forEach((c, k) => { // the easy handling takes nothing else from there
       const s = VEHICLES.find(v => v.id === c.name)?.steering as Record<string, number> | undefined; names ??= text(p, p._sim_tune_names()).trim().split(' ');
-      for (const n of ['steerDamp', 'steady']) if (s?.[n]) p._sim_tune(k, names.indexOf(n), s[n]);
+      for (const n of ['steerDamp', 'steady', 'aimCalm']) if (s?.[n]) p._sim_tune(k, names.indexOf(n), s[n]);
     });
     this.slots.forEach(({ vehicle, setup: s }, i) => { this.tune(this.carCount + i, s ?? trafficSetup(vehicle)); p._sim_by_angle(this.carCount + i); });
     if (preset.drive) for (const i of radiator(car)) p._sim_cooler(0, i);

@@ -205,6 +205,7 @@ struct Car {
   bool byHand = false;              // the steering wheel stands where the player's hand holds it; needs `smooth`
   bool smooth = false;              // steer through a simulated steering wheel that takes time to turn
   double wheel = 0, wheelRate = 0;  // its position, -1..1, and how fast it turns
+  double heading = 0;                // rad, of the front axle, smoothed, see `aimCalm`
   double slide = 0, slideRate = 0;  // angle between nose and path, rad, and its smoothed change
   double yaw = 0;                   // smoothed turning speed, rad/s
   double drift = 0, loose = 0;      // 0..1: how much the driver is holding a slide, and how far the rear tires give way for it

@@ -55,6 +55,7 @@ constexpr double kRackForce = 11500, kRackGive = 0.012;  // N, m
 constexpr double kYawAid = 0.6;    // s
 constexpr double kYawSmooth = 25;   // 1/s
 constexpr double kCalm = 0.12;     // s, how hard the front wheels stop the turning when no steering key is held
+constexpr double kCalmUntil = 0.2;  // rad
 constexpr double kOwnWay = 0.35;   // share of the automatic countersteering held back while the player steers into a slide
 // Drifting. Holding the steering into a slide with the gas on keeps the car sideways at about this angle: the front wheels
 // steer against the slide just enough, and the traction control lets the rear wheels spin.
@@ -251,6 +252,11 @@ void World::vehicleForces(Car& car, double dt) {
   if (car.forwardSpeed > 3) {
     Vec3 front = vel[car.frameFront], left = unit(cross({0, 0, 1}, ahead));
     double heading = std::atan2(dot(front, left), dot(front, ahead));
+    // A light car shakes a little in a bend. Steering by each shake of the axle would keep the car shaking. Catching a slide has to be quick, though.
+    if (car.tune.aimCalm > 0 && !coasting) {
+      const bool slides = car.drift > 0 || car.ready > 0 || std::fabs(heading) > kCalmUntil;
+      heading = car.heading = slides ? heading : car.heading + (heading - car.heading) * std::min(1.0, dt * car.tune.aimCalm);
+    }
     // Stability aid: steer back when the car turns faster than its grip can bend its path, which is how a spin starts.
     double yaw = dot(front - vel[car.frameBack], left) / length(pos[car.frameFront] - pos[car.frameBack]);
     car.yaw += (yaw - car.yaw) * std::min(1.0, dt * kYawSmooth);  // the body's own shaking must not reach the steering, or both would shake

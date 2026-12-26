@@ -279,6 +279,18 @@ test('a held drift is smooth: the car turns evenly instead of in jerks', async t
   }
 });
 
+test('the frame does not buzz in slow corners: on the screen that looks like stutter', async t => {
+  const s = await start();
+  while (s.stats().forward < 40 / 3.6) drive(s, { gas: 1 }, 0.05);
+  drive(s, { gas: 1, steer: 1 }, 1);
+  const turn: number[] = []; // deg/s of the two points of the frame that the camera and the steering go by
+  for (let k = 0; k < 2000; k++) { s.step(1); turn.push(s.forces()[8] * 180 / Math.PI); }
+  let sum = 0, n = 0; for (let k = 50; k < turn.length - 50; k++) { let m = 0; for (let j = -50; j <= 50; j++) m += turn[k + j]; sum += (turn[k] - m / 101) ** 2; n++; }
+  const buzz = Math.sqrt(2 * sum / n);
+  t.diagnostic(`turning speed off its mean by ±${buzz.toFixed(2)} deg/s`);
+  assert.ok(buzz < 3); // was 29 for the buggy, 12 for the Le Mans car
+});
+
 test('the braking power slider: weaker and stronger, straight and in a bend, with both kinds of handling', async t => {
   for (const vehicle of ['easy', 'sedan', 'hatch', 'suv']) for (const steer of [0, 0.5]) {
     const metres: number[] = [];
