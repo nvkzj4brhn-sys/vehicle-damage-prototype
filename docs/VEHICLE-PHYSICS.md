@@ -45,6 +45,8 @@ Contacts, tires and brakes were tuned for 1.4 tonnes. Each vehicle file can carr
 
 The rally car showed two faults when braked hard in a bend. The pull of the brake acts beside the pivot of the front wheel and bent the loaded outer wheel straight, so the car stopped turning or even turned the other way; and that wheel fluttered about 20 times a second and hopped. Its file therefore carries `steerTrue` (how much of that pull goes past the steering) and `steerDamp` (a steering damper), plus a softer rear roll bar and slightly weaker brakes, further forward. In easy handling `steady` eases the brakes of one side to keep the turn even; full braking at full lock from 120 km/h then takes about 8 m longer. At 0 all three do nothing, and the other vehicles do not have them.
 
+It also pushed wide at speed: only 1.03 g at 140 km/h, less on full gas, with the front tires sliding first and most of the downforce on the rear. It now has more grip (1.5 instead of 1.36 at both ends), as much downforce in front as behind, stiffer roll bars, and wheels 12 cm further apart (6 cm on each side), which gives about 14% more cornering at every speed from 80 to 170 km/h. More grip alone tipped it over on slicks. Its centre of mass was also 4 cm higher than its file asks, because no point of a body may lose more than 30% of its weight; `lightest` in `body` lets the rally car go to 35%. At 38% the panels already shook themselves out of shape at this time step, so it must not go lower.
+
 A drift begun with the handbrake gets help in realistic handling as well, with every driver aid setting. With its rear wheels locked, every car was right round within about a second, faster than anyone can react. While the lever is pulled the clutch is open and the axles are parted, so that the front wheels keep rolling. Past the wanted angle (about 32 degrees with the steering held in, 17 with countersteering, plus what the car overshoots) the lever eases off, the front wheels turn to where the car is going, the gas closes and the outer front brake holds the nose. While the steering is held in, a tenth of that help is missing: a long pull at high speed swings far out, and who never countersteers can lose the car. Traction and stability control wait until the car runs straight. The help starts only with lever and steering together; driving, braking and power slides without the lever are as before.
 
 ## The tank
@@ -111,9 +113,9 @@ The limits of the sliders come from trials: dampers above 175% together with the
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Weight, on the front wheels | 1450 kg, 52% | 1380 kg, 47% | 1200 kg, 57% | 1350 kg, 52% | 2450 kg, 51% | 2100 kg, 53% | 8100 kg, 63% |
 | Drive | Rear | Rear, limited slip | Front | All, limited slip | All, two motors | All, limited slip | Rear |
-| 0 to 100 km/h | 8.1 s | 4.0 s | 10.7 s | 3.6 s | 4.2 s | 7.8 s | 14.8 s |
-| 100 to 0 km/h | 29 m | 23 m | 31 m | 29 m | 30 m | 34 m | 44 m |
-| Most cornering | 1.2 g | 1.3 g | 1.05 g | 1.05 g | 1.15 g | 1.0 g | 0.76 g |
+| 0 to 100 km/h | 8.1 s | 4.0 s | 10.7 s | 3.5 s | 4.2 s | 7.8 s | 14.8 s |
+| 100 to 0 km/h | 29 m | 23 m | 31 m | 26 m | 30 m | 34 m | 44 m |
+| Most cornering | 1.2 g | 1.3 g | 1.05 g | 1.2 g | 1.15 g | 1.0 g | 0.76 g |
 | Body roll there | 4.9° | 2.6° | 4.1° | 4.4° | 4.6° | 5.2° | 3.9° |
 
 The first version was tuned to typical road cars (39 m, 0.9 g for the sedan). On request it now has the grip of very sticky tires, a centre of mass 6 to 13 cm lower than before, so that this grip does not tip them over, and some downforce. That is more than real cars of these kinds manage. The ranges in the tests are set from general knowledge, not from measurements of particular models.

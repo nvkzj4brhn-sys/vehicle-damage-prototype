@@ -7,6 +7,7 @@ import { PRESETS, type Preset } from '../../web/src/presets.ts';
 import { nearestRoad } from '../../web/src/land.ts';
 import { DT, NO_INPUT, parkLand, Sim, type CarFile, type Controls } from '../../web/src/sim.ts';
 import { follow } from './robot.ts';
+import type { Upgrades } from '../../web/src/upgrades.ts';
 import { adapt, GROUNDS, VEHICLES, vehicleOf, type Aids } from '../../web/src/vehicles.ts';
 
 const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
@@ -92,6 +93,20 @@ test('the rally car keeps turning the way it is steered while it brakes, evenly 
     go(s, { steer: way, brake: 1 }, 3, q => { if (q.v < 8) return; last.push(q.yaw * way * deg); if (last.length > 4) last.shift(); if (last.length < 4) return; const yaw = last.reduce((a, b) => a + b) / 4; least = Math.min(least, yaw); most = Math.max(most, yaw); back = Math.max(back, most - yaw); roll = Math.max(roll, Math.abs(q.roll)); n++; if (q.wheels[way < 0 ? 0 : 1].load < 2500) light++; });
     t.diagnostic(`${easy ? 'easy' : 'realistic'} ${kmh} km/h ${way < 0 ? 'right' : 'left'}: turns at ${least.toFixed(0)} to ${most.toFixed(0)} degrees/s, falls back by ${back.toFixed(0)}, roll ${roll.toFixed(1)}`);
     assert.ok(least > 3, 'turns the other way'); assert.ok(back < 22); assert.ok(roll < 8); assert.ok(light < 0.03 * n, 'the outer front wheel hops'); whole(s);
+  }
+});
+
+test('the rally car turns in at speed instead of pushing wide, and stays on its wheels with any tires', async t => {
+  const drift: Upgrades = { engine: 'cams', gearbox: 'race', diff: 'locked', tires: 'drift', height: -15, spring: 130, damping: 120, barR: 160 };
+  for (const [name, more, least] of [['stock', {}, 1.08], ['drift set', drift, 1.08], ['slicks', { tires: 'slick' }, 1.2]] as [string, Upgrades, number][]) for (const swerve of [false, true]) {
+    const s = await Sim.create(carFor('rally'), flat, 140, DT, false, undefined, undefined, { vehicle: 'rally', aids: 'all', manual: false, more }); s.step(400);
+    let g = 0, n = 0, roll = 0, off = 0, before = NaN;
+    for (let k = 0; k < 150; k++) go(s, { gas: 0.6, steer: swerve && Math.floor(k / 50) % 2 ? -1 : 1 }, 0.02, q => {
+      const f = s.forces(), way = Math.atan2(f[4], f[3]), turned = Math.abs(Math.atan2(Math.sin(way - before), Math.cos(way - before))); before = way;
+      roll = Math.max(roll, Math.abs(q.roll)); off = Math.max(off, q.off); if (k > 50) { g += turned / 0.02 * q.v / 9.81; n++; }
+    });
+    t.diagnostic(`${name}, ${swerve ? 'left and right' : 'one bend'} from 140 km/h: ${(g / n).toFixed(2)} g, rolls ${roll.toFixed(0)} degrees, ${off.toFixed(0)} off its way`);
+    assert.ok(roll < 22 && off < 35, `${name} ${roll} ${off}`); if (!swerve) assert.ok(g / n > least, `${name} ${g / n}`); whole(s);
   }
 });
 

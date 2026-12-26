@@ -3,7 +3,9 @@ import list from '../../cars/vehicles.json' with { type: 'json' };
 import type { CarFile } from './sim.ts';
 import { rebuilt, upgrade, type Air, type Upgrades } from './upgrades.ts';
 
-export type Vehicle = (typeof list)[number];
+type Listed = (typeof list)[number];
+/** `lightest`: the share of its weight that a point of the body keeps at least, when weight is moved to where the centre of mass should be. */
+export type Vehicle = Omit<Listed, 'body'> & { body: Omit<Listed['body'], 'lightest'> & { lightest?: number } };
 export const VEHICLES: Vehicle[] = list;
 /** Which driver aids are on. */
 export type Aids = 'all' | 'abs' | 'none';
@@ -65,7 +67,7 @@ export function adapt(car: CarFile, v: Vehicle, more?: Upgrades): CarFile {
   const want = [(b.mass * (rearX + (frontX - rearX) * b.front) - moment(0)) / body, (b.mass * b.cog - moment(2)) / body];
   const scale = body / (car.nodes.reduce((s, n) => s + n.mass, 0) - wheels), mass = car.nodes.map(n => n.mass);
   const held = new Set(car.beams.flatMap(q => (q.material === 'arm' || q.material === 'steering' ? [q.a, q.b] : []))); // where the suspension is bolted on
-  const least = (i: number) => (held.has(car.nodes[i].id) ? 1 : LIGHTEST) * car.nodes[i].mass;
+  const least = (i: number) => (held.has(car.nodes[i].id) ? 1 : b.lightest ?? LIGHTEST) * car.nodes[i].mass;
   for (let round = 0; round < 40; round++) {
     let m = 0, x = 0, z = 0, xx = 0, xz = 0, zz = 0;
     car.nodes.forEach((_, i) => { if (!hung[i]) { m += mass[i]; x += mass[i] * pos[i][0]; z += mass[i] * pos[i][2]; } });
