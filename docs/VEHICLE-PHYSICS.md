@@ -115,6 +115,8 @@ The player can change the driven wheels and the steering lock of each vehicle, a
 
 An engine from the workshop (`Upgrades.own`) replaces the eight torque values, redline, idle speed, flywheel, engine brake and clutch. The final drive is scaled with the redline, so the speeds in each gear stay. Five more numbers are 0 for every other car and then change nothing: `blown` and `lag` (share of the torque that waits for the turbo, and how long), `spool` (rpm at which it is awake), `warms` (heat made against heat the radiator takes, 1 is just in balance) and `frail` (share of the engine used up per second at full power). The eight engine points get its weight, and their beams and mounts grow stiffer by the same factor, so a heavy block does not bounce.
 
+**Extra power.** Five numbers describe a hybrid's motor on the front axle: `eMotor` (W), `eTorque` (N m), `eFrom` (m/s from which it drives), `eStore` (J in the battery) and `eRegen` (W it may take back while braking), and `eShare` how much of it the car uses without the boost key. `nitro` and `nitroFor` are the share of torque that a bottle adds and the seconds it lasts. All are 0 for other cars and then change nothing. `physics/tests/boost.test.ts` checks both. From 180 km/h, 4 s of full gas bring the Le Mans car to 225 km/h without the motor, 246 balanced and 253 with all of it, and leave 80, 64 and 59% in the battery.
+
 The limits of the sliders come from trials: dampers above 175% together with the stiffest springs and the lightest car made the sports car shake itself apart, so they end at 150%; slicks end at 14% more grip, because with 28% the sedan rolled over in an ordinary bend.
 
 ### Measured
@@ -152,6 +154,9 @@ An electric vehicle (`"electric": true` in `cars/vehicles.json`) runs through th
 - Springs, tires and roads are plausible, not fitted to measured data.
 - In rough driving the energy account can be off by up to about 3%, most with the light hatchback; in the ordinary maneuvers of the tests it stays within 1%.
 - The engine has no temperature, and a crushed radiator does not stop it.
+- The dune buggy and the Le Mans car are light, so small faults weigh more: their energy account can be off by 2 to 3% in hard crashes. Neither is matched to a real crash test. Their frames give 5 to 6 cm in hard driving, more than a real one.
+- Under full braking the wheels of both hopped 15 to 25 times a second. Weaker brakes and, on the buggy, stiffer suspension arms and front frame calmed that and shortened the stop from 100 km/h (buggy 31 m, Le Mans car 21 m). They still tremble a little more than those of the other cars. The buggy's thin plastic nose stays on in a wall crash up to 50 km/h and tears off at 56.
+- The hybrid's battery is a number: it has no weight of its own, does not get hot and does not burn.
 - Rain and snow change grip and color only: nothing falls from the sky, no puddles, no tracks.
 - Crash tests and the crash test center use dry asphalt. Only the sedan's front is matched to a real crash test.
 

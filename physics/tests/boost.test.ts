@@ -1,0 +1,41 @@
+// Extra power: the electric motor of a hybrid with its battery, and bottles of nitrous oxide.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { carFor, KIND } from './which.ts';
+import { PRESETS, type Preset } from '../../web/src/presets.ts';
+import { DT, NO_INPUT, Sim } from '../../web/src/sim.ts';
+import { cleaned, offered, type Upgrades } from '../../web/src/upgrades.ts';
+import { vehicleOf } from '../../web/src/vehicles.ts';
+
+const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], yard: false, other: undefined };
+const only = (id: string) => ({ skip: KIND !== id && `only for ${id}` }), speed = (s: Sim) => Math.hypot(s.forces()[3], s.forces()[4]);
+const make = async (id: string, more: Upgrades = {}, kmh = 0) => { const s = await Sim.create(carFor(id), flat, kmh, DT, false, undefined, undefined, { vehicle: id, aids: 'all', manual: false, more }); s.step(400); return s; };
+const run = (s: Sim, c: object, seconds: number) => { s.controls({ ...NO_INPUT, ...c }); s.step(Math.round(seconds / DT)); return s.stats(); };
+
+test('hybrid: the motor drives from 120 km/h on, empties the battery, and braking fills it again', only('proto'), async t => {
+  const slow = await make('proto', {}, 60); assert.equal(run(slow, { gas: 1 }, 0.5).motor, 0, 'below 120 km/h it rests');
+  const s = await make('proto', {}, 170), from = s.stats().charge, on = run(s, { gas: 1 }, 1), used = run(s, { gas: 1 }, 3).charge, back = run(s, { brake: 1 }, 1.2);
+  t.diagnostic(`battery ${(from * 100).toFixed(0)}%, after 4 s of full gas ${(used * 100).toFixed(0)}%, after braking ${(back.charge * 100).toFixed(0)}%`);
+  assert.ok(on.motor > 0 && used < from - 0.05 && back.charge > used + 0.01 && back.charge <= 1);
+});
+
+test('hybrid: the settings and the boost key', only('proto'), async t => {
+  const got: Record<string, { v: number; left: number }> = {};
+  for (const [name, more, boost] of [['off', { hybrid: 'off' }, 1], ['save', { hybrid: 'save' }, 0], ['balanced', {}, 0], ['attack', { hybrid: 'attack' }, 0], ['boost', {}, 1]] as [string, Upgrades, number][]) { const s = await make('proto', more, 180), a = run(s, { gas: 1, boost }, 4); got[name] = { v: speed(s) * 3.6, left: a.charge }; assert.equal(a.brokenBeams, 0); }
+  t.diagnostic(Object.entries(got).map(([k, q]) => `${k}: ${q.v.toFixed(0)} km/h, ${(q.left * 100).toFixed(0)}% left`).join('; '));
+  assert.ok(got.off.v < got.save.v && got.save.v < got.balanced.v && got.balanced.v < got.attack.v); assert.ok(got.save.left > got.balanced.left && got.balanced.left > got.attack.left);
+  assert.ok(Math.abs(got.boost.v - got.attack.v) < 0.5, 'the key gives all of it');
+});
+
+test('nitrous: pushes while the key is held, and runs out', only('sedan'), async t => {
+  const got: number[] = [];
+  for (const [more, boost] of [[{}, 1], [{ nitro: 'small' }, 0], [{ nitro: 'small' }, 1], [{ nitro: 'large' }, 1]] as [Upgrades, number][]) { const s = await make('sedan', more, 80); run(s, { gas: 1, boost }, 5); got.push(speed(s) * 3.6); assert.equal(s.stats().brokenBeams, 0); }
+  t.diagnostic(`5 s from 80 km/h: ${got.map(v => v.toFixed(0)).join(', ')} km/h`); assert.ok(Math.abs(got[0] - got[1]) < 0.5 && got[2] > got[1] + 3 && got[3] > got[2] + 2);
+  const s = await make('sedan', { nitro: 'small' }, 60), full = s.stats().nitro, idle = run(s, { boost: 1 }, 1).nitro, end = run(s, { gas: 1, boost: 1 }, 9).nitro; assert.ok(full > 0 && idle === full && end === 0, `${full} ${idle} ${end}`);
+});
+
+test('only what fits is offered', only('sedan'), () => {
+  const of = (id: string, k: 'nitro' | 'hybrid') => offered(vehicleOf(id), k);
+  assert.ok(of('sedan', 'nitro') && of('proto', 'nitro') && !of('limo', 'nitro') && !of('tank', 'nitro')); assert.ok(of('proto', 'hybrid') && !of('sedan', 'hybrid'));
+  assert.deepEqual(cleaned(vehicleOf('sedan'), { nitro: 'large', hybrid: 'attack' }), { nitro: 'large' }); assert.deepEqual(cleaned(vehicleOf('limo'), { nitro: 'large' }), {});
+});

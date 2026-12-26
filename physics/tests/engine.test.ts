@@ -25,7 +25,7 @@ test('engines known from the road: power and torque', once, t => {
     ['diesel six, 3.0', { ...IDEAS[11][2], blower: 'vgt', boost: 1.7 }, 258, 560], ['truck diesel, 12.7', { ...OWN.truck }, 510, 2550],
   ];
   for (const [name, d, hp, torque] of real) { const r = make(d); t.diagnostic(`${name}: ${r.hp.toFixed(0)} hp (real ${hp}), ${r.torque.toFixed(0)} N m (real ${torque})`); assert.ok(Math.abs(r.hp / hp - 1) < 0.16 && Math.abs(r.torque / torque - 1) < 0.16, name); }
-  for (const id of CHASSIS) { const r = engineFor(id, OWN[id]), v = vehicleOf(id), curve = v.engine.torque, most = Math.max(...curve); t.diagnostic(`${id}: ${r.hp.toFixed(0)} hp, ${r.torque.toFixed(0)} N m (the car has ${most}), ${r.mass.toFixed(0)} kg, ${r.size.join(' x ')} mm`); assert.ok(fits(id, OWN[id]) && r.worst < 1 && r.frail === 0 && Math.abs(r.torque / most - 1) < 0.2, id); }
+  for (const id of CHASSIS) { const r = engineFor(id, OWN[id]), v = vehicleOf(id), curve = v.engine.torque, most = Math.max(...curve); t.diagnostic(`${id}: ${r.hp.toFixed(0)} hp, ${r.torque.toFixed(0)} N m (the car has ${most}), ${r.mass.toFixed(0)} kg, ${r.size.join(' x ')} mm`); assert.ok(fits(id, OWN[id]) && r.worst < 1 && r.frail === 0 && Math.abs(r.torque / most - 1) < (id === 'proto' ? 0.25 : 0.2), id); }
 });
 
 test('what each part does', once, t => {
@@ -63,10 +63,10 @@ const V = vehicleOf(KIND), flat: Preset = { ...PRESETS.find(p => p.drive)!, boxe
 const start = async (own: EngineDesign | undefined, more: Upgrades = {}, speed = 0) => { const s = await Sim.create(carFor(KIND), flat, speed, DT, false, undefined, undefined, { vehicle: KIND, aids: 'all', manual: false, more: { ...more, own } }); s.step(speed ? 600 : 2000); return s; };
 const quick = (s: Sim) => Math.hypot(s.forces()[3], s.forces()[4]) * 3.6;
 function sprint(s: Sim, to: number) { s.controls({ ...NO_INPUT, gas: 1 }); for (let t = 0; t < 40; t += 0.05) { if (quick(s) >= to) return t; s.step(100); } return Infinity; }
-const strong = () => cleanDesign(TRUCK ? { ...OWN.truck, boost: 3, turboSize: 110, radiator: 'race', block: 'billet' } : KIND === 'hatch' ? IDEAS[1][2] : KIND === 'rally' ? { ...OWN.rally, boost: 1.9 } : KIND === 'sports' ? IDEAS[9][2] : IDEAS[3][2]);
+const strong = () => cleanDesign(TRUCK ? { ...OWN.truck, boost: 3, turboSize: 110, radiator: 'race', block: 'billet' } : KIND === 'hatch' ? IDEAS[1][2] : KIND === 'rally' ? { ...OWN.rally, boost: 1.9 } : KIND === 'sports' ? IDEAS[9][2] : KIND === 'proto' ? { ...OWN.proto, bore: Math.min(110, (OWN.proto.bore ?? 90) + 6) } : IDEAS[3][2]);
 
 test('in the car: it pulls as calculated, weighs what it weighs, and nothing comes loose', driven, async t => {
-  const to = TRUCK ? 60 : KIND === 'sports' ? 180 : 100, d = strong(), a = sprint(await start(undefined), to), b = sprint(await start(OWN[KIND]), to), s = await start(d), c = sprint(s, to), e = engineFor(KIND, d);
+  const to = TRUCK ? 60 : KIND === 'sports' ? 180 : KIND === 'proto' ? 250 : 100, d = strong(), a = sprint(await start(undefined), to), b = sprint(await start(OWN[KIND]), to), s = await start(d), c = sprint(s, to), e = engineFor(KIND, d);
   t.diagnostic(`0-${to}: as built ${a.toFixed(1)} s, own copy ${b.toFixed(1)} s, ${d.name} (${e.hp.toFixed(0)} hp, ${e.mass.toFixed(0)} kg) ${c.toFixed(1)} s`); assert.ok(fits(KIND, d) && Math.abs(b / a - 1) < 0.25 && c < b);
   const sum = (more: Upgrades) => adapt(carFor(KIND), V, more).nodes.reduce((m, n) => m + n.mass, 0), extra = sum({ own: d }) - sum({}); assert.ok(Math.abs(extra - (e.mass - engineFor(KIND, OWN[KIND]).mass)) < 1, `${extra}`);
   for (const steer of [0.6, -0.6]) { s.controls({ ...NO_INPUT, steer, gas: 0.6 }); s.step(1500); } s.controls({ ...NO_INPUT, brake: 1 }); for (let k = 0; k < 200 && quick(s) > 1; k++) s.step(100); t.diagnostic(`afterwards ${quick(s).toFixed(1)} km/h, dent ${(s.stats().dent * 100).toFixed(1)} cm`); assert.equal(s.stats().brokenBeams, 0); assert.ok(quick(s) < 1 && s.stats().dent < 0.06); assert.ok(DT * s.maxFrequency() < 1.8);

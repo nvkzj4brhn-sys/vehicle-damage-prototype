@@ -75,6 +75,7 @@ API void sim_controls(int car, double gas, double brake, double steer, double ha
   w->cars[car].controls = {gas, brake, steer, hand};
   if (gas > 0 && w->cars[car].asleep) { w->cars[car].asleep = false; w->cars[car].stillFor = 0; }
 }
+API void sim_boost(int car, int on) { w->cars[car].drive.more = on; }
 API const char* sim_tune_names() { return kTuneNames; }
 // One number of the car's tune, by its place in that list.
 // Steering given as the angle of the front wheels, rad, instead of -1 to 1. Realistic driving only.
@@ -315,5 +316,6 @@ API double* sim_stats(int all) {
   for (int k = 0; k < 4; k++) stats[n++] = k < int(car.wheels.size()) ? car.wheels[k].air : 1;
   for (int k = 0; k < 4; k++) stats[n++] = k < int(car.wheels.size()) ? car.wheels[k].askew * 57.3 : 0;
   stats[n++] = car.drive.boost;
+  stats[n++] = car.drive.charge; stats[n++] = car.drive.motor / 1000; stats[n++] = car.drive.bottle;
   return stats;
 }

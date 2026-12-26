@@ -2,7 +2,7 @@
 
 A browser-based car crash simulator. Damage comes from a node-beam (soft-body) physics simulation written in C++ and compiled to WebAssembly.
 
-**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a sedan, a sports car, a hatchback, an SUV, a large European cab-over truck or a tank with a working gun, each with its own body and its own structure of points and beams, that dent, crumple and crack their windows around walls, poles, a ramp and a parked second vehicle, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
+**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a sedan, a sports car, a hatchback, an SUV, a dune buggy, a Le Mans hybrid, a large European cab-over truck or a tank with a working gun, each with its own body and its own structure of points and beams, that dent, crumple and crack their windows around walls, poles, a ramp and a parked second vehicle, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
 
 Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
 
@@ -10,7 +10,7 @@ H switches between two kinds of handling, F opens the window "Driving forces" an
 
 | Handling | What it is |
 | --- | --- |
-| Realistic (default) | Seven vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 450 hp sports car, a front-wheel drive hatchback, a 335 hp rally car, a 630 hp electric limousine, an all-wheel drive SUV and a cab-over truck. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
+| Realistic (default) | Nine vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 450 hp sports car, a front-wheel drive hatchback, a 335 hp rally car, a 630 hp electric limousine, an all-wheel drive SUV, a 140 hp dune buggy, a Le Mans car with a 595 hp V8 and an electric motor, and a cab-over truck. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
 | Easy | Any of the vehicles with extra grip and power, and help with drifting. The table below describes it |
 
 [How the vehicle physics works, and how close it comes](docs/VEHICLE-PHYSICS.md). The numbers for driving are in `cars/vehicles.json`; the shapes and structures are in `web/src/garage`.
@@ -27,6 +27,8 @@ Pick one in the menu under Vehicles, for driving, for the crash tests and, one b
 | Rally car | 1.35 t | 4.04 m | 890 nodes, 4,868 beams |
 | Electric limousine | 2.45 t | 5.20 m | 864 nodes, 4,732 beams |
 | SUV | 2.05 t | 4.72 m | 890 nodes, 4,840 beams |
+| Dune buggy | 0.82 t | 3.80 m | 692 nodes, 3,954 beams |
+| Le Mans hybrid | 1.08 t | 4.90 m | 778 nodes, 4,334 beams |
 | Truck | 8.1 t | 6.10 m | 648 nodes, 3,611 beams |
 | Tank | 45 t | 7.2 m, 9.6 with the gun | 255 nodes, 2,244 beams |
 
@@ -36,11 +38,15 @@ The truck is a two-axle tractor for semi-trailers: a ladder frame with cross-mem
 
 **Electric limousine.** 5.2 m long, with a motor on each axle: 630 hp together, full torque from standstill, one gear and no pause for shifting. It slows by itself when you let go of the gas. The battery lies in the floor, so the car is the heaviest of the passenger cars but its weight sits low: it leans little and is hard to tip over. If a crash tears off the front motor, the rear one still drives with up to 60% of the power. The battery itself is only weight: it does not run empty, get hot or burn. It never drives in the park's traffic.
 
+**Dune buggy.** An open tub with a cage of tubes, 140 hp behind the seats, big rear wheels and long, soft springs. No doors and no windows. The cage is strong: a rollover hardly bends it. The wheels stand free, so they are the first thing a crash tears off. It never drives in the park's traffic.
+
+**Le Mans hybrid.** A closed racing car with a 595 hp V8 at the rear and a 270 hp electric motor on the front wheels, which joins in above 120 km/h. The battery holds 4 MJ. Full gas empties it, braking fills it again. By itself the car uses three quarters of the motor; hold Shift or L (Boost on a touch screen) for all of it. At top speed the air presses it down with more than its own weight. It comes on slicks, so it is weak in the wet and off the road, it is too low to roll over in a skid, and its wheels stay on in the crash tests, as with the tethers of a real one. It never drives in the park's traffic.
+
 **Driver's seat.** Under Camera, or with C, you sit inside and drive from there; drag to look around. Every vehicle has its own seats, a bench or bunks, a dashboard with working speed and rev needles, a steering wheel that turns with the front wheels, sun visors, door panels and a lining. All of it hangs on the same structure as the body, so it bends along in a crash. The interiors share one picture sheet of 2048 x 1024 (about 260 KB with its relief) and one material. Only the cars you drive or crash have them; traffic keeps plain seats. The mirrors, the map and the fuel gauge are painted on and show nothing real, and nobody sits in the seats.
 
 **Doors.** A shut door hangs on its hinges and latch and is held against its frame all around by seals, so doors and windows stay within about 3 cm in hard corners (`physics/tests/drive.test.ts`); the truck's window tops can still move about 5 cm against the cab as a whole. The seals let go together with the latch in a crash.
 
-`web/src/garage/forms.ts` describes the passenger cars by their outline and measures; `car.ts` makes the points and beams from that and `body.ts` the metal. `truck.ts` is the truck. To make another car, copy an entry in `forms.ts`.
+`web/src/garage/forms.ts` describes the passenger cars by their outline and measures; `car.ts` makes the points and beams from that and `body.ts` the metal. `truck.ts` is the truck. To make another car, copy an entry in `forms.ts`. The buggy and the Le Mans car have bodies of their own in `special.ts` and share a picture sheet made by `tools/special-textures.py`.
 
 | Control | What it does |
 | --- | --- |
@@ -173,20 +179,24 @@ G opens it, also while driving. Everything is remembered for each vehicle, and o
 | Tab | What there is |
 | --- | --- |
 | Drive | Driven wheels, most steering angle |
-| Engine | The way into the [engine workshop](#the-engine-workshop), five ready-made sets (street, track, time attack, drift, off-road), three stages of more power, quicker gear changes, gearing, gear spacing, differential |
+| Engine | The way into the [engine workshop](#the-engine-workshop), five ready-made sets (street, track, time attack, drift, off-road), three stages of more power, quicker gear changes, gearing, gear spacing, differential, one or two bottles of nitrous oxide (25% more for 8 seconds or 45% more for 10), and for the Le Mans car how its electric motor helps: balanced, attack, save or off |
 | Tires and brakes | Sport, slicks, all-terrain, drift; sport and carbon ceramic brakes; brake balance |
 | Suspension | Ride height, springs, rear springs against the front ones, shock absorbers, both anti-roll bars |
 | Wheel angles | Camber front and rear, rear toe-in, wheel spacers, steering speed |
 | Frame and weight | Weight, half or full roll cage, wing angle |
-| Body parts | Eight ready-made kits (street, track, wide body, drift, muscle, rally, off-road, expedition), or part by part: 6 rear wings, 6 fronts, 4 rear bumpers, 5 hoods, 8 roofs, 4 grilles, hood pins and straps, windscreen strip and visor, tow points, light under the car, louvres and visor, skirts, blades and steps, 3 kinds of arches, flaps, 5 exhausts. The rally car and the truck take only some of them, and the electric limousine has no exhaust or blower |
-| Wheels | 18 designs besides the standard one, rim size, tire height and tire width by slider, color, color of the rim's edge, lines on the side of the tire. The truck's wheels take a color and the tire sizes |
-| Paint | Colors, six finishes (one turns from the car color to the stripe color), nine patterns from stripes to camouflage, race number, window tint, color of the added parts, also carbon |
+| Body parts | Eight ready-made kits (street, track, wide body, drift, muscle, rally, off-road, expedition), or part by part: rear wings, fronts, rear bumpers, hoods, 8 roofs, 4 grilles, hood pins and straps, windscreen strip and visor, tow points, light under the car, louvres and visor, skirts, blades and steps, arches, flaps, exhausts, flag whips, a snorkel, cargo and nets. The rally car, the truck, the buggy and the Le Mans car take only some of them, and the electric limousine has no exhaust or blower |
+| Wheels | 18 designs besides the standard one, rim size, tire height and tire width by slider, color, color of the rim's edge, two-tone rims, brake calipers, lines on the side of the tire. The truck's wheels take a color and the tire sizes |
+| Paint | Colors, also one for each panel: roof, hood, trunk, doors, bumpers. Finishes up to candy and rust, patterns from stripes to camouflage, color of the added parts, also carbon |
+| Lamps and lettering | Race number and what it stands on, stickers of made-up sponsors, number plate with your own text, color of the lamps and tail lights, window tint |
+| Interior | Color of the seats, the dashboard and the roll cage |
 
 Tire height and width change how the car drives, so they count as tuning: a tall tire lifts the whole car, clears rougher ground and makes every gear longer, a low one is quicker away; half as wide again grips about 6% better in a bend, but costs some speed and floats sooner in the wet. The size of the rim is for the looks only. Not included: tires rubbing in the arches, and extra weight.
 
 Tuning works with realistic handling only; looks work everywhere except in the crash test center, where each car keeps the color it is known by. Wings and splitters press the car down more the faster it goes, and slow it a little. The added parts bend and come off with the panel they sit on, but the structure does not know them: a bull bar does not protect, a roof box weighs nothing, and a blower adds no power. Wheels only change how the car looks, too; grip is under Tires. Front, Side, Rear and Wheel in the window walk the camera around the car. Extreme settings are allowed to be bad: high up, on soft springs and sticky tires, a car tips over in a fast bend, and the window says so.
 
 `web/src/upgrades.ts` holds the settings and what they do, `web/src/garage/extras.ts` the body parts, kits and paint, `web/src/garage/wheels.ts` the wheels, `web/src/garageview.ts` the window.
+
+**Nitrous.** Hold Shift or L with the gas down. The bottle is full again after a restart (R). Electric cars and the tank take none.
 
 ## The engine workshop
 

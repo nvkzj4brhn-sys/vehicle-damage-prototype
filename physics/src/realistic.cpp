@@ -7,6 +7,7 @@
 #include "world.h"
 
 namespace {
+constexpr double kBottleFills = 60, kCoastTorque = 260;  // s to fill an empty nitrous bottle; N m a hybrid's motor holds back when rolling
 constexpr double kGravity = 9.81;
 constexpr double kHandLag = 0.5;   // a hand on the wheel already takes its time, so the front wheels follow it more closely than a key
 constexpr double kRoomGrows = 0.06, kRoomShrinks = 0.6;  // s
@@ -174,7 +175,7 @@ void World::realForces(Car& car, double dt) {
 
   // Traction control closes the throttle when a driven wheel spins faster than its tire can use.
   double spinning = 0;
-  for (int k = 0; k < 4; k++) if (on[k] && (k < 2 ? t.driveF > 0 : t.driveF < 1)) spinning = std::max(spinning, std::fabs(car.wheels[k].slip) * (car.wheels[k].slip * car.forwardSpeed < 0));
+  for (int k = 0; k < 4; k++) if (on[k] && (k < 2 ? t.driveF > 0 || t.eMotor > 0 : t.driveF < 1)) spinning = std::max(spinning, std::fabs(car.wheels[k].slip) * (car.wheels[k].slip * car.forwardSpeed < 0));
   const double allowed = std::clamp(1.2 * best, 0.05, 0.2);
   double keep = t.tc > 0 && car.gas > 0 && car.drift == 0 ? std::clamp(1 - (spinning - allowed) / 0.1, 0.0, 1.0) : 1;
   car.held += (keep - car.held) * std::min(1.0, dt * (keep < car.held ? 60 : 8));
@@ -189,6 +190,11 @@ void World::realForces(Car& car, double dt) {
     const double awake = std::clamp(drive.omega / std::max(1.0, t.spool * rps), 0.15, 2.5), wants = throttle * std::min(1.0, 0.25 + awake), rate = wants > drive.boost ? awake / t.lag : 1 / (0.25 + 0.5 * t.lag);
     drive.boost += (wants - drive.boost) * std::min(1.0, dt * rate * 2.3);
     full *= 1 - t.blown * (1 - std::min(1.0, drive.boost * 1.02));
+  }
+  if (t.nitro > 0) {  // lasts for some seconds of full gas, and the bottle fills up again slowly
+    const bool uses = drive.more && drive.bottle > 0 && throttle > 0.3 && drive.omega > 0.25 * redline && drive.gear > 0;
+    if (uses) full *= 1 + t.nitro;
+    drive.bottle = std::clamp(drive.bottle + (uses ? -dt / t.nitroFor : drive.more ? 0 : dt / kBottleFills), 0.0, 1.0);
   }
   const double rubbing = t.engineBrake * (0.35 + 0.65 * drive.omega / redline);
   double torque = drive.health > 0 ? (full + rubbing) * throttle * drive.health - rubbing : -rubbing;
@@ -221,6 +227,20 @@ void World::realForces(Car& car, double dt) {
     else wheelTorque[2 * k] = wheelTorque[2 * k + 1] = 0;
   }
 
+  // A hybrid: a motor turns the front wheels as well once the car is fast enough, for as long as its battery lasts. The driver can ask for all of it.
+  double motor = 0;
+  if (t.eMotor > 0) {
+    const double front = std::max(0.0, axleSpin[0]), share = drive.more ? 1 : t.eShare > 0 ? t.eShare : 0.75, from = std::max(1.0, t.eFrom);
+    const bool forward = drive.gear > 0 && drive.health > 0;
+    if (forward && car.gas > 0 && car.brake == 0) {
+      const double in = std::clamp((car.forwardSpeed - from) / 4, 0.0, 1.0), left = std::clamp(drive.charge / 0.03, 0.0, 1.0), bend = 1 - 0.7 * std::min(1.0, std::fabs(car.yaw) * speed / (0.8 * mu * kGravity));
+      motor = std::min(t.eTorque, share * t.eMotor / std::max(front, 1.0)) * in * left * bend * car.gas * car.held * (1 - std::max({tooMuch, tooLittle, over}));
+    } else if (forward && car.gas == 0 && car.brake == 0 && drive.charge < 1 && car.forwardSpeed > 5) motor = -std::min(kCoastTorque, 0.4 * t.eRegen / std::max(front, 1.0));  // rolling, it brakes a little and fills the battery
+    for (int k : {0, 1}) wheelTorque[k] += 0.5 * motor;
+    drive.motor = motor * front;
+    drive.charge = std::clamp(drive.charge - drive.motor * (motor > 0 ? 1.08 : 0.88) * dt / t.eStore, 0.0, 1.0);
+  }
+
   suspensionForces(car, dt);
   Surface ground{}; double loads = 0; ground.grip = ground.stiff = 0;
   for (int k = 0; k < 4; k++) {
@@ -249,7 +269,12 @@ void World::realForces(Car& car, double dt) {
     w.braked = w.bite = 0;
     const double before = e_.brakes;
     tireForces(car, w, on[k] ? wheelTorque[k] : 0, press, dt);
-    w.heat += (e_.brakes - before) / (kDiscHeat * car.heft * (t.discs > 0 ? t.discs : 1)) - (w.heat - 20) * (0.012 + 0.0012 * speed) * dt;
+    double heat = e_.brakes - before;
+    if (t.eMotor > 0 && front && car.brake > 0 && drive.charge < 1) {  // the motor does part of the front brakes' work, just as hard, and what it takes goes into the battery
+      const double took = std::min(heat, 0.5 * t.eRegen * dt); heat -= took;
+      drive.motor -= took / dt; drive.charge = std::min(1.0, drive.charge + 0.85 * took / t.eStore);
+    }
+    w.heat += heat / (kDiscHeat * car.heft * (t.discs > 0 ? t.discs : 1)) - (w.heat - 20) * (0.012 + 0.0012 * speed) * dt;
     if (front) { ground.grip += w.ground.grip * (w.load + 1); ground.stiff += w.ground.stiff * (w.load + 1); loads += w.load + 1; }
   }
   moreBraking(car, car.brake, dt);

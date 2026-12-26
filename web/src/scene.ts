@@ -38,7 +38,9 @@ import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
 import { blendAngle, mixed, Crowd, type KindLook, type Piece, type WheelPiece } from './crowd.ts';
 import { carOf } from './garage/index.ts';
-import { EDGE_COLORS, extrasOf, GLOWS, TINTS, WALL_COLORS, WHEELWORK, type Style } from './garage/extras.ts';
+import { EDGE_COLORS, extrasOf, GLASS, GLOWS, PANELS, TINTS, WALL_COLORS, WHEELWORK, type Style } from './garage/extras.ts';
+import { caliper, numbered, plate, sponsors } from './garage/marks.ts';
+import { SHEET, SHEET_SIZE } from './garage/sheet.ts';
 import { rimOf } from './garage/wheels.ts';
 import { FORMS, formOf } from './garage/forms.ts';
 import { fleet, KINDS, SEDAN, SLOT_KINDS } from './fleet.ts';
@@ -94,7 +96,7 @@ interface Kit { rich: BodyMesh[]; cabin: Cabin; body: BodyMesh[]; ao: number[][]
 /** Another shape of rim than the standard one, its paint and size, and a line around the side of the tire. */
 /** How much taller and wider the player's tires are than the car's own. */
 export interface Tires { tall: number; wide: number }
-interface Rims { shape: string; paint: THREE.Material; edge?: THREE.Material; size: number; wall?: 'line' | 'broad'; line: THREE.Material }
+interface Rims { shape: string; caliper?: THREE.Material; paint: THREE.Material; edge?: THREE.Material; size: number; wall?: 'line' | 'broad'; line: THREE.Material }
 const rimShapes = new Map<string, THREE.BufferGeometry>();
 /** Parts whose pictures are painted for one kind of car. */
 const PAINTED = ['trim', 'plate', 'lamp', 'tail'];
@@ -191,8 +193,15 @@ function wheelMaker(vehicle: string, wheels: CarFile['wheels']) {
     }
     if (mine && !big) { if (mine.shape === 'none' && mine.edge) add(other(w, 'none', 'edge'), mine.edge, false, size); if (mine.wall) add(fitted(w, size, mine.wall), mine.line, true); }
     g.add(turned);
+    if (mine?.caliper && !big) { const m = new THREE.Mesh(caliper(own.radius, k < 2), mine.caliper); m.scale.setScalar(Math.min(1, chosen)); m.receiveShadow = true; m.renderOrder = ORDER.wheels; m.userData.flip = w.name.endsWith('R'); g.add(m); } // it stays where it is while the wheel turns, see placeWheels
     return g;
   };
+}
+const AXLE = new THREE.Vector3(0, 1, 0), FLIP = new THREE.Quaternion(1, 0, 0, 0);
+/** Lays a picture over a plate, to be read from outside. */
+function flatPlate(rest: Float32Array) {
+  let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (let i = 0; i < rest.length; i += 3) { a = Math.min(a, rest[i + 1]); b = Math.max(b, rest[i + 1]); c = Math.min(c, rest[i + 2]); d = Math.max(d, rest[i + 2]); }
+  const uv = new Float32Array(rest.length / 3 * 2); for (let i = 0; i < uv.length / 2; i++) { const u = (rest[i * 3 + 1] - a) / (b - a); uv[i * 2] = rest[i * 3] < 0 ? 1 - u : u; uv[i * 2 + 1] = (rest[i * 3 + 2] - c) / Math.max(0.01, d - c); } return uv;
 }
 /** Soft shadow per point, 0-100, as a grey colour. */
 const shade = (ao: number[]) => new THREE.Float32BufferAttribute(ao.flatMap(v => { const c = (v / 100) ** 1.4; return [c, c, c]; }), 3);
@@ -272,16 +281,28 @@ function policed(s: Parameters<typeof chipped>[0] & { uniforms: Record<string, T
 
 /** What the player chose for the paint. `kind`: 1 two stripes over the top, 2 one at the side, 3 along the doors, 4 the roof; `at`: height of those last two. */
 const stripes = { kind: { value: 0 }, color: { value: new THREE.Color() }, at: { value: 0 }, flip: { value: 0 }, plate: { value: new THREE.Vector4() }, number: { value: undefined as THREE.Texture | undefined } };
-/** A race number in black on a white disc. */
-function numbered(n: string) {
-  const c = document.createElement('canvas'), w = c.width = c.height = 256, g = c.getContext('2d')!; g.fillStyle = '#f5f4ef'; g.beginPath(); g.arc(w / 2, w / 2, w * 0.48, 0, 7); g.fill(); g.lineWidth = 5; g.strokeStyle = '#15161a'; g.beginPath(); g.arc(w / 2, w / 2, w * 0.455, 0, 7); g.stroke();
-  g.fillStyle = '#15161a'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `700 ${n.length > 1 ? 158 : 190}px "Barlow Semi Condensed","Arial Narrow",sans-serif`; g.fillText(n, w / 2, w * 0.54); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+/** The rest of what the player's paint can wear: another color above the windows, sponsors along the sides (`decals`: where, and how long and high), and rust. */
+const wear = { roof: { value: new THREE.Vector4() }, decals: { value: new THREE.Vector4() }, map: { value: undefined as THREE.Texture | undefined }, rust: { value: 0 } };
+/** The colors of single panels, for the parts they are on. */
+const panelOf = (s: Style, part: string) => (part === 'hood' ? s.hoodColor : part === 'trunk' ? s.trunkColor : /^door/.test(part) ? s.doorColor : /Bumper$/.test(part) ? s.bumperColor : undefined);
+/** Whether the paint needs more than one color. */
+const fancy = (s?: Style) => !!s && !!(s.stripes || s.number || s.decals || s.roofColor || s.finish === 'pearl' || s.finish === 'candy' || s.finish === 'rust' || PANELS.some(k => s[k]));
+/** Where seats and dashboards are on the picture of all interiors, and how bright they are there, in light. */
+const FABRICS: Record<string, [number, number, number]> = { sedan: [95, 100, 108], sports: [86, 38, 40], buggy: [86, 38, 40], proto: [86, 38, 40], rally: [86, 38, 40], hatch: [67, 79, 84], suv: [137, 102, 70], limo: [137, 102, 70], truck: [60, 70, 85] }, PLAINS: typeof FABRICS = { sedan: [70, 73, 81], sports: [42, 42, 44], buggy: [42, 42, 44], proto: [42, 42, 44], rally: [42, 42, 44], hatch: [49, 53, 56], suv: [123, 89, 60], limo: [123, 89, 60], truck: [44, 50, 63] };
+/** What to multiply the interior's picture with, per point, so that the chosen parts show the chosen colors. */
+function refit(id: string, s: Style, uv: number[], shade: number[]) {
+  const light = (v: number) => new THREE.Color().setRGB(v / 255, 0, 0, THREE.SRGBColorSpace).r, by = (c: string | undefined, own: [number, number, number]) => { if (!c) return; const t = new THREE.Color(c); return [t.r, t.g, t.b].map((v, i) => Math.min(9, (v * 0.8 + 0.006) / light(own[i]))); };
+  const rooms: [string, number[] | undefined][] = [['seat ' + id, by(s.seatColor, FABRICS[id] ?? FABRICS.sedan)], ['plain ' + id, by(s.seatColor, PLAINS[id] ?? PLAINS.sedan)], ['dash', by(s.dashColor, [48, 51, 55])], ['door', by(s.dashColor, [59, 62, 66])], ...(id === 'rally' ? [['metal', by(s.cageColor, [162, 166, 169])] as [string, number[] | undefined]] : [])];
+  return shade.flatMap((v, i) => { const x = uv[i * 2] * SHEET_SIZE[0], y = (1 - uv[i * 2 + 1]) * SHEET_SIZE[1]; for (const [name, k] of rooms) if (k) { const [X, Y, W, H] = SHEET[name]; if (x > X && x < X + W && y > Y && y < Y + H) return k.map(q => q * v); } return [v, v, v]; });
 }
+const LAMPS: Record<string, [string, string, number, boolean?]> = { yellow: ['#ffdc55', '#ffc21f', 0.55], blue: ['#cfe4ff', '#8fc0ff', 0.7], smoked: ['#43464b', '#ffffff', 0.03], covered: ['#dedac9', '#000000', 0, true] }, TAILS: typeof LAMPS = { smoked: ['#5c5253', '#ffffff', 0.05], bright: ['#ffffff', '#ffffff', 1.3] };
 function striped(s: Parameters<typeof policed>[0]) {
-  chipped(s); s.uniforms.stripeKind = stripes.kind; s.uniforms.stripeColor = stripes.color; s.uniforms.stripeAt = stripes.at; s.uniforms.paintFlip = stripes.flip; s.uniforms.plateAt = stripes.plate; s.uniforms.numberMap = stripes.number;
-  s.fragmentShader = s.fragmentShader.replace('varying float vCrush;', 'varying float vCrush; uniform float stripeKind, stripeAt, paintFlip; uniform vec3 stripeColor; uniform vec4 plateAt; uniform sampler2D numberMap;').replace('#include <emissivemap_fragment>', `if (paintFlip > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, stripeColor, (1.0 - max(primer, bare)) * smoothstep(0.65, 0.95, look.a) * smoothstep(0.12, 0.75, 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)))));
+  chipped(s); s.uniforms.stripeKind = stripes.kind; s.uniforms.stripeColor = stripes.color; s.uniforms.stripeAt = stripes.at; s.uniforms.paintFlip = stripes.flip; s.uniforms.plateAt = stripes.plate; s.uniforms.numberMap = stripes.number; s.uniforms.roofTint = wear.roof; s.uniforms.decalAt = wear.decals; s.uniforms.decalMap = wear.map; s.uniforms.rust = wear.rust;
+  s.vertexShader = s.vertexShader.replace('varying float vCrush;', 'varying float vCrush; attribute vec3 panel; varying vec3 vPanel;').replace('vCrush = crush;', 'vCrush = crush; vPanel = panel;');
+  s.fragmentShader = s.fragmentShader.replace('varying float vCrush;', 'varying float vCrush; varying vec3 vPanel; uniform vec4 roofTint, decalAt; uniform sampler2D decalMap; uniform float rust; uniform float stripeKind, stripeAt, paintFlip; uniform vec3 stripeColor; uniform vec4 plateAt; uniform sampler2D numberMap;').replace('#include <emissivemap_fragment>', `if (paintFlip > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, stripeColor, (1.0 - max(primer, bare)) * smoothstep(0.65, 0.95, look.a) * smoothstep(0.12, 0.75, 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)))));
     #include <emissivemap_fragment>`)
     .replace('vec4 look = texture2D', `float across = abs(vRest.y), stripe = 0.0, soft = 0.004;
+    if (roofTint.a > 0.0 && vRest.z > roofTint.a) diffuseColor.rgb = roofTint.rgb; if (vPanel.r + vPanel.g + vPanel.b > 0.0) diffuseColor.rgb = vPanel - 0.001;
     if (stripeKind == 1.0) stripe = 1.0 - smoothstep(0.085 - soft, 0.085 + soft, abs(across - 0.15));
     else if (stripeKind == 2.0) stripe = 1.0 - smoothstep(0.1 - soft, 0.1 + soft, abs(vRest.y - 0.3));
     else if (stripeKind == 3.0) stripe = step(0.6, across) * max(1.0 - smoothstep(0.045 - soft, 0.045 + soft, abs(vRest.z - stripeAt)), 1.0 - smoothstep(0.01 - soft, 0.01 + soft, abs(vRest.z - stripeAt - 0.075)));
@@ -291,7 +312,13 @@ function striped(s: Parameters<typeof policed>[0]) {
     else if (stripeKind == 7.0) { float s = vRest.x + (vRest.z - stripeAt) * 1.3; stripe = max(1.0 - smoothstep(-0.5 - soft, -0.5 + soft, s), max(1.0 - smoothstep(0.05 - soft, 0.05 + soft, abs(s + 0.32)), 1.0 - smoothstep(0.022 - soft, 0.022 + soft, abs(s + 0.14)))); }
     else if (stripeKind == 8.0) { vec2 q = vec2(vRest.x, vRest.z - stripeAt) / 0.085; float tail = clamp((vRest.x + 1.9) / 2.6, 0.0, 1.0); stripe = step(0.6, across) * step(abs(q.y - 0.5), 1.5) * step(0.5, fract((floor(q.x) + floor(q.y)) * 0.5)) * step(tail, 0.999); }
     else if (stripeKind == 9.0) { vec3 q = vRest + 0.3 * sin(vRest.yzx * 3.1 + 0.8) + 0.12 * sin(vRest.zxy * 8.0); float n = sin(q.x * 2.4 + 0.7) + sin(q.y * 3.0 + q.z * 2.6) + 0.6 * sin(q.x * 4.1 - q.y * 2.7 + 2.0), e = 0.03 + fwidth(n); stripe = smoothstep(0.25 - e, 0.25 + e, n); diffuseColor.rgb *= 1.0 - 0.45 * smoothstep(0.7 - e, 0.7 + e, -n); }
+    else if (stripeKind == 10.0) stripe = smoothstep(-soft, soft, vRest.y);
+    else if (stripeKind == 11.0) stripe = 1.0 - smoothstep(0.022 - soft, 0.022 + soft, min(across, abs(across - 0.11)));
+    else if (stripeKind == 12.0) stripe = 1.0 - smoothstep(-soft, soft, vRest.z - stripeAt - 0.1 - 0.07 * sin(vRest.x * 4.2) - 0.03 * sin(vRest.x * 9.0 + 1.0));
+    else if (stripeKind == 13.0) { vec3 q = floor(vRest / 0.085); float n = fract(sin(dot(floor(q / 2.0), vec3(12.7, 78.2, 37.7))) * 4375.5) * 0.65 + fract(sin(dot(q, vec3(41.3, 28.9, 63.1))) * 2375.5) * 0.35; stripe = step(0.58, n); diffuseColor.rgb *= 1.0 - 0.45 * step(n, 0.33); }
     diffuseColor.rgb = mix(diffuseColor.rgb, stripeColor, stripe);
+    if (rust > 0.0) { vec3 q = vRest * 5.0 + 0.6 * sin(vRest.yzx * 11.0); float n = sin(q.x * 1.3 + 0.4) * sin(q.y * 1.7 + 1.1) + 0.6 * sin(q.z * 2.9 + q.x * 0.8) + 0.35 * sin(q.x * 6.1 + q.y * 5.3) * sin(q.z * 7.7) - 0.5 * (vRest.z - 0.6), r = smoothstep(0.15, 0.55, n); diffuseColor.rgb = mix(diffuseColor.rgb * 0.8 + 0.02, mix(vec3(0.21, 0.075, 0.028), vec3(0.09, 0.034, 0.018), smoothstep(0.6, 1.1, n + 0.15 * sin(q.x * 13.0) * sin(q.z * 17.0))), r); }
+    if (decalAt.z > 0.0 && across > 0.6) { vec2 at = (vRest.xz - decalAt.xy) / decalAt.zw; if (vRest.y < 0.0) at.x = at.x; else at.x = 1.0 - at.x; if (at.x > 0.0 && at.x < 1.0 && at.y > 0.0 && at.y < 1.0) { vec4 mark = texture2D(decalMap, at); diffuseColor.rgb = mix(diffuseColor.rgb, mark.rgb, mark.a); } }
     if (plateAt.z > 0.0 && across > 0.6) { vec2 at = (vRest.xz - plateAt.xy) / plateAt.z + 0.5; if (vRest.y > 0.0) at.x = 1.0 - at.x; if (at.x > 0.0 && at.x < 1.0 && at.y > 0.0 && at.y < 1.0) { vec4 mark = texture2D(numberMap, at); diffuseColor.rgb = mix(diffuseColor.rgb, mark.rgb, mark.a); } }
     vec4 look = texture2D`);
 }
@@ -377,7 +404,7 @@ function baseMaterials() {
     cabin: std('#ffffff', 0.72, { map: picture(cabinColor, true), normalMap: picture(cabinNormal), vertexColors: true }), lining: std('#fffaf2', 0.95, { ...inside, normalScale: new THREE.Vector2(0.3, 0.3) }),
     glow: new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 2.2, roughness: 0.5, side: THREE.DoubleSide, vertexColors: true }),
     light: new THREE.MeshStandardMaterial({ color: '#dfe6ea', roughness: 0.15, emissive: '#fff6df', emissiveIntensity: 0.35, side: THREE.DoubleSide, vertexColors: true }),
-    glassMine: new THREE.MeshStandardMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }), rimMine: new THREE.MeshStandardMaterial({ color: '#c3c7cb', roughness: 0.3, metalness: 0.75, vertexColors: true, side: THREE.DoubleSide }),
+    glassMine: new THREE.MeshStandardMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }), rimMine: new THREE.MeshStandardMaterial({ color: '#c3c7cb', roughness: 0.3, metalness: 0.75, vertexColors: true, side: THREE.DoubleSide }), rimMine2: new THREE.MeshStandardMaterial({ color: '#c3c7cb', roughness: 0.3, metalness: 0.75, vertexColors: true, side: THREE.DoubleSide }), caliperMine: new THREE.MeshStandardMaterial({ color: '#c8160f', roughness: 0.35, metalness: 0.2, side: THREE.DoubleSide }), cageMine: std('#ffffff', 0.4, { ...inside, metalness: 0.2 }),
     rimEdge: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.22, metalness: 0.7, side: THREE.DoubleSide }), tireLine: std('#e6e5df', 0.8), accent: new THREE.MeshStandardMaterial({ color: '#b3261e', roughness: 0.4, metalness: 0.1, side: THREE.DoubleSide, vertexColors: true }),
     carbon: new THREE.MeshStandardMaterial({ map: weaving(), roughness: 0.28, metalness: 0.35, side: THREE.DoubleSide, vertexColors: true }),
     needle: new THREE.MeshBasicMaterial({ color: '#ff4a2e' }) as THREE.Material as THREE.MeshStandardMaterial,
@@ -579,6 +606,22 @@ export class Scene {
     }
     return name;
   }
+  /** Lamps in another color, made the first time they are asked for. */
+  private lampOf(from: string, look: string, of: typeof LAMPS) {
+    const name = `${from} ${look}`, [color, glow, much, bare] = of[look];
+    if (!this.materials[name]) {
+      const base = this.materials[from], m = ((this.plain ? this.twin(base) : base) as THREE.MeshStandardMaterial).clone(); m.color.set(color); m.emissive.set(glow); m.emissiveIntensity = much; if (bare) { m.map = m.emissiveMap = null; m.roughness = 0.9; }
+      this.materials[name] = (this.plain ? this.twin(m) : m) as THREE.MeshStandardMaterial;
+    }
+    return this.materials[name];
+  }
+  /** The player's own number plate. */
+  private plateOf(s: Style, rest: Float32Array) {
+    const [wide, high] = [1, 2].map(k => { let a = Infinity, b = -Infinity; for (let i = k; i < rest.length; i += 3) { a = Math.min(a, rest[i]); b = Math.max(b, rest[i]); } return b - a; }), name = 'plateMine';
+    if (!this.materials[name]) { const m = new THREE.MeshStandardMaterial({ roughness: 0.4, side: THREE.DoubleSide }); m.map = plate(' ', 'none', 4); this.materials[name] = (this.plain ? this.twin(m) : m) as THREE.MeshStandardMaterial; }
+    const m = this.materials[name], map = plate(s.plate ?? 'CRASH 1', s.plates ?? 'none', wide / Math.max(0.05, high)); m.map?.dispose(); for (const q of [m, this.twins.get(m) as THREE.MeshStandardMaterial | undefined]) if (q) q.map = map;
+    return m;
+  }
   /** Gives a car's own paint the pictures of this vehicle. */
   private repaint(paint: THREE.MeshStandardMaterial, maps: Kit['maps'], army = false, lined = false) {
     const how = army ? camouflaged : lined ? striped : chipped;
@@ -590,10 +633,10 @@ export class Scene {
     const swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
     for (let i = 0; i < n; i++) {
       if (this.cars[i]) continue;
-      const model = this.models[i] ?? this.models[0], kit = this.kit(model), style = i ? undefined : model.style, tires = i ? undefined : model.tires, rimmed = !!style && !!(style.rim || WHEELWORK.some(k => style[k])), key = `${i} ${model.vehicle}${rimmed ? ' ' + [style.rims, style.size, !!style.edge, style.wall === 'wide' ? 2 : +!!style.wall].join() : ''}${tires ? ` ${tires.tall} ${tires.wide}` : ''}`, paint = this.materials[PAINT(i)] as THREE.MeshStandardMaterial;
+      const model = this.models[i] ?? this.models[0], kit = this.kit(model), style = i ? undefined : model.style, tires = i ? undefined : model.tires, rimmed = !!style && !!(style.rim || style.rim2 || style.caliper || WHEELWORK.some(k => style[k])), key = `${i} ${model.vehicle}${rimmed ? ' ' + [style.rims, style.rims2, !!style.rim2, !!style.caliper, style.size, !!style.edge, style.wall === 'wide' ? 2 : +!!style.wall].join() : ''}${tires ? ` ${tires.tall} ${tires.wide}` : ''}`, paint = this.materials[PAINT(i)] as THREE.MeshStandardMaterial;
       let wheels = this.wheels.get(key);
-      if (!wheels) this.wheels.set(key, wheels = model.car.wheels.map((_, k) => { const g = kit.makeWheel(k, rimmed ? { shape: style.rims ?? 'none', paint: this.materials.rimMine, edge: style.edge ? this.materials.rimEdge : undefined, size: Number(style.size ?? 100) / 100, wall: style.wall === 'wide' ? 'broad' : style.wall ? 'line' : undefined, line: this.materials.tireLine } : undefined, tires); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; }));
-      this.repaint(paint, kit.maps, !!model.car.tank, !!style?.stripes); if (!i) this.finish(model.vehicle, style ?? {});
+      if (!wheels) this.wheels.set(key, wheels = model.car.wheels.map((_, k) => { const g = kit.makeWheel(k, rimmed ? { shape: (k > 1 && style.rims2) || (style.rims ?? 'none'), caliper: style.caliper ? this.materials.caliperMine : undefined, paint: k > 1 && style.rim2 ? this.materials.rimMine2 : this.materials.rimMine, edge: style.edge ? this.materials.rimEdge : undefined, size: Number(style.size ?? 100) / 100, wall: style.wall === 'wide' ? 'broad' : style.wall ? 'line' : undefined, line: this.materials.tireLine } : undefined, tires); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; }));
+      this.repaint(paint, kit.maps, !!model.car.tank, fancy(style)); if (!i) this.finish(model.vehicle, style ?? {});
       const c = this.cars[i] = this.makeCar(model, paint, wheels, true);
       if (this.preset) c.skin.setObstacles(this.preset, this.park ? this.land : undefined);
       this.warm = Math.max(this.warm, 1);
@@ -603,12 +646,15 @@ export class Scene {
   private tinted() { return { none: 0.62, clear: 0.25, dark: 0.82, black: 0.95 }[this.models[0].style?.tint ?? 'none']!; }
   /** Colors and gloss of the player's car. */
   private finish(vehicle: string, s: Style) {
-    const [rough, metal] = { gloss: [0.6, 0.3], metal: [0.5, 0.6], pearl: [0.45, 0.5], satin: [0.85, 0.35], matte: [1.15, 0.05], chrome: [0.12, 1] }[s.finish ?? 'gloss']!, both = (k: string, set: (m: THREE.MeshStandardMaterial) => void) => { const m = this.materials[k]; for (const q of [m, this.twins.get(m) as THREE.MeshStandardMaterial | undefined]) if (q) set(q); };
-    both('paint', m => { m.roughness = rough; m.metalness = metal; }); both('rimMine', m => m.color.set(s.rim ?? TINTS.rim.own)); both('rimEdge', m => m.color.set(EDGE_COLORS[s.edge ?? ''] ?? '#ffffff')); both('tireLine', m => m.color.set(WALL_COLORS[s.wall ?? ''] ?? '#ffffff')); both('accent', m => m.color.set(s.second ?? (s.look === 'second' ? TINTS.second.own : '#b3261e')));
+    const [rough, metal] = { gloss: [0.6, 0.3], metal: [0.5, 0.6], pearl: [0.45, 0.5], satin: [0.85, 0.35], matte: [1.15, 0.05], chrome: [0.12, 1], candy: [0.28, 0.85], rust: [1.2, 0.1] }[s.finish ?? 'gloss']!, both = (k: string, set: (m: THREE.MeshStandardMaterial) => void) => { const m = this.materials[k]; for (const q of [m, this.twins.get(m) as THREE.MeshStandardMaterial | undefined]) if (q) set(q); };
+    both('paint', m => { m.roughness = rough; m.metalness = metal; }); both('rimMine', m => m.color.set(s.rim ?? TINTS.rim.own)); both('rimMine2', m => m.color.set(s.rim2 ?? s.rim ?? TINTS.rim.own)); both('caliperMine', m => m.color.set(s.caliper ?? '#c8160f')); both('cageMine', m => m.color.set(s.cageColor ?? '#ffffff')); both('glassMine', m => m.color.set(GLASS[s.glassy ?? 'none'])); both('rimEdge', m => m.color.set(EDGE_COLORS[s.edge ?? ''] ?? '#ffffff')); both('tireLine', m => m.color.set(WALL_COLORS[s.wall ?? ''] ?? '#ffffff')); both('accent', m => m.color.set(s.second ?? (s.look === 'second' ? TINTS.second.own : '#b3261e')));
     if (this.view !== 'both') both('glassMine', m => { m.opacity = this.tinted(); });
-    stripes.kind.value = ['none', 'twin', 'one', 'flank', 'roof', 'low', 'fade', 'sweep', 'checker', 'camo'].indexOf(s.stripes ?? 'none'); stripes.color.value.set(s.second ?? TINTS.second.own);
+    stripes.kind.value = ['none', 'twin', 'one', 'flank', 'roof', 'low', 'fade', 'sweep', 'checker', 'camo', 'half', 'three', 'waves', 'blocks'].indexOf(s.stripes ?? 'none'); stripes.color.value.set(s.second ?? TINTS.second.own);
     const f = FORMS[vehicle]; stripes.at.value = s.stripes === 'roof' ? (f ? formOf(vehicle).belt(0) + 0.025 : 2.86) : f ? f.sill + (s.stripes === 'low' ? 0.3 : s.stripes === 'checker' ? 0.12 : 0.24) : 1.75;
-    stripes.flip.value = +(s.finish === 'pearl'); stripes.number.value?.dispose(); stripes.number.value = s.number ? numbered(s.number) : undefined;
+    stripes.flip.value = s.finish === 'pearl' ? 1 : 0; wear.rust.value = +(s.finish === 'rust');
+    if (s.roofColor && f) { const c = new THREE.Color(s.roofColor); wear.roof.value.set(c.r, c.g, c.b, formOf(vehicle).belt(0) + 0.025); } else wear.roof.value.setW(0);
+    wear.map.value?.dispose(); wear.map.value = undefined; if (s.decals && f) { const long = f.halfLength * 2 - 0.3, low = f.sill + 0.02, high = formOf(vehicle).belt(0) - 0.03 - low; wear.decals.value.set(-long / 2, low, long, high); wear.map.value = sponsors(s.decals, long / high); } else wear.decals.value.setZ(0);
+    stripes.number.value?.dispose(); stripes.number.value = s.number ? numbered(s.number, s.disc) : undefined;
     if (s.number) { const door = f?.doors[0], z = f ? (f.sill + formOf(vehicle).belt(0)) / 2 + 0.03 : 1.9; stripes.plate.value.set(door ? (door.front + door.back) / 2 : 1.75, z, f ? 0.44 : 0.6, 0); } else stripes.plate.value.setZ(0);
     this.materials.glow.color.set(GLOWS[s.glow ?? ''] ?? '#ffffff'); (this.materials.glow as THREE.MeshStandardMaterial).emissive?.set(GLOWS[s.glow ?? ''] ?? '#ffffff');
   }
@@ -625,13 +671,16 @@ export class Scene {
       if (m.kind === 'paint') geo.setAttribute('rest', new THREE.Float32BufferAttribute(m.rest.slice(), 3));
       if (body[i].uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(body[i].uv, 2));
       const soft = (body[i] as Partial<CabinMesh>).shade;
-      if (soft) geo.setAttribute('color', new THREE.Float32BufferAttribute(soft.flatMap(v => [v, v, v]), 3)); else if (ao[i]?.length) geo.setAttribute('color', shade(ao[i]));
+      const panel = style && m.kind === 'paint' ? panelOf(style, body[i].part) : undefined; if (panel) { const c = new THREE.Color(panel); geo.setAttribute('panel', new THREE.Float32BufferAttribute(Array.from({ length: m.pos.length / 3 }, () => [c.r + 0.001, c.g + 0.001, c.b + 0.001]).flat(), 3)); }
+      if (m.kind === 'plate' && (style?.plate || style?.plates)) geo.setAttribute('uv', new THREE.BufferAttribute(flatPlate(m.rest), 2));
+      if (soft && style && m.kind === 'cabin' && (style.seatColor || style.dashColor || style.cageColor)) geo.setAttribute('color', new THREE.Float32BufferAttribute(refit(model.vehicle, style, body[i].uv!, soft), 3));
+      else if (soft) geo.setAttribute('color', new THREE.Float32BufferAttribute(soft.flatMap(v => [v, v, v]), 3)); else if (ao[i]?.length) geo.setAttribute('color', shade(ao[i]));
       if (m.kind === 'glass') { // crack picture mapped flat across the window
         const along = /Window|windscreen/.test(m.pane) ? 1 : 0, uv = new Float32Array(m.pos.length / 3 * 2);
         for (let v = 0; v < uv.length / 2; v++) { uv[v * 2] = m.rest[v * 3 + along] + 0.5; uv[v * 2 + 1] = m.rest[v * 3 + 2] * 1.4; }
         geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       }
-      const mesh = new THREE.Mesh(geo, m.kind === 'paint' ? paint : m.kind === 'glass' && style?.tint ? this.materials.glassMine : this.materials[own[m.kind] ?? m.kind] ?? paint);
+      const mesh = new THREE.Mesh(geo, m.kind === 'paint' ? paint : m.kind === 'glass' && (style?.tint || style?.glassy) ? this.materials.glassMine : style && m.kind === 'lamp' && style.lamps ? this.lampOf(own.lamp ?? 'lamp', style.lamps, LAMPS) : style && m.kind === 'tail' && style.tails ? this.lampOf(own.tail ?? 'tail', style.tails, TAILS) : m.kind === 'plate' && (style?.plate || style?.plates) ? this.plateOf(style, m.rest) : m.kind === 'metal' && body[i].part !== 'engine' && model.vehicle === 'buggy' && style?.cageColor ? this.materials.cageMine : this.materials[own[m.kind] ?? m.kind] ?? paint);
       if (m.kind === 'anchor') { mesh.material = this.materials.cabin; mesh.visible = false; }
       mesh.castShadow = m.kind === 'paint' || m.kind === 'trim'; mesh.receiveShadow = m.kind !== 'glass'; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
       mesh.renderOrder = m.kind === 'glass' ? ORDER.glass : INSIDE.has(m.kind) ? ORDER.inside : ORDER.body;
@@ -682,7 +731,7 @@ export class Scene {
   /** What the player's dials show: km/h and revs per minute. */
   setGauges(speed: number, rpm: number) { this.gauges = [speed, rpm]; }
   /** The right glass for this window: whole or cracked, seen from outside or by the driver. */
-  private pane(c: CarView, damage: number) { const own = this.seat && c === this.cars[0]; return this.materials[damage ? (own ? 'clearCracked' : 'cracked') : own ? 'clear' : c.model.style?.tint ? 'glassMine' : 'glass']; }
+  private pane(c: CarView, damage: number) { const own = this.seat && c === this.cars[0]; return this.materials[damage ? (own ? 'clearCracked' : 'cracked') : own ? 'clear' : c.model.style?.tint || c.model.style?.glassy ? 'glassMine' : 'glass']; }
 
   /** Cracks and breaks in all windows so far. */
   get glassDamage() { let n = 0; for (const c of [...this.cars.slice(0, this.count), ...this.real]) for (const m of c.skin.meshes) n += m.damage; return n; }
@@ -1370,7 +1419,7 @@ export class Scene {
       up.copy(axis).cross(front).negate();
       w.group.position.copy(r).add(l).multiplyScalar(0.5);
       w.group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(front, axis, front.clone().cross(axis)));
-      w.group.rotateY(spin[i]);
+      w.group.rotateY(spin[i]); const still = w.group.children[1]; if (still) { still.quaternion.setFromAxisAngle(AXLE, -spin[i]); if (still.userData.flip) still.quaternion.multiply(FLIP); }
       if (c === this.cars[0] && !c.tracks) this.flatten(w.group, this.air[i]);
     });
   }

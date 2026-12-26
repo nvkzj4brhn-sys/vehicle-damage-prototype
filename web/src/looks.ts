@@ -27,6 +27,9 @@ import suvSurface from './textures/suv-surface.webp';
 import truckColor from './textures/truck-color.webp';
 import truckNormal from './textures/truck-normal.webp';
 import truckSurface from './textures/truck-surface.webp';
+import specialColor from './textures/special-color.webp';
+import specialNormal from './textures/special-normal.webp';
+import specialSurface from './textures/special-surface.webp';
 import trailerColor from './textures/trailer-color.webp';
 import trailerNormal from './textures/trailer-normal.webp';
 import trailerSurface from './textures/trailer-surface.webp';
@@ -45,5 +48,6 @@ export const LOOKS: Record<string, Look> = {
   suv: { ...suv, color: suvColor, normal: suvNormal, surface: suvSurface },
   truck: { ...truck, color: truckColor, normal: truckNormal, surface: truckSurface },
   tank: { ao: [], color: tankColor, normal: tankNormal, surface: tankSurface, repeat: true },
+  ...Object.fromEntries(['buggy', 'proto'].map(id => [id, { ao: [], color: specialColor, normal: specialNormal, surface: specialSurface }])),
   ...Object.fromEntries(['semi', 'cargo', 'caravan'].map(id => [id, { ao: [], color: trailerColor, normal: trailerNormal, surface: trailerSurface }])),
 };

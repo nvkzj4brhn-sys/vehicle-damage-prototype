@@ -121,7 +121,7 @@ const NEUTRAL: Q = [0, 0, 0, 1];
 
 // ---- in the cars
 /** For each dummy, whether it sits under a windscreen so low that its airbag has to be drawn smaller than it works. */
-export const cramped = (vehicles: string[], aboard: number[] = []) => aboard.flatMap((n, k) => Array<boolean>(n).fill(vehicles[k] === 'sports'));
+export const cramped = (vehicles: string[], aboard: number[] = []) => aboard.flatMap((n, k) => Array<boolean>(n).fill(vehicles[k] === 'sports' || vehicles[k] === 'proto'));
 export interface Seat { hip: V; lean: number; y: number; front: boolean; pose: Pose; plates: PlateDef[]; bag?: { at: V; out: V; radius: number; thick: number }; anchors: { ring: V; lap: V; buckle: V }; side: number }
 /** `on`: 0 the floor, 1 the dashboard. `mask`: which kinds of limb meet it. `wide` along `u`. */
 interface PlateDef { on: number; mask: number; at: V; out: V; u: V; wide: number; high: number; k: number; yield?: number; travel?: number }

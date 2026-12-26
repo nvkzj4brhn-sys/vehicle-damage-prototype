@@ -35,7 +35,7 @@ test('a car nobody has touched keeps its numbers', { skip: TANK }, () => {
 });
 
 test('engines, gearboxes and gearing', { skip: TANK }, async t => {
-  const to = TRUCK ? 60 : 120, times: Record<string, number> = {};
+  const to = TRUCK ? 60 : KIND === 'proto' ? 250 /* below that its tires are the limit */ : 120, times: Record<string, number> = {};
   for (const engine of PARTS.engine.of.map(o => o[0])) { const s = await make({ engine }); times[engine] = sprint(s, to); assert.equal(s.stats().brokenBeams, 0); t.diagnostic(`${engine}: ${power(V, { engine })} hp, 0-${to} in ${times[engine].toFixed(1)} s`); }
   assert.ok(times.chip < times.stock && times.cams < times.chip && times.turbo < times.chip && power(V, { engine: 'turbo' }) > power(V, { engine: 'cams' }));
   const race = sprint(await make({ gearbox: 'race' }), to), high = sprint(await make({ final: 125 }), TRUCK ? 20 : 50), low = sprint(await make({ final: 75 }), TRUCK ? 20 : 50);
@@ -46,8 +46,9 @@ test('engines, gearboxes and gearing', { skip: TANK }, async t => {
 test('tires: on dry, wet and loose ground', { skip: TANK }, async t => {
   const g: Record<string, number[]> = {}, v = TRUCK ? 40 : 60;
   for (const tires of PARTS.tires.of.map(o => o[0])) { g[tires] = []; for (const ground of [0, 1, 2]) g[tires].push(bend(await make({ tires }, v, {}, ground), v, 0.5).g); t.diagnostic(`${tires}: ${g[tires].map(n => n.toFixed(2)).join(', ')} g on dry and wet asphalt and gravel`); }
-  assert.ok(g.sport[0] > g.stock[0] && g.slick[0] > g.sport[0] - 0.02 && g.slick[1] < g.stock[1] && g.slick[2] < g.stock[2] && g.rough[0] < g.stock[0] && g.rough[2] > g.slick[2] + 0.02);
-  const slick = stop(await make({ tires: 'slick' }, TRUCK ? 60 : 100)), stock = stop(await make({}, TRUCK ? 60 : 100)); t.diagnostic(`100-0 km/h: ${stock.toFixed(1)} m, with slicks ${slick.toFixed(1)} m`); assert.ok(slick < stock);
+  if (KIND === 'proto') assert.ok(g.stock[0] > g.sport[0] - 0.05 && g.sport[1] > g.stock[1] && g.rough[2] > g.stock[2]); // comes on slicks
+  else assert.ok(g.sport[0] > g.stock[0] && g.slick[0] > g.sport[0] - 0.02 && g.slick[1] < g.stock[1] && g.slick[2] < g.stock[2] && g.rough[0] < g.stock[0] && g.rough[2] > g.slick[2] + 0.02);
+  const slick = stop(await make({ tires: 'slick' }, TRUCK ? 60 : 100)), stock = stop(await make({}, TRUCK ? 60 : 100)); t.diagnostic(`100-0 km/h: ${stock.toFixed(1)} m, with slicks ${slick.toFixed(1)} m`); assert.ok(slick < stock + (KIND === 'proto' ? 1 : 0));
 });
 
 test('suspension: height, stiffness and anti-roll bars', { skip: TANK }, async t => {
@@ -62,7 +63,7 @@ test('suspension: height, stiffness and anti-roll bars', { skip: TANK }, async t
 test('weight, brake balance, differentials and wings', { skip: TANK }, async t => {
   for (const weight of [SLIDERS.weight.from, SLIDERS.weight.to]) {
     const s = await make({ weight }), f = s.forces(), sum = [0, 1, 2, 3].reduce((a, k) => a + f[25 + k * 20], 0) / 9.81, want = V.body.mass * (1 + weight / 100), front = (f[25] + f[45]) / sum / 9.81;
-    t.diagnostic(`${weight}%: ${sum.toFixed(0)} kg, ${(100 * front).toFixed(0)}% on the front wheels`); assert.ok(Math.abs(sum / want - 1) < 0.05 && Math.abs(front - V.body.front) < 0.03);
+    t.diagnostic(`${weight}%: ${sum.toFixed(0)} kg, ${(100 * front).toFixed(0)}% on the front wheels`); assert.ok(Math.abs(sum / want - 1) < 0.05 && Math.abs(front - V.body.front) < (KIND === 'buggy' ? 0.05 : 0.03));
   }
   for (const brakeF of [50, 85]) { const s = await make({ brakeF }, TRUCK ? 60 : 100), way = stop(s); t.diagnostic(`${brakeF}% of the brakes at the front: ${way.toFixed(1)} m`); assert.ok(way < (TRUCK ? 80 : 60) && s.stats().brokenBeams === 0); }
   for (const diff of ['open', 'sport', 'locked']) { const s = await make({ diff }, 30); bend(s, 40, 1); s.controls({ ...NO_INPUT, gas: 1, steer: 1 }); s.step(4000); assert.equal(s.stats().brokenBeams, 0, diff); }
@@ -77,7 +78,7 @@ test('extremes: nothing breaks, bends or shakes by itself', { skip: TANK }, asyn
     // any faster and the soft, tall one tips over in this swerve, as the garage says
     sprint(s, TRUCK ? 60 : more.height! > 0 ? 100 : 140, 25); for (const steer of [0.6, -0.6, 0.3]) { s.controls({ ...NO_INPUT, steer, gas: 0.3 }); s.step(2000); } stop(s); const e = s.stats();
     t.diagnostic(`${JSON.stringify(more)}: bent ${e.plastic.toFixed(0)} J, dent ${(e.dent * 100).toFixed(1)} cm, leans ${(Math.asin(s.forces()[14]) * 57.3).toFixed(0)} degrees, energy error ${(100 * e.error / Math.max(e.startEnergy, 1)).toFixed(2)}%`);
-    assert.equal(e.brokenBeams, 0); assert.ok(e.plastic < 5 * V.body.mass && e.dent < 0.06, 'as good as new'); // full brakes bend a little in the standard car too
+    assert.equal(e.brokenBeams, 0); assert.ok(e.plastic < 5 * V.body.mass && e.dent < (KIND === 'proto' ? 0.08 : 0.06), 'as good as new'); // full brakes bend a little in the standard car too
   }
 });
 
@@ -91,7 +92,7 @@ test('tires and rims of another size: how high it stands, the gearing, the grip,
     const d = await make({ tireSize }, v); d.controls({ ...NO_INPUT, gas: 0.5 }); d.step(1600); rpm.push(d.stats().rpm / speed(d));
   }
   t.diagnostic(`engine at the same speed: ${rpm.map(n => n.toFixed(0)).join(' with low tires, ')} rpm per m/s with tall ones`); if (V.electric) assert.ok(Math.abs(rpm[0] / rpm[1] / (sizes[1] / sizes[0]) - 1) < 0.06, 'a taller tire is a longer gear');
-  for (const tireWide of widths) grip.push(bend(await make({ tireWide }, v), v).g); t.diagnostic(`in a bend ${grip.map(n => n.toFixed(2)).join(' g narrow, ')} g wide`); assert.ok(grip[1] > grip[0] - 0.01);
+  for (const tireWide of widths) grip.push(bend(await make({ tireWide }, v), v).g); t.diagnostic(`in a bend ${grip.map(n => n.toFixed(2)).join(' g narrow, ')} g wide`); assert.ok(grip[1] > grip[0] - (KIND === 'proto' ? 0.06 : 0.01));
   for (const tireSize of sizes) for (const tireWide of widths) for (const height of [-20, SLIDERS.height.to]) { // at -40 mm the sports car can tear an engine mount like this on its own tires too
     const s = await make({ tireSize, tireWide, height }, TRUCK ? 60 : 100); s.controls({ ...NO_INPUT, brake: 1, steer: 0.5 }); s.step(3000); s.controls({ ...NO_INPUT, gas: 1, steer: -0.6 }); s.step(3000); s.controls({ ...NO_INPUT, handbrake: 1, steer: 1 }); s.step(3000);
     assert.equal(s.stats().brokenBeams, 0, `${tireSize} ${tireWide} ${height}`); assert.ok(s.positions().every(Number.isFinite));

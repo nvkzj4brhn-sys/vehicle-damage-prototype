@@ -3,21 +3,23 @@
 // More kinds of the fine car, to compare: `nodes` has more points in the outer metal, `zones` has the same points but folds along set lines, `both` has the two together.
 // All sizes below are the sedan's; `along`, `WIDE` and `up` turn them into those of the other cars, and `SCALE` its strength.
 import type { CarFile } from '../sim.ts';
-import { formOf } from './forms.ts';
+import { formOf, wheelOf } from './forms.ts';
 
 export type Build = 'fine' | 'basic' | 'nodes' | 'zones' | 'both';
 export function makeCar(id: string, KIND: Build): CarFile {
   const CAR = formOf(id), { belt, halfWidthAt, roof: ROOF, scale: SCALE, wider: WIDER } = CAR, WIDE = CAR.halfWidth / 0.88;
-  const DX = 0.3, MASS = CAR.mass, HUB_MASS = 7, G = 9.81;
+  const REAR = !!CAR.special?.mid, BACK = REAR ? -1 : 1, rises = CAR.special?.rises ?? (() => 0); // the engine at the rear: everything that holds it is the mirror image
+  const DX = 0.3, MASS = CAR.mass, HUB_MASS = CAR.special?.hub ?? 7, G = 9.81;
   const YS = [0, 1, 2, 3, 4, 5].map(i => -0.8 + i * 0.32);
   const ZS = [0.2, 0.5, 0.8, 1.1];
-  const FINE = KIND !== 'basic', DENSE = KIND === 'nodes' || KIND === 'both', ZONES = KIND === 'zones' || KIND === 'both';
+  const FINE = KIND !== 'basic', DENSE = (KIND === 'nodes' || KIND === 'both') && !CAR.special, ZONES = KIND === 'zones' || KIND === 'both';
   // The fine car has twice as many layers in the front and rear, where the metal folds up, and finer panels.
   const XS = Array.from({ length: 14 }, (_, i) => -1.95 + i * DX).flatMap(x => (FINE && x < 1.94 && (x > 0.74 || x < -0.76) ? [x, x + DX / 2] : [x]));
   /** Share of a full lattice step that belongs to a layer: 1, or less where the layers are close together. */
   const thick = (x: number) => { const i = column(x); return ((XS[i + 1] ?? XS[i]) - (XS[i - 1] ?? XS[i])) / DX / (i > 0 && i < XS.length - 1 ? 2 : 1); };
   const column = (x: number) => XS.findIndex(v => Math.abs(v - x) < 0.01);
   const plan = formOf('sedan');
+  const isTower = (x: number, y: number, z: number) => z > 0.7 && z < 0.9 && Math.abs(Math.abs(x) - 1.35) < 0.01 && Math.abs(Math.abs(y) - 0.48) < 0.01; // where the suspension struts push
   /** Where a lattice point really sits: the lattice is bent to follow the car's shoulder line, pillars and roof. */
   function shape(x: number, y: number, z: number, form = CAR): number[] {
     const ROOF = form.roof;
@@ -27,7 +29,8 @@ export function makeCar(id: string, KIND: Build): CarFile {
     }
     // Keep the sides far enough inside the body to leave room for the doors and bumpers.
     const edge = (Math.abs(x) > 1.9 ? 0.64 : 0.74) + form.wider, px = form.along(x);
-    return [px, Math.abs(y) > 0.7 ? Math.sign(y) * edge : y, z > 0.7 ? form.belt(px) - 0.05 : up(z, form)];
+    if (form.special && isTower(x, y, z)) { const out = Math.sign(y) * (0.48 + Math.max(0, form.wider)); return [px, out, form.belt(px) - 0.05 + rises(px, out)]; } // under the top of the fender, else its strut would lie almost flat
+    return [px, Math.abs(y) > 0.7 ? Math.sign(y) * edge : y, z > 0.7 ? form.belt(px) - 0.05 + (form === CAR ? rises(px, Math.abs(y) > 0.7 ? edge : y) : 0) : up(z, form)];
   }
   /** Heights below the shoulder line: the sedan's floor is at 0.2 and its rails at 0.5. */
   function up(z: number, form = CAR) { return form.levels[0] + (z - 0.2) * ((form.levels[1] - form.levels[0]) / 0.3); }
@@ -70,8 +73,9 @@ export function makeCar(id: string, KIND: Build): CarFile {
     if (name === 'hinge' && SCALE < 1) { m.yield *= 1.3; m.break = 0.45; m.wear = 0.5; continue; } // a light car's doors are not hung on weaker hinges
     if (name === 'doorLatch' && CAR.id === 'sports') { m.yield = 2000; m.break = 0.1; } // long, stiff doors in a stiff frame: their latch would never give
     if (name === 'lidHinge' && SCALE < 1) { m.yield *= 1.2; m.break = DENSE ? 0.3 : FINE ? 0.15 : 0.25; m.wear = DENSE ? 0.3 : FINE ? 0.15 : 0.3; continue; }
+    if (CAR.special && (name === 'arm' || name === 'steering')) { m.k = r3(m.k * SCALE * (CAR.special.open ? 1.5 : 1)); m.damping = r3(m.damping * SCALE); m.yield *= 1.6 / SCALE; m.break = r3(m.break * (CAR.special.open ? 0.72 : 1.05) / SCALE); if (m.wear) m.wear = r3(m.wear * (CAR.special.open ? 0.72 : 1.05) / SCALE); } // bolted to lighter points, so they give more before they hold
     if (['arm', 'upright', 'steering'].includes(name)) { m.yield = Math.round(m.yield * Math.max(1, SCALE)); if (name === 'arm') for (const k of ['break', 'wear'] as const) if (SCALE > 1.2) m[k] = r3(m[k]! * (1 + (SCALE - 1) / 2)); }
-    else { m.k *= more; m.damping *= more; m.yield *= more; for (const k of ['k', 'damping', 'yield'] as const) m[k] = Number(m[k].toPrecision(6)); }
+    else { m.k *= more; m.damping *= more; m.yield *= more * (!CAR.special ? 1 : name === 'subframe' ? 4 : ['roof', 'pillar'].includes(name) ? (CAR.special.open ? 6 : 4) : name === 'side' || (name === 'cabin' && CAR.special.open) ? 3 : name === 'panel' ? (CAR.special.open ? 0.7 : 1.3 /* carbon springs back further */) : 1.3); /* a roll cage, and a carbon cell */ if (CAR.special?.open && name === 'mount') m.break *= 2.5; /* its bumpers are bars bolted on */ if (CAR.special && name !== 'engine') { m.k *= CAR.special.soft; m.damping *= CAR.special.soft; } if (CAR.special?.open && name === 'subframe') m.k *= 1.26; /* or its wheels hop under the brakes */ for (const k of ['k', 'damping', 'yield'] as const) m[k] = Number(m[k].toPrecision(6)); }
   }
 
   if (!FINE && CAR.id !== 'sedan') { const m = materials.arm; m.yield *= 1.7; m.break = r3(m.break! * 1.5); if (m.wear) m.wear = r3(m.wear * 1.5); materials.subframe.yield *= 1.3; } // bolted to fewer points, which take more each
@@ -94,10 +98,10 @@ export function makeCar(id: string, KIND: Build): CarFile {
   for (const x of XS) for (const y of YS) for (const z of ZS) {
     if (z > 0.85 && !(x > -1.6 && x < 0.7)) continue;
     if (Math.abs(Math.abs(x) - 1.35) < 0.29 && Math.abs(y) > 0.7 && z < 0.75) continue; // wheel wells
-    if (x > 1.1 && x < 1.6 && Math.abs(y) < 0.45 && z > 0.45 && z < 0.75) { hollow.push([column(x), Math.round((y + 0.8) / 0.32), 1]); continue; }
-    const mount = x > 1 && x < 1.7 && Math.abs(y) < 0.2 && z < 0.75 ? 2 : 1; // the subframe that carries the front suspension
-    const tower = z > 0.7 && z < 0.9 && Math.abs(Math.abs(x) - 1.35) < 0.01 && Math.abs(Math.abs(y) - 0.48) < 0.01; // where the suspension struts push
-    add(x, y, z, 'body', x > 0.751 ? 'front' : x < -1.3 ? 'rear' : 'cabin', mount * (z < 0.3 ? 1.7 : z > 0.85 ? 0.6 : 1) * (tower ? (x > 0 ? 2.4 : 1) : thick(x))); // heavy floor, light roof
+    if (BACK * x > 1.1 && BACK * x < 1.6 && Math.abs(y) < 0.45 && z > 0.45 && z < 0.75) { hollow.push([column(x), Math.round((y + 0.8) / 0.32), 1]); continue; }
+    const mount = (CAR.special ? Math.abs(x) : x) > 1 && Math.abs(x) < 1.7 && Math.abs(y) < 0.2 && z < 0.75 ? 2 : 1; // the subframe that carries the front suspension
+    const tower = isTower(x, y, z);
+    add(x, y, z, 'body', x > 0.751 ? 'front' : x < -1.3 ? 'rear' : 'cabin', mount * (z < 0.3 ? 1.7 : z > 0.85 ? 0.6 : 1) * (tower ? (CAR.special ? 5.5 : x > 0 ? 2.4 : 1) : thick(x))); // heavy floor, light roof
   }
   const PANEL = DENSE ? 3 : FINE ? 2 : 1, PANEL_K = DENSE ? 0.4 : 0.7, PANEL_DAMPING = DENSE ? 0.25 : 0.45; // how much finer the panels are, and what that leaves for each beam: their nodes are lighter
   const PLATE = 0.25, PLATE_YIELD = 2; // reach of the reinforcement around hinges, latches and mounts, metres, and its strength
@@ -277,7 +281,7 @@ export function makeCar(id: string, KIND: Build): CarFile {
   }
   /** Adds points between those of a list, `by` steps for each one. */
   function split(l: readonly number[], by: number) { return l.flatMap((v, i) => (i ? Array.from({ length: by }, (_, k) => l[i - 1] + (v - l[i - 1]) * (k + 1) / by) : [v])); }
-  const top = (x: number, y: number): P3 => [x, y, belt(x) + 0.012 + 0.03 * (1 - (y / (CAR.halfWidth - 0.08)) ** 2)];
+  const top = (x: number, y: number): P3 => [x, y, belt(x) + rises(x, y) + 0.012 + 0.03 * (1 - (y / (CAR.halfWidth - 0.08)) ** 2)];
   {
     const ys = split([-0.62, -0.21, 0.21, 0.62], PANEL).map(y => y * WIDE), { hood: [back, front], lid } = CAR;
     const hood = panel('hood', 'hood', split([0, 0.38 / 1.12, 0.76 / 1.12, 1].map(t => back + 0.04 + t * (front - back - 0.08)), PANEL).map(x => ys.map(y => top(x, y))), [0, 0, -0.045], PANEL_KG.hood, 'panel', [], PANEL);
@@ -330,24 +334,24 @@ export function makeCar(id: string, KIND: Build): CarFile {
     square([c, d, h, g], [0, 1, 0]); square([a, c, g, e], [0, 0, -1]); square([b, d, h, f], [0, 0, 1]);
     const hang = (n: number, name: string, to: [number, number, number][]) => { for (const p of to) beams.push({ a: nodes[n].id, b: nodes[find(...p)!].id, material: 'engineMount', joint: `engine ${name}` }); };
     for (const [s, back, front] of [[-1, [a, b], [e, f]], [1, [c, d], [g, h]]] as const) {
-      for (const [n, x] of [[back[0], 1.05], [back[1], 1.05], [front[0], 1.65], [front[1], 1.65]] as const) hang(n, s < 0 ? 'right mount' : 'left mount', [[x, s * 0.48, 0.5], [1.35, s * 0.48, 0.8]]);
-      hang(back[0], 'rear mount', [[1.05, s * 0.16, 0.2], [0.75, s * 0.16, 0.2]]);
+      for (const [n, x] of [[back[0], REAR ? -1.65 : 1.05], [back[1], REAR ? -1.65 : 1.05], [front[0], REAR ? -1.05 : 1.65], [front[1], REAR ? -1.05 : 1.65]] as const) hang(n, s < 0 ? 'right mount' : 'left mount', [[x, s * 0.48, 0.5], [BACK * 1.35, s * 0.48, 0.8]]);
+      hang((REAR ? front : back)[0], REAR ? 'front mount' : 'rear mount', [[BACK * 1.05, s * 0.16, 0.2], [BACK * 0.75, s * 0.16, 0.2]]);
     }
   }
 
   // Suspension: an upright on two A-arms, a spring strut and a steering (or toe) rod at each corner.
   // Struts are preloaded with the weight they carry, so the car starts at ride height.
   const sprung = nodes.reduce((s, n) => s + n.mass, 0), cgX = nodes.reduce((s, n) => s + n.mass * n.pos[0], 0) / sprung;
-  const WHEEL_R = CAR.wheel.radius, SPRING = CAR.spring, onFront = (cgX - CAR.axles[1]) / (CAR.axles[0] - CAR.axles[1]);
+  const SPRING = CAR.spring, onFront = (cgX - CAR.axles[1]) / (CAR.axles[0] - CAR.axles[1]);
   const struts: object[] = [], wheels: object[] = [];
   for (const [name, ex, sy] of [['FL', 1, 1], ['FR', 1, -1], ['RL', -1, 1], ['RR', -1, -1]] as [string, number, number][]) {
-    const x = ex > 0 ? CAR.axles[0] : CAR.axles[1], grid = ex * 1.35, first = nodes.length;
+    const x = ex > 0 ? CAR.axles[0] : CAR.axles[1], grid = ex * 1.35, first = nodes.length, { radius: WHEEL_R, width: TIRE } = wheelOf(CAR, ex);
     parts.push({ id: 'wheel' + name, label: `${ex > 0 ? 'front' : 'rear'} ${sy > 0 ? 'left' : 'right'} wheel` });
     const hub = (px: number, y: number, z: number) => {
       nodes.push({ id: 'n' + nodes.length, pos: [r3(px), r3(sy * (y + WIDER)), r3(z)], mass: HUB_MASS, part: 'wheel' + name, zone: 'suspension', radius: 0.02 });
       return 'n' + (nodes.length - 1);
     };
-    const inner = hub(x, 0.6, WHEEL_R), outer = hub(x, 0.8, WHEEL_R), top = hub(x, 0.58, up(0.48)), bottom = hub(x, 0.58, up(0.18)), steerArm = hub(x - 0.3, 0.58, up(0.2)); // level with the lower arm, so a diving nose does not steer the wheels
+    const inner = hub(x, 0.6, WHEEL_R), outer = hub(x, 0.8, WHEEL_R), top = hub(x, 0.58, CAR.special ? Math.max(up(0.48), WHEEL_R + 0.15) : up(0.48)), bottom = hub(x, 0.58, up(0.18)), steerArm = hub(x - 0.3, 0.58, up(0.2)); // level with the lower arm, so a diving nose does not steer the wheels
     for (let i = first; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) beams.push({ a: nodes[i].id, b: nodes[j].id, material: 'upright' });
     const body = (px: number, y: number, z: number) => 'n' + find(grid + px, sy * y, z)!;
     const links: number[] = [];
@@ -356,13 +360,13 @@ export function makeCar(id: string, KIND: Build): CarFile {
     for (const dx of [-0.3, 0.3]) { link(bottom, body(dx, 0.16, 0.2), 'lower arm'); link(top, body(dx, 0.16, 0.5), 'upper arm'); }
     link(steerArm, body(-0.3, 0.16, 0.2), 'steering rod');
     const load = sprung * G * (ex > 0 ? onFront : 1 - onFront) / 2;
-    struts.push({ a: top, b: body(0, 0.48, 0.8), k: SPRING, damping: SPRING / 10, preload: Math.round(load * 1.04), travel: 0.09, break: 0.6 });
+    struts.push({ a: top, b: body(0, 0.48, 0.8), k: SPRING, damping: SPRING / 10, preload: Math.round(load * 1.04), travel: CAR.special?.travel ?? 0.09, break: 0.6 });
     // Steering stop: slack until the wheel turns about 40 degrees. Without it a hard knock can flip a wheel through to a mirrored position.
     struts.push({ a: steerArm, b: body(0, 0.16, 0.2), k: 1000, damping: 0, preload: 0, travel: 0.2, break: 0.6 });
     wheels.push({
       name, right: sy > 0 ? inner : outer, left: sy > 0 ? outer : inner, top, bottom,
       torqueMounts: [body(-0.3, 0.16, 0.2), body(0.3, 0.16, 0.2)],
-      radius: WHEEL_R, width: CAR.wheel.width, inertia: r3(0.9 * (WHEEL_R / 0.31) ** 3), brake: CAR.brakes[ex > 0 ? 0 : 1], driven: ex < 0, handbrake: ex < 0,
+      radius: WHEEL_R, width: TIRE, inertia: r3(0.9 * (WHEEL_R / 0.31) ** 3), brake: CAR.brakes[ex > 0 ? 0 : 1], driven: ex < 0, handbrake: ex < 0,
       steerRod: ex > 0 ? links[4] : -1, steerSign: -sy, links,
     });
   }

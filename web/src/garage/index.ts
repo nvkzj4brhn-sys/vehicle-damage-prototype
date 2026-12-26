@@ -4,6 +4,7 @@ import type { BodyMesh } from '../skin.ts';
 import { makeBody } from './body.ts';
 import { makeCar, type Build } from './car.ts';
 import { FORMS } from './forms.ts';
+import { SPECIAL, specialBody } from './special.ts';
 import { fitShell } from './shell.ts';
 import { makeTruck, truckBody } from './truck.ts';
 import { makeTank, tankBody } from './tank.ts';
@@ -17,14 +18,14 @@ export const buildsOf = (id: string): Build[] => (id === 'truck' || id === 'tank
 const cars = new Map<string, CarFile>(), bodies = new Map<string, BodyMesh[]>();
 /** The visible body. */
 export function bodyOf(id: string): BodyMesh[] {
-  let b = bodies.get(id); if (!b) bodies.set(id, b = id === 'truck' ? truckBody() : id === 'tank' ? tankBody() : isTrailer(id) ? trailerBody(id) : makeBody(id));
+  let b = bodies.get(id); if (!b) bodies.set(id, b = id === 'truck' ? truckBody() : id === 'tank' ? tankBody() : isTrailer(id) ? trailerBody(id) : SPECIAL.includes(id) ? specialBody(id) : makeBody(id));
   return b;
 }
 /** The beam structure. */
 export function carOf(id: string, build: Build): CarFile {
   if (!buildsOf(id).includes(build)) build = 'fine';
   const key = `${id} ${build}`; let c = cars.get(key);
-  if (!c) cars.set(key, c = id === 'tank' ? makeTank() : fitShell(id === 'truck' ? makeTruck() : isTrailer(id) ? makeTrailer(id) : makeCar(id, build), bodyOf(id)));
+  if (!c) cars.set(key, c = id === 'tank' ? makeTank() : fitShell(id === 'truck' ? makeTruck() : isTrailer(id) ? makeTrailer(id) : makeCar(id, build), bodyOf(id), SPECIAL.includes(id)));
   return c;
 }
 /** Its outline from above: length, width, how far its middle lies ahead of the point it is placed by, and how much farther away a camera has to be than for the sedan. */

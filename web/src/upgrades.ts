@@ -3,6 +3,7 @@
 import type { Vehicle } from './vehicles.ts';
 import { cleanDesign, isDesign, OWN, type EngineDesign } from './engine/design.ts';
 import { engineFor, fits } from './engine/fit.ts';
+import { FORMS } from './garage/forms.ts';
 
 /** Sliders: from, to, step and standard. Percent of the car's own value unless said otherwise. `anew`: the car has to be put together again for it. */
 export const SLIDERS = {
@@ -32,6 +33,8 @@ export const PARTS = {
   engine: { name: 'Engine', of: [
     ['stock', 'Standard', 'As built'], ['chip', 'Stage 1', '20% more: new software and air filter'], ['cams', 'Stage 2', '45% more: camshafts, intake and exhaust'], ['turbo', 'Big turbo', 'Up to 85% more, but it wakes up late'],
   ] },
+  nitro: { name: 'Nitrous oxide', of: [['stock', 'None', 'As built'], ['small', 'Small bottle', '25% more for 8 seconds'], ['large', 'Two bottles', '45% more for 10 seconds']] },
+  hybrid: { name: 'Electric motor', of: [['stock', 'Balanced', 'Three quarters by itself, all of it with the boost key'], ['attack', 'Attack', 'Always all of it: empty sooner'], ['save', 'Save', 'A third by itself, all of it with the boost key'], ['off', 'Off', 'Only the combustion engine']] },
   gearbox: { name: 'Gear changes', of: [['stock', 'Standard', 'As built'], ['quick', 'Sport', 'Twice as quick'], ['race', 'Racing', 'Four times as quick']] },
   diff: { name: 'Differential', of: [['stock', 'Standard', 'As built'], ['open', 'Open', 'Turns easily, spins one wheel'], ['sport', 'Limited slip', 'Both wheels pull out of a bend'], ['locked', 'Locked', 'Both wheels turn as one: for drifting and mud']] },
   discs: { name: 'Brakes', of: [['stock', 'Standard', 'As built'], ['sport', 'Sport', '15% stronger, and they stay cooler'], ['carbon', 'Carbon ceramic', '30% stronger, hardly ever fade, 14 kg lighter']] },
@@ -69,8 +72,8 @@ export function cleaned(v: Vehicle, u: unknown): Upgrades {
 }
 /** Where a slider stands on a car nobody has touched. */
 export const ownOf = (v: Vehicle, k: Slider) => (k === 'brakeF' ? Math.round(v.brakes.brakeF * 100) : k === 'camberF' || k === 'camberR' || k === 'toeR' ? v.body[k] : SLIDERS[k].own);
-/** Whether there is anything to change on this vehicle: an electric car has one gear, a truck other axles, and the rally car its cage. */
-export const offered = (v: Vehicle, k: Part | Slider) => !((electric(v) && (k === 'gearbox' || k === 'spread')) || (v.id === 'truck' && ['camberF', 'camberR', 'toeR', 'spacers', 'springR', 'cage'].includes(k)) || (v.id === 'rally' && k === 'cage'));
+/** Whether there is anything to change on this vehicle: an electric car has one gear, a truck other axles, and the rally car, the buggy and the prototype their own cage. */
+export const offered = (v: Vehicle, k: Part | Slider) => !(((k === 'nitro' && (electric(v) || v.id === 'tank')) || (k === 'hybrid' && !v.hybrid) || (k === 'cage' && FORMS[v.id]?.special)) || (electric(v) && (k === 'gearbox' || k === 'spread')) || (v.id === 'truck' && ['camberF', 'camberR', 'toeR', 'spacers', 'springR', 'cage'].includes(k)) || (v.id === 'rally' && k === 'cage'));
 /** Set up like this it can tip over in a fast bend: high up, and soft or on tires that hold too well. */
 export const tippy = (v: Vehicle, u: Upgrades) => v.body.cog > 0.4 && (u.height ?? 0) / 10 + ((u.tireSize ?? 100) - 100) / 3 + (100 - (u.spring ?? 100)) / 20 + (200 - (u.barF ?? 100) - (u.barR ?? 100)) / 100 + (u.tires === 'slick' ? 2 : u.tires === 'sport' ? 1 : 0) >= 5;
 /** Whether going from one to the other needs a car put together anew. */
@@ -85,6 +88,8 @@ export function upgrade(v: Vehicle, t: Record<string, number>, u: Upgrades, air?
     Object.assign(t, { final: t.final * e.redline / t.redline, redline: e.redline, idle: e.idle, flywheel: e.flywheel, engineBrake: e.drag, clutch: Math.max(t.clutch, e.torque * 1.7), blown: e.blown, lag: e.lag, spool: e.spool, warms: e.heat, frail: e.frail });
   }
   if (engine) { engine.forEach((by, i) => { t[`torque${i}`] *= by; }); t.clutch *= Math.max(...engine); }
+  if (u.nitro && u.nitro !== 'stock') { const large = u.nitro === 'large'; t.nitro = large ? 0.45 : 0.25; t.nitroFor = large ? 10 : 8; t.clutch *= 1 + t.nitro; }
+  if (u.hybrid === 'off') t.eMotor = t.eRegen = 0; else if (u.hybrid) t.eShare = u.hybrid === 'attack' ? 1 : u.hybrid === 'save' ? 1 / 3 : 0;
   times(u.gearbox === 'quick' ? 0.5 : u.gearbox === 'race' ? 0.25 : undefined, 'shiftTime');
   if (u.diff && u.diff !== 'stock') {
     const heavy = v.body.mass / 1400, [pre, ramp] = u.diff === 'open' ? [0, 0] : u.diff === 'sport' ? [80, 0.35] : [1500, 1];
@@ -112,8 +117,8 @@ export function upgrade(v: Vehicle, t: Record<string, number>, u: Upgrades, air?
 export function rebuilt(v: Vehicle, u: Upgrades): Vehicle {
   if (u.weight === undefined && u.height === undefined && u.spring === undefined && !u.own && ![u.springR, u.camberF, u.camberR, u.toeR, u.spacers, u.cage, u.discs].some(x => x !== undefined)) return v;
   const lift = (u.height ?? 0) / 1000, k = (u.spring ?? 100) / 100, s = v.suspension;
-  const more = u.own ? engineFor(v.id, u.own).mass - engineFor(v.id, OWN[v.id]).mass : 0, plain = v.body.mass * (1 + (u.weight ?? 0) / 100) + (u.cage === 'half' ? 25 : u.cage === 'full' ? 55 : 0) - (u.discs === 'carbon' ? 14 : 0), mass = plain + more; // a heavier engine weighs on the front wheels
-  return { ...v, body: { ...v.body, mass, front: (plain * v.body.front + more * 0.88) / mass, lift: v.body.lift + lift, cog: v.body.cog + lift, track: v.body.track + (u.spacers ?? 0) / 500, camberF: u.camberF ?? v.body.camberF, camberR: u.camberR ?? v.body.camberR, toeR: u.toeR ?? v.body.toeR }, suspension: { ...s, springF: s.springF * k, springR: s.springR * k * (u.springR ?? 100) / 100 } };
+  const more = u.own ? engineFor(v.id, u.own).mass - engineFor(v.id, OWN[v.id]).mass : 0, plain = v.body.mass * (1 + (u.weight ?? 0) / 100) + (u.cage === 'half' ? 25 : u.cage === 'full' ? 55 : 0) - (u.discs === 'carbon' ? 14 : 0), mass = plain + more; // a heavier engine weighs on the wheels next to it
+  return { ...v, body: { ...v.body, mass, front: (plain * v.body.front + more * (FORMS[v.id]?.special?.mid ? 0.12 : 0.88)) / mass, lift: v.body.lift + lift, cog: v.body.cog + lift, track: v.body.track + (u.spacers ?? 0) / 500, camberF: u.camberF ?? v.body.camberF, camberR: u.camberR ?? v.body.camberR, toeR: u.toeR ?? v.body.toeR }, suspension: { ...s, springF: s.springF * k, springR: s.springR * k * (u.springR ?? 100) / 100 } };
 }
 /** Most power, metric hp. */
 export function power(v: Vehicle, u: Upgrades) {

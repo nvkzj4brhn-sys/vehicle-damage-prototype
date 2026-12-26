@@ -69,6 +69,7 @@ body.drive.mouse #wheel{pointer-events:auto;touch-action:none;cursor:grab;width:
 @media(pointer:coarse){[data-v=slide],body #slide{display:none!important}}
 #pedals{position:absolute;inset:auto 14px 44px;justify-content:space-between;pointer-events:none}
 #pedals div{display:flex;gap:10px}
+#boostPedal{display:none}body.boosts #boostPedal{display:block}@media(max-width:480px){body.boosts #pedals div{gap:6px}body.boosts #pedals button{width:62px}}#extraPower[hidden],#extraPower [hidden]{display:none}#extraPower{margin-top:6px}#tune .swatches button[data-v=""]{width:auto;padding:0 10px}#plateRow input{width:150px;text-transform:uppercase}
 #pedals button{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;width:74px;height:74px;background:#f4f2ecd9;border-color:var(--ink);font-weight:700}
 #pedals button:active{background:var(--hi)}#pedals svg{width:34px;fill:none;stroke:currentColor;stroke-width:3;display:block;margin:auto}
 @media(pointer:coarse){body:not(.flying) #hint{display:none}body.drive #pedals{display:flex}#wheel{right:50%;margin-right:-36px;bottom:130px;width:72px;height:72px}body.drive.mouse #wheel{right:auto;left:10px;bottom:36px;margin:0;transform:none;width:136px;height:136px}body.mouse #pedals div:first-child{visibility:hidden}}
@@ -157,7 +158,7 @@ body.racing #raceSays:not(:empty){display:block}#raceSays{position:absolute;left
   <svg id="wheel" viewBox="-60 -60 120 120" aria-hidden="true"><g id="rim"><g class="back"><circle r="48"/><path d="M-48 0H48M0 0V48"/></g><circle r="48"/><path d="M-48 0H48M0 0V48"/><path class="top" d="M-12.4 -46.4A48 48 0 0 1 12.4 -46.4"/></g></svg>
   <div id="pedals">
     <div><button type="button" data-k="left" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8"/></svg></button><button type="button" data-k="right" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8"/></svg></button></div>
-    <div><button type="button" data-k="brake">Brake</button><button type="button" data-k="gas">Gas</button></div>
+    <div><button type="button" data-k="boost" id="boostPedal">Boost</button><button type="button" data-k="brake">Brake</button><button type="button" data-k="gas">Gas</button></div>
   </div>
   <div id="arms" role="group" aria-label="Gun">
     <div id="aimPads"><button type="button" data-k="up" aria-label="Gun up"><svg viewBox="0 0 24 24"><path d="m4 16 8-9 8 9"/></svg></button><button type="button" data-k="port" aria-label="Turret left"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8"/></svg></button><button type="button" data-k="down" aria-label="Gun down"><svg viewBox="0 0 24 24"><path d="m4 8 8 9 8-9"/></svg></button><button type="button" data-k="starboard" aria-label="Turret right"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8"/></svg></button></div>
@@ -200,6 +201,11 @@ body.racing #raceSays:not(:empty){display:block}#raceSays{position:absolute;left
     <div><dt>Gear</dt><dd id="gear">1</dd></div>
     <div><dt id="turnsName">Engine speed</dt><dd><span id="rpm">0</span><small>rpm</small></dd></div>
     <div><dt id="powerName">Engine power</dt><dd id="engine">100%</dd></div>
+  </dl>
+  <dl class="driving" id="extraPower" hidden>
+    <div id="hasBattery"><dt>Battery</dt><dd id="battery">80%</dd></div>
+    <div id="hasMotor"><dt id="motorName">Electric motor</dt><dd><span id="motor">0</span><small>kW</small></dd></div>
+    <div id="hasNitro"><dt>Nitrous left</dt><dd id="nitro">100%</dd></div>
   </dl>
   <section class="planning"><p id="outlook" role="status"></p></section>
   <div id="cars" class="running">
@@ -265,7 +271,7 @@ body.racing #raceSays:not(:empty){display:block}#raceSays{position:absolute;left
       <h2><label for="lock">Most steering angle<output id="lockOut"></output></label></h2><input id="lock" type="range" step="1">
       <p>Now: <b id="turned">0°</b>. At speed the keys turn the wheels less, because more would only make them slide. When you catch a slide, they turn as far as set here.</p>
     </div>
-    <div id="tab-power"></div><div id="tab-grip"></div><div id="tab-ride"></div><div id="tab-set"></div><div id="tab-frame"></div><div id="sides" class="set" role="group" aria-label="See the car from"></div><div id="tab-body"></div><div id="tab-wheels"></div><div id="tab-paint"></div>
+    <div id="tab-power"></div><div id="tab-grip"></div><div id="tab-ride"></div><div id="tab-set"></div><div id="tab-frame"></div><div id="sides" class="set" role="group" aria-label="See the car from"></div><div id="tab-body"></div><div id="tab-wheels"></div><div id="tab-paint"></div><div id="tab-marks"></div><div id="tab-inside"></div>
     <button id="tuneReset" type="button">Back to this car's standard</button>
   </div>
 </dialog>

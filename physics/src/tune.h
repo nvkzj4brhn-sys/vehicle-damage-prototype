@@ -14,6 +14,8 @@
   X(treadF) X(treadR) X(loose) X(bald) /* stiffness of the tread, 1 = ordinary; 0 road tire, 1 off-road tire; 1 no grooves to let water out */ \
   X(torque0) X(torque1) X(torque2) X(torque3) X(torque4) X(torque5) X(torque6) X(torque7) /* N m at full gas, evenly spaced from 0 to redline */ \
   X(blown) X(lag) X(spool) X(warms) X(frail) /* share of the torque that waits for a turbo; s it takes; rpm where it is awake; heat made against heat the radiator takes, 0 = as built; share of an overloaded engine used up per s at full power */ \
+  X(nitro) X(nitroFor) /* share of torque that nitrous oxide adds while the driver asks for it; s a full bottle lasts */ \
+  X(eMotor) X(eTorque) X(eFrom) X(eStore) X(eRegen) X(eShare) /* a hybrid's motor on the front axle: W, N m at both wheels together, m/s from where it helps, J in the battery, W it takes back under braking, how much of it is used without asking (0: three quarters) */ \
   X(idle) X(redline) X(flywheel) X(clutch) X(engineBrake) /* rpm, rpm, kg m2, N m it can pass on, N m */ \
   X(gears) X(gear1) X(gear2) X(gear3) X(gear4) X(gear5) X(gear6) X(gear7) X(gear8) X(reverse) X(final) X(shiftTime) \
   X(driveF)        /* share of the torque that goes to the front: 1 front-, 0 rear-wheel drive */ \

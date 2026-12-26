@@ -8,7 +8,7 @@ import { rebuilt, upgrade, type Air, type Upgrades } from './upgrades.ts';
 type Listed = (typeof list)[number];
 /** `lightest`: the share of its weight that a point of the body keeps at least, when weight is moved to where the centre of mass should be. */
 /** `carriers`: how many times stiffer its wheel carriers are, as built and on stiffer springs. */
-export type Vehicle = Omit<Listed, 'body'> & { body: Omit<Listed['body'], 'lightest' | 'carriers'> & { lightest?: number; carriers?: number[] } };
+export type Vehicle = Omit<Listed, 'body' | 'hybrid'> & { hybrid?: Record<'eMotor' | 'eTorque' | 'eFrom' | 'eStore' | 'eRegen', number>; body: Omit<Listed['body'], 'lightest' | 'carriers'> & { lightest?: number; carriers?: number[] } };
 export const VEHICLES: Vehicle[] = list;
 /** Which driver aids are on. */
 export type Aids = 'all' | 'abs' | 'none';
@@ -40,11 +40,11 @@ export function stopOf(v: Vehicle, lock?: number, wheelbase = 2.7) {
 /** The numbers for the physics, by the names in physics/src/tune.h. */
 export function tuneOf(v: Vehicle, { aids, manual, front, lock, more, air }: Omit<Setup, 'vehicle'>): Record<string, number> {
   const { torque, ...engine } = v.engine, { gear, ...gearbox } = v.gearbox;
-  const t: Record<string, number> = {
+  const t = {
     real: 1, abs: +(aids !== 'none'), tc: +(aids === 'all'), esc: +(aids === 'all'), manual: +manual,
-    ...v.suspension, ...v.tires, ...engine, ...gearbox, ...driveOf(v, front), ...v.brakes, ...(v.steering as { steerMax: number; steerTime: number; ackermann: number }), ...(lock ? { steerMax: lock * Math.PI / 180 } : {}), ...v.air,
+    ...v.suspension, ...v.tires, ...engine, ...gearbox, ...driveOf(v, front), ...v.brakes, ...(v.steering as { steerMax: number; steerTime: number; ackermann: number }), ...(lock ? { steerMax: lock * Math.PI / 180 } : {}), ...v.air, ...(v.hybrid as Record<string, number> | undefined),
     ...Object.fromEntries(torque.map((n, i) => [`torque${i}`, n])), gears: gear.length, ...Object.fromEntries(gear.map((n, i) => [`gear${i + 1}`, n])),
-  };
+  } as unknown as Record<string, number>;
   return more || air ? upgrade(v, t, more ?? {}, air) : t;
 }
 
@@ -84,7 +84,7 @@ export function adapt(car: CarFile, v: Vehicle, more?: Upgrades): CarFile {
   const moment = (k: number) => car.nodes.reduce((s, n, i) => s + (hung[i] ? n.mass * pos[i][k] : 0), 0);
   const want = [(b.mass * (rearX + (frontX - rearX) * b.front) - moment(0)) / body, (b.mass * (b.cog + taller) - moment(2)) / body];
   const scale = body / (car.nodes.reduce((s, n) => s + n.mass, 0) - wheels), mass = car.nodes.map(n => n.mass);
-  const held = new Set(car.beams.flatMap(q => (q.material === 'arm' || q.material === 'steering' ? [q.a, q.b] : []))); // where the suspension is bolted on
+  const held = new Set(car.beams.flatMap(q => (q.material === 'arm' || q.material === 'steering' ? [q.a, q.b] : [])).concat(car.name === 'buggy' || car.name === 'proto' ? car.struts.map(q => q.b) : [])); // where the suspension is bolted on
   const least = (i: number) => (held.has(car.nodes[i].id) ? 1 : b.lightest ?? LIGHTEST) * car.nodes[i].mass;
   for (let round = 0; round < 40; round++) {
     let m = 0, x = 0, z = 0, xx = 0, xz = 0, zz = 0;

@@ -46,10 +46,10 @@ export interface CarFile {
 
 const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 'startEnergy', 'kinetic', 'stored',
   'plastic', 'damping', 'fracture', 'friction', 'error',
-  'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'skid', 'wheel', 'heat', 'water', 'leak', 'cooked', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7', 'air0', 'air1', 'air2', 'air3', 'askew0', 'askew1', 'askew2', 'askew3', 'boost'] as const;
+  'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'skid', 'wheel', 'heat', 'water', 'leak', 'cooked', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7', 'air0', 'air1', 'air2', 'air3', 'askew0', 'askew1', 'askew2', 'askew3', 'boost', 'charge', 'motor', 'nitro'] as const;
 export type Stats = Record<(typeof STATS)[number], number> & { dent: number; otherDent: number };
 
-export interface Controls { gas: number; brake: number; steer: number; handbrake: number }
+export interface Controls { gas: number; brake: number; steer: number; handbrake: number; /** Nitrous, or all of a hybrid's motor. */ boost?: number }
 export const NO_INPUT: Controls = { gas: 0, brake: 0, steer: 0, handbrake: 0 };
 
 /** Speeds in m/s; `hitAt` is the time of the first hit in s, -1 before; `change` the most that hits have changed its velocity within 0.15 s. */
@@ -237,7 +237,7 @@ export class Sim {
   /** Off: the keys turn the front wheels. On: they turn a steering wheel. 'mouse': the steering is where that wheel stands. */
   smooth(how: boolean | 'mouse') { this.p._sim_smooth(0, how === 'mouse' ? 2 : +how); }
   /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
-  controls(c: Controls) { this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); }
+  controls(c: Controls) { this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(0, +!!c.boost); }
   /** The gun of a tank: which way the player turns the turret (1 left) and the barrel (1 up), whether they fire, and the shell: 0 high explosive, 1 armor piercing. */
   gun(turn: number, lift: number, fire: boolean, kind: number, car = 0) { this.p._sim_gun(car, turn, lift, +fire, kind); }
   /** Whether the gun is stabilized: `on` keeps its height while the tank pitches, `hold` also its bearing while the tank turns. */
@@ -266,7 +266,7 @@ export class Sim {
   }
   away(slot: number) { this.p._sim_away(this.carCount + slot); }
   /** `steer`: the angle of the front wheels, rad. */
-  drive(slot: number, c: Controls) { this.p._sim_controls(this.carCount + slot, c.gas, c.brake, c.steer, c.handbrake); }
+  drive(slot: number, c: Controls) { this.p._sim_controls(this.carCount + slot, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(this.carCount + slot, +!!c.boost); }
   where(slot: number) { return this.of(this.carCount + slot); }
   /** Where one of the cars is, by its place in the list, how it moves, and what has happened to it. */
   of(car: number) {
@@ -376,10 +376,10 @@ export function turn(car: CarFile, heading: number, tumble?: Preset['tumble']): 
   return placed;
 }
 
-/** The beams around the radiator: the metal ahead of the engine, at its height. */
+/** The beams around the radiator: the metal ahead of the engine, at its height, or in the nose of a car with its engine at the rear. */
 export function radiator(car: CarFile): number[] {
   const at = new Map(car.nodes.map(n => [n.id, n])), block = car.nodes.filter(n => n.part === 'engine').map(n => n.pos), of = (k: number) => block.map(p => p[k]);
-  const front = Math.max(...of(0)) - 0.1, low = Math.min(...of(2)) - 0.15, high = Math.max(...of(2)) + 0.15;
+  const behind = Math.max(...of(0)) < 0, front = behind ? Math.max(...car.nodes.filter(n => n.part === 'body').map(n => n.pos[0])) - 0.55 : Math.max(...of(0)) - 0.1, low = behind ? 0 : Math.min(...of(2)) - 0.15, high = behind ? 1 : Math.max(...of(2)) + 0.15;
   const near = (id: string) => { const { part, pos: [x, y, z] } = at.get(id)!; return part === 'body' && x > front && Math.abs(y) < 0.45 && z > low && z < high; };
   return car.beams.flatMap((b, i) => (near(b.a) && near(b.b) ? [i] : []));
 }

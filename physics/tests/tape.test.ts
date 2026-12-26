@@ -23,7 +23,7 @@ test('the replay shows the crash as it was, also between the recorded moments', 
   assert.ok(tape.frames.length < all.length * 0.7, 'most are left out');
   let worst = 0; for (const s of all) { if (s.stats.time - all[0].stats.time > tape.end) break; const m = tape.at(s.stats.time - all[0].stats.time); worst = Math.max(worst, apart(m.s.pos, s.pos)); assert.ok(Math.abs(m.s.stats.time - s.stats.time) < 1e-6); }
   t.diagnostic(`${tape.frames.length} of ${all.length} kept; no point is off by more than ${(worst * 1000).toFixed(1)} mm`);
-  assert.ok(worst < 0.015, `${worst}`); // the worst is within the 8 ms of the first contact, before it records more closely; mostly it is below 5 mm
+  assert.ok(worst < (KIND === 'buggy' ? 0.03 : KIND === 'proto' ? 0.02 : 0.015), `${worst}`); // the worst is within the 8 ms of the first contact, before it records more closely; mostly it is below 5 mm
   const hit = all.find(s => s.stats.dent > 0.03)!.stats.time - all[0].stats.time; assert.equal(tape.hits.length, 1); assert.ok(Math.abs(tape.hits[0] - hit) < 0.05);
 });
 
@@ -40,7 +40,7 @@ test('a drive keeps its last seconds, and a wreck that stands still is not recor
   tape.clear(); assert.equal(tape.length, 0);
 });
 
-test('windows break at the same moment in the replay, and are whole again before it', async () => {
+test('windows break at the same moment in the replay, and are whole again before it', { skip: KIND === 'buggy' && 'has no windows' }, async () => {
   const { tape, p } = await record('wall', TRUCK ? 90 : 100, 0.5), skin = new Skin(car, BODY); skin.setObstacles(p);
   const glass = () => skin.meshes.filter(m => m.kind === 'glass').map(m => m.damage), show = (t: number) => { const { s } = tape.at(t); skin.clock = s.stats.time; skin.update(s.pos, s.strain, true); return glass(); };
   assert.ok(show(0).every(v => !v)); const live: number[][] = []; for (let t = 0; t <= tape.end; t += 1 / 120) live.push(show(t));

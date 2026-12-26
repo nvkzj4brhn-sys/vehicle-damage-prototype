@@ -475,10 +475,10 @@ function start() {
 
   // Driving: held keys and held on-screen pedals feed the same controls.
   const KEYS: Record<string, keyof typeof held> = {
-    KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hand',
+    KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hand', ShiftLeft: 'boost', ShiftRight: 'boost', KeyL: 'boost',
   };
   const AIMS: typeof KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'port', ArrowRight: 'starboard', Space: 'fire' }; // in a tank they have another job
-  const held = { gas: false, brake: false, left: false, right: false, hand: false, up: false, down: false, port: false, starboard: false, fire: false };
+  const held = { gas: false, brake: false, left: false, right: false, hand: false, boost: false, up: false, down: false, port: false, starboard: false, fire: false };
   /** Whether the player sits in a tank. */
   const armed = () => !!preset.drive && !!cars[0].tank;
   const view3d = $('view');
@@ -550,9 +550,11 @@ function start() {
     if (aim.at && (turn || lift)) moveAim(turn * pace * 0.7 * dt, lift * pace * 0.16 * dt); // the keys move the same mark
     if (text !== gunSent) { gunSent = text; send({ type: 'gun', ...g }); }
   };
+  /** What the boost key works on: nitrous, or a hybrid's motor. */
+  const extraPower = () => { const v = vehicleOf(vehicles[0]), on = !!preset.drive && picks.handling === 'realistic', more = tuned[vehicles[0]]?.more; return { nitro: on && !!more?.nitro, motor: on && !!v.hybrid && more?.hybrid !== 'off' }; }, boosts = () => { const p = extraPower(); return p.nitro || p.motor; };
   let sent = JSON.stringify(NO_INPUT);
   const steerCar = () => {
-    const c: Controls = { gas: +held.gas, brake: +held.brake, steer: byMouse() && !aim.on ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand };
+    const c: Controls = { gas: +held.gas, brake: +held.brake, steer: byMouse() && !aim.on ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand, ...(held.boost && boosts() ? { boost: 1 } : {}) };
     if (JSON.stringify(c) !== sent) { sent = JSON.stringify(c); send({ type: 'controls', controls: c }); }
   };
   // Steering with the mouse: grab the wheel on the screen and turn it around its middle. Let go, it springs back.
@@ -665,7 +667,7 @@ function start() {
     document.body.classList.toggle('smooth', steering !== 'direct'); document.body.classList.toggle('mouse', steering === 'mouse'); document.body.classList.toggle('slide', steering === 'slide');
     scene.setLift(replay ? 0.1 : steering === 'mouse' && preset.drive && !matchMedia('(pointer:coarse)').matches ? 0.1 : 0);
     $('replay').textContent = replay ? 'Close the replay' : 'Replay'; $('replay').setAttribute('aria-pressed', String(!!replay)); if (replay) { $('tapePlay').textContent = replay.playing ? 'Pause' : 'Play'; speeds.value = String(replay.speed); }
-    $('hint').textContent = replay ? (scene.flying ? 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around. Z goes back.' : 'Replay: drag to look around, C changes the camera, Z flies freely. Space plays, left and right step.') : armed() && !scene.flying ? aim.on ? 'The mouse aims, click fires, right click opens the sight, the wheel zooms. W A S D drive, E changes the shell. Esc lets the mouse go.' : canAim() && !matchMedia('(pointer:coarse)').matches ? 'Click the picture to aim with the mouse. W A S D drive, the arrow keys aim too, Space fires, E changes the shell, Q sight, C the view.' : 'W A S D drive, the arrow keys aim, Space fires, E changes the shell, Q sight and zoom, C the view.' : scene.seated && steering !== 'mouse' ? 'Drive with W A S D or the arrow keys. Drag to look around, C changes the camera.' : scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' : 'Drive with W A S D or the arrow keys. Space is the handbrake.'; document.body.classList.toggle('realistic', picks.handling === 'realistic');
+    $('hint').textContent = replay ? (scene.flying ? 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around. Z goes back.' : 'Replay: drag to look around, C changes the camera, Z flies freely. Space plays, left and right step.') : armed() && !scene.flying ? aim.on ? 'The mouse aims, click fires, right click opens the sight, the wheel zooms. W A S D drive, E changes the shell. Esc lets the mouse go.' : canAim() && !matchMedia('(pointer:coarse)').matches ? 'Click the picture to aim with the mouse. W A S D drive, the arrow keys aim too, Space fires, E changes the shell, Q sight, C the view.' : 'W A S D drive, the arrow keys aim, Space fires, E changes the shell, Q sight and zoom, C the view.' : scene.seated && steering !== 'mouse' ? 'Drive with W A S D or the arrow keys. Drag to look around, C changes the camera.' + (boosts() ? ' Shift or L gives extra power.' : '') : scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' + (boosts() ? ' Shift or L gives extra power.' : '') : 'Drive with W A S D or the arrow keys. Space is the handbrake.' + (boosts() ? ' Shift or L gives extra power.' : ''); document.body.classList.toggle('boosts', boosts()); document.body.classList.toggle('realistic', picks.handling === 'realistic');
     for (const s of document.querySelectorAll<HTMLSelectElement>('[data-pick]')) s.value = picks[s.dataset.pick as keyof typeof picks];
     press('handlingMenu', picks.handling); press('vehicleMenu', picks.vehicle); $('otherPick').hidden = !preset.other; showTrailers(); showStructure();
     if (!preset.drive) tune.close(); showTuning();
@@ -831,6 +833,7 @@ function start() {
     if (crew.seen) writeDummy(s);
     if (impact) writeImpact(s.impacts, focus * IMPACT, t.time, blows);
     if (forces && s.forces) { writeForces(s.forces, felt, t.time, cells); felt = { f: s.forces, time: t.time }; }
+    const p = extraPower(); $('extraPower').hidden = !(p.nitro || p.motor); if (p.nitro || p.motor) { $('hasMotor').hidden = $('hasBattery').hidden = !p.motor; $('hasNitro').hidden = !p.nitro; if (p.motor) { say('battery', `${Math.round(t.charge * 100)}%`); const kw = Math.round(t.motor / 5) * 5; say('motor', kw < 0 ? `+${-kw}` : String(kw)); say('motorName', kw < 0 ? 'Recharging' : 'Electric motor'); } if (p.nitro) say('nitro', `${Math.round(t.nitro * 100)}%`); }
     say('rpm', String(Math.round(t.rpm / 50) * 50));
     say('engine', `${Math.round(t.engine * 100)}%`);
     const partsLine = (which: number) => {

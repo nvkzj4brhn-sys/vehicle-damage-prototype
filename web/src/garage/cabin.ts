@@ -48,16 +48,16 @@ export function roomOf(id: string) {
 }
 function carRoom(id: string): Room {
   const F = formOf(id), { along, belt, wider, roof, base } = F, floor = F.sill + 0.02, inside = (z: number) => floor + (z - 0.2) * (roof.z - floor) / 1.18;
-  const dash = F.firewall - 0.25, line = belt(dash) + 0.03, y = 0.35 + wider * 0.4, eyeZ = lerp(belt(0), roof.z, 0.56), eyeX = Math.min(along(-0.16), roof.front - 0.21), header: P = [roof.front + 0.035, y, roof.z - 0.052];
+  const dash = F.firewall - 0.25, line = belt(dash) + 0.03, own = F.special, y = own ? own.seat.y : 0.35 + wider * 0.4, eyeZ = lerp(belt(0), roof.z, own?.open ? 0.64 : 0.56), eyeX = Math.min(along(-0.16), roof.front - 0.21), header: P = [roof.front + 0.035, y, roof.z - 0.052];
   return {
-    id, part: 'body', truck: false, floor, half: x => F.halfWidthAt(x) - 0.088, belt, dash: { x: dash, top: line, low: line - 0.4 },
-    seat: { y, wide: 0.5, back: eyeX - 0.1, front: eyeX + 0.44, top: inside(0.45), tall: inside(1.03) - inside(0.45), lean: 0.24, low: floor + 0.04 },
-    bench: F.doors.length > 1 && id !== 'rally' ? { back: along(-0.99), front: along(-0.55), top: inside(0.45), tall: inside(1.0) - inside(0.45), lean: 0.2, half: 0.6 + wider * 0.6, places: 3 } : undefined,
-    wheel: { x: dash - 0.16, z: line - 0.07, radius: 0.182, tilt: 0.42 }, eye: [eyeX, y, eyeZ], down: 0.1, view: 60,
+    id, part: 'body', truck: false, floor, half: own ? () => own.tub - 0.012 : x => F.halfWidthAt(x) - 0.088, belt, dash: { x: dash, top: line, low: Math.max(floor + 0.12, line - 0.4), ...(own && !own.open ? { reach: () => base.front - 0.08 } : {}) },
+    seat: { y, wide: own?.seat.wide ?? 0.5, back: eyeX - 0.1, front: eyeX + 0.44, top: inside(0.45), tall: inside(1.03) - inside(0.45), lean: 0.24, low: floor + 0.04 },
+    bench: F.doors.length > 1 && !own && id !== 'rally' ? { back: along(-0.99), front: along(-0.55), top: inside(0.45), tall: inside(1.0) - inside(0.45), lean: 0.2, half: 0.6 + wider * 0.6, places: 3 } : undefined,
+    wheel: { x: dash - 0.16, z: line - (own?.open ? -0.03 : 0.07), radius: 0.182, tilt: 0.42 }, eye: [eyeX, y, eyeZ], down: own?.open ? 0.2 : 0.1, view: 60,
     visor: { at: [header[0] - 0.03, Math.min(y, roof.halfWidth - 0.26), header[2] - 0.03], // clear of the glass and the pillars
        slope: Math.atan2(roof.z - belt(base.front), base.front - roof.front), long: 0.105, wide: 0.34 },
-    doors: F.doors.map(d => ({ id: d.id, back: d.back + 0.012, front: d.front - 0.012, low: lerp(F.sill, belt(0), 0.13), high: 0.022, y: x => F.halfWidthAt(x) - 0.09 })),
-    lining: id === 'rally' ? '#d9dad8' : id === 'sports' ? '#4a4a4d' : '#b7b2a8', mirror: [roof.front + 0.1, 0, roof.z - 0.135],
+    doors: F.doors.map(d => ({ id: d.id, back: d.back + 0.012, front: d.front - 0.012, low: lerp(F.sill, belt(0), 0.13), high: 0.022, y: own ? () => own.tub - 0.01 : x => F.halfWidthAt(x) - 0.09 })),
+    lining: own ? '#2b2c2f' : id === 'rally' ? '#d9dad8' : id === 'sports' ? '#4a4a4d' : '#b7b2a8', mirror: own ? undefined : [roof.front + 0.1, 0, roof.z - 0.135],
   };
 }
 
@@ -183,8 +183,8 @@ function build(R: Room, body: BodyMesh[]): Cabin {
   for (const side of [1, -1]) sheet([dx + 0.05, s.front - 0.05].map(x => [1, -1].map(k => [x, s.y * side + 0.21 * k, R.floor + 0.012] as P)), 'mat', (i, j) => [j, i], R.part, 1.3);
 
   // ---- sun visors, folded down a little, and the mirror's back
-  const v = R.visor, down: P = [Math.cos(v.slope), 0, -Math.sin(v.slope)], facing: P = [-Math.sin(v.slope), 0, -Math.cos(v.slope)];
-  for (const side of [1, -1]) {
+  const OWN = R.truck ? undefined : formOf(R.id).special, v = R.visor, down: P = [Math.cos(v.slope), 0, -Math.sin(v.slope)], facing: P = [-Math.sin(v.slope), 0, -Math.cos(v.slope)];
+  if (!OWN) for (const side of [1, -1]) {
     pad([v.at[0] + down[0] * v.long, v.at[1] * side, v.at[2] + down[2] * v.long], [-down[0], 0, -down[2]], facing, v.wide, v.long, 0.02, 'visor', 'visor', { hard: 7, n: 8, m: 5, light: 1.05 });
     rod([v.at[0], v.at[1] * side - v.wide / 2 - 0.015, v.at[2] - 0.002], [v.at[0], v.at[1] * side + v.wide / 2 + 0.015, v.at[2] - 0.002], 0.006, 'plastic', 5);
   }
@@ -196,7 +196,7 @@ function build(R: Room, body: BodyMesh[]): Cabin {
     sheet(fs.map(f => xs.map(x => [x, (d.y(x) - out(f, x)) * k, lerp(R.belt(x) + d.high, d.low, f)] as P)), 'door', (i, j) => [j / 8, fs[i]], d.id + lr, 1.1);
   }
 
-  if (!R.truck) { // the sides that no door covers, over the wheel housings, the post between the doors, and the sills
+  if (!R.truck && !OWN) { // the sides that no door covers, over the wheel housings, the post between the doors, and the sills
     const F = formOf(R.id), rear = F.doors[F.doors.length - 1].back, end = F.along(-1.2), arch = F.axles[1] + F.wheel.arch + 0.02, high = F.wheel.radius + F.wheel.arch + 0.04, inner = 0.45 + F.wider;
     const xs = [end, ...(arch < rear - 0.03 ? [lerp(end, arch, 0.5), arch - 0.005, arch, lerp(arch, rear, 0.5)] : [lerp(end, rear, 0.5)]), rear + 0.02];
     for (const k of [1, -1]) {
@@ -211,7 +211,7 @@ function build(R: Room, body: BodyMesh[]): Cabin {
   // ---- lining: the inside of the roof and the posts is the outside once more, moved in a little
   const c = [1, 3, 5].map(k => parseInt(R.lining.slice(k, k + 2), 16) / 255), tone = (0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2]);
   for (const m of body) {
-    if (!['paint', 'trim', 'seam'].includes(m.kind) || /Bumper|hood/.test(m.part)) continue;
+    if (OWN?.open || !['paint', 'trim', 'seam'].includes(m.kind) || /Bumper|hood/.test(m.part)) continue;
     const F = FORMS[R.id], above = (v: number) => { const [x, y, z] = m.pos.slice(v * 3, v * 3 + 3); return R.truck ? z > 1.115 && x > 0.995 : z > R.belt(x) + 0.004 && x < F.base.front + 0.02 && x > F.base.back - 0.01 && Math.abs(y) < F.base.halfWidth + 0.02 && !(m.part === 'trunk' && z > F.roof.z - 0.075); };
     const pick = new Map<number, number>(), g = new Float64Array(m.pos.length), use: number[] = [];
     for (let t = 0; t < m.idx.length; t += 3) {
@@ -239,7 +239,7 @@ function build(R: Room, body: BodyMesh[]): Cabin {
       to.idx.push(at, at + 1, at + 3, at, at + 3, at + 2);
     }
   }
-  if (!R.truck) { // the deck under the windscreen, which the body has in cloth
+  if (!R.truck && !OWN) { // the deck under the windscreen, which the body has in cloth
     for (const from of body) if (from.kind === 'interior') {
       const to = mesh('cabin', from.part), [X, Y] = SHEET.soft, pick = new Map<number, number>(), front = from.part === 'body' ? dx - 0.001 : -9;
       const point = (i: number) => {

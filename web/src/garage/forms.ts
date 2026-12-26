@@ -16,6 +16,8 @@ export interface FormSpec {
   hood: XY; lid: { id: 'trunk'; label: string; kind: 'trunk' | 'gate'; range: XY; low: number }; // gate: a tailgate that carries the rear window and reaches down to `low`
   engine: { mass: number; x: XY; z: XY };
   kg: { hood: number; trunk: number; door: number; bumper: number };
+  /** Only for those that are not ordinary cars; their bodies are in special.ts. `rises`: how much higher than `belt` the metal lies at a place, over the wheels. `soft`: its structure against that of a car, which has more weight to carry it; `hub`: kg of each of the five points of a wheel. `mid`: the engine sits at the rear axle. */
+  special?: { open?: boolean; mid: boolean; soft: number; hub: number; rises?: (x: number, y: number) => number; rear?: { radius: number; width: number; arch: number }; travel?: number; tub: number; seat: { y: number; wide: number } };
   spring: number; brakes: XY;                                        // easy handling and crash tests: N/m, N m per wheel front and rear
   /** How the body is cut up and what it wears: see body.ts. */
   look: {
@@ -27,6 +29,9 @@ export interface FormSpec {
     crown: number;                                                   // how much the roof is arched
   };
 }
+
+/** The wheel of one axle: 1 front, -1 rear. */
+export const wheelOf = (f: Pick<FormSpec, 'wheel' | 'special'>, end: number) => (end < 0 && f.special?.rear) || f.wheel;
 
 export const FORMS: Record<string, FormSpec> = {
   sedan: {
@@ -67,7 +72,7 @@ export const FORMS: Record<string, FormSpec> = {
   // The hatchback again, made ready for gravel: it stands higher, its arches are wider, its body is welded together more stiffly.
   // Along its length it is the same car, so that tools/rally-textures.py can start from the hatchback's pictures.
   rally: {
-    id: 'rally', grip: 0.93, tail: 1.06, mass: 1350, stout: 1.1, halfLength: 2.02, halfWidth: 0.95, sill: 0.24,
+    id: 'rally', grip: 0.93, tail: 1.12, mass: 1350, stout: 1.1, halfLength: 2.02, halfWidth: 0.95, sill: 0.24,
     belt: [[-2.07, 1.01], [-1.7, 1.03], [-1.2, 1.03], [-0.3, 1.0], [0.75, 0.97], [1.25, 0.93], [1.7, 0.86], [2.07, 0.76]],
     roof: { front: 0.06, back: -1.5, halfWidth: 0.6, z: 1.51 }, base: { front: 0.86, back: -1.86, halfWidth: 0.8 },
     axles: [1.22, -1.36], wheel: { radius: 0.325, width: 0.22, arch: 0.405 }, levels: [0.25, 0.55], firewall: 0.66,
@@ -101,6 +106,32 @@ export const FORMS: Record<string, FormSpec> = {
     hood: [1.06, 2.44], lid: { id: 'trunk', label: 'trunk lid', kind: 'trunk', range: [-2.44, -1.95], low: 0 },
     engine: { mass: 130, x: [1.5, 2.0], z: [0.3, 0.58] }, kg: { hood: 27, trunk: 23, door: 38, bumper: 13 }, spring: 74000, brakes: [3900, 2600],
     look: { bumper: 0.44, split: 0.62, lamp: { from: 2.36, y: 0.46, low: 0.78, high: 0.93 }, intake: { y: 0.55, low: 0.2 }, tail: { y: 0.03, x: 2.42, low: 0.78, high: 0.88 }, cladding: 0.09, crown: 0.05 },
+  },
+  // A light tub with fenders under a cage of tubes, no doors and no roof, the engine in the open behind the rear axle, and taller tires there.
+  buggy: {
+    id: 'buggy', grip: 0.78, mass: 820, stout: 1.25, halfLength: 1.9, halfWidth: 0.9, sill: 0.3,
+    belt: [[-1.95, 0.8], [-1.6, 0.88], [-1.2, 0.93], [-0.6, 0.84], [0.2, 0.83], [0.75, 0.93], [1.15, 0.9], [1.55, 0.8], [1.95, 0.7]],
+    roof: { front: 0.18, back: -0.78, halfWidth: 0.52, z: 1.62 }, base: { front: 0.72, back: -1.2, halfWidth: 0.7 },
+    axles: [1.15, -1.2], wheel: { radius: 0.34, width: 0.21, arch: 0.44 }, levels: [0.31, 0.6], firewall: 0.66, doors: [], panes: [],
+    hood: [0.8, 1.72], lid: { id: 'trunk', label: 'engine lid', kind: 'trunk', range: [-1.36, -0.86], low: 0 },
+    engine: { mass: 115, x: [-1.52, -1.12], z: [0.42, 0.7] }, kg: { hood: 12, trunk: 11, door: 0, bumper: 7 }, spring: 24000, brakes: [1300, 1100],
+    look: { bumper: 0.2, split: 0.5, lamp: { from: 1.5, y: 0.4, low: 0.6, high: 0.9 }, intake: { y: 0.3, low: 0.2 }, tail: { y: 0.6, x: 1.7, low: 0.6, high: 0.9 }, cladding: 0, crown: 0 },
+    special: { open: true, mid: true, soft: 0.57, hub: 5, rear: { radius: 0.38, width: 0.29, arch: 0.47 }, travel: 0.13, tub: 0.66, seat: { y: 0.31, wide: 0.46 } },
+  },
+  // A racing prototype: a narrow cabin between tall fenders, the engine behind it, everything as low as it can be.
+  proto: {
+    id: 'proto', tail: 1.12, mass: 1080, stout: 1.5, halfLength: 2.45, halfWidth: 1.0, sill: 0.07,
+    belt: [[-2.5, 0.6], [-2.15, 0.64], [-1.5, 0.65], [-0.8, 0.63], [0.3, 0.61], [0.95, 0.6], [1.6, 0.57], [2.1, 0.52], [2.3, 0.46], [2.5, 0.38]],
+    roof: { front: 0.12, back: -0.58, halfWidth: 0.38, z: 1.12 }, base: { front: 0.98, back: -1.14, halfWidth: 0.52 },
+    axles: [1.6, -1.5], wheel: { radius: 0.35, width: 0.3, arch: 0.395 }, levels: [0.13, 0.41], firewall: 0.95,
+    doors: [{ id: 'doorF', label: '', front: 0.86, back: -0.32, glass: [-0.06, -0.28] }], panes: [],
+    hood: [1.04, 2.24], lid: { id: 'trunk', label: 'engine cover', kind: 'trunk', range: [-2.2, -1.2], low: 0 },
+    engine: { mass: 180, x: [-1.75, -1.26], z: [0.19, 0.48] }, kg: { hood: 18, trunk: 20, door: 14, bumper: 9 }, spring: 90000, brakes: [3600, 2900],
+    look: { bumper: 0.2, split: 0.6, lamp: { from: 2, y: 0.6, low: 0.6, high: 0.9 }, intake: { y: 0.3, low: 0.2 }, tail: { y: 0.6, x: 2.3, low: 0.6, high: 0.9 }, cladding: 0, crown: 0 },
+    special: { mid: true, soft: 0.58, hub: 6, tub: 0.5, seat: { y: 0.245, wide: 0.42 }, rises: (x, y) => {
+      const over = (at: number, ahead: number, behind: number) => { const d = x - at; return Math.max(0, 1 - Math.abs(d / (d > 0 ? ahead : behind)) ** 2.6) ** 0.8; }, t = Math.min(1, Math.max(0, (Math.abs(y) - 0.38) / 0.2));
+      return t * t * (3 - 2 * t) * Math.max(0.26 * over(1.6, 0.82, 0.74), 0.2 * over(-1.5, 0.8, 1.15));
+    } },
   },
 };
 

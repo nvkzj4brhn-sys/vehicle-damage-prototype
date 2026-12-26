@@ -72,6 +72,30 @@
     "air": { "drag": 0.33, "liftF": -0.12, "liftR": -0.15 }
   },
   {
+    "id": "buggy", "name": "Dune buggy", "about": "140 hp at the rear, 820 kg, long soft suspension and paddle tires. No doors, no windows, a cage of tubes",
+    "body": { "mass": 820, "front": 0.4, "cog": 0.46, "lift": 0, "track": 0.08, "lightest": 0.6, "camberF": -0.5, "camberR": -1, "toeF": 0.1, "toeR": 0.2 },
+    "suspension": { "springF": 13000, "springR": 18500, "progressF": 130000, "progressR": 170000, "compressF": 1300, "compressR": 1700, "reboundF": 2100, "reboundR": 2700, "barF": 3000, "barR": 8000 },
+    "tires": { "gripF": 1.45, "gripR": 1.22, "slide": 0.92, "loadSense": 0.05, "loadRef": 2010, "treadF": 1, "treadR": 1.25, "loose": 1 },
+    "engine": { "torque": [90, 150, 185, 205, 210, 200, 180, 140], "idle": 900, "redline": 6500, "flywheel": 0.09, "clutch": 420, "engineBrake": 35 },
+    "gearbox": { "gear": [3.4, 2.1, 1.45, 1.08, 0.86], "reverse": 3.4, "final": 4.6, "shiftTime": 0.16 },
+    "drive": { "driveF": 0, "preF": 0, "preR": 60, "preC": 0, "rampF": 0, "rampR": 0.35, "rampC": 0 },
+    "brakes": { "brakes": 4600, "brakeF": 0.58, "handbrake": 2600 },
+    "steering": { "steerMax": 0.68, "steerTime": 0.15, "ackermann": 0.6, "steerDamp": 60, "steerTrue": 1.2, "steady": 3 },
+    "air": { "drag": 0.62, "liftF": 0.02, "liftR": 0.02 }
+  },
+  {
+    "id": "proto", "name": "Le Mans hybrid", "about": "A 595 hp V8 drives the rear wheels, a 270 hp electric motor the front ones above 120 km/h. 1080 kg, and more downforce than weight at top speed", "hybrid": { "eMotor": 200000, "eTorque": 1500, "eFrom": 33, "eStore": 4000000, "eRegen": 200000 },
+    "body": { "mass": 1080, "front": 0.475, "cog": 0.31, "lift": 0, "track": 0, "camberF": -1.5, "camberR": -1.2, "toeF": 0.1, "toeR": 0.9, "carriers": [3, 3] },
+    "suspension": { "springF": 90000, "springR": 100000, "progressF": 900000, "progressR": 900000, "compressF": 3000, "compressR": 3300, "reboundF": 4700, "reboundR": 5100, "barF": 30000, "barR": 16000 },
+    "tires": { "gripF": 1.95, "gripR": 1.75, "slide": 0.84, "loadSense": 0.05, "loadRef": 2650, "treadF": 1.6, "treadR": 1.9, "loose": 0, "bald": 1 },
+    "engine": { "torque": [220, 420, 560, 640, 655, 640, 590, 470], "idle": 1200, "redline": 8400, "flywheel": 0.08, "clutch": 1200, "engineBrake": 80 },
+    "gearbox": { "gear": [2.9, 2.1, 1.64, 1.33, 1.11, 0.94, 0.81], "reverse": 3, "final": 3.75, "shiftTime": 0.05 },
+    "drive": { "driveF": 0, "preF": 0, "preR": 0, "preC": 0, "rampF": 0, "rampR": 0.05, "rampC": 0 },
+    "brakes": { "brakes": 10500, "brakeF": 0.6, "handbrake": 3600 },
+    "steering": { "steerMax": 0.42, "steerTime": 0.14, "ackermann": 0.3, "steerDamp": 55, "steerTrue": 1.3 },
+    "air": { "drag": 0.78, "liftF": -0.95, "liftR": -1.15 }
+  },
+  {
     "id": "truck", "name": "Truck", "about": "Tractor unit with the cab above the engine, 8.1 tonnes, 545 hp, no trailer",
     "body": { "mass": 8100, "front": 0.63, "cog": 1.0, "lift": 0, "track": 0, "camberF": 0, "camberR": 0, "toeF": 0.1, "toeR": 0.2 },
     "suspension": { "springF": 230000, "springR": 200000, "progressF": 2500000, "progressR": 2500000, "compressF": 17500, "compressR": 13000, "reboundF": 32000, "reboundR": 24000, "barF": 110000, "barR": 85000 },

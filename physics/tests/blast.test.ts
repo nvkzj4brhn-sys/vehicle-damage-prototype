@@ -36,11 +36,11 @@ test('a wall keeps splinters off, and armor stops them', ONCE, async t => {
 
 test('every hole finds its place on the visible body, close to where the structure was hit', ONCE, async t => {
   // The tracks of a tank are drawn in another way and show none.
-  for (const id of ['sedan', 'hatch', 'rally', 'limo', 'suv', 'sports', 'truck', 'tank']) {
+  for (const id of ['sedan', 'hatch', 'rally', 'limo', 'suv', 'sports', 'buggy', 'proto', 'truck', 'tank']) {
     const { all } = await beside(1.5, id), car = carOf(id, 'fine'), body = bodyOf(id), start = performance.now(), f = new Finder(car, body), made = performance.now(), index = new Map(car.nodes.map((n, i) => [n.id, i]));
     let placed = 0; const put = (h: Hole) => { const [a, b, c] = car.surface[h.tri].map(q => car.nodes[index.get(q)!].pos); return [0, 1, 2].map(k => a[k] + (b[k] - a[k]) * h.u + (c[k] - a[k]) * h.v); };
     for (const h of all) { const spots = f.find(h), at = put(h); if (spots.length) placed++; for (const s of spots) { const m = body[s.mesh], p = [0, 1, 2].map(k => { const v = [0, 1, 2].map(q => m.pos[m.idx[s.tri + q] * 3 + k]); return v[0] + (v[1] - v[0]) * s.u + (v[2] - v[0]) * s.v; }); assert.ok(Math.hypot(...p.map((v, k) => v - at[k])) < 0.31); } }
-    t.diagnostic(`${id}: ${placed} of ${all.length}, ${(made - start).toFixed(0)} ms to sort the body, ${((performance.now() - made) / all.length).toFixed(2)} ms each`); assert.ok(placed > (id === 'tank' ? 0.6 : 0.85) * all.length, id);
+    t.diagnostic(`${id}: ${placed} of ${all.length}, ${(made - start).toFixed(0)} ms to sort the body, ${((performance.now() - made) / all.length).toFixed(2)} ms each`); assert.ok(placed > (id === 'tank' ? 0.6 : id === 'proto' ? 0.8 : id === 'buggy' ? 0.7 /* open: much of it is behind no metal */ : 0.85) * all.length, id);
   }
 });
 
@@ -64,11 +64,11 @@ const pieces = (s: Sim, id: string, place = 1) => {
 };
 
 test('a hit tears pieces out of the body and doors off, and what is torn off flies away and comes to rest', ONCE, async t => {
-  for (const id of ['sedan', 'hatch', 'rally', 'limo', 'suv', 'sports', 'truck']) {
+  for (const id of ['sedan', 'hatch', 'rally', 'limo', 'suv', 'sports', 'buggy', 'proto', 'truck']) {
     const s = await facing(id), log = new HoleLog(); s.shoot(0, [X - 1.6, -0.3, 0.7], [900, 0, 0]); s.step(400); log.add(s.holesSince(), 2, []); s.step(2000);
     const { sizes, off } = pieces(s, id), flown = s.positions(), told = log.count(99).pieces; s.step(28000); const later = s.positions();
     t.diagnostic(`${id}: ${sizes.filter(n => n > 2).length} pieces of ${sizes.slice(0, 5).join(', ')} points, ${told} of the body, off: ${off.join(' ') || '-'}`);
-    assert.ok(sizes[0] > 0.3 * carOf(id, 'fine').nodes.length, 'the middle of the car stays'); assert.ok(sizes.filter(n => n > 2).length > (id === 'truck' ? 2 : 8)); assert.ok(told >= 1); if (id !== 'truck') assert.ok(off.length > 2);
+    assert.ok(sizes[0] > (id === 'buggy' ? 0.25 : 0.3) * carOf(id, 'fine').nodes.length, 'the middle of the car stays'); assert.ok(sizes.filter(n => n > 2).length > (id === 'truck' ? 2 : 8)); assert.ok(told >= 1); if (id !== 'truck') assert.ok(off.length > 2);
     assert.ok(flown.every(Number.isFinite) && later.every(Number.isFinite)); s.step(1); const last = s.positions(); let most = 0; for (let i = tank.nodes.length * 3; i < last.length; i++) most = Math.max(most, Math.abs(last[i] - later[i])); assert.ok(most < 0.002, `still moving, ${most * 2000} m/s`);
   }
 });
