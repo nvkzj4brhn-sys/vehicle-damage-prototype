@@ -28,7 +28,10 @@ import { HAZE, Nature, seeThrough } from './nature.ts';
 import { ForceView, ImpactView } from './forces.ts';
 import { IMPACT, type Forces } from './sim.ts';
 import { build, type PieceDef, type Stuff } from './breakable.ts';
+import { CONCRETE } from './breakable.ts';
 import { COLORS } from './center.ts';
+import { DummyView } from './dummyview.ts';
+import { standing, type Window } from './dummies.ts';
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
@@ -38,6 +41,19 @@ import { fleet, KINDS, SEDAN, SLOT_KINDS } from './fleet.ts';
 import { PAINTS, WHITE } from './traffic.ts';
 import { LightBars, livery } from './patrol.ts';
 import type { SlotState } from './worker.ts';
+
+/** The beam of a guardrail from the side: its W, 8 cm deep and 31 cm high. And its post, a C with the block that keeps the beam away from it. */
+const W: number[][] = [[-0.03, 0.155], [-0.034, 0.145], [0.034, 0.108], [0.0415, 0.095], [0.0415, 0.06], [0.034, 0.047], [-0.03, 0.022], [-0.034, 0], [-0.03, -0.022], [0.034, -0.047], [0.0415, -0.06], [0.0415, -0.095], [0.034, -0.108], [-0.034, -0.145], [-0.03, -0.155]];
+const C: number[][] = [];
+/** A shape seen along y, 2 long, drawn from its outline of x and z. */
+function outlined(points: number[][]) {
+  if (points === C) { // one unit high to each side of its middle
+    const bar = (x: number, y: number, z: number, a: number, b: number, c: number) => new THREE.BoxGeometry(a * 2, b * 2, c * 2).translate(x, y, z);
+    return mergeGeometries([bar(-0.048, 0, 0, 0.0025, 0.03, 1), bar(0, 0.028, 0, 0.05, 0.0025, 1), bar(0, -0.028, 0, 0.05, 0.0025, 1), bar(0.095, 0, 0.66, 0.05, 0.045, 0.3)]);
+  }
+  const g = new THREE.ExtrudeGeometry(new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, z))), { depth: 2, bevelEnabled: false });
+  return g.translate(0, 0, -1).rotateX(Math.PI / 2);
+}
 
 export type View = 'body' | 'both' | 'beams';
 const RAMP = ['#4a5157', '#f2b705', '#e8590c', '#c2126b'].map(c => new THREE.Color(c)); // beam strain 0 → 40%+
@@ -401,7 +417,7 @@ export class Scene {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; // soft studio reflections in paint and glass
     this.scene.environmentIntensity = 0.38;
     this.world.rotation.x = -Math.PI / 2;
-    this.scene.add(this.world);
+    this.scene.add(this.world); this.world.add(this.crew.group);
     this.world.add(this.obstacles, this.steam.points, this.gunfire.group);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
@@ -670,6 +686,7 @@ export class Scene {
       add(m, o.x, o.y, 1.5); m.rotation.set(Math.PI / 2, 0, 0);
     }
     this.placePieces(p, swap);
+    this.crew.set(p.people?.length ? new Float32Array(p.people.flatMap(q => standing(q.x, q.y, q.yaw))) : undefined);
     this.count = p.cars?.length ?? (p.other ? 2 : 1);
     this.needCars(this.count);
     for (const c of [...this.cars, ...this.real]) c?.skin.setObstacles(p, this.park ? this.land : undefined);
@@ -682,12 +699,13 @@ export class Scene {
 
   /** Breakable obstacles: all pieces of one shape and stuff are drawn in one go. */
   private placePieces(p: Preset, swap: (m: THREE.Material) => THREE.Material) {
+    const looks = { rail: () => outlined([...W, ...W.map(([x, z]) => [x - 0.006, z]).reverse()]), post: () => outlined(C), concrete: () => outlined([...CONCRETE.profile.map(([x, z]) => [x, z - CONCRETE.foot]), ...CONCRETE.profile.map(([x, z]) => [-x, z - CONCRETE.foot]).reverse()]) };
     const all = (p.breakables ?? []).flatMap(d => build(d).pieces), groups = new Map<string, PieceDef[]>(), hues: Record<Stuff, string> = { brick: '#a3543c', wood: '#a67c4e', steel: '#8f979b', plastic: '#d8641c', lamp: '#e6e2d4' };
-    for (const d of all) { const k = d.stuff + (d.round ? 'o' : ''); (groups.get(k) ?? groups.set(k, []).get(k)!).push(d); }
+    for (const d of all) { const k = d.stuff + (d.shape ?? (d.round ? 'o' : '')); (groups.get(k) ?? groups.set(k, []).get(k)!).push(d); }
     const meshes = new Map<PieceDef, [THREE.InstancedMesh, number]>(), color = new THREE.Color();
     for (const list of groups.values()) {
-      const { stuff, round } = list[0], mesh = new THREE.InstancedMesh(round ? new THREE.CylinderGeometry(1, 1, 2, 24).rotateX(Math.PI / 2) : new THREE.BoxGeometry(2, 2, 2), swap(this.stuffs[stuff]), list.length);
-      list.forEach((d, i) => { meshes.set(d, [mesh, i]); mesh.setColorAt(i, color.set(hues[stuff]).multiplyScalar(stuff === 'brick' || stuff === 'wood' ? 0.8 + 0.4 * ((i * 0.618) % 1) : 1)); }); // no two bricks are alike
+      const { stuff, round, shape } = list[0], mesh = new THREE.InstancedMesh(shape ? looks[shape]() : round ? new THREE.CylinderGeometry(1, 1, 2, 24).rotateX(Math.PI / 2) : new THREE.BoxGeometry(2, 2, 2), swap(this.stuffs[stuff]), list.length);
+      list.forEach((d, i) => { meshes.set(d, [mesh, i]); mesh.setColorAt(i, color.set(shape === 'concrete' ? '#c9c5bb' : shape ? '#b4bbbf' : hues[stuff]).multiplyScalar(shape ? 1 : stuff === 'brick' || stuff === 'wood' ? 0.8 + 0.4 * ((i * 0.618) % 1) : 1)); }); // no two bricks are alike
       mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.renderOrder = ORDER.obstacles; this.obstacles.add(mesh);
     }
     this.pieces = all.map(def => { const [mesh, at] = meshes.get(def)!; return { mesh, at, def }; });
@@ -697,11 +715,11 @@ export class Scene {
   setPieces(now: Float32Array, was?: Float32Array, u = 1) {
     const m = new THREE.Matrix4(), at = new THREE.Vector3(), q = new THREE.Quaternion(), from = new THREE.Quaternion(), size = new THREE.Vector3(), between = was?.length === now.length && u < 1;
     if (now.length !== this.pieces.length * 7) return; // of another setup
-    this.pieces.forEach(({ mesh, at: i, def: { half, round } }, k) => {
+    this.pieces.forEach(({ mesh, at: i, def: { half, round, shape } }, k) => {
       const o = k * 7;
       at.fromArray(now, o); q.fromArray(now, o + 3);
       if (between) { at.lerp(size.fromArray(was!, o), 1 - u); q.slerp(from.fromArray(was!, o + 3), 1 - u); }
-      mesh.setMatrixAt(i, m.compose(at, q, size.set(half[0], round ? half[0] : half[1], half[2])));
+      mesh.setMatrixAt(i, m.compose(at, q, shape ? size.set(1, shape === 'post' ? 1 : half[1], shape === 'post' ? half[2] : 1) : size.set(half[0], round ? half[0] : half[1], half[2])));
     });
     for (const { mesh } of this.pieces) mesh.instanceMatrix.needsUpdate = true;
   }
@@ -1093,6 +1111,18 @@ export class Scene {
     const to = new THREE.Vector3(n[T.at], n[T.at + 1], n[T.at + 2]), away = to.distanceTo(new THREE.Vector3(this.camera.position.x, -this.camera.position.z, this.camera.position.y));
     if (!g.on || g.aim.distanceTo(to) > away * 0.12) g.aim.copy(to); else g.aim.lerp(to, 0.4); // where it points jumps from a near thing to a far one
     g.on = true; s.position.copy(g.aim); s.material.color.set(n[T.what] === 5 ? '#ff5a3c' : '#ffffff'); s.material.opacity = n[T.reload] > 0 ? 0.45 : 1;
+  }
+  private crew = new DummyView(ORDER.inside);
+  /** The crash test dummies, after `update`. */
+  setDummies(d: Float32Array | undefined, cramped: boolean[] = []) { this.crew.cramped = cramped; this.crew.headless = this.seat && !this.flight; this.crew.set(d); }
+  markDummies(on: boolean) { this.crew.marked = on; }
+  /** Windows that heads went through: the pane nearest to each place. */
+  setPanes(all: Window[] | undefined) {
+    for (const w of all ?? []) {
+      const skin = this.cars[w.car]?.skin; if (!skin || w.car >= this.count) continue; let best = -1, least = Infinity;
+      skin.meshes.forEach((m, i) => { if (m.kind === 'glass') for (let v = 0; v < m.rest.length; v += 3) { const d = (m.rest[v] - w.at[0]) ** 2 + (m.rest[v + 1] - w.at[1]) ** 2 + (m.rest[v + 2] - w.at[2]) ** 2; if (d < least) { least = d; best = i; } } });
+      if (best >= 0) { skin.breakPane(best, 1, w.cracked!); if (w.open !== undefined) skin.breakPane(best, 2, w.open); }
+    }
   }
   private holes = new HoleView(ORDER.glass - 0.5, SUN);
   /** Shows every hole there is at this time, after `update` and `updateTraffic`. */

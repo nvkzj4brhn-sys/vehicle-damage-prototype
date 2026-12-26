@@ -243,6 +243,7 @@ World::Met World::trace(Vec3 a, Vec3 b, int out) const {
       if (const float* o = &t.trees[(j * t.treeSide + i) * 3]; o[2] > 0) pole(o[0], o[1], o[2], t.at(o[0], o[1]).height + 7, 6, i);
   } else for (size_t i = 0; i < poles.size(); i++) pole(poles[i].x, poles[i].y, poles[i].radius, 3, 3, int(i));
   for (size_t i = 0; i < pieces.size(); i++) {
+    if (pieces[i].inside >= 0) continue;
     const Piece& p = pieces[i]; double in = 0, away = 1; int side = -1; bool miss = false;
     const double h[3] = {p.half.x, p.half.y, p.half.z};
     for (int k = 0; k < 3 && !miss; k++) {
@@ -326,6 +327,7 @@ void World::burst(Vec3 at, Vec3 axis, double strength) {
     const Vec3 d = p.at - at; const double r = length(d); if (r > kReach) continue;
     const double u = r / 1.3, dv = strength * 0.8 / (1 + u * u) * std::min(1.0, 40 / p.mass);
     if (dv < 0.1) continue;
+    if (p.inside >= 0) continue;
     rouse(p); const Vec3 was = p.speed; p.speed = p.speed + unit(d + Vec3{0, 0, 0.25 * r}) * dv;
     e_.work += 0.5 * p.mass * (dot(p.speed, p.speed) - dot(was, was));
     if (r < 2.2) for (int b : p.bonds) tear(bonds[b]);

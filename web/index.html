@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Crash test lab</title>
-<meta name="claude:search" content="An interactive 3D car driving and crash simulator. Drive a red car with the keyboard or on-screen pedals around walls, poles and a ramp or through a large hilly nature park with a highway, winding mountain, dirt and forest roads, a lake and solid trees, crash into a parked blue car, or pick a crash test, including a rollover and head-on and side crashes between two cars, set the speed and watch the body crumple and the windows crack in slow motion. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics. The hood, trunk lid, doors, bumpers and wheels can hang loose or come off. Soft-body, node-and-beam physics.">
+<meta name="claude:search" content="An interactive 3D car driving and crash simulator. Crash test dummies with seat belts and airbags show their forces against legal limits, and highway barriers can be placed. Drive a red car with the keyboard or on-screen pedals around walls, poles and a ramp or through a large hilly nature park with a highway, winding mountain, dirt and forest roads, a lake and solid trees, crash into a parked blue car, or pick a crash test, including a rollover and head-on and side crashes between two cars, set the speed and watch the body crumple and the windows crack in slow motion. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics. The hood, trunk lid, doors, bumpers and wheels can hang loose or come off. Soft-body, node-and-beam physics.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;700&display=swap">
 <style>
@@ -89,11 +89,11 @@ input[type=number],input[type=text],select{font:inherit;color:inherit;min-height
 #arms{display:none}body.tank.drive:not(.replaying) #arms{display:block}#aimPads{display:none}#sight{display:none}body.tank.seated:not(.flying) #sight{display:block;position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 50%,#0000 min(46vh,38vw),#000000d9 calc(min(46vh,38vw) + 3px))}
 #gun{position:absolute;right:14px;bottom:14px;width:236px;display:grid;grid-template-columns:1fr 78px;gap:6px;background:#f4f2ecea;border-radius:4px;padding:8px 10px 10px}body.drive.smooth:not(.mouse) #gun{bottom:128px}#gun p{grid-column:1/-1;margin:0;display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}#gunDid{min-height:1.3em}#gun i{grid-column:1/-1;height:8px;background:#d3cfc4}#gun i b{display:block;height:100%;width:100%;background:var(--ink)}#gun.ready i b{background:#1d8a4e}#fire{background:var(--red);border-color:var(--red);color:#fff;font-weight:700;touch-action:none;user-select:none;-webkit-user-select:none}#gun button{padding:2px 6px;line-height:1.15}
 @media(pointer:coarse){body.tank.drive #gun{bottom:130px;width:176px;grid-template-columns:1fr}body.tank.drive #fire{min-height:62px;font-size:20px}body.tank.drive:not(.replaying) #aimPads{position:absolute;left:14px;bottom:134px;display:grid;grid-template-columns:repeat(3,54px);gap:4px}#aimPads button{height:50px;min-height:0;padding:0;touch-action:none;user-select:none;-webkit-user-select:none;background:#f4f2ecd9;border-color:var(--ink)}#aimPads button:active{background:var(--hi)}#aimPads button:first-child{grid-column:2}#aimPads button:nth-child(2){grid-column:1}#aimPads svg{width:26px;fill:none;stroke:currentColor;stroke-width:3;display:block;margin:auto}}
-body.flying #windows{top:84px}#windows button{pointer-events:auto}#holes p{margin:0;font-variant-numeric:tabular-nums}#holes button{width:100%;margin-top:6px;min-height:34px}#windows{position:absolute;left:14px;top:52px;right:14px;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;pointer-events:none}body.park #windows{right:228px}#windows h2{font-size:15px;margin:0 0 4px}#impactOn{width:100%;margin-top:6px}#impactWhen{margin-left:8px}
+body.flying #windows{top:84px}#windows button{pointer-events:auto}#holes p{margin:0;font-variant-numeric:tabular-nums}#holes button{width:100%;margin-top:6px;min-height:34px}#windows{position:absolute;left:14px;top:52px;right:14px;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;pointer-events:none}body.park #windows{right:228px}#windows h2{font-size:15px;margin:0 0 4px}#impactOn,#dummiesOn{width:100%;margin-top:6px}#dummies{font-size:13px!important;line-height:1.25;width:min(336px,100%)}#dummies tbody th{white-space:nowrap}#dummies table{width:100%}#dummies th,#dummies td{padding-left:6px}#dummies select{pointer-events:auto;min-height:30px;width:100%;font-size:14px;margin-bottom:4px}#dummies td i{display:block;width:44px;height:8px;border-radius:0;margin:0;background:#d3cfc4;overflow:hidden}#dummies td b{display:block;height:100%;background:#1d8a4e}#dummies tr.near td b{background:#e8790c}#dummies tr.over td b{background:#d8261c}#dummies tr.over td:nth-child(2){color:#b81b12}#dummies td:nth-child(3),#dummies td:nth-child(4){font-weight:500;color:var(--soft)}#dummies tbody tr.first>*{padding-top:4px}#dummies p{max-width:340px}.crew>label:not(.check){display:flex;justify-content:space-between;align-items:center}.crew select{min-height:38px}.crew.off>:not(h2,:nth-child(2)){display:none}#impactWhen{margin-left:8px}
 #windows section{background:#f4f2ecea;padding:8px 12px;border-radius:4px;font-size:14px;pointer-events:none;font-variant-numeric:tabular-nums}#windows section[hidden]{display:none}
 #windows th{font-weight:500;color:var(--soft);text-align:right;padding:0 0 2px 10px}#windows tbody th{text-align:left;padding-left:0}#windows td{text-align:right;font-weight:700;padding-left:10px}#windows dl{grid-template-columns:repeat(7,auto);margin-top:6px;gap:2px 14px}#windows dd{font-size:18px}
 #windows p{margin:6px 0 0;display:flex;align-items:center;gap:5px;flex-wrap:wrap}#windows i{width:12px;height:12px;border-radius:50%;margin-left:8px}#windows i:first-child{margin-left:0}
-@media(max-width:640px){#windows,body.park #windows{left:6px;right:6px;top:6px}#windows section{font-size:12px;overflow:hidden}body.park #windows{top:116px}#windows p{display:none}#windows dl{grid-template-columns:repeat(4,auto)}}
+@media(max-width:640px){#windows,body.park #windows{left:6px;right:6px;top:6px}#windows section{font-size:12px;overflow:hidden}body.park #windows{top:116px}#windows p:not(#dummySays){display:none}#dummies{font-size:12px!important;width:250px}#dummies tbody tr:not(.most),#dummies thead,#dummies td:nth-child(3),#dummies td:nth-child(4){display:none}#windows dl{grid-template-columns:repeat(4,auto)}}
 #limit{position:absolute;right:14px;top:226px;width:58px;height:58px;border-radius:50%;background:#fff;border:7px solid var(--red);font-size:21px;font-weight:700;line-height:44px;text-align:center;font-variant-numeric:tabular-nums}#limit.over{background:var(--hi)}#limit[hidden],#police[hidden]{display:none}
 #police{position:absolute;left:16px;top:14px;display:flex;align-items:stretch;gap:0;background:var(--ink);color:#fff;border-radius:4px;overflow:hidden;max-width:calc(100% - 246px)}#police p{margin:0;padding:8px 14px 9px 12px}#police b{display:block;font-size:22px;line-height:1.1}#police span{font-size:15px}
 #police i{width:12px;background:#d8261c}#police i+i{background:#0b63ce}#police.on i{animation:blink .7s steps(1) infinite}#police.on i+i{animation-delay:-.35s}@keyframes blink{50%{opacity:.15}}#police em{align-self:center;font-style:normal;letter-spacing:3px;padding-right:12px;color:var(--hi)}
@@ -140,6 +140,12 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
     <table><thead><tr><th></th></tr></thead><tbody></tbody></table>
     <dl></dl>
     <p><i style="background:#d8261c"></i>Now <i style="background:#ff7a00"></i>Hardest <span id="impactWhen">No hit yet.</span></p>
+  </section>
+  <section id="dummies" hidden aria-labelledby="dummiesTitle">
+    <h2 id="dummiesTitle">Dummy forces</h2>
+    <select id="whichDummy" aria-label="Dummy"></select>
+    <table><thead><tr><th></th><th>Highest</th><th>US limit</th><th>EU limit</th><th></th></tr></thead><tbody></tbody></table>
+    <p id="dummySays"></p>
   </section></div>
   <div id="tape" role="group" aria-label="Replay">
     <div id="track"><span></span><input id="tapeSlide" type="range" min="0" max="1" step="any" value="0" aria-label="Moment of the replay"></div>
@@ -173,7 +179,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
     <label>Your car<select data-pick="vehicle"></select></label><label id="otherPick">Other car<select data-pick="other"></select></label>
     <label id="spotPick" class="driving">Start at<select data-pick="spot"></select></label></section>
   <div class="set"><button id="crash" type="button">Crash again</button><button id="pause" class="running" type="button">Pause</button><button id="replay" class="running" type="button" disabled>Replay</button><button id="change" class="center running" type="button">Change the setup</button></div>
-  <section class="planning"><h2>Add</h2><div class="set" id="adds"></div><h3>Breakable</h3><div class="set" id="breaks"></div></section>
+  <section class="planning"><h2>Add</h2><div class="set" id="adds"></div><h3>Highway barriers</h3><div class="set" id="highway"></div><h3>Breakable</h3><div class="set" id="breaks"></div></section>
   <section class="planning"><h2>On the plan</h2><div class="set" id="items"></div>
     <div class="set tools"><button id="undo" type="button">Undo</button><button id="clear" type="button">Clear all</button><button id="tilt" type="button"></button></div></section>
   <section class="planning" id="chosen"><h2 id="chosenName"></h2><div id="values"></div>
@@ -184,6 +190,9 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <section class="traffic park"><label>Traffic<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></section>
   <section class="slide brakes driving"><label>Braking power<output>100%, standard</output></label><input type="range" min="25" max="200" step="5" value="100" aria-label="Braking power"></section>
   <section class="driving"><label class="check"><input class="breakdowns" type="checkbox" checked> Breakdowns: overheating, flat tires</label></section>
+  <section class="crew"><h2>Crash test dummies</h2><label class="check"><input class="crewOn" type="checkbox"> <span></span></label>
+    <label>Dummies in each car<select class="crewCount"></select></label>
+    <label class="check"><input class="crewBelts" type="checkbox"> Seat belts</label><label class="check"><input class="crewBags" type="checkbox"> Airbags</label></section>
   <section class="driving picks"><h2>Handling and road</h2>
     <label>Handling<select data-pick="handling"></select></label>
     <label class="real">Driver aids<select data-pick="aids"></select></label><label class="real">Gears<select data-pick="gears"></select></label>
@@ -191,7 +200,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
     <button class="tuneOpen" type="button">Drive and steering</button><button id="forcesOn" type="button">Driving forces</button></section>
   <section class="running"><h2>Playback</h2><div class="set" id="rates"></div>
     <label class="check testing"><input id="auto" type="checkbox" checked> Slow down at impact</label></section>
-  <section class="running"><h2>Show</h2><div class="set" id="views"></div><button id="impactOn" type="button">Impact forces</button></section>
+  <section class="running"><h2>Show</h2><div class="set" id="views"></div><button id="impactOn" type="button">Impact forces</button><button id="dummiesOn" type="button">Dummy forces</button></section>
   <section class="testing running"><h2>Where the crash energy goes</h2>
     <div class="bar">Still moving<i><b id="moving"></b></i><output id="movingOut">0%</output></div>
     <div class="bar">Bent metal<i><b id="bent"></b></i><output id="bentOut">0%</output></div>
@@ -204,7 +213,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <section><h2>Graphics</h2><div class="set" id="quality"></div></section>
   <section><h2>Speed check</h2><p id="noCard" role="alert" hidden><b>This browser is not using your graphics card, so it shows simple graphics and may stutter.</b> Turn on hardware (or graphics) acceleration in the browser's settings, then restart the browser.</p><p id="pace">Measuring</p><button id="test" type="button">Run speed test</button><p id="result" role="status"></p></section>
   <p class="keys planning">Keys: arrows move (with Shift 1 m), Q and E turn, Delete removes, Ctrl+Z undoes, Enter starts.</p>
-  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, X crash test center, 1–9 crash tests, R repair, P pause, K replay (Space plays, left and right step), T playback speed, B show, C camera, Z free camera (nature park), V steering, H handling, G drive and steering, in the tank arrows aim, Space fires and E changes the shell, F driving forces, I impact forces, E and Q gear up and down (manual gears), M sound.</p>
+  <p class="keys">Keys: Esc menu, 0 free drive, N nature park, X crash test center, 1–9 crash tests, R repair, P pause, K replay (Space plays, left and right step), T playback speed, B show, C camera, Z free camera (nature park), V steering, H handling, G drive and steering, in the tank arrows aim, Space fires and E changes the shell, F driving forces, I impact forces, Y dummy forces, E and Q gear up and down (manual gears), M sound.</p>
 </aside>
 <dialog id="tune" aria-labelledby="tuneTitle">
   <header><h1 id="tuneTitle">Drive and steering</h1><button id="tuneClose" type="button">Close</button></header>
@@ -232,7 +241,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <div class="traffic"><label>Traffic in the nature park<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></div>
   <h2>One car</h2><div class="set" id="walls"></div>
   <h2>Two cars</h2><div class="set" id="others"></div>
-  <p class="keys">Drive with W A S D or the arrow keys. Space is the handbrake: off the gas it slows the car, with gas and steering it swings the tail out. H switches the handling, F shows the driving forces and I the impact forces, V switches the steering. In the tank the arrow keys aim, Space fires and E changes the shell. R repairs the car (in the park on the nearest road), Esc opens this menu.</p>
+  <p class="keys">Drive with W A S D or the arrow keys. Space is the handbrake: off the gas it slows the car, with gas and steering it swings the tail out. H switches the handling, F shows the driving forces, I the impact forces and Y those on the crash test dummies, V switches the steering. In the tank the arrow keys aim, Space fires and E changes the shell. R repairs the car (in the park on the nearest road), Esc opens this menu.</p>
   <button id="menuClose" type="button">Close menu</button>
 </dialog>
 <script type="module" src="./src/main.ts"></script>

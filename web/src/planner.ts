@@ -1,5 +1,5 @@
 // The setup screen of the crash test center: drag cars and obstacles on the plan, set their values in the panel.
-import { angle, apart, AREA, BREAKABLE, COLORS, compass, EXAMPLES, lookAhead, make, MOST_CARS, MOST_OBSTACLES, MOST_PIECES, NAMES, pieceCount, restore, shape, SIZES, TOP_SPEED, toPreset, turns, type Item, type Kind, type Size, type Outlook } from './center.ts';
+import { angle, apart, AREA, BREAKABLE, COLORS, compass, EXAMPLES, HIGHWAY, lookAhead, make, MOST_CARS, MOST_OBSTACLES, MOST_PIECES, NAMES, pieceCount, restore, shape, SIZES, TOP_SPEED, toPreset, turns, type Item, type Kind, type Size, type Outlook } from './center.ts';
 import type { Preset } from './presets.ts';
 import type { Scene } from './scene.ts';
 import { turn, type CarFile } from './sim.ts';
@@ -30,7 +30,7 @@ export class Planner {
     const last = restore(store.get('setup'));
     this.items = last.length ? last : copy(EXAMPLES[0].items);
     this.settled = copy(this.items);
-    for (const kind of Object.keys(NAMES) as Kind[]) $(BREAKABLE.includes(kind) ? 'breaks' : 'adds').append(this.button(NAMES[kind], () => this.add(kind), kind));
+    for (const kind of Object.keys(NAMES) as Kind[]) $(HIGHWAY.includes(kind) ? 'highway' : BREAKABLE.includes(kind) ? 'breaks' : 'adds').append(this.button(NAMES[kind], () => this.add(kind), kind));
     $('undo').onclick = () => this.undo();
     $('clear').onclick = () => { this.items = []; this.chosen = -1; this.commit(); };
     $('double').onclick = () => this.double();
@@ -147,7 +147,7 @@ export class Planner {
     this.changed();
     const i = this.items[this.chosen];
     $('items').replaceChildren(...this.items.map((o, k) => { const b = this.button(this.nameOf(o), () => { this.chosen = k; this.show(); }, String(k)); b.setAttribute('aria-pressed', String(k === this.chosen)); if (o.kind === 'car') { const dot = document.createElement('i'); dot.style.background = COLORS[o.paint!][1]; b.prepend(dot); } return b; }));
-    for (const b of [...$('adds').children, ...$('breaks').children]) (b as HTMLButtonElement).disabled = !this.room((b as HTMLElement).dataset.v as Kind);
+    for (const b of [...$('adds').children, ...$('breaks').children, ...$('highway').children]) (b as HTMLButtonElement).disabled = !this.room((b as HTMLElement).dataset.v as Kind);
     $<HTMLButtonElement>('undo').disabled = !this.past.length; $<HTMLButtonElement>('clear').disabled = !this.items.length;
     $('tilt').textContent = this.above ? 'See it at an angle' : 'See it from above';
     $('chosen').hidden = !i; if (!i) return;

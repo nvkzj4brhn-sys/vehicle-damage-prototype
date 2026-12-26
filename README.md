@@ -130,7 +130,7 @@ The land is computed when the park first opens (`web/src/land.ts`), so physics a
 
 ## The crash test center
 
-A third map: an empty space for replaying real crashes. Up to 8 cars and 20 obstacles (walls, barriers, poles, ramps, and breakable brick walls, fences, street lights, barrels and crates) can be placed anywhere within 150 m of the middle.
+A third map: an empty space for replaying real crashes. Up to 8 cars and 20 obstacles (walls, barriers, poles, ramps, standing dummies, highway guardrails and concrete barriers, and breakable brick walls, fences, street lights, barrels and crates) can be placed anywhere within 150 m of the middle.
 
 | Step | How |
 | --- | --- |
@@ -138,9 +138,34 @@ A third map: an empty space for replaying real crashes. Up to 8 cars and 20 obst
 | Set each car | Speed up to 200 km/h, direction, how far the body is turned against its way (90 slides sideways, 180 goes backwards), and whether it brakes or rolls on after its first hit |
 | Check the plan | Lines show where every car goes, dashed outlines where it will be at the first hit. The panel says when that is and between what |
 | Start | The panel then lists for every car the speed at its first hit, the change of speed, the force and the dent. Click a car for its damage |
-| Keep it | The plan is remembered. Setups can also be saved under a name, in this browser only. Nine examples are included |
+| Keep it | The plan is remembered. Setups can also be saved under a name, in this browser only. Fourteen examples are included |
 
 Until something hits a car, it keeps exactly the speed and direction it was given: no driver, tire grip or air drag. The change of speed is the most that hits, without the car's own brakes, have changed its velocity within 0.15 s, which is close to what crash investigators call delta-v. Breakable obstacles are solid pieces held together by bonds that tear one by one (`physics/src/pieces.cpp`; what each is made of is in `web/src/breakable.ts`). Their strength can be set from 25% to 400%, a barrel's weight from 10 to 300 kg. Pieces hit cars, the ground and each other, and cost nothing while they lie still.
+
+### Highway barriers
+
+| Barrier | How it works | Measured: sedan, 110 km/h, 20° |
+| --- | --- | --- |
+| Steel guardrail | A W-beam, 31 cm high with its top at 75 cm, on posts every 2 m, both ends anchored. Posts bend over at the ground, bolts let go of the beam, and the beam bends, stays in one piece and leads the car along | Pushed out about 2 m, the car goes on along it at 30 to 55 km/h |
+| Concrete barrier | New Jersey profile, 81 cm high, 4 m units of 2.4 t that hang together and are held by their weight only. The slope lifts the wheels and turns the car back | Pushed about 0.4 m, the car goes on at about 80 km/h |
+
+They have their limits, as real ones do: the truck and the tank break through the guardrail, and so does a car at 150 km/h and 45°. The beam only pushes sideways while it is up, because its W hooks into the bodywork; without that rule it slid over the hood. The strengths are typical values, not those of a certified product.
+
+## Crash test dummies
+
+The panel has a switch for them, remembered for each map: on at first in the crash tests and the crash test center, off for driving. For all maps together you choose how many sit in each car (1 to 5; the sports car and the truck have two seats, the tank none), and turn seat belts and airbags on or off. In the crash test center a dummy can also be placed standing on the ground. The Dummy forces window (Y) shows for one dummy the highest value of each instrument beside its limit. While it is open, body parts turn green, orange (above 80% of a limit) or red (above it).
+
+The dummy is modelled on the Hybrid III for a man of average size, 77.7 kg, the one that UN R94 and the US FMVSS 208 use for frontal crashes: 15 stiff pieces with joints, ribs that give way and padding. The tests repeat the checks each real one has to pass (49 CFR 572, subpart E):
+
+| Check | Real dummy | This one |
+| --- | --- | --- |
+| Head dropped 376 mm | 225 to 275 g | 236 g |
+| 23.4 kg into the chest at 6.7 m/s | 5,160 to 5,894 N, 63.5 to 72.6 mm | 5,294 N, 62 mm |
+| 5 kg into the knee at 2.1 m/s | 4,715 to 5,782 N | 5,274 N |
+| Neck forward on the pendulum | 64 to 78°, 88 to 108 Nm | 77°, 105 Nm |
+| Neck back on the pendulum | 81 to 106°, 53 to 80 Nm | 81°, 52 Nm |
+
+The limits and these ranges were written down from memory of the rules, not copied from their text, so check them before relying on them. What it is not: the same frontal dummy is used in side and rear crashes, where real tests use other ones (WorldSID, BioRID), so its numbers mean less there. Seats, belts and airbags are simple models set to typical values (the airbags are drawn a little smaller than they work, so that they stay behind the glass), dummies in one car pass through each other, and traffic and police cars have none. A dummy adds its weight to the car, so the car drives and crashes slightly differently with one.
 
 `web/src/center.ts` holds the setups and the look ahead, `web/src/planner.ts` the setup screen.
 
@@ -239,7 +264,7 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 - Braking power above 100% is more than tires can really hold: the extra force slows the whole car evenly, so it doesn't make the nose dive further. Only the player's foot brake changes, not the handbrake.
 - Police cars are the same sedan with 2.5 times the engine power and up to 20% more grip. They are not faster in bends than a good driver. Support cars appear on a road 110 to 320 m away, out of view if possible, and cars that are out of sight take bends faster than they really could, to catch up. On a slow device at most two chase you and there are no road blocks. While a police car pushes your tail, your rear tires have less grip than they really would, or modern tires would mostly shrug a PIT off. Below about 50 km/h a PIT may still fail. A chase has been tested with simulated drivers only.
 - Traffic has five shapes in ten colors, with the basic structure; trucks have no trailer. The cars drive with realistic handling, without stability control. A car that ends up facing the wrong way or far off the road stays there. Now and then one runs into something by itself. At most 8 can be real at once: 7 sedans, 4 hatchbacks, 4 SUVs, 2 sports cars and 3 trucks stand ready. If more pile up near you, further ones wait or pass through.
-- In the crash test center the ground is always flat dry asphalt, and walls, barriers, poles and ramps never move. Breakable obstacles use typical strengths, and a brick or plank cannot itself bend or split. So results show what kind of damage to expect, not evidence for a real case. With more than two cars, Auto usually picks the basic car. Many cars crashing at once can play slower than real time.
+- In the crash test center the ground is always flat dry asphalt, and walls, plain barriers, poles and ramps never move. Breakable obstacles use typical strengths, and a brick or plank cannot itself bend or split. So results show what kind of damage to expect, not evidence for a real case. With more than two cars, Auto usually picks the basic car. Many cars crashing at once can play slower than real time.
 - Above 120 km/h, crashes are computed less exactly: up to about 3% of the energy goes missing at 160 km/h, against under 1% at 50 km/h.
 - Doors and lids only open through damage; there is no control to open them.
 - Tires are rigid discs with a slip-based grip model; they cannot burst or deform.

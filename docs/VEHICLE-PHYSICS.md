@@ -56,6 +56,17 @@ Contacts, tires and brakes were tuned for 1.4 tonnes. Each vehicle file can carr
 - **Holes.** The physics reports triangle, place and way in the triangle's own terms. The page (`web/src/holes.ts`) puts that on the undamaged structure, follows the ray to the visible body and keeps the triangle found there. All holes of a car are one draw call. A hole is never drawn smaller than about two dots of the picture up to 9 m away, which fades out with distance.
 - **Not modelled.** Reflections of the wave, torn armor, a track that is a chain of its own.
 
+## Dummies and highway barriers
+
+Both use the stiff pieces that breakable obstacles are made of (`physics/src/pieces.cpp`), with one addition, `Joint`: a point that two pieces share, with either body stiffness, limits and friction for each axis, or a metal hinge that yields, stays bent and snaps. There is no second physics system, and without dummies and barriers every car gives the same numbers to the last digit as before.
+
+- **Barriers** (`web/src/breakable.ts`). The guardrail is a chain of 1 m pieces with hinges of 8 kNm that pull at 12 MN/m; posts stand on hinges of 10 kNm; posts and beam are held by bonds that let go. Pieces of a beam have no end faces, so nothing catches between them, its contact with bodywork is horizontal (`hook`) and its friction is 0.22 instead of 0.45. The concrete barrier's surface is the New Jersey profile itself.
+- **Dummies** (`physics/src/dummy.cpp`, `web/src/dummies.ts`). Seated ones do not meet the car's outside. They meet plates (cushion, seat pan, backrest, head restraint, floor, toe board, dashboard, steering wheel, seat ahead) that go with two groups of the car's own nodes, so a cabin that deforms takes them along, and the car's surface from the inside. Plates of dashboard and wheel yield. Every force on a dummy acts back on the car.
+- **Belts** run over points on the body and pull equally along their length. The reel locks at 0.45 g; in front a pretensioner takes in up to 9 cm and a limiter holds the shoulder belt at 4.5 kN. **Airbags** fire when the cabin has lost 1.2 m/s above 4 g, and are full 26 ms later. Side windows burst at 2.8 kN, a windscreen bulges first. Who leaves the car becomes an ordinary loose thing.
+- **Instruments**: HIC over 15 and 36 ms, 3 ms values of head and chest, neck forces, moment and Nij, how far the chest is pressed in, V*C, thigh force. Accelerations are filtered.
+- **Computing time.** One dummy costs 1 to 3% of real time on the machine this was measured on. Points of the body that are far from any wall are checked less often.
+- **Tank on grass.** Tracks had the grip of tires on soft ground. Now each ground has its own share for tracks (`kTrackGrip`): sideways slip in a hard turn on grass fell from 5.7 to 0.3 m/s, against 0.2 on asphalt. Snow and ice stay slippery.
+
 ## Stages 2 to 6: what was built
 
 Realistic handling is in `physics/src/realistic.cpp`. Every number that makes one vehicle differ from another is in `cars/vehicles.json`; the list of names is in `physics/src/tune.h`. Its shape, points and beams come from `web/src/garage`. A new car is an entry in `cars/vehicles.json` and one in `web/src/garage/forms.ts`, without touching the physics.

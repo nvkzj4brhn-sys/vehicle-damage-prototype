@@ -40,6 +40,11 @@ export function cabinOf(id: string, body: BodyMesh[]): Cabin {
   return c;
 }
 
+/** The measures of a car's inside, for those who sit in it. `toes`: where the floor rises ahead of the front seats; `back`: the end of the cabin. */
+export function roomOf(id: string) {
+  if (id === 'truck') { const r = truckRoom(); return { ...r, roof: 3.5, toes: 3.02, back: 1.0 }; }
+  const r = carRoom(id), F = formOf(id); return { ...r, roof: F.roof.z - 0.03, toes: F.firewall + 0.1, back: Math.min(F.along(-1.2), F.base.back + 0.3) - 0.25 };
+}
 function carRoom(id: string): Room {
   const F = formOf(id), { along, belt, wider, roof, base } = F, floor = F.sill + 0.02, inside = (z: number) => floor + (z - 0.2) * (roof.z - floor) / 1.18;
   const dash = F.firewall - 0.25, line = belt(dash) + 0.03, y = 0.35 + wider * 0.4, eyeZ = lerp(belt(0), roof.z, 0.56), eyeX = Math.min(along(-0.16), roof.front - 0.21), header: P = [roof.front + 0.035, y, roof.z - 0.052];

@@ -1,7 +1,6 @@
 // Breakable obstacles: solid pieces (bricks, planks, posts) held together, and to the ground, by bonds that tear.
 // A piece meets cars both ways, as two cars do: the car's nodes against the piece, and points on the piece against the car's surface.
-#include "world.h"
-#include <algorithm>
+#include "pieces.h"
 
 namespace {
 constexpr double kGravity = 9.81;
@@ -10,15 +9,14 @@ constexpr double kGapNode = 0.2;        // a tire is met this far from the middl
 constexpr double kDeepest = 0.35;       // a car node farther in than this is let go
 constexpr double kCarPerKg = 2e5, kMostStiff = 6e5, kCarDeepest = 0.45, kSheetDeepest = 0.2, kFacing = 0.2;
 constexpr double kRub = 0.45;           // friction of a piece on anything
+constexpr double kSteelRub = 0.22;      // but of a guardrail's smooth beam on paint
 constexpr double kGroundPerKg = 4.5e5, kMostGround = 4e5, kGroundDamp = 500;
 constexpr double kStillSpeed = 0.06, kStillFor = 0.4, kRouse = 0.12;  // m/s and s: when a piece may rest, and how fast a neighbour must move to rouse it
 constexpr double kFastSpin = 70;         // rad/s; a plank hit at its end could spin faster than the time step can follow
 constexpr double kAir = 0.7, kSpinLoss = 0.4, kRollLoss = 1.5;  // air drag (half its density times a blunt shape's factor), and the share of its spin a piece loses per second, in the air and on the ground
 constexpr unsigned kEvery = 10;         // steps between two searches for what is near, as for the cars
 
-Vec3 turned(const Piece& p, Vec3 l) { return p.axis[0] * l.x + p.axis[1] * l.y + p.axis[2] * l.z; }
-Vec3 local(const Piece& p, Vec3 v) { return {dot(p.axis[0], v), dot(p.axis[1], v), dot(p.axis[2], v)}; }
-Vec3 speedAt(const Piece& p, Vec3 at) { return p.asleep ? Vec3{} : p.speed + cross(p.spin, at - p.at); }
+}  // namespace
 
 void orient(Piece& p) {
   double x = p.turn[0], y = p.turn[1], z = p.turn[2], w = p.turn[3];
@@ -27,6 +25,7 @@ void orient(Piece& p) {
   p.axis[2] = {2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)};
   Vec3 h{};
   for (int i = 0; i < 3; i++) { double s = i == 0 ? p.half.x : i == 1 ? p.half.y : p.half.z; h = h + Vec3{std::fabs(p.axis[i].x), std::fabs(p.axis[i].y), std::fabs(p.axis[i].z)} * s; }
+  if (p.skin > 0) h = h + Vec3{p.skin, p.skin, p.skin};
   p.box = {p.at - h, p.at + h};
 }
 // How easily a push at this place (own axes) moves it, 1/kg, in the worst direction.
@@ -34,6 +33,7 @@ double ease(const Piece& p, Vec3 r) {
   const Vec3 i = p.inertia;
   return 1 / p.mass + std::max({r.y * r.y / i.z + r.z * r.z / i.y, r.x * r.x / i.z + r.z * r.z / i.x, r.x * r.x / i.y + r.y * r.y / i.x});
 }
+namespace {
 bool isNear(const Box& a, const Box& b, double m) {
   return a.lo.x < b.hi.x + m && b.lo.x < a.hi.x + m && a.lo.y < b.hi.y + m && b.lo.y < a.hi.y + m && a.lo.z < b.hi.z + m && b.lo.z < a.hi.z + m;
 }
@@ -41,7 +41,35 @@ bool within(const Box& b, Vec3 p, double m) {
   return p.x > b.lo.x - m && p.x < b.hi.x + m && p.y > b.lo.y - m && p.y < b.hi.y + m && p.z > b.lo.z - m && p.z < b.hi.z + m;
 }
 // Distance of a point (own axes) from the surface, below 0 inside, and the way out. Inside, `side` keeps the way it came from: 1-3 along x, y, z; negative the other way.
+// A concrete barrier is wide at its foot and slim above: the corners of its right half, from the ground up, counted from its middle of mass (see breakable.ts).
+constexpr double kFoot = 0.298, kConcrete[][2] = {{0.305, 0}, {0.305, 0.075}, {0.127, 0.33}, {0.075, 0.81}, {0, 0.81}};
+double outsideConcrete(const Piece& p, Vec3 l, Vec3& out) {
+  const double x = std::fabs(l.x), z = l.z + kFoot, s = l.x < 0 ? -1 : 1;
+  double best = 1e9, nx = 1, nz = 0;
+  for (int i = 0; i < 4; i++) {
+    const double ax = kConcrete[i][0], az = kConcrete[i][1], dx = kConcrete[i + 1][0] - ax, dz = kConcrete[i + 1][1] - az;
+    const double t = std::clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0.0, 1.0), ox = x - ax - dx * t, oz = z - az - dz * t, r = ox * ox + oz * oz;
+    if (r < best) { best = r; const double l1 = std::hypot(dx, dz); nx = dz / l1; nz = -dx / l1; if (r > 1e-12 && ox * nx + oz * nz > 0) { const double q = std::sqrt(r); nx = ox / q; nz = oz / q; } }
+  }
+  const double face = (z > 0 && z < 0.81 && x < kConcrete[0][0] - (z < 0.075 ? 0 : z < 0.33 ? (z - 0.075) * 0.698 : 0.178 + (z - 0.33) * 0.1083) ? -1 : 1) * std::sqrt(best);
+  const double end = std::fabs(l.y) - p.half.y; const bool open = p.ends & (l.y < 0 ? 1 : 2);
+  const Vec3 across{s * nx, 0, nz}, on{0, l.y < 0 ? -1.0 : 1.0, 0};
+  if (end > 0) { if (!open) return 1; if (face <= 0) { out = on; return end; } const double d = std::hypot(end, face); out = across * (face / d) + on * (end / d); return d; }
+  if (open && end > face && face < 0) { out = on; return end; }
+  out = across; return face;
+}
 double outside(const Piece& p, Vec3 l, Vec3& out, int& side) {
+  if (p.form == 2) return outsideConcrete(p, l, out);
+  if (p.form == 1) {  // the ends of a rail's pieces lie against each other: nothing can hit those in between
+    const double end = std::fabs(l.y) - p.half.y; const bool open = p.ends & (l.y < 0 ? 1 : 2);
+    if (!open) {
+      if (end > 0.02) return 1;
+      const double qx = std::fabs(l.x) - p.half.x, qz = std::fabs(l.z) - p.half.z, sx = l.x < 0 ? -1 : 1, sz = l.z < 0 ? -1 : 1;
+      if (qx > 0 || qz > 0) { const Vec3 d{std::max(qx, 0.0) * sx, 0, std::max(qz, 0.0) * sz}; const double r = length(d); if (side == 0 || std::abs(side) == 2 || (std::abs(side) == 1 ? qx : qz) > 0) side = qx > qz ? (sx < 0 ? -1 : 1) : (sz < 0 ? -3 : 3); out = d * (1 / r); return r; }
+      if (side == 0 || std::abs(side) == 2) side = qx > qz ? (sx < 0 ? -1 : 1) : (sz < 0 ? -3 : 3);
+      const double way = side < 0 ? -1 : 1; if (std::abs(side) == 1) { out = {way, 0, 0}; return way * l.x - p.half.x; } out = {0, 0, way}; return way * l.z - p.half.z;
+    }
+  }
   if (p.round) {
     double r = std::hypot(l.x, l.y), a = r - p.half.x, b = std::fabs(l.z) - p.half.z;
     Vec3 way = r > 1e-9 ? Vec3{l.x / r, l.y / r, 0} : Vec3{1, 0, 0}, up{0, 0, l.z < 0 ? -1.0 : 1.0};
@@ -113,15 +141,26 @@ void World::addBond(int a, int b, Vec3 at, Vec3 u, Vec3 v, double strength) {
 }
 
 void World::startPieces() {
+  startDummies();
   std::vector<double> sum(pieces.size());
   for (const Bond& o : bonds) for (int i = 0; i < 4; i++) { sum[o.a] += ease(pieces[o.a], o.onA[i]); if (o.b >= 0) sum[o.b] += ease(pieces[o.b], o.onB[i]); }
+  for (const Joint& j : joints) { if (j.a >= 0) sum[j.a] += ease(pieces[j.a], j.onA); sum[j.b] += ease(pieces[j.b], j.onB); }
   for (Bond& o : bonds) {
     double most = std::max(sum[o.a], o.b >= 0 ? sum[o.b] : 0);
     o.k = 0.5 * kBondRate / most; o.c = 300 / most;
   }
+  for (size_t i = 0; i < joints.size(); i++) {
+    Joint& j = joints[i];
+    const double most = std::max(sum[j.b], j.a >= 0 ? sum[j.a] : 0); j.k = 0.5 * kBondRate / most; j.c = (j.metal ? 300 : 900) / most;
+    if (j.metal && j.kAlong > 0) j.kAlong = std::max(j.k, std::min(j.kAlong, 1e6 * std::min(pieces[j.b].mass, j.a >= 0 ? pieces[j.a].mass : 1e9)));
+    pieces[j.b].joints.push_back(int(i)); if (j.a >= 0) pieces[j.a].joints.push_back(int(i));
+  }
 }
 
-void World::rouse(Piece& p) { p.asleep = false; p.stillFor = 0; }
+void World::rouse(Piece& p) {
+  const bool slept = p.asleep; p.asleep = false; p.stillFor = 0;
+  if (slept && p.dummy >= 0) { const Dummy& d = dummies[p.dummy]; for (int i = d.first; i < d.first + d.count; i++) { pieces[i].asleep = false; pieces[i].stillFor = 0; } }  // someone who stood falls as a whole
+}
 
 // Up to date triangles, and lists of what each piece could touch before the next search.
 void World::findPieces() {
@@ -131,15 +170,17 @@ void World::findPieces() {
   std::vector<bool> ready(parts.size());
   middles_.resize(parts.size());
   auto place = [](Vec3 v) { return f4{float(v.x), float(v.y), float(v.z), 0}; };
+  for (size_t k = 0; k < cars.size(); k++) if (!cars[k].asleep) for (const Dummy& d : dummies) if (d.inside && d.car == int(k)) { for (int q = cars[k].body; q < cars[k].endPart; q++) if (!parts[q].surface.empty()) refreshSurface(parts[q]); break; }
   for (Piece& p : pieces) {
     const int oldNode = p.firstNode, oldEnd = p.endNode;
     p.firstNode = int(nearNodes_.size()); p.firstFace = int(nearFaces_.size());
     double fast = p.asleep ? 0 : length(p.speed) + length(p.spin) * length(p.half);
     p.pace = 0;
+    if (p.inside >= 0) { p.asleep = cars[p.inside].asleep; if (p.asleep) p.speed = p.spin = {}; else findShell(p); p.endNode = p.firstNode; p.endFace = p.firstFace; continue; }
     int far = -1;  // a car too far away for any of its parts
     for (const Part& q : parts) {
       const Car& c = cars[q.car];
-      if (q.car == far || (c.asleep && p.asleep)) continue;
+      if (q.car == far || q.car == p.inside || (c.asleep && p.asleep)) continue;
       if (q.isBody && !isNear(c.bounds, p.box, 1 + 1.3 * kEvery * stepDt_ * (fast + 150))) { far = q.car; continue; }
       double closing = length((p.asleep ? Vec3{} : p.speed) - q.speed) + q.spread + (p.asleep ? 0 : length(p.spin) * length(p.half)), margin = 0.03 + 1.3 * kEvery * stepDt_ * closing;
       if (!isNear(q.bounds, p.box, margin + 0.3)) continue;
@@ -164,7 +205,7 @@ void World::findPieces() {
       Probe& o = probes_[i]; o.wait = 0;
       if (p.firstFace == p.endFace && o.depth > 0) { e_.damping += 0.5 * o.k * o.depth * o.depth; o.depth = 0; }
     }
-    if (p.asleep) continue;
+    if (p.asleep || p.inside >= 0) continue;
     // Slow and undisturbed: rest.
     p.stillFor = fast < kStillSpeed ? p.stillFor + kEvery * stepDt_ : 0;
     if (p.stillFor > kStillFor) {
@@ -174,10 +215,11 @@ void World::findPieces() {
     }
   }
   touching_.clear();
-  auto bonded = [&](const Piece& p, int j) { for (int b : p.bonds) if (bonds[b].held && (bonds[b].a == j || bonds[b].b == j)) return true; return false; };
+  auto bonded = [&](const Piece& p, int j) { if (p.inside != pieces[j].inside || (p.dummy >= 0 && p.dummy == pieces[j].dummy)) return true; for (int b : p.joints) if (joints[b].held && (joints[b].a == j || joints[b].b == j)) return true; for (int b : p.bonds) if (bonds[b].held && (bonds[b].a == j || bonds[b].b == j)) return true; return false; };
   const int n = int(pieces.size());
   for (int i = 0; i < n; i++) if (Piece& p = pieces[i]; !p.asleep) {
     double fast = length(p.speed) + length(p.spin) * length(p.half);
+    if (fast > kRouse && p.inside < 0) for (int b : p.joints) if (joints[b].held) { int j = joints[b].a == i ? joints[b].b : joints[b].a; if (j >= 0 && pieces[j].asleep) rouse(pieces[j]); }
     if (fast > kRouse) for (int b : p.bonds) if (bonds[b].held) { int j = bonds[b].a == i ? bonds[b].b : bonds[b].a; if (j >= 0 && pieces[j].asleep) rouse(pieces[j]); }
     for (int j = 0; j < n; j++) {
       Piece& q = pieces[j];
@@ -191,7 +233,7 @@ void World::findPieces() {
 }
 
 bool World::pieceNear(const Box& b, double margin) const {
-  for (const Piece& p : pieces) if (!p.asleep && isNear(p.box, b, margin)) return true;
+  for (const Piece& p : pieces) if (!p.asleep && p.inside < 0 && isNear(p.box, b, margin)) return true;
   return false;
 }
 
@@ -208,12 +250,19 @@ double World::press(double& held, double depth, double k, double vn, double dt) 
 void World::pushPiece(Piece& p, Vec3 at, Vec3 f) { p.force = p.force + f; p.moment = p.moment + cross(at - p.at, f); }
 
 // Everything along `n` and across it for a contact with relative speed v; `light` is the smaller mass that is moved.
-Vec3 World::rub(Vec3 n, Vec3 v, double normal, double damping, double light, double share, double dt) {
+Vec3 World::rub(Vec3 n, Vec3 v, double normal, double damping, double light, double share, double dt, double grip) {
   double vn = dot(v, n), damp = vn < 0 ? -damping * vn : 0;
   Vec3 t = v - n * vn;
-  double speed = length(t), fr = std::min(kRub * normal, share * light * speed / dt);
+  double speed = length(t), fr = std::min(grip * normal, share * light * speed / dt);
   e_.damping -= damp * vn * dt; e_.friction += fr * speed * dt;
   return n * (normal + damp) - t * (speed > 1e-9 ? fr / speed : 0);
+}
+
+// The W of a guardrail's beam hooks into the bodywork: it pushes sideways only and cannot slide up over a bonnet.
+void hook(const Piece& p, Vec3& n) {
+  if (p.form != 1 || p.at.z < 0.3) return;
+  double flat = std::hypot(n.x, n.y);
+  if (flat > 0.15) n = {n.x / flat, n.y / flat, 0};
 }
 
 void World::piecesAndCars(double dt) {
@@ -234,10 +283,11 @@ void World::piecesAndCars(double dt) {
       double light = std::min(nodes[o.node].mass, 1 / ease(p, l));
       if (o.held <= 0) o.k = std::min(kCarPerKg * light, kMostStiff);
       n = turned(p, n);
+      if (o.reach != kGapNode) hook(p, n);
       Vec3 v = vel[o.node] - speedAt(p, at);
       double normal = press(o.held, depth, o.k, dot(v, n), dt);
       if (normal <= 0) continue;
-      Vec3 f = rub(n, v, normal, std::min(60.0, 130 * light), light, 0.06, dt);
+      Vec3 f = rub(n, v, normal, std::min(60.0, 130 * light), light, 0.06, dt, p.form == 1 ? kSteelRub : kRub);
       push(o.node, f); meet(at, f * -1, v);
       feel(cars[carOf_[o.node]], f, at);
     }
@@ -267,6 +317,7 @@ void World::piecesAndCars(double dt) {
       double r = std::sqrt(best);
       if (behind && r > (parts[partOf_[on->a]].solid() ? kCarDeepest : kSheetDeepest)) { if (o.depth > 0) letGo(); continue; }
       Vec3 n = away * ((behind ? -1 : 1) / r);
+      hook(p, n);
       int id[3] = {on->a, on->b, on->c}; double part[3] = {w.x, w.y, w.z};
       double cover = 0, heavy = 0; Vec3 v = speedAt(p, at);
       for (int j = 0; j < 3; j++) { cover += part[j] * nodes[id[j]].cover; heavy += part[j] * nodes[id[j]].mass; v = v - vel[id[j]] * part[j]; }
@@ -276,7 +327,7 @@ void World::piecesAndCars(double dt) {
       if (o.depth <= 0) o.k = std::min(kCarPerKg * light, kMostStiff);
       double normal = press(o.depth, depth, o.k, dot(v, n), dt);
       if (normal <= 0) continue;
-      Vec3 f = rub(n, v, normal, std::min(60.0, 130 * light), light, 0.06, dt);
+      Vec3 f = rub(n, v, normal, std::min(60.0, 130 * light), light, 0.06, dt, p.form == 1 ? kSteelRub : kRub);
       meet(at, f, v);
       for (int j = 0; j < 3; j++) push(id[j], f * -part[j]);
       feel(cars[carOf_[id[0]]], f * -1, at);
@@ -289,14 +340,17 @@ void World::pieceForces(double dt) {
   piecesAndCars(dt);
   for (Piece& p : pieces) if (!p.asleep) {  // the ground, and obstacles that do not move
     p.force.z -= p.mass * kGravity;
-    const double k = std::min(kMostGround, kGroundPerKg * p.share), damping = kGroundDamp * p.share;
+    if (p.inside >= 0) continue;
+    const double damping = kGroundDamp * p.share;
+    double flesh = 0;
     auto firm = [&](Vec3 at, Vec3 n, double depth) {
+      const double k = flesh > 0 ? flesh : std::min(kMostGround, kGroundPerKg * p.share);
       Vec3 v = speedAt(p, at);
       double normal = k * depth, vn = dot(v, n);
       e_.contact += 0.5 * k * depth * depth - normal * vn * dt;
       pushPiece(p, at, rub(n, v, normal, damping, p.share, 0.3, dt));
     };
-    const bool low = p.box.lo.z < 0.02;
+    const bool hilly = terrain || (yard && yard->covers(p.at.x, p.at.y, 0)), low = hilly ? p.box.lo.z < (terrain ? *terrain : *yard).highest(p.box.lo.x, p.box.lo.y, p.box.hi.x, p.box.hi.y) + 0.02 : p.box.lo.z < 0.02;
     std::vector<const Solid*>& walls = nearSolids_; walls.clear();
     for (const Solid& o : solids) {
       bool close = true;
@@ -309,7 +363,9 @@ void World::pieceForces(double dt) {
     for (int i = p.firstProbe; i < p.endProbe; i++) {
       const Probe& o = probes_[i];
       const Vec3 at = p.at + turned(p, o.at);
-      if (at.z < o.radius) firm({at.x, at.y, at.z - o.radius}, {0, 0, 1}, o.radius - at.z);
+      flesh = o.flesh;
+      if (hilly) { if (low) { const Terrain::Spot s = (terrain ? *terrain : *yard).at(at.x, at.y); if (double d = o.radius - (at.z - s.height) * s.up.z; d > 0) firm(at - s.up * o.radius, s.up, std::min(d, 0.25)); } }
+      else if (at.z < o.radius) firm({at.x, at.y, at.z - o.radius}, {0, 0, 1}, o.radius - at.z);
       for (const Solid* s : walls) {
         double most = -1e9; const Face* face = nullptr;
         for (const Face& f : s->faces) if (double d = dot(f.n, at) - f.d - o.radius; d > most) { most = d; face = &f; }
@@ -332,8 +388,8 @@ void World::pieceForces(double dt) {
       Vec3 l = local(q, at - q.at);
       double depth = o.radius - outside(q, l, n, o.side);
       if (depth <= 0 && o.into <= 0) continue;
-      double light = std::min(p.asleep ? 1e9 : p.share, q.asleep ? 1e9 : q.share);
-      if (o.into <= 0) { o.other = with; o.kPiece = std::min(kMostGround, kGroundPerKg * light); }
+      double light = std::min(p.asleep ? 1e9 : p.share, q.asleep ? 1e9 : o.flesh > 0 ? 1 / ease(q, l) : q.share);
+      if (o.into <= 0) { o.other = with; o.kPiece = o.flesh > 0 ? std::min(o.flesh, 2e6 * std::min(p.asleep ? 1e9 : o.light, q.asleep ? 1e9 : 1 / ease(q, l))) : std::min(kMostGround, kGroundPerKg * light); }
       n = turned(q, n);
       Vec3 v = speedAt(p, at) - speedAt(q, at);
       double normal = press(o.into, depth, o.kPiece, dot(v, n), dt);
@@ -365,6 +421,8 @@ void World::pieceForces(double dt) {
       pushPiece(a, p, f); if (b) pushPiece(*b, q, f * -1);
     }
   }
+  jointForces(dt);
+  if (!dummies.empty()) { dummyForces(dt); measure(dt); }
 }
 
 void World::movePieces(double dt) {
@@ -372,6 +430,7 @@ void World::movePieces(double dt) {
     if (!p.asleep) {
       p.speed = p.speed + p.force * (dt / p.mass);
       Vec3 w = local(p, p.spin), m = local(p, p.moment), i = p.inertia;
+      if (!p.joints.empty()) e_.damping -= 0.5 * dt * dt * (dot(p.force, p.force) / p.mass + m.x * m.x / i.x + m.y * m.y / i.y + m.z * m.z / i.z);  // stiff joints: their work was counted at the speed before this step
       Vec3 gyro = cross(w, {i.x * w.x, i.y * w.y, i.z * w.z});
       w = w + Vec3{(m.x - gyro.x) / i.x, (m.y - gyro.y) / i.y, (m.z - gyro.z) / i.z} * dt;
       const auto turning = [&] { return 0.5 * (w.x * w.x * i.x + w.y * w.y * i.y + w.z * w.z * i.z); };

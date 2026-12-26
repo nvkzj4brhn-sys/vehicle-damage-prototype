@@ -5,6 +5,7 @@ import { FAST } from './generated/skin.ts';
 import { buildYard } from './yard.ts';
 import { buildLand, CELL, groundAt, HALF, SIDE, TREE_CELL, TREE_SIDE, WATER, type Land } from './land.ts';
 import { build } from './breakable.ts';
+import { board, EACH, stand as standAt, type Riders, type Window } from './dummies.ts';
 import type { Preset } from './presets.ts';
 import { adapt, stopOf, tuneOf, vehicleOf, type Setup } from './vehicles.ts';
 
@@ -73,6 +74,8 @@ export class Sim {
   readonly slots: SlotCar[];
   /** Of all breakable obstacles, in the order of `build`. */
   pieceCount = 0;
+  /** Crash test dummies: in the cars, one car after the other, then those that stand around. */
+  dummyCount = 0; readonly aboard: number[] = []; private windows: Window[] = [];
   private slotAt = [0]; private slotBeamAt = [0]; // first node and beam of every traffic car, after those of the others
   private p: any;
   private meters: ((pos: Float32Array, strain: Float32Array) => number)[];
@@ -85,7 +88,7 @@ export class Sim {
   /** End stops of the front wheels' steering. */
   private stops: number[] = [];
 
-  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, slots: SlotCar[] = [], setup?: Setup, others: CarFile[] = []) {
+  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, slots: SlotCar[] = [], setup?: Setup, others: CarFile[] = [], riders?: Riders) {
     if (car.tank) setup = undefined; // it drives the same in both ways of handling
     this.p = p; this.setup = setup;
     const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle));
@@ -141,11 +144,15 @@ export class Sim {
     for (const r of preset.ramps ?? []) p._sim_ramp(r.x, r.y, r.length, r.halfWidth, r.height, r.yaw);
     for (const o of preset.poles) p._sim_pole(o.x, o.y, o.radius);
     for (const d of preset.breakables ?? []) {
-      const { pieces, bonds } = build(d), first = this.pieceCount;
-      for (const q of pieces) p._sim_piece(...q.at, ...q.half, q.yaw, q.mass, +!!q.round);
+      const { pieces, bonds, links } = build(d), first = this.pieceCount;
+      pieces.forEach((q, i) => { p._sim_piece(...q.at, ...q.half, q.yaw, q.mass, +!!q.round); if (q.shape === 'rail') p._sim_form(first + i, 1, q.ends); if (q.shape === 'concrete') p._sim_form(first + i, 2, q.ends); });
+      for (const l of links) { p.HEAPF64.set([...l.onA, ...l.onB, l.stiff, l.yield, l.snap, l.strength, 0, 1, 0, l.along], p._sim_args() >> 3); p._sim_link(l.a < 0 ? -1 : first + l.a, first + l.b, 1); }
       for (const b of bonds) p._sim_bond(first + b.a, b.b < 0 ? -1 : first + b.b, ...b.at, ...b.u, ...b.v, b.strength);
       this.pieceCount += pieces.length;
     }
+    if (riders?.count) { let skin = 0; for (let k = 0; k < this.carCount; k++) { this.aboard.push(board(p, k, this.cars[k], skin, riders, this.windows)); skin += this.cars[k].surface.length; } }
+    for (const q of preset.people ?? []) standAt(p, q.x, q.y, q.yaw);
+    this.dummyCount = this.aboard.reduce((a, b) => a + b, 0) + (preset.people?.length ?? 0);
     if (setup) { // the player's car comes first: its struts follow its beams
       const tops = car.wheels.map(w => w.top);
       this.stops = car.struts.flatMap((t, i) => (tops.includes(t.a) || i >= 4 ? [] : [car.beams.length + i]));
@@ -158,10 +165,10 @@ export class Sim {
     this.meters = this.cars.map((c, k) => (this.cars.indexOf(c) === k ? dentMeter(c) : undefined)).map((m, k, all) => m ?? all[this.cars.indexOf(this.cars[k])]!);
   }
 
-  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, slots?: SlotCar[], setup?: Setup, others?: CarFile[]) {
+  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, slots?: SlotCar[], setup?: Setup, others?: CarFile[], riders?: Riders) {
     physics ??= createPhysics();
     const p = await physics;
-    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place, slots, setup, others);
+    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place, slots, setup, others, riders);
   }
   /** Driver aids, manual shifting, driven wheels and the lock of the steering can change while driving. */
   aids(s: Omit<Setup, 'vehicle'>) {
@@ -253,6 +260,10 @@ export class Sim {
   spins(): number[] { return Array.from({ length: this.carCount }, (_, i) => { const a = this.p._sim_angles(i) >> 2; return [...this.p.HEAPF32.slice(a, a + 4)] as number[]; }).flat(); }
   /** Place xyz and turn xyzw of every piece. */
   pieces(): Float32Array { return this.copy(this.p._sim_pieces(), this.pieceCount * 7); }
+  /** Everything about the dummies, `EACH` numbers for each: see dummies.ts. */
+  dummies(): Float32Array | undefined { return this.dummyCount ? this.copy(this.p._sim_dummies(), this.dummyCount * EACH) : undefined; }
+  /** Windows that heads have broken so far. */
+  panes(): Window[] | undefined { if (!this.dummyCount) return; this.windows.forEach((w, i) => { if (w.open !== undefined) return; const how = this.p._sim_pane_open(i); if (how) w.cracked ??= this.p._sim_time(); if (how > 1) w.open = this.p._sim_time(); }); const all = this.windows.filter(w => w.cracked !== undefined); return all.length ? all : undefined; }
   /** Places where bonds have torn, and pieces that are not at rest. */
   rubble() { return { torn: this.p._sim_torn() as number, moving: this.p._sim_moving() as number }; }
   /** What this car is. */

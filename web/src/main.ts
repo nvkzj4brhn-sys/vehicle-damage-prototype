@@ -11,6 +11,7 @@ import { IMPACT, NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
 import { lastShot, RELOAD, SHELLS, shellsAt, ShotLog, T, tanksAt } from './shells.ts';
 import { faults } from './faults.ts';
+import { between, cramped, EACH, LIMITS, MOST_RIDERS, R, READ, SEAT_NAMES, valueOf, type Riders } from './dummies.ts';
 import { Tape, type Moment } from './tape.ts';
 import { KINDS } from './fleet.ts';
 import { MOST, PACK } from './traffic.ts';
@@ -85,6 +86,13 @@ function start() {
     if (!replay) tape.add(data, !!preset.drive, [maxDent, otherDent], Math.max(+held.gas, +(held.brake && data.stats.gear < 0)));
   };
 
+  // The crash test dummies: whether there are any is remembered for each map, the rest counts everywhere.
+  const crew = { on: {} as Record<string, boolean>, riders: { count: 2, belts: true, bags: true } as Riders, seen: false, which: 0 }, manned = () => crew.on[preset.id] ?? !preset.drive;
+  try {
+    const kept = JSON.parse(localStorage.getItem('dummies') ?? '{}'); for (const p of PRESETS) if (typeof kept?.on?.[p.id] === 'boolean') crew.on[p.id] = kept.on[p.id];
+    const n = Number(kept?.count); if (n >= 1 && n <= MOST_RIDERS) crew.riders.count = Math.round(n); if (kept?.belts === false) crew.riders.belts = false; if (kept?.bags === false) crew.riders.bags = false;
+  } catch { /* private window, or not ours */ }
+
   const speed = $<HTMLInputElement>('speed');
   const auto = $<HTMLInputElement>('auto');
   // For trying out places: `#at=x,y,degrees` in the address starts the park there.
@@ -104,7 +112,7 @@ function start() {
     if (preset.park && !land) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
     tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++;
     tell();
-    send({ type: 'start', vehicles: wanted(), layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, setup: preset.drive && picks.handling === 'realistic' ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: preset.yard ? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked });
+    send({ type: 'start', riders: manned() ? crew.riders : undefined, vehicles: wanted(), layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, setup: preset.drive && picks.handling === 'realistic' ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: preset.yard ? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked });
     sync();
   };
   /** How fast the physics should run. */
@@ -259,8 +267,36 @@ function start() {
     const d = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = name; dd.textContent = '0'; d.append(dt, dd); $('impact').querySelector('dl')!.append(d); blows.set(id, dd);
   }
   const small = matchMedia('(max-width:640px)'); // room for one of the two windows
-  const showForces = (on: boolean) => { forces = on; if (on && small.matches) impact = false; sync(); }, showImpact = (on: boolean) => { impact = on; if (on && small.matches) forces = false; sync(); };
+  const alone = () => { if (small.matches) forces = impact = crew.seen = false; };
+  const showForces = (on: boolean) => { alone(); forces = on; sync(); }, showImpact = (on: boolean) => { alone(); impact = on; sync(); }, showDummies = (on: boolean) => { alone(); crew.seen = on; sync(); };
+  $('dummiesOn').onclick = () => showDummies(!crew.seen);
   $('forcesOn').onclick = () => showForces(!forces); $('impactOn').onclick = () => showImpact(!impact);
+  const seats = $<HTMLSelectElement>('whichDummy'), scores = LIMITS.map((l, k) => {
+    const row = $('dummies').querySelector('tbody')!.insertRow(), th = document.createElement('th'), first = LIMITS[k - 1]?.part !== l.part; th.textContent = `${l.part}: ${l.name}${l.unit ? ', ' + l.unit : ''}`; row.className = first ? 'first' : ''; row.append(th);
+    const value = row.insertCell(); row.insertCell().textContent = l.us === undefined ? '–' : String(l.us); row.insertCell().textContent = l.un === undefined ? '–' : String(l.un);
+    const i = document.createElement('i'), b = document.createElement('b'); i.append(b); row.insertCell().append(i); return { row, value, b, l, least: Math.min(l.us ?? Infinity, l.un ?? Infinity) };
+  });
+  seats.onchange = () => { crew.which = Number(seats.value); seats.blur(); if (snaps.length) writeDummy(replay?.shown?.m.s ?? snaps.at(-1)!); };
+  let listed = '';
+  const writeDummy = (s: Snapshot) => {
+    const d = s.dummies, n = (d?.length ?? 0) / EACH, inCars = (s.aboard ?? []).flatMap((c, k) => Array.from({ length: c }, (_, i) => `${s.aboard!.length > 1 ? `${preset.cars ? COLORS[preset.cars[k].paint][0] : k ? 'Blue' : 'Red'} car: ` : ''}${SEAT_NAMES[i]}`)).map(t => t[0].toUpperCase() + t.slice(1)), names = [...inCars, ...Array.from({ length: n - inCars.length }, (_, i) => `Standing${n - inCars.length > 1 ? ` ${i + 1}` : ''}`)], key = names.join();
+    if (key !== listed) { listed = key; crew.which = inCars.length < n ? inCars.length : Math.min(crew.which, Math.max(0, n - 1)); seats.replaceChildren(...names.map((t, i) => new Option(t, String(i)))); seats.value = String(crew.which); }
+    $('dummies').querySelector('table')!.hidden = seats.hidden = !n;
+    if (!n) return say('dummySays', vehicles.every(v => v === 'tank') ? 'Nobody sits in the tank.' : 'No dummies here. Turn them on in the panel.');
+    const o = crew.which * EACH; let over = 0; const most = new Map<string, [number, HTMLElement]>();
+    for (const { row, value, b, l, least } of scores) { const v = valueOf(d!, o, l), text = v.toFixed(l.digits), share = v / least; if (value.textContent !== text) value.textContent = text; b.style.width = `${Math.min(100, share * 100).toFixed(0)}%`; row.classList.toggle('over', share > 1); row.classList.toggle('near', share > 0.8 && share <= 1); over += +(share > 1); if (share >= (most.get(l.part)?.[0] ?? 0)) most.set(l.part, [share, row]); }
+    for (const { row, l } of scores) row.classList.toggle('most', most.get(l.part)?.[1] === row); // small screens show only these
+    let hit = s.stats.impactTime; for (let k = 0, from = 0; k < (s.aboard?.length ?? 0); from += s.aboard![k++]) if (s.cars && crew.which >= from && crew.which < from + s.aboard![k]) hit = s.cars[k].hitAt;
+    const r = (k: keyof typeof R) => d![o + READ + R[k]];
+    say('dummySays', [over ? `Over ${over} of ${LIMITS.length} limits.` : 'Within all limits.', r('fired') >= 0 && `Airbag fired${hit >= 0 && r('fired') >= hit ? ` ${((r('fired') - hit) * 1000).toFixed(0)} ms after the hit` : ''}.`, r('belt') > 300 && `Belt pulled with up to ${(r('belt') / 1000).toFixed(1)} kN.`, r('thrown') > 0 && 'Thrown out of the car.'].filter(Boolean).join(' '));
+  };
+  // Who sits in the cars.
+  const box = document.querySelector<HTMLElement>('.crew')!, [manning, belting, bagging] = ['.crewOn', '.crewBelts', '.crewBags'].map(c => box.querySelector<HTMLInputElement>(c)!), many = box.querySelector<HTMLSelectElement>('.crewCount')!;
+  many.append(...Array.from({ length: MOST_RIDERS }, (_, i) => new Option(['1, the driver', '2, both front seats', '3', '4', '5, every seat'][i], String(i + 1))));
+  const crewed = () => { try { localStorage.setItem('dummies', JSON.stringify({ on: crew.on, ...crew.riders })); } catch { /* private window */ } if (planner.editing) sync(); else crash(); };
+  manning.onchange = () => { crew.on[preset.id] = manning.checked; crewed(); }; belting.onchange = () => { crew.riders.belts = belting.checked; crewed(); }; bagging.onchange = () => { crew.riders.bags = bagging.checked; crewed(); };
+  many.onchange = () => { crew.riders.count = Number(many.value); many.blur(); crewed(); };
+  const showCrew = () => { manning.checked = manned(); manning.nextElementSibling!.textContent = preset.center ? 'In the cars of the test center' : preset.drive ? 'In your car on this map' : 'In the cars of this test'; belting.checked = crew.riders.belts; bagging.checked = crew.riders.bags; many.value = String(crew.riders.count); box.classList.toggle('off', !manned()); };
   let traffic = 60;
   try { const n = Number(localStorage.getItem('traffic') ?? NaN); if (n >= 0 && n <= MOST) traffic = n; } catch { /* private window */ }
   const sliders = document.querySelectorAll<HTMLInputElement>('.traffic input[type=range]');
@@ -362,6 +398,7 @@ function start() {
     else if (k === 'escape' && tune.open) { e.preventDefault(); tune.close(); }
     else if (k === 'f' && preset.drive) showForces(!forces);
     else if (k === 'i' && !planner.editing) showImpact(!impact);
+    else if (k === 'y' && !planner.editing) showDummies(!crew.seen);
     else if (k === 'e' && armed() && !scene.flying && !replay) arm(1 - kind);
     else if ((k === 'e' || k === 'q') && preset.drive && !scene.flying && !replay) send({ type: 'shift', up: k === 'e' ? 1 : -1 });
     else if (k === 'escape' && !menu.open && !e.repeat) { e.preventDefault(); openMenu(); }
@@ -494,6 +531,7 @@ function start() {
     if (!preset.drive) tune.close(); showTuning();
     const seen = forces && !!preset.drive; $('forces').hidden = !seen; scene.showForces(seen); $('forcesOn').setAttribute('aria-pressed', String(forces));
     const struck = impact && !planner.editing; $('impact').hidden = !struck; scene.showImpact(struck); $('impactOn').setAttribute('aria-pressed', String(impact));
+    showCrew(); const judged = crew.seen && !planner.editing; $('dummies').hidden = !judged; scene.markDummies(judged); $('dummiesOn').setAttribute('aria-pressed', String(crew.seen)); if (judged && snaps.length) writeDummy(replay?.shown?.m.s ?? snaps.at(-1)!);
     $('speedOut').textContent = `${speed.value} km/h`;
     $('now').textContent = preset.name; $('crash').textContent = planner.editing ? 'Start the crash' : preset.drive ? 'Repair car' : 'Crash again';
     for (const b of document.querySelectorAll('.mute')) b.textContent = sound.on ? 'Sound on' : 'Sound off';
@@ -537,6 +575,7 @@ function start() {
       scene.setTanks(tanksAt(a, b, u), was.time + (t.time - was.time) * u); scene.setFaults(t); sound.voice(vehicles[0]); sound.inside(scene.seated);
       scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy); scene.setSteam(t, pos); fireworks(a, b, was.time + (t.time - was.time) * u, b.rate);
       if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u);
+      if (b.dummies) { scene.setDummies(between(a?.dummies, b.dummies, u), cramped(b.vehicles, b.aboard)); scene.setPanes(b.panes); } else scene.setDummies(undefined);
       if (b.cars) scene.setHits(b.cars.flatMap((c, k) => (c.hitAt >= 0 ? [k] : [])));
       if (b.forces) scene.setForces(b.forces, a?.forces, u);
       scene.setImpact(b.impacts, t.time);
@@ -572,6 +611,7 @@ function start() {
     if (s.cars) scene.setHits(s.cars.flatMap((c, k) => (c.hitAt >= 0 && c.hitAt <= t.time ? [k] : [])));
     scene.setTanks(s.tanks, t.time); scene.setFaults(t); scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy); scene.setSteam(t, s.pos); fireworks(m.a, m.b, t.time, r.speed, !r.playing || r.jumped);
     if (m.b.pieces) scene.setPieces(m.b.pieces, m.a.pieces, m.u);
+    scene.setDummies(m.b.dummies && between(m.a.dummies, m.b.dummies, m.u), cramped(m.b.vehicles, m.b.aboard));
     if (m.b.forces) scene.setForces(m.b.forces, m.a.forces, m.u);
     scene.setImpact(m.a.impacts, t.time);
     if (preset.park) scene.updateTraffic({ traffic: m.far.a.traffic, slots: [] }, { traffic: m.far.b.traffic, slots: s.slots }, m.far.u);
@@ -614,6 +654,7 @@ function start() {
     say('mine', `${mine ? COLORS[preset.cars![focus].paint][0] : 'Red'} ${vehicles[mine ? focus : 0] === 'tank' ? 'tank' : 'car'}`); say('theirs', `Blue ${vehicles[1] === 'tank' ? 'tank' : 'car'}`);
     say('gear', t.gear < 0 ? 'R' : t.gear === 0 ? 'N' : String(t.gear));
     if (tune.open && s.forces) { const f = s.forces, a = [0, 1].map(k => Math.asin(Math.max(-1, Math.min(1, f[22 + k * 20] * f[12] + f[23 + k * 20] * f[13] + f[24 + k * 20] * f[14]))) * 57.3); say('turned', `${Math.abs((a[0] + a[1]) / 2).toFixed(0)}°`); }
+    if (crew.seen) writeDummy(s);
     if (impact) writeImpact(s.impacts, focus * IMPACT, t.time, blows);
     if (forces && s.forces) { writeForces(s.forces, felt, t.time, cells); felt = { f: s.forces, time: t.time }; }
     say('rpm', String(Math.round(t.rpm / 50) * 50));

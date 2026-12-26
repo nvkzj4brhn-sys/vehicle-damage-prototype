@@ -238,20 +238,67 @@ struct Probe {
   Vec3 at; double radius = 0, light = 0;     // light = mass it takes to move this point
   double depth = 0, k = 0; int wait = 0;     // how far it is pressed into a car
   double into = 0, kPiece = 0; int other = -1, side = 0; bool met = false;  // and into another piece
+  double flesh = 0, inner = 0;               // on a dummy: N/m, 0 = as stiff as any piece; and its radius against the inside of a car
 };
 struct Piece {
   Vec3 at, start, half, speed, spin, inertia, force, moment, axis[3];  // half = half its size; round ones stand along their z
   double turn[4] = {0, 0, 0, 1}, mass = 1, share = 1, stillFor = 0, pace = 0;
   bool round = false, asleep = true;         // at rest until something touches it
   int firstProbe = 0, endProbe = 0, firstNode = 0, endNode = 0, firstFace = 0, endFace = 0;
-  std::vector<int> bonds;
+  double skin = 0;                           // how far its points reach beyond that size
+  int form = 0, ends = 3;                    // 1: part of a rail, 2: of a concrete barrier, 3: of a dummy. ends: which ends along y are open, 1 the lower, 2 the upper
+  int dummy = -1, inside = -1;               // whose body it is, and the car it sits in
+  std::vector<int> bonds, joints, shell;     // shell: the car's surface close to someone inside
   Box box{};
 };
 // Holds two pieces together, or one to the ground (b = -1), at four places that tear one by one.
 struct Bond { int a, b; Vec3 onA[4], onB[4], across; double k = 0, c = 0, strength = 0; int whole = 15, held = 4; };
 
+// Holds two pieces together at one place and lets them turn against each other: a dummy's joints, or metal that bends and stays bent. See dummy.cpp.
+struct Joint {
+  int a = -1, b = 0; Vec3 onA, onB;          // a = -1: the ground, onA is then a place in the world
+  bool metal = false, held = true;
+  double soft[3] = {}, lo[3] = {}, hi[3] = {}, set[3] = {}, stop = 0, damp = 0, rub = 0;  // of a dummy, around a's axes: Nm/rad, rad
+  double stiff = 0, yield = 0, snap = 9, bent = 0;  // of metal
+  double strength = 1e12;                    // N, before it tears
+  Vec3 along{}; double kAlong = 0;           // the direction in which a rail is pulled, and how stiff it is then
+  double ribs = 0, ribsDamp = 0, ribsMost = 0, give = 0, giveRate = 0;  // the breastbone gives way backwards: N/m, Ns/m, m
+  double rest[4] = {0, 0, 0, 1}, k = 0, c = 0;
+  Vec3 f{}, m{};                             // on b
+};
+// Nodes of a car that move as one, and carry its seats or its dashboard. Places are given in the car's own axes.
+struct Carrier {
+  int car = 0; std::vector<int> nodes; std::vector<Vec3> rest; bool tall = false;
+  double mass = 0, inverse[6] = {}; Vec3 restAt{}, own[3], at{}, axis[3], v{}, w{}, f{}, m{};
+};
+struct Plate {  // something hard or soft inside a car
+  int carrier = 0, mask = -1; Vec3 at, out, u, v; double wide = 0, high = 0, k = 0, yield = 0, travel = 0, crushed = 0;
+};
+struct Spot3 { int on = 0; bool body = false; Vec3 at{}; };
+struct Belt {
+  std::vector<Spot3> way; double k = 0, limit = 0, most = 0;           // N/m; N from which it gives way, and how far
+  double rest = 0, was = 0, pull = 0, paid = 0, wound = 0; bool locked = false; double calm = 0;
+};
+struct Bag { int carrier = -1; Vec3 at{}, out{}; double radius = 0, thick = 0, full = 0; };
+struct Dummy {
+  int first = 0, count = 0, car = -1, carrier = -1; bool inside = false, thrown = false, front = false, armed = true;
+  Vec3 lo{}, hi{}; std::vector<int> plates; std::vector<Belt> belts; Bag bag;
+  int wheel = -1; bool holds[2] = {true, true}, laid = false; Vec3 rim[2]{};  // the driver's hands are taped lightly to the steering wheel, which goes with this carrier
+  double fire = 0, firedAt = -1; Vec3 before{}; double pulse = 0;        // of the car around it
+  // What its instruments say: see `measure`.
+  double head[128] = {}, chestLast[8] = {}, headLast[8] = {}; unsigned tick = 0; double sum = 0, smooth[16] = {};
+  double read[24] = {}, wasGive = 0; double startedAt = 0;
+};
+struct Pane { int car = 0; bool wind = false, open = false; double crushed = 0; };
+
 class World {
  public:
+  void taped(Dummy& d, double dt);
+  int addBody(Vec3 at, const double* turn, Vec3 half, double mass, int form);
+  void addBall(int piece, Vec3 at, double radius, double flesh);
+  void setForm(int piece, int form, int ends);
+  std::vector<Joint> joints; std::vector<Carrier> carriers; std::vector<Plate> plates; std::vector<Dummy> dummies; std::vector<Pane> panes; std::vector<int> paneOf;  // by triangle, or -1
+  void hold(int piece, Vec3 v) { pieces[piece].speed = v; pieces[piece].spin = {}; pieces[piece].asleep = false; }  // for tests
   int addPiece(Vec3 at, Vec3 half, double yaw, double mass, bool round);
   void addBond(int a, int b, Vec3 at, Vec3 u, Vec3 v, double strength);  // at = middle; the places are at +-u +-v; strength per place, N
   int addCar();  // everything added after this belongs to the new car
@@ -381,12 +428,25 @@ class World {
   void refreshSurface(const Part& q);
   static Vec3 nearestOn(Vec3 p, Vec3 a, Vec3 b, Vec3 c, bool& inside);  // as weights of the corners
   void startPieces();
+  void startDummies();
+  void readCarrier(Carrier& c, bool first);
+  void jointForces(double dt);
+  void dummyForces(double dt);
+  void sitting(Dummy& d, double dt);
+  void shellInside(Dummy& d, double dt);
+  void beltForces(Dummy& d, double dt);
+  void measure(double dt);
+  void findShell(Piece& p);
+  Vec3 out(const Carrier& c, Vec3 l) const { l = l - c.restAt; return c.at + c.axis[0] * l.x + c.axis[1] * l.y + c.axis[2] * l.z; }
+  Vec3 in(const Carrier& c, Vec3 p) const { p = p - c.at; return Vec3{dot(c.axis[0], p), dot(c.axis[1], p), dot(c.axis[2], p)} + c.restAt; }
+  void pushCarrier(Carrier& c, Vec3 at, Vec3 f) { c.f = c.f + f; c.m = c.m + cross(at - c.at, f); }
+  Vec3 groundAt(Vec3 p, double& height) const;
   void rouse(Piece& p);
   void findPieces();
   bool pieceNear(const Box& b, double margin) const;
   double press(double& held, double depth, double k, double vn, double dt);
   void pushPiece(Piece& p, Vec3 at, Vec3 f);
-  Vec3 rub(Vec3 n, Vec3 v, double normal, double damping, double light, double share, double dt);
+  Vec3 rub(Vec3 n, Vec3 v, double normal, double damping, double light, double share, double dt, double grip = 0.45);
   void piecesAndCars(double dt);
   void pieceForces(double dt);
   void movePieces(double dt);

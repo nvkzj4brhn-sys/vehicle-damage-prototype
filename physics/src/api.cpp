@@ -118,6 +118,56 @@ API void sim_pole(double x, double y, double r) { w->addPole(x, y, r); }
 // Breakable obstacles: pieces, half their size in metres, and the bonds between them (b = -1: the ground), strength in N for each of four places at +-u +-v.
 API int sim_piece(double x, double y, double z, double hx, double hy, double hz, double yaw, double mass, int round) { return w->addPiece({x, y, z}, {hx, hy, hz}, yaw, mass, round); }
 API void sim_bond(int a, int b, double x, double y, double z, double ux, double uy, double uz, double vx, double vy, double vz, double strength) { w->addBond(a, b, {x, y, z}, {ux, uy, uz}, {vx, vy, vz}, strength); }
+// ---- dummies and barriers, see dummy.cpp and web/src/dummies.ts. Longer lists of numbers are left in sim_args first.
+static double args[64];
+static const Vec3 at3(int i) { return {args[i], args[i + 1], args[i + 2]}; }
+API double* sim_args() { return args; }
+API int sim_body(int form) { return w->addBody(at3(0), args + 3, at3(7), args[10], form); }           // place, turn, half, mass
+API void sim_ball(int piece, double x, double y, double z, double radius, double flesh) { w->addBall(piece, {x, y, z}, radius, flesh); }
+API void sim_form(int piece, int form, int ends) { w->setForm(piece, form, ends); }
+// Places on both, then for metal: stiffness, yield, snap, strength, direction and stiffness along; else 3 x (soft, lo, hi, set), stop, damp, rub, ribs, their damping and most.
+API int sim_link(int a, int b, int metal) {
+  Joint j; j.a = a; j.b = b; j.metal = metal; j.onA = at3(0); j.onB = at3(3); const double* q = args + 6;
+  if (metal) { j.stiff = q[0]; j.yield = q[1]; j.snap = q[2]; j.strength = q[3]; j.along = at3(10); j.kAlong = q[7]; if (a < 0) for (int k = 0; k < 4; k++) j.rest[k] = w->pieces[b].turn[k]; }
+  else { for (int k = 0; k < 3; k++) { j.soft[k] = q[k * 4]; j.lo[k] = q[k * 4 + 1]; j.hi[k] = q[k * 4 + 2]; j.set[k] = q[k * 4 + 3]; } j.stop = q[12]; j.damp = q[13]; j.rub = q[14]; j.ribs = q[15]; j.ribsDamp = q[16]; j.ribsMost = q[17]; }
+  w->joints.push_back(j); return int(w->joints.size()) - 1;
+}
+API int sim_carrier(int car, int tall) { Carrier c; c.car = car; c.tall = tall; w->carriers.push_back(c); return int(w->carriers.size()) - 1; }
+API void sim_carrier_node(int carrier, int node, double x, double y, double z) { Carrier& c = w->carriers[carrier]; c.nodes.push_back(w->cars[c.car].firstNode + node); c.rest.push_back({x, y, z}); }
+// Place, way out, a direction along it, half its size that way and across, stiffness, yield, travel.
+API int sim_plate(int carrier, int mask) { Plate s; s.carrier = carrier; s.mask = mask; s.at = at3(0); s.out = unit(at3(3)); s.v = unit(cross(s.out, at3(6))); s.u = cross(s.v, s.out); s.wide = args[9]; s.high = args[10]; s.k = args[11]; s.yield = args[12]; s.travel = args[13]; w->plates.push_back(s); return int(w->plates.size()) - 1; }
+// The last `count` pieces are one dummy. Sitting: in a car, on a carrier, within lo and hi.
+API int sim_dummy(int count, int car, int carrier, int front, int armed) {
+  Dummy d; d.count = count; d.first = int(w->pieces.size()) - count; d.car = car; d.carrier = carrier; d.inside = car >= 0; d.front = front; d.armed = armed; d.lo = at3(0); d.hi = at3(3);
+  for (int i = d.first; i < d.first + count; i++) w->pieces[i].dummy = int(w->dummies.size());
+  w->dummies.push_back(d); return int(w->dummies.size()) - 1;
+}
+API void sim_dummy_plate(int plate) { w->dummies.back().plates.push_back(plate); }
+API void sim_belt(double k, double limit, double most) { Belt b; b.k = k; b.limit = limit; b.most = most; w->dummies.back().belts.push_back(b); }
+API void sim_belt_spot(int on, int body, double x, double y, double z) { w->dummies.back().belts.back().way.push_back({on, bool(body), {x, y, z}}); }
+API void sim_bag(int carrier) { Bag& b = w->dummies.back().bag; b.carrier = carrier; b.at = at3(0); b.out = unit(at3(3)); b.radius = args[6]; b.thick = args[7]; }
+API void sim_tape(int carrier) { w->dummies.back().wheel = carrier; }
+API int sim_pane(int car, int wind) { Pane p; p.car = car; p.wind = wind; w->panes.push_back(p); return int(w->panes.size()) - 1; }
+API void sim_pane_triangle(int pane, int triangle) { w->paneOf.resize(w->triangles.size(), -1); w->paneOf[triangle] = pane; }
+API int sim_triangles() { return int(w->triangles.size()); }
+API int sim_pane_open(int pane) { return w->panes[pane].open ? 2 : w->panes[pane].crushed > 0; } // 1: cracked
+API void sim_hold(int piece, double x, double y, double z) { w->hold(piece, {x, y, z}); }  // for tests: gives it this speed
+API double* sim_link_read(int j) { const Joint& q = w->joints[j]; static double o[10]; const double v[] = {q.f.x, q.f.y, q.f.z, q.m.x, q.m.y, q.m.z, q.give, q.bent, double(q.held), 0}; std::copy(v, v + 10, o); return o; }
+// Of each dummy: place and turn of its 15 pieces, 5 points of the shoulder belt and 4 of the lap belt, the airbag (place, way out, radius, thickness), what its instruments say.
+API float* sim_dummies() {
+  static std::vector<float> o; o.clear(); auto put = [&](Vec3 v) { o.push_back(float(v.x)); o.push_back(float(v.y)); o.push_back(float(v.z)); };
+  for (const Dummy& d : w->dummies) {
+    for (int i = d.first; i < d.first + d.count; i++) { const Piece& p = w->pieces[i]; put(p.at); for (double t : p.turn) o.push_back(float(t)); }
+    for (size_t b = 0; b < 2; b++) for (size_t k = 0; k < (b ? 4 : 5); k++) {
+      if (b >= d.belts.size()) { put({}); continue; }
+      const Spot3& s = d.belts[b].way[k]; if (s.body) { const Piece& p = w->pieces[d.first + s.on]; put(p.at + p.axis[0] * s.at.x + p.axis[1] * s.at.y + p.axis[2] * s.at.z); } else { const Carrier& c = w->carriers[s.on]; const Vec3 l = s.at - c.restAt; put(c.at + c.axis[0] * l.x + c.axis[1] * l.y + c.axis[2] * l.z); }
+    }
+    if (d.bag.carrier >= 0 && d.inside) { const Carrier& c = w->carriers[d.bag.carrier]; const Vec3 l = d.bag.at - c.restAt; put(c.at + c.axis[0] * l.x + c.axis[1] * l.y + c.axis[2] * l.z); put(c.axis[0] * d.bag.out.x + c.axis[1] * d.bag.out.y + c.axis[2] * d.bag.out.z); o.push_back(float(d.bag.radius * std::sqrt(d.bag.full))); o.push_back(float(d.bag.thick * d.bag.full)); }
+    else { put({}); put({}); o.push_back(0); o.push_back(0); }
+    for (double v : d.read) o.push_back(float(v));
+  }
+  return o.data();
+}
 // place and turn (quaternion x y z w) of each piece, float32
 API float* sim_pieces() {
   static std::vector<float> out;
@@ -127,6 +177,7 @@ API float* sim_pieces() {
   return out.data();
 }
 API int sim_torn() { return w->torn; }
+API double sim_time() { return w->time; }
 API int sim_moving() { int n = 0; for (const Piece& p : w->pieces) n += !p.asleep; return n; }
 API void sim_velocity(int car, double vx, double vy, double vz) { w->setVelocity(car, {vx, vy, vz}); }
 API void sim_toss_engine(int car, double x, double y, double z, double vx, double vy, double vz) { w->tossEngine(car, {x, y, z}, {vx, vy, vz}); }

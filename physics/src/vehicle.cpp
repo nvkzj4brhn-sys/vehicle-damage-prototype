@@ -37,6 +37,8 @@ constexpr double kBrakeSteer = 0.5;
 constexpr double kLeverRate = 8, kHandbrakeTorque = 2500;  // the lever takes a moment to pull
 constexpr double kPadStiffness = 3e4, kPadDamping = 40;      // brake pads, N m/rad and N m s/rad
 constexpr double kRollingResistance = 0.012;
+// A tank's tracks press their bars into loose ground and shear it: they hold on grass and earth about as well as on asphalt. In the order of kGrounds.
+constexpr double kTrackGrip[] = {1, 0.88, 0.92, 0.97, 0.78, 0.98, 0.8, 0.62, 0.3};
 constexpr double kSoftGrip = 0.62, kSoftDrag = 5;  // grip kept, and extra rolling resistance, on the softest ground
 constexpr double kDrowned = 0.35;       // m of water above the car's floor that stop the engine
 constexpr double kLeakFrom = 0.022, kLeakFull = 0.1, kDrains = 25;  // bending of the metal around the radiator; s until it is empty
@@ -501,8 +503,9 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   double grip = ice || (coasting && !(each ? car.touched : impactTime >= 0)) ? 0 : w.steered ? tires.front : tires.rear;
   // Only a wheel that has stopped turning loses grip, and it gets it back as it rolls again.
   if (w.handbrake && !coasting && !kReal) grip *= 1 - (1 - kLockedGrip) * std::clamp((std::fabs(w.slip) - 0.3) / 0.5, 0.0, 1.0);
-  if (!kReal) grip *= (kSoftGrip + (1 - kSoftGrip) * firm) * car.stick * car.grip * (w.steerRod < 0 ? car.tail : 1) * (1 + (car.heft > 2 ? 0 : kBrakeGrip) * w.bite * firm * (2 - car.stick));
-  if (ground && !kReal && !coasting) grip *= on.grip / Surface(terrain ? surfaceIn(0, firm) : Surface{}).grip;
+  if (!kReal) grip *= (car.tracked ? 1 : kSoftGrip + (1 - kSoftGrip) * firm) * car.stick * car.grip * (w.steerRod < 0 ? car.tail : 1) * (1 + (car.heft > 2 ? 0 : kBrakeGrip) * w.bite * firm * (2 - car.stick));
+  if (car.tracked) grip *= ground == 1 || ground > 6 || !terrain ? kTrackGrip[ground] : 1 - 0.02 * (1 - firm);
+  else if (ground && !kReal && !coasting) grip *= on.grip / Surface(terrain ? surfaceIn(0, firm) : Surface{}).grip;
   // Steep earth gives way under the wheels, so that the hills around the park keep everyone in. Roads are never that steep.
   // The tail that is pushed lets go. The easy tires hold on much harder, and would trip the car over once it is across the road: there all four slide.
   if (car.shoved > 0 && (!w.steered || (!kReal && car.slide > 0.6))) grip *= 1 - car.shoved * (kReal ? 1 : 1.2);

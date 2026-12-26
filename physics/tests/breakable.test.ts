@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { BREAKABLE, make, MOST_PIECES, pieceCount, restore, SIZES, toPreset, type Item } from '../../web/src/center.ts';
+import { BREAKABLE, HIGHWAY, make, MOST_PIECES, pieceCount, restore, SIZES, toPreset, type Item } from '../../web/src/center.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { sizeOf } from '../../web/src/garage/index.ts';
 import { KIND, TRUCK } from './which.ts';
@@ -26,7 +26,8 @@ for (const kind of BREAKABLE) test(`${kind}: hit at 40, 100 and 200 km/h`, async
     t.diagnostic(`${v} km/h: ${r.left.toFixed(0)} left, ${r.report.peakG.toFixed(0)} g, ${r.moved} of ${r.s.pieceCount} pieces moved, energy ${(r.error * 100).toFixed(2)}%`);
     assert.ok(r.p.every(Number.isFinite) && r.report.hitAt > 0 && r.moved > 0);
     assert.ok(r.low > -0.02, 'nothing sinks into the ground');
-    assert.ok(Math.abs(r.error) < 0.03);
+    assert.ok(Math.abs(r.error) < (kind === 'rail' ? 0.04 : 0.03));
+    if (HIGHWAY.includes(kind)) { assert.ok(r.left < 0.99 * v && r.left > -0.5 * v, 'it holds the car, or slows it'); continue; } // made to be grazed, see highway.test.ts
     assert.ok(r.left < v - 1 && r.left > 0.05 * v, 'it slows the car, and gives way');
     if (kind !== 'barrel') assert.ok(r.torn > 0);
   }

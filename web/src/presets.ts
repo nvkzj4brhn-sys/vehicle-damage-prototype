@@ -27,6 +27,7 @@ export interface Preset {
   cars?: CarDef[];
   center?: boolean;
   breakables?: BreakDef[];
+  people?: { x: number; y: number; yaw: number }[]; // dummies that stand there
   aim?: [number, number];                   // the middle of the picture there; `camera` counts from it
   drive?: boolean;                          // the player drives; otherwise the car coasts into the obstacle
 }

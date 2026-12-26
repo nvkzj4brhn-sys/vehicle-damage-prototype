@@ -147,6 +147,21 @@ async function keysTest() {
   for (let i = 0; i < 12; i++) await page.keyboard.down('r'); await page.keyboard.up('r'); await page.waitForTimeout(500); assert.equal(await run(), before + 1, 'R held down repairs once');
   console.log('keys: none stays pressed'); await page.close();
 }
+// Crash test dummies: on in crash tests and off while driving, remembered for each map, with their own window; and the new things of the test center.
+async function dummiesTest() {
+  const page = await open({ width: 1200, height: 820 }), says = () => page.locator('#dummySays').textContent(), again = async act => { const was = await page.evaluate(() => document.body.dataset.run); await act(); await page.waitForFunction(r => document.body.dataset.run !== r, was); };
+  await settle(page, 0.2); assert.equal(await page.locator('.crewOn').isChecked(), false); await page.keyboard.press('y'); await page.waitForFunction(() => /No dummies here/.test(document.getElementById('dummySays').textContent));
+  await again(() => page.keyboard.press('1')); await page.locator('#auto').uncheck(); assert.equal(await page.locator('.crewOn').isChecked(), true); await settle(page, 0.5);
+  assert.match(await says(), /Airbag fired \d+ ms after the hit.*Belt pulled/); assert.equal(await page.locator('#whichDummy option').count(), 2); assert.ok(await page.locator('#dummies tr.over').count() < 8); await page.screenshot({ path: `${out}/dummies.png` });
+  await again(() => page.locator('.crewCount').selectOption('5')); await settle(page, 0.1); assert.equal(await page.locator('#whichDummy option').count(), 5);
+  await again(() => page.locator('.crewBelts').uncheck()); await again(() => page.locator('.crewBags').uncheck()); await settle(page, 0.5); assert.doesNotMatch(await says(), /Airbag|Belt/); assert.match(await says(), /Over \d+ of 11/);
+  await again(() => page.locator('.crewOn').uncheck()); await page.waitForFunction(() => /No dummies here/.test(document.getElementById('dummySays').textContent));
+  await again(() => page.keyboard.press('2')); assert.equal(await page.locator('.crewOn').isChecked(), true, 'another test keeps its own'); await again(() => page.keyboard.press('1')); assert.equal(await page.locator('.crewOn').isChecked(), false);
+  await page.keyboard.press('x'); await page.waitForFunction(() => document.body.classList.contains('editing')); await page.click('#clear'); for (const k of ['rail', 'concrete', 'dummy', 'car']) await page.click(`[data-v=${k}]`);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('setup')).map(i => i.kind)), ['rail', 'concrete', 'dummy', 'car']);
+  await page.locator('#setups').selectOption({ label: 'Pedestrian test' }); await again(() => page.click('#crash')); await settle(page, 2.2); assert.equal(await page.locator('#whichDummy option:checked').textContent(), 'Standing'); assert.ok(Number(await page.locator('#dummies tbody tr td').first().textContent()) > 20); await page.screenshot({ path: `${out}/standing.png` });
+  await page.keyboard.press('k'); await page.waitForTimeout(700); assert.match(await page.locator('#tapeAt').textContent(), / of /); console.log('dummies: seats, belts, airbags, window and standing one'); await page.close();
+}
 // Breakdowns: a hit into the wall ahead is told in the panel, repairing clears it, and switched off it stays away.
 async function breakdownTest() {
   const page = await open({ width: 1100, height: 760 }); await page.evaluate(() => { localStorage.setItem('handling', 'easy'); }); await page.reload(); await settle(page, 0.3);
@@ -386,6 +401,7 @@ async function centerTest() {
 const crashTest = async ([key, id, t]) => {
   const page = await open({ width: 1000, height: 660 });
   await page.waitForFunction(() => document.body.dataset.time);
+  if (id === 'roll') { await page.evaluate(() => localStorage.setItem('dummies', '{"on":{"roll":false}}')); await page.reload(); await page.waitForFunction(() => document.body.dataset.time); } // with two on board its lid just holds
   // Without a sound card the audio takes seconds to start: get that over with first.
   await page.waitForFunction(() => window.audio);
   await page.locator('#menu h1').click();
@@ -411,7 +427,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });

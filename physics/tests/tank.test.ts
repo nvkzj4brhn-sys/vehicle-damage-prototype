@@ -85,3 +85,13 @@ test('the page draws shells and tanks at any moment between two pictures', ONCE,
   const at = (x: number) => Float32Array.from([x, 0, 2, 900, 0, 0, 0]), mid = shellsAt({ stats: stats(1), fire: at(0) }, { stats: stats(1.01), fire: at(9) }, 1.005, log); assert.equal(mid.length, 1); assert.ok(Math.abs(mid[0].at[0] - 4.5) < 0.01);
   const a = new Float32Array(16), b = new Float32Array(16); a[T.way] = 1; b[T.way] = 3; a[T.reload] = 2; b[T.reload] = 1; const m = tanksAt({ stats: stats(1), tanks: [a] }, { stats: stats(1.01), tanks: [b] }, 0.5)![0]!; assert.equal(m[T.way], 2); assert.equal(m[T.reload], 1.5);
 });
+
+test('its tracks grip grass almost like a road, while ice stays slippery', ONCE, async t => {
+  const slide = async (ground: number) => { // how fast it slips sideways in a hard turn at speed
+    const s = await alone(); s.ground(ground); go(s, { gas: 1 }, 7); let most = 0; s.controls({ ...NO_INPUT, gas: 1, steer: 1 });
+    for (let i = 0; i < 40; i++) { s.step(100); const o = s.of(0), h = turned(s.positions(), nose, stern); most = Math.max(most, Math.abs(Math.cos(h) * o.vy - Math.sin(h) * o.vx)); }
+    return most;
+  };
+  const [road, grass, ice] = [await slide(0), await slide(5), await slide(8)]; t.diagnostic(`sideways ${road.toFixed(1)} on the road, ${grass.toFixed(1)} on grass, ${ice.toFixed(1)} m/s on ice`);
+  assert.ok(grass < 1 && grass < road + 0.5 && ice > 2);
+});
