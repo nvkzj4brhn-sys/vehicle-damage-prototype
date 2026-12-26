@@ -109,6 +109,14 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
 @media(max-width:1060px){#tapeSpeedName{display:none}#tapeAt{min-width:104px}#tape button{padding-inline:10px}}
 @media(max-width:640px){#tape{inset:auto 6px 6px;padding:4px 8px 8px}#tapeSpeedName{display:none}#tape button{padding-inline:9px}#tape>div:last-child{gap:4px;flex-wrap:nowrap}#tape select{padding-inline:2px;width:84px}#tape svg{width:16px}#tapePlay{min-width:58px}#tapeAt{min-width:0;flex:1;font-size:14px;line-height:1.1}body.replaying #hint{display:none}}
 @media(pointer:coarse){body.tank #windows{top:8px}body.tank.flying #windows{top:46px}#holes{display:grid;grid-template-columns:auto auto;gap:4px 6px;padding:6px 8px!important}#holes[hidden]{display:none}#holes h2{grid-column:1/-1;margin:0}#holes p{display:none}#holes button{margin:0;padding:2px 8px;font-size:12px}}
+#race,#count,#raceSays,.inRace,.racePick{display:none}body.racing :is(.inRace,#race),body.park .racePick{display:block}body.racing #laps,body.racing .traffic.park{display:none!important}#raceLapsRow[hidden]{display:none}
+#race{position:absolute;right:14px;top:224px;width:200px;padding:8px 10px 8px;background:#f4f2ecee;border:2px solid var(--ink);border-radius:4px;font-variant-numeric:tabular-nums}#race p{margin:0;font-size:15px;display:flex;align-items:baseline;gap:5px}#racePlaceNow{font-size:30px;line-height:1}#raceTime{margin-left:auto;font-weight:700}
+#standings{list-style:none;margin:6px 0 0;padding:0;font-size:14px;line-height:1.45}#standings li{display:grid;grid-template-columns:16px 10px 1fr auto;gap:5px;align-items:center;padding:0 3px;border-radius:2px}#standings i{width:10px;height:10px;border-radius:50%;border:1px solid #0006}#standings em{font-style:normal;color:var(--soft)}#standings .me{background:var(--ink);color:#fff}#standings .me em{color:#fff}
+body.racing #count:not(:empty){display:block}#count{position:absolute;left:50%;top:24%;transform:translateX(-50%);margin:0;font-size:150px;line-height:1;font-weight:700;color:#fff;text-shadow:0 0 14px #000a,0 3px 0 #1b1b1b;pointer-events:none}#count.go{color:var(--hi)}
+body.racing #raceSays:not(:empty){display:block}#raceSays{position:absolute;left:50%;top:14px;transform:translateX(-50%);margin:0;padding:6px 16px;background:var(--hi);border-radius:4px;font-size:21px;font-weight:700;text-align:center}
+#raceEnd{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100% - 24px));max-height:calc(100% - 24px);overflow-y:auto;padding:18px 20px;background:var(--panel);border:2px solid var(--ink);border-radius:4px}#raceEnd[hidden]{display:none}#raceEnd h2{font-size:34px;line-height:1.05}#raceEnd p{margin:0 0 10px}#raceEnd table{width:100%;border-collapse:collapse;margin-bottom:14px;font-variant-numeric:tabular-nums}#raceEnd td{border-top:1px solid var(--line);padding:3px 6px}#raceEnd td:last-child{text-align:right;font-weight:700}#raceEnd .me{background:var(--ink);color:#fff}#raceEnd .set{grid-template-columns:repeat(3,1fr)}#raceAgain,#raceGo{background:var(--hi);border-color:var(--hi);font-weight:700}
+#raceGo{width:100%;margin-top:20px;font-size:22px;min-height:54px;position:sticky;bottom:0}#raceSetup p{margin:4px 0;font-size:15px}.slideRow{margin-top:14px}.slideRow label{font-size:18px}.slideRow output{font-weight:500}dialog>.raceOpen{width:100%;margin-top:6px;padding:12px 16px;text-align:left;font-size:22px;font-weight:700;line-height:1.1}dialog>.raceOpen small{font-size:16px;margin-top:2px}body.racing #hint{display:none!important}
+@media(max-width:640px){#race{top:126px;right:6px;width:132px;padding:4px 6px}#race p{font-size:13px}#racePlaceNow{font-size:21px}#standings{font-size:12px}#standings li:nth-child(n+7):not(.me){display:none}#count{font-size:96px}#raceSays{top:auto;bottom:210px;font-size:16px}#raceTime{display:none}}
 </style>
 </head>
 <body>
@@ -123,6 +131,9 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <p id="planHint">Drag cars and obstacles to move them, and the round handle to turn them. Drag the ground to move the plan, scroll to zoom. The crosses are 10 m apart.</p>
   <canvas id="map" role="img" aria-label="Map of the nature park, with your car as a red arrow, traffic as blue dots and police cars as larger ones"></canvas>
   <section id="laps" aria-label="Lap times"><header><b id="lapNumber">Warm-up lap</b><span id="lapGap"></span></header><p id="lapNow">0:00.0</p><dl><div><dt>Last</dt><dd id="lapLast">–</dd></div><div><dt>Best</dt><dd id="lapBest">–</dd></div></dl><p id="lapSays" role="status">The clock starts at the line</p><button id="lapForget" type="button">Clear best</button></section>
+  <section id="race" aria-label="Race"><p><b id="racePlaceNow"></b> <span id="raceOf"></span><output id="raceTime"></output></p><p id="raceLap"></p><ol id="standings"></ol></section>
+  <p id="count" role="status"></p><p id="raceSays" role="status"></p>
+  <section id="raceEnd" hidden aria-labelledby="raceResult"><h2 id="raceResult"></h2><p id="raceSummary"></p><table><tbody id="raceTable"></tbody></table><div class="set"><button id="raceAgain" type="button">Race again</button><button id="raceOther" type="button">Change the race</button><button class="raceLeave" type="button">Free drive</button></div></section>
   <div id="limit" role="img" aria-label="Speed limit" hidden></div>
   <div id="police" role="status" hidden><i></i><i></i><p><b></b><span></span></p><em aria-hidden="true"></em></div>
   <div id="slide" aria-hidden="true"><i id="slideAt"></i></div>
@@ -195,6 +206,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <section class="planning"><h2>Setups</h2><select id="setups" aria-label="Load a setup"></select>
     <form id="saveSetup"><input id="setupName" type="text" maxlength="40" placeholder="Name" aria-label="Name for this setup" autocomplete="off"><button type="submit">Save</button></form>
     <button id="forget" type="button" hidden>Delete this saved setup</button><p id="savedNote" role="status"></p></section>
+  <section class="racePick"><h2>Racing</h2><div class="set"><button class="raceOpen" type="button">Race opponents</button><button class="raceLeave inRace" type="button">End the race</button></div></section>
   <section class="traffic park"><label>Traffic<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></section>
   <section class="slide brakes driving"><label>Braking power<output>100%, standard</output></label><input type="range" min="25" max="200" step="5" value="100" aria-label="Braking power"></section>
   <section class="driving"><label class="check"><input class="breakdowns" type="checkbox" checked> Breakdowns: overheating, flat tires</label></section>
@@ -243,6 +255,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
 <dialog id="menu" aria-labelledby="title">
   <header><h1 id="title">Crash test lab</h1><button class="mute" type="button">Sound on</button></header>
   <div id="go" class="set"></div>
+  <button class="raceOpen" type="button">Race against opponents<small>On the race track or the streets of the nature park</small></button>
   <h2>Car structure</h2><div class="set structure"></div><p class="structureAbout"></p>
   <h2>Your car</h2><div class="set" id="vehicleMenu"></div>
   <div id="towMenu"><h2>Trailer</h2><div class="set" id="trailerMenu"></div></div>
@@ -256,6 +269,19 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <h2>Two cars</h2><div class="set" id="others"></div>
   <p class="keys">Drive with W A S D or the arrow keys. Space is the handbrake: off the gas it slows the car, with gas and steering it swings the tail out. H switches the handling, F shows the driving forces, I the impact forces and Y those on the crash test dummies, V switches the steering. In the tank click the picture and aim with the mouse, a click fires and a right click opens the sight; or aim with the arrow keys and fire with Space. E changes the shell, Q looks through the gunner’s sight and zooms (or turn the mouse wheel) and L switches the stabilizer. R repairs the car (in the park on the nearest road), Esc opens this menu.</p>
   <button id="menuClose" type="button">Close menu</button>
+</dialog>
+<dialog id="raceSetup" aria-labelledby="raceTitle">
+  <header><h1 id="raceTitle">Race</h1><button id="raceCancel" type="button">Close</button></header>
+  <p id="raceMine"></p>
+  <h2>On the race track</h2><div class="set" id="courseTrack"></div>
+  <h2>Street races in the nature park</h2><div class="set" id="coursePark"></div>
+  <div class="slideRow"><label for="raceCount">Drivers<output></output></label><input id="raceCount" type="range" min="1" max="11" step="1"></div>
+  <div class="slideRow"><label for="raceBold">How they drive<output></output></label><input id="raceBold" type="range" min="0" max="100" step="5"><p id="raceBoldAbout"></p></div>
+  <div class="slideRow" id="raceLapsRow"><label for="raceLaps">Length<output></output></label><input id="raceLaps" type="range" min="1" max="10" step="1"></div>
+  <h2>Their cars</h2><p>Pick one or more. They are dealt out in turn.</p><div class="set" id="raceCars"></div>
+  <h2>Tuning class</h2><div class="set" id="raceClass"></div>
+  <h2>You start</h2><div class="set" id="racePlace"></div>
+  <button id="raceGo" type="button">Start the race</button>
 </dialog>
 <script type="module" src="./src/main.ts"></script>
 </body>

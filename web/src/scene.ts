@@ -41,6 +41,9 @@ import { carOf } from './garage/index.ts';
 import { extrasOf, rimOf, TINTS, type Style } from './garage/extras.ts';
 import { FORMS, formOf } from './garage/forms.ts';
 import { fleet, KINDS, SEDAN, SLOT_KINDS } from './fleet.ts';
+import { COATS, type Rival } from './race.ts';
+import type { Course } from './courses.ts';
+import { drawCourse } from './courseview.ts';
 import { PAINTS, WHITE } from './traffic.ts';
 import { LightBars, livery } from './patrol.ts';
 import type { SlotState } from './worker.ts';
@@ -308,7 +311,7 @@ function outsideOf(vehicle: string) {
 function makeMaterials() {
   const all = baseMaterials(), out = { ...all };
   for (const k in all) if (!k.startsWith('paint') && k !== 'cracked') { out[k + 'T'] = all[k].clone(); } // traffic is drawn in another way, so it has its own
-  for (const k of ['paintT', ...SLOT_KINDS.map((_, i) => 'slot' + i)]) { const m = out[k] = all.paint.clone(); m.color.set('#ffffff'); m.onBeforeCompile = k === 'paintT' ? policed : chipped; }
+  for (const k of ['paintT', ...SLOT_KINDS.map((_, i) => 'slot' + i), ...COATS.map((_, i) => 'rival' + i)]) { const m = out[k] = all.paint.clone(); m.color.set('#ffffff'); m.onBeforeCompile = k === 'paintT' ? policed : chipped; }
   const cop = out.police = all.paint.clone(); cop.color.set('#e9ebec'); cop.onBeforeCompile = policed;
   return out;
 }
@@ -785,6 +788,7 @@ export class Scene {
   expect(vehicle: string) { carOf(vehicle, 'basic'); outsideOf(vehicle); }
   /** Gets the traffic ready to be drawn. `settled`: for every kind, node places of an undamaged car on level ground. */
   setTraffic(settled: Float32Array[]) {
+    this.real = [];
     const swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m), makers = fleet().map(({ car }, k) => this.kit({ vehicle: KINDS[k], car }).makeWheel);
     SLOT_KINDS.forEach((kind, i) => {
       const { car } = fleet()[kind], model = { vehicle: KINDS[kind], car }, paint = this.materials['slot' + i];
@@ -793,15 +797,15 @@ export class Scene {
       const c = this.makeCar(model, paint, groups);
       this.real.push(c); this.showReal(c, false);
     });
-    this.crowd = new Crowd(KINDS.map((_, k) => this.lookOf(k, settled[k], makers[k])));
-    this.world.add(this.crowd.group); this.crowd.group.visible = this.park && !this.preset?.race;
-    this.bars = new LightBars(fleet()[SEDAN].car, settled[SEDAN]); this.world.add(this.bars.group); this.bars.group.visible = this.crowd.group.visible;
+    this.town = { real: this.real, crowd: new Crowd(KINDS.map((id, k) => this.lookOf(id, fleet()[k].car, this.real[SLOT_KINDS.indexOf(k)], settled[k], makers[k]))) };
+    this.world.add(this.town.crowd.group);
+    this.bars = new LightBars(fleet()[SEDAN].car, settled[SEDAN]); this.world.add(this.bars.group); if (this.field) this.real = this.field.real; this.showCrowd();
     if (this.preset) for (const r of this.real) r.skin.setObstacles(this.preset, this.park ? this.land : undefined);
     this.styled = undefined; this.setView(this.view); this.warm = Math.max(this.warm, 1);
   }
   /** The skin of a real car, standing still, is the shape of all gliding ones: nothing jumps when one becomes real. */
-  private lookOf(kind: number, settled: Float32Array, makeWheel: Kit['makeWheel']): KindLook {
-    const vehicle = KINDS[kind], { car } = fleet()[kind], { maps } = this.kit({ vehicle, car }), c = this.real[SLOT_KINDS.indexOf(kind)], swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
+  private lookOf(vehicle: string, car: CarFile, c: CarView, settled: Float32Array, makeWheel: Kit['makeWheel']): KindLook {
+    const { maps } = this.kit({ vehicle, car }), swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
     const at = new Map(car.nodes.map((n, i) => [n.id, i * 3])), kinds = new Map<string, THREE.BufferGeometry[]>();
     c.skin.update(settled, new Float32Array(car.beams.length + car.struts.length));
     c.skin.meshes.forEach((m, i) => {
@@ -852,9 +856,9 @@ export class Scene {
       if (c.use !== s.use) { // another car: whole again, in its own paint
         c.use = s.use; let log = this.windows.get(s.use); if (!log) this.windows.set(s.use, log = new Float64Array(c.skin.meshes.length * 2).fill(Infinity)); c.skin.reset(log);
         c.skin.meshes.forEach((m, k) => { if (m.kind === 'glass') c.meshes[k].material = this.materials.glass; });
-        const cop = s.paint === WHITE, wear = this.materials[cop ? 'police' : 'slot' + i];
+        const cop = !this.field && s.paint === WHITE, coat = this.field ? COATS[s.paint] : PAINTS[s.paint], own = (this.field ? 'rival' : 'slot') + i, wear = this.materials[cop ? 'police' : own];
         c.skin.meshes.forEach((m, k) => { if (m.kind === 'paint') c.meshes[k].material = wear; });
-        const m = this.materials['slot' + i]; if (!cop) m.color.set(PAINTS[s.paint]); if (!cop) (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(PAINTS[s.paint]);
+        const m = this.materials[own]; if (!cop) m.color.set(coat); if (!cop) (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(coat);
         this.showReal(c, true); c.fresh = true;
       }
       this.roofs[i] = s.pos;
@@ -867,7 +871,36 @@ export class Scene {
       this.draw(c, pos, s.strain, s.spin.map((v, k) => (was ? blendAngle(was.spin[k], v, u) : v)));
       this.roofs[i] = pos;
     });
-    this.bars!.set(this.crowd.police(), this.roofs, performance.now(), !this.plain);
+    if (!this.field) this.bars?.set(this.crowd.police(), this.roofs, performance.now(), !this.plain);
+  }
+  private town?: { real: CarView[]; crowd: Crowd }; private field?: { real: CarView[]; crowd: Crowd; course: THREE.Group };
+  /** Shows the traffic of the park, or the field of a race, or neither. */
+  private showCrowd() {
+    const town = this.park && !this.field && !this.preset?.race;
+    if (this.town) this.town.crowd.group.visible = town; if (this.bars) this.bars.group.visible = town; if (this.field) this.field.crowd.group.visible = this.field.course.visible = this.park;
+    this.crowd = this.field?.crowd ?? this.town?.crowd; this.real = this.field?.real ?? this.town?.real ?? []; if (this.crowd) this.crowd.reach = this.plain ? 28 : 48;
+    for (const c of [...(this.town?.real ?? []), ...(this.field?.real ?? [])]) if (!this.park || !this.real.includes(c) || (!this.field && !town)) { c.use = undefined; this.showReal(c, false); }
+  }
+  /** The opponents of a race, `settled`: how each of their cars stands. Without them the traffic comes back. */
+  setField(rivals?: Rival[], settled?: Float32Array[], course?: Course, land?: Land) {
+    const old = this.field; this.field = undefined;
+    if (old) {
+      for (const c of old.real) { this.world.remove(c.body, c.beamLines, ...c.wheels.map(w => w.group)); for (const m of c.meshes) m.geometry.dispose(); c.beamGeo.dispose(); (c.beamLines.material as THREE.Material).dispose(); }
+      this.world.remove(old.crowd.group, old.course); old.crowd.group.traverse(o => { if (o instanceof THREE.InstancedMesh) o.dispose(); }); old.course.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    }
+    if (rivals && settled && course && land) {
+      const swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m), makers = rivals.map(r => this.kit({ vehicle: r.vehicle, car: carOf(r.vehicle, 'basic') }).makeWheel);
+      const real = rivals.map((r, i) => {
+        const model = { vehicle: r.vehicle, car: carOf(r.vehicle, 'basic') }, paint = this.materials['rival' + i];
+        const groups = model.car.wheels.map((_, k) => { const g = makers[i](k); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; });
+        this.repaint(paint, this.kit(model).maps); const c = this.makeCar(model, paint, groups); this.showReal(c, false); return c;
+      });
+      const crowd = new Crowd([...new Set(rivals.map(r => r.vehicle))].map(id => { const i = rivals.findIndex(r => r.vehicle === id); return this.lookOf(id, real[i].model.car, real[i], settled[i], makers[i]); }), COATS);
+      this.field = { real, crowd, course: drawCourse(course, land) }; this.world.add(crowd.group, this.field.course);
+      if (this.preset) for (const c of real) c.skin.setObstacles(this.preset, this.park ? land : undefined);
+      this.styled = undefined; this.warm = Math.max(this.warm, 1);
+    }
+    this.showCrowd(); this.setView(this.view);
   }
   private view3 = new THREE.Frustum(); private ball = new THREE.Sphere();
   /** Whether something of this size could be in the picture, as the camera stood last. In physics axes. */
@@ -904,8 +937,7 @@ export class Scene {
     this.park = on;
     const { nature, lab, sun } = this, wide = on || this.center, half = wide ? 46 : 22;
     for (const o of this.natures) if (o) o.group.visible = on && o === nature;
-    const town = on && !this.preset?.race; if (this.crowd) this.crowd.group.visible = this.bars!.group.visible = town;
-    if (!town) for (const c of this.real) { c.use = undefined; this.showReal(c, false); }
+    this.showCrowd();
     lab.floor.visible = !on;
     this.scene.environment = on && nature ? nature.environment : lab.environment;
     this.scene.environmentIntensity = on ? 0.55 : 0.38;

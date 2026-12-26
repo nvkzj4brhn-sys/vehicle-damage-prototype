@@ -355,6 +355,30 @@ async function trackTest() {
   await go('track'); assert.equal(await page.locator('#dent').textContent(), '0'); assert.ok(await page.locator('#laps').isVisible());
   console.log('track: drove over the line, went to the park and back'); await page.close();
 }
+// Races: chosen in the window, against real and gliding cars, on the track and in the park, and back to a free drive.
+async function raceTest() {
+  const page = await open({ width: 1200, height: 760 }); await page.waitForFunction(() => document.body.dataset.time);
+  page.on('console', m => { if (/useProgram|Shader Error/.test(m.text())) errors.push(m.text()); });
+  const slide = (id, n) => page.locator('#' + id).fill(String(n)), state = () => page.evaluate(() => document.body.dataset.race);
+  await page.locator('#menu .raceOpen').click(); assert.ok(await page.locator('#raceSetup').isVisible());
+  await page.click('#raceSetup [data-v=circuit]'); await slide('raceCount', 7); await slide('raceBold', 80); await slide('raceLaps', 2); assert.equal(await page.locator('#raceBold').getAttribute('aria-valuetext'), 'Aggressive');
+  for (const v of ['limo', 'suv']) await page.click(`#raceCars [data-v=${v}]`); await page.click('#raceClass [data-v=mixed]'); await page.screenshot({ path: `${out}/race-setup.png` });
+  await page.click('#raceGo'); await page.waitForFunction(() => document.body.dataset.race === 'grid' && document.getElementById('count').textContent, null, { timeout: 90000 }); await page.waitForTimeout(500); await page.screenshot({ path: `${out}/race-grid.png` });
+  assert.equal(await page.locator('#standings li').count(), 8); assert.ok(!await page.locator('#laps').isVisible());
+  await page.keyboard.down('w'); await page.waitForFunction(() => document.body.dataset.race === 'race', null, { timeout: 60000 }); assert.equal(await page.locator('#dent').textContent(), '0');
+  await page.waitForFunction(() => Number(document.getElementById('v').textContent) > 60, null, { timeout: 90000 }); await page.screenshot({ path: `${out}/race-go.png` });
+  await page.keyboard.press('r'); await page.waitForTimeout(3000); assert.equal(await state(), 'race', 'a repair does not start the race again'); await page.keyboard.up('w');
+  await page.locator('.racePick .raceOpen').click(); await page.click('#raceSetup [data-v=summit]'); assert.ok(!await page.locator('#raceLapsRow').isVisible()); await page.click('#raceClass [data-v=street]'); await page.click('#racePlace [data-v=first]'); await page.click('#raceGo');
+  await page.waitForFunction(() => document.body.dataset.race === 'grid' && document.getElementById('count').textContent, null, { timeout: 90000 }); await page.waitForTimeout(500); await page.screenshot({ path: `${out}/race-street.png` }); assert.ok(!await page.locator('.traffic.park').isVisible());
+  await page.waitForFunction(() => document.body.dataset.race === 'race', null, { timeout: 60000 }); await page.waitForFunction(() => /^[5-8]/.test(document.getElementById('racePlaceNow').textContent), null, { timeout: 90000 }); await page.screenshot({ path: `${out}/race-street-go.png` });
+  await page.locator('.racePick .raceLeave').click(); await page.waitForFunction(() => !document.body.dataset.race && document.body.dataset.traffic === '60', null, { timeout: 90000 }); await page.waitForTimeout(500); assert.ok(!await page.locator('#race').isVisible()); await page.screenshot({ path: `${out}/race-after.png` });
+  // The end of a race, without driving the whole of it: what the worker reports is changed on its way.
+  await page.addInitScript(() => { const own = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage'); Object.defineProperty(Worker.prototype, 'onmessage', { ...own, set(f) { own.set.call(this, e => { if (window.finished && e.data.race) { const r = e.data.race; r.phase = 'over'; r.done = 83.4; r.order.forEach((o, i) => { if (i < 3) o.time = 81 + i; if (o.who < 0) o.time = 83.4; }); r.place = 3; } f.call(this, e); }); } }); });
+  await page.reload(); await page.waitForFunction(() => document.body.dataset.time); await page.evaluate(() => { const e = document.querySelector('[data-pick=vehicle]'); e.value = 'tank'; e.dispatchEvent(new Event('change')); }); await page.waitForTimeout(500);
+  await page.locator('#menu .raceOpen').click(); await page.click('#raceSetup [data-v=circuit]'); await slide('raceCount', 3); await page.click('#raceGo'); await page.waitForFunction(() => document.body.dataset.race === 'race', null, { timeout: 90000 }); await page.waitForTimeout(1500);
+  await page.evaluate(() => { window.finished = true; }); await page.locator('#raceEnd').waitFor(); assert.equal(await page.locator('#raceResult').textContent(), 'You finished 3rd'); await page.screenshot({ path: `${out}/race-end.png` });
+  console.log('race: on the track and in the park, and back to the traffic'); await page.close();
+}
 async function parkTest() {
   const page = await open({ width: 1000, height: 660 });
   page.on('console', m => { if (/useProgram|Shader Error/.test(m.text())) errors.push(m.text()); });
@@ -497,7 +521,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('trailer') ? [trailerTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('garage') ? [garageTest] : []), ...(wanted('track') ? [trackTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('race') ? [raceTest] : []), ...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('trailer') ? [trailerTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('garage') ? [garageTest] : []), ...(wanted('track') ? [trackTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });

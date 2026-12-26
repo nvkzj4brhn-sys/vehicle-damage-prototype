@@ -178,6 +178,25 @@ The clock starts at the line. A lap counts if the car goes all the way round and
 
 The curbs are only painted: a car does not feel them. The barriers cannot move or break. `web/src/circuit.ts` holds the corners, the barriers and the clock, `web/src/circuitview.ts` the picture; to change the course, move the corners in the list at the top.
 
+## Races
+
+Race opponents on the race track or on the closed roads of the nature park: in the menu, or under Racing beside the picture.
+
+| What to choose | |
+| --- | --- |
+| Course | The race track, or a street race in the park: two sprints, the highway ring, a grand loop, a mixed rally loop with gravel. 1 to 10 laps where it goes round |
+| Opponents | 1 to 11 |
+| How they drive | From polite to ruthless. Polite ones leave room and wait for a safe gap; aggressive ones brake later, dive into gaps, close the door and lean on you |
+| Cars | Any mix of sedan, hatchback, SUV, sports car, rally car, electric limousine and truck |
+| Tuning class | Like your car, standard, street, track, extreme, off-road, or mixed |
+| Your place at the start | Front, middle or back |
+
+**How they drive.** Each course has a racing line, the least bent way through the width of the road, and every opponent works out how fast its own car, with its own tuning, can take each part of it: grip, power, brakes, hills, brows and loose ground. It then drives there with the same pedals and steering wheel as you, through the same physics, and is dented and slowed by the same crashes. Nobody is given extra grip or speed to catch up.
+
+**What it leaves out.** At most 7 opponents at a time, the nearest, are such full cars, fewer if the device cannot keep up. The others glide along their line at the same pace and turn into full cars as they come near; one that falls far behind looks repaired when it comes back. Someone stuck backs out or is lifted back onto the road after a while; whoever lies on the roof is out. There are no pit stops, tire wear or flags, and no traffic or police during a street race.
+
+`web/src/courses.ts` holds the courses, racing lines and speeds, `web/src/race.ts` the drivers, `web/src/raceview.ts` the windows, `web/src/courseview.ts` the gates and arrow boards.
+
 ## The nature park
 
 A second map of 4 by 4 km with about 32 km of roads: a 10 km highway loop, winding asphalt roads over a 211 m high pass, dirt roads and narrow forest tracks, with some 139,000 trees, rocks, a lake and a lodge. Trees and rocks are solid. Dirt and grass grip less than asphalt. Deep water stops the engine. Repairing puts the car on the nearest road.

@@ -60,7 +60,7 @@ export interface Place { x: number; y: number; heading: number }
 /** How traffic is set up: without stability control, so that it can be spun around. */
 export const trafficSetup = (vehicle: string): Setup => ({ vehicle, aids: 'abs', manual: false });
 /** A car of the traffic, ready to be put into the park. */
-export interface SlotCar { vehicle: string; car: CarFile }
+export interface SlotCar { vehicle: string; car: CarFile; setup?: Setup } // setup: of a racing car, see race.ts
 
 /** Police cars: the same body with a much stronger engine, stability control and a little more grip. */
 export const PURSUIT: Setup = { vehicle: 'sedan', aids: 'all', manual: false };
@@ -95,7 +95,7 @@ export class Sim {
     if (car.tank) setup = undefined; // it drives the same in both ways of handling
     this.p = p; this.setup = setup;
     const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle), setup.more);
-    const made = new Map<string, CarFile>(); this.slots = slots.map(({ vehicle, car }) => ({ vehicle, car: made.get(vehicle) ?? made.set(vehicle, adapt(car, vehicleOf(vehicle))).get(vehicle)! }));
+    const made = new Map<string, CarFile>(); this.slots = slots.map(({ vehicle, car, setup: s }) => { const key = vehicle + (s?.more ? JSON.stringify(s.more) : ''); return { vehicle, setup: s, car: made.get(key) ?? made.set(key, adapt(car, vehicleOf(vehicle), s?.more)).get(key)! }; });
     this.slots.forEach(({ car: c }, i) => { this.slotAt.push(this.slotAt[i] + c.nodes.length); this.slotBeamAt.push(this.slotBeamAt[i] + c.beams.length + c.struts.length); });
     this.nodeCount = car.nodes.length;
     this.beamCount = car.beams.length + car.struts.length; // struts follow the beams
@@ -172,7 +172,7 @@ export class Sim {
       const s = VEHICLES.find(v => v.id === c.name)?.steering as Record<string, number> | undefined; names ??= text(p, p._sim_tune_names()).trim().split(' ');
       for (const n of ['steerDamp', 'steady']) if (s?.[n]) p._sim_tune(k, names.indexOf(n), s[n]);
     });
-    this.slots.forEach(({ vehicle }, i) => { this.tune(this.carCount + i, trafficSetup(vehicle)); p._sim_by_angle(this.carCount + i); });
+    this.slots.forEach(({ vehicle, setup: s }, i) => { this.tune(this.carCount + i, s ?? trafficSetup(vehicle)); p._sim_by_angle(this.carCount + i); });
     if (preset.drive) for (const i of radiator(car)) p._sim_cooler(0, i);
     p._sim_start();
     this.slots.forEach((_, i) => p._sim_away(this.carCount + i));

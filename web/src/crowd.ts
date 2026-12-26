@@ -25,12 +25,13 @@ const FLAT: Record<string, string> = { paint: '#d0d0d0', trim: '#2a2c2e', plate:
 export class Crowd {
   readonly group = new THREE.Group();
   private kinds: Flock[];
-  private colors = [...PAINTS, '#e9ebec'].map(c => new THREE.Color(c));
+  private colors: THREE.Color[];
   private at = new Float32Array(0); private count = 0;
   /** Smaller on slow devices. */
   reach = NEAR;
 
-  constructor(looks: KindLook[]) {
+  constructor(looks: KindLook[], paints = [...PAINTS, '#e9ebec']) {
+    this.colors = paints.map(c => new THREE.Color(c));
     const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     m.onBeforeCompile = s => {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 tint; attribute vec4 look; varying vec3 vLook;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLook = mix(look.rgb, look.rgb * tint, look.a);');

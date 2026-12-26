@@ -18,6 +18,9 @@ import { faults } from './faults.ts';
 import { between, cramped, EACH, LIMITS, MOST_RIDERS, R, READ, SEAT_NAMES, valueOf, type Riders } from './dummies.ts';
 import { Tape, type Moment } from './tape.ts';
 import { KINDS } from './fleet.ts';
+import { buildCourse, COURSES, spot as onCourse, type Course } from './courses.ts';
+import { COATS, type RaceSetup } from './race.ts';
+import { RaceView } from './raceview.ts';
 import { MOST, PACK } from './traffic.ts';
 import { SIDES, writeForces, writeImpact } from './forces.ts';
 import { STARTS } from './yard.ts';
@@ -50,6 +53,7 @@ function start() {
   let run = 0, rate = 1, paused = false, view: View = 'body', maxDent = 0, otherDent = 0;
   const lands: (Land | undefined)[] = [], charts: HTMLCanvasElement[] = [], here = () => +!!preset.race; // the park and the race track
   let laps: Laps | undefined;
+  let race: RaceSetup | undefined, course: Course | undefined, fielded = false; // the race going on, and whether its field can be seen
   let snaps: Snapshot[] = [];
   // What was recorded, and the replay while one is shown: `t` in s of the recording.
   const tape = new Tape();
@@ -76,7 +80,7 @@ function start() {
   /** The trailer the player chose, for the truck and for all cars. */
   const towing: Record<string, string> = {}, towKind = () => (picks.vehicle === 'truck' ? 'truck' : 'car'), towed = () => (trailersFor(picks.vehicle).some(t => t.id === towing[towKind()]) ? towing[towKind()] : '');
   /** A test with the player's trailer. Nothing hangs on a car that is thrown onto its roof. */
-  const withTrailer = (p: Preset): Preset => (p.center ? p : { ...p, tows: towed() && !p.tumble ? [{ behind: 0, trailer: towed() }] : [] });
+  const withTrailer = (p: Preset): Preset => (p.center ? p : { ...p, tows: towed() && !p.tumble && !race ? [{ behind: 0, trailer: towed() }] : [] });
   let focus = 0; // the car whose values are shown
   learn();
   const picks = { handling: 'realistic', vehicle: 'sedan', other: 'sedan', aids: 'all', gears: 'automatic', ground: '0', weather: '0', spot: 'start' };
@@ -91,6 +95,7 @@ function start() {
     if (data.type === 'error') return fail(data.message);
     if (data.type === 'land') { const k = +data.land.race; lands[k] = data.land; scene.setLand(data.land); if (data.settled) scene.setTraffic(data.settled); charts[k] = drawChart(data.land); if (k) { laps = new Laps(data.land.roads[0]); newLaps(); } return; }
     if (data.run !== run) return;
+    if (data.type === 'field') { if (!race) return; const land = lands[here()]!; course = buildCourse(COURSES.find(c => c.id === race!.course)!, land); scene.setField(race.rivals, data.settled, course, land); fielded = true; return; }
     wear(data.vehicles, data.build);
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
     shots.add(data.shots); pierced.add(data.holes, data.asleep.length, data.slots); snaps.push(data);
@@ -123,14 +128,16 @@ function start() {
     }
     if (!planner.editing) wear(wanted(), build);
     scene.setCars(models()); scene.repair(); sound.reset(); shots.clear(); pierced.clear(); told0 = -1;
+    if (!race && fielded) { fielded = false; scene.setField(); }
+    if (race && !here) raceView.begin(race);
     if (preset.park && !preset.race && !lands[0]) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
     tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps();
     tell();
-    send({ type: 'start', riders: manned() ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, setup: preset.drive && picks.handling === 'realistic' ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: preset.yard ? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked });
+    send({ type: 'start', riders: manned() ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, setup: preset.drive && picks.handling === 'realistic' ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: preset.yard ? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked, race });
     sync();
   };
   /** How fast the physics should run. */
-  const tell = () => send({ type: 'rate', rate: paused || replay || planner.editing || menu.open || document.hidden ? 0 : rate });
+  const tell = () => send({ type: 'rate', rate: paused || replay || planner.editing || menu.open || raceView.dialog.open || document.hidden ? 0 : rate });
   document.addEventListener('visibilitychange', tell); // nobody watches: the car waits, and the processor rests
   /** The setup screen of the crash test center. */
   const edit = () => {
@@ -149,7 +156,8 @@ function start() {
       return row;
     }));
   };
-  const choose = (i: number) => {
+  const choose = (i: number, against?: RaceSetup) => {
+    race = against; if (!race) raceView.begin();
     if (planner.editing) { planner.close(); document.body.classList.remove('editing'); $<HTMLButtonElement>('crash').disabled = false; }
     preset = withTrailer(PRESETS[i]); focus = 0;
     document.body.classList.toggle('center', !!preset.center);
@@ -163,6 +171,9 @@ function start() {
     showFlying();
     crash(false);
   };
+  const raceView = new RaceView({ button, mine: () => ({ vehicle: picks.vehicle, more: tuned[picks.vehicle]?.more }), open: () => openRace(), go: (setup, def) => choose(PRESETS.findIndex(p => !!p.park && !!p.race === def.race), setup), leave: () => choose(PRESETS.findIndex(p => p.id === preset.id)) });
+  raceView.dialog.addEventListener('close', () => tell());
+  const openRace = () => { if (replay) leave(); if (menu.open) menu.close(); sound.hush(); send({ type: 'rate', rate: 0 }); raceView.open(preset.race ? 'circuit' : preset.park ? 'summit' : undefined); };
   const setRate = (r: number) => { if (replay) replay.speed = slow = r; else { rate = r; tell(); } sync(); };
   // The replay: the run waits meanwhile. It starts a moment before the last hit, or else a few seconds back.
   const watch = () => {
@@ -212,8 +223,8 @@ function start() {
     aids: [['all', 'All on'], ['abs', 'Only ABS'], ['none', 'None']], gears: [['automatic', 'Automatic'], ['manual', 'Manual (E, Q)']],
     ground: GROUNDS.map((n, i) => [String(i), n]), weather: WEATHER.map(([n, i]) => [String(i), n]), spot: STARTS.map(s => [s.id, s.name]),
   };
-  /** Another car or handling: the same test again, seen from where that car needs it. */
-  const changed = () => { preset = withTrailer(preset); wear(wanted(), build); scene.setPreset(preset); showFlying(); crash(); };
+  /** Another car or handling: the same test again, seen from where that car needs it. A race begins anew. */
+  const changed = () => { preset = withTrailer(preset); wear(wanted(), build); scene.setPreset(preset); showFlying(); crash(!race); };
   const pick = (id: keyof typeof picks, v: string) => {
     if (!LISTS[id].some(o => o[0] === v) || picks[id] === v) return;
     picks[id] = v;
@@ -693,7 +704,8 @@ function start() {
       if (b.cars) scene.setHits(b.cars.flatMap((c, k) => (c.hitAt >= 0 ? [k] : [])));
       if (b.forces) scene.setForces(b.forces, a?.forces, u);
       scene.setImpact(b.impacts, t.time);
-      if (preset.park) scene.updateTraffic(a, b, u);
+      if (race) raceView.update(b.race, course);
+      if (preset.park && !!race === fielded) scene.updateTraffic(a, b, u);
       scene.setHoles(pierced, was.time + (t.time - was.time) * u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
@@ -728,7 +740,8 @@ function start() {
     scene.setDummies(m.b.dummies && between(m.a.dummies, m.b.dummies, m.u), cramped(m.b.vehicles, m.b.aboard));
     if (m.b.forces) scene.setForces(m.b.forces, m.a.forces, m.u);
     scene.setImpact(m.a.impacts, t.time);
-    if (preset.park) scene.updateTraffic({ traffic: m.far.a.traffic, slots: [] }, { traffic: m.far.b.traffic, slots: s.slots }, m.far.u);
+    if (race) raceView.update(s.race, course, true);
+    if (preset.park && !!race === fielded) scene.updateTraffic({ traffic: m.far.a.traffic, slots: [] }, { traffic: m.far.b.traffic, slots: s.slots }, m.far.u);
     scene.setHoles(pierced, t.time);
     safely(() => { if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); sound.siren(preset.park ? scene.siren(s.pos) : 0, r.speed); } });
     r.jumped = false;
@@ -747,12 +760,20 @@ function start() {
     const edge = HALF - across / 2, x = pos[f], y = pos[f + 1], cx = Math.max(-edge, Math.min(edge, x)), cy = Math.max(-edge, Math.min(edge, y));
     const chart = charts[here()], k = chart.width / SIZE;
     g.drawImage(chart, (cx - across / 2 + HALF) * k, (HALF - cy - across / 2) * k, across * k, across * k, 0, 0, size, size);
-    g.fillStyle = '#1f5fa8'; g.strokeStyle = '#fff'; g.lineWidth = size / 160;
+    if (race && course) drawRoute(g, course, (px, py) => [(px - cx) * scale + size / 2, (cy - py) * scale + size / 2], size);
+    g.fillStyle = '#1f5fa8'; g.strokeStyle = '#fff'; g.lineWidth = size / 160; let rival = 0;
     for (const [tx, ty, cop] of scene.trafficSpots()) {
-      if (cop) g.fillStyle = cop > 1 ? (performance.now() % 700 < 350 ? '#d8261c' : '#0b63ce') : '#1b1b1b'; else g.fillStyle = '#1f5fa8'; const u = (tx - cx) * scale + size / 2, v = (cy - ty) * scale + size / 2; if (u < -4 || v < -4 || u > size + 4 || v > size + 4) continue; g.beginPath(); g.arc(u, v, size / (cop > 1 ? 34 : cop ? 48 : 62), 0, 7); g.fill(); g.stroke(); }
+      if (cop) g.fillStyle = cop > 1 ? (performance.now() % 700 < 350 ? '#d8261c' : '#0b63ce') : '#1b1b1b'; else g.fillStyle = race ? COATS[rival++] ?? '#1f5fa8' : '#1f5fa8'; const u = (tx - cx) * scale + size / 2, v = (cy - ty) * scale + size / 2; if (u < -4 || v < -4 || u > size + 4 || v > size + 4) continue; g.beginPath(); g.arc(u, v, size / (cop > 1 ? 34 : cop ? 48 : race ? 40 : 62), 0, 7); g.fill(); g.stroke(); }
     g.save(); g.translate((x - cx) * scale + size / 2, (cy - y) * scale + size / 2); g.rotate(-Math.atan2(pos[f + 1] - pos[b + 1], pos[f] - pos[b]));
     const u = size / 22; g.beginPath(); g.moveTo(u * 1.1, 0); g.lineTo(-u * 0.8, u * 0.75); g.lineTo(-u * 0.4, 0); g.lineTo(-u * 0.8, -u * 0.75); g.closePath();
     g.fillStyle = '#d8261c'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = size / 110; g.stroke(); g.restore();
+  }
+
+  /** The way of a race on the small map, and where it ends. */
+  function drawRoute(g: CanvasRenderingContext2D, c: Course, to: (x: number, y: number) => number[], size: number) {
+    g.beginPath(); for (let i = 0; i < c.n; i += 4) { const [u, v] = to(c.x[i], c.y[i]); g.lineTo(u, v); } if (c.loop) g.closePath();
+    g.lineWidth = size / 44; g.lineJoin = 'round'; g.strokeStyle = '#d8261ccc'; g.stroke();
+    const p = onCourse(c, c.loop ? 0 : c.finish, 0), [u, v] = to(p.x, p.y), r = size / 36; for (let k = 0; k < 9; k++) { g.fillStyle = k % 2 ? '#fff' : '#1b1b1b'; g.fillRect(u - r * 1.5 + k % 3 * r, v - r * 1.5 + Math.floor(k / 3) * r, r, r); }
   }
 
   // ---- laps on the race track. The best one is remembered for every car and way of handling.
