@@ -202,6 +202,23 @@ test('a drift can be held with gas and countersteering, and released', async t =
   go(s, {}, 2.5); assert.ok(sum / n > 12 && least > 5 && most < 45 && look(s).off < 8); whole(s);
 });
 
+test('a drift begun with the handbrake can be held and caught instead of spinning, unless the lever is held on', async t => {
+  const DRIFT = { engine: 'cams', gearbox: 'race', diff: 'locked', tires: 'drift', height: -15, spring: 130, damping: 120, barR: 160 };
+  const run = async (id: string, kmh: number, way: number, { pull = 0.6, gas = 0, ground = 0, aids = 'all', smooth = false, late = true } = {}) => {
+    const s = await Sim.create(carFor(id), flat, kmh, DT, false, undefined, undefined, { vehicle: id, aids: aids as 'all', manual: false, more: DRIFT }); s.ground(ground); s.smooth(smooth); s.step(300); go(s, { steer: way, gas: 0.3 }, 0.2);
+    let most = 0, long = 0; const seen: number[] = [];
+    for (let k = 0; k < 190; k++) { // steers by what the car did 0.2 s ago, with keys: all the way or not at all
+      const f = s.forces(); if (Math.hypot(f[3], f[4]) < 5) break;
+      const off = -Math.atan2(f[3] * f[12] + f[4] * f[13], f[3] * f[9] + f[4] * f[10]) * deg * way; seen.push(off + 0.2 * f[8] * deg * way); most = Math.max(most, Math.abs(off)); if (off > 12) long += 0.02;
+      const was = seen[Math.max(0, k - 10)], on = k * 0.02 < pull; go(s, { steer: way * (!late || (on && was < 25) || was < 22 ? 1 : was > 40 ? -1 : 0), gas: on ? gas : 1, handbrake: +on }, 0.02);
+    }
+    whole(s); return { most, long };
+  };
+  const tries: [string, number, number, Parameters<typeof run>[3]?][] = [['rally', 75, 1], ['rally', 100, -1], ['rally', 130, 1], ['rally', 90, 1, { gas: 1 }], ['rally', 90, 1, { late: false }], ['rally', 80, 1, { ground: 2 }], ['rally', 80, -1, { ground: 1 }], ['rally', 90, 1, { smooth: true }], ['rally', 90, 1, { aids: 'none' }], ['sports', 90, 1], ['sports', 90, -1, { late: false }], ['sedan', 90, 1], ['limo', 90, 1], ['suv', 90, 1]];
+  for (const [id, kmh, way, o] of tries) { const { most, long } = await run(id, kmh, way, o); t.diagnostic(`${id} ${kmh} km/h ${JSON.stringify(o ?? {})}: ${most.toFixed(0)} degrees at most, sliding for ${long.toFixed(1)} s`); assert.ok(most > 15 && most < 60, 'spins or does not slide'); assert.ok(long > 0.4); }
+  const { most } = await run('rally', 90, 1, { pull: 2.5, late: false }); t.diagnostic(`lever held on: ${most.toFixed(0)} degrees`); assert.ok(most > 45);
+});
+
 test('manual gears, neutral, reverse and engine braking', async t => {
   const s = await make('sedan', { manual: true });
   assert.equal(s.stats().gear, 1);

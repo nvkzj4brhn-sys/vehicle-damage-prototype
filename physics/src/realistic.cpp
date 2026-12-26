@@ -19,6 +19,12 @@ constexpr double kSlipLock = 250;                       // N m s/rad, how a limi
 constexpr double kValveCalm = 0.03;                      // s
 constexpr double kHoldSlip = 3.5, kBestSlip = 0.92;        // ABS: share of the load it adds per unit of slip still to go; aims a little below the slip with the most grip
 constexpr double kBendFront = 0.6, kBendRear = 0.3;      // ABS: the least share of that slip it leaves in a bend
+// A drift begun with the handbrake. Alone, a car with its rear wheels locked is right round within a second, too fast to catch.
+// So the driver gets help until it runs straight again: past the wanted angle the lever eases off, the front wheels point where
+// the car is going, the gas closes and the outer front brake holds the nose. Holding the lever for longer still turns the car across.
+constexpr double kSlideHeld = 0.5, kSlideCaught = 0.2;      // rad: the angle with the steering held into the slide, and with countersteering
+constexpr double kSlideLead = 0.38, kSlideFull = 0.25;        // s it looks ahead, and rad past that angle for all of the help
+constexpr double kSlideAcross = 1, kSlideLong = 1;           // rad more once the lever has been pulled for longer than this, s
 constexpr double kKeySlip = 0.65;                        // a held key turns the wheels to this share of the slip angle with the most grip
 constexpr double kDiscHeat = 3700;                      // J/K of one brake disc
 constexpr double kFadeFrom = 420, kFadeRange = 380, kFadeMost = 0.55;  // degrees Celsius; share of the brake lost when glowing
@@ -106,7 +112,24 @@ void World::realForces(Car& car, double dt) {
   // A hand that holds the wheel off its middle holds the front wheels too.
   const double free = car.byHand ? std::max(0.0, 1 - std::fabs(wish) / 0.08) : 1 - std::fabs(wish);
   const double loose = free * heading * std::clamp((std::fabs(heading) - 0.02) / 0.06, 0.0, 1.0);
-  const double goal = std::clamp(car.byAngle ? c.steer : wish * useful + loose, -t.steerMax, t.steerMax);
+  double goal = std::clamp(car.byAngle ? c.steer : wish * useful + loose, -t.steerMax, t.steerMax);
+  // How far the tail is out, + when the car moves to the left of its nose, and whether that is a drift the driver wanted.
+  const double before = car.slide, out = car.forwardSpeed > 2 ? std::atan2(dot(v, left), car.forwardSpeed) : 0;
+  car.slide = out; car.slideRate += ((out - before) / dt - car.slideRate) * std::min(1.0, dt * 25);
+  car.pulled = c.handbrake > 0 ? car.pulled + dt : 0;
+  const bool own = car.shoved == 0 && !car.pushing && car.forwardSpeed > 4;
+  if (own && c.handbrake > 0 && std::fabs(wish) > 0.05) car.drift = 1;
+  else if (!own || (c.handbrake == 0 && std::fabs(out) < 0.1 && std::fabs(car.slideRate) < 0.5)) car.drift = std::max(0.0, car.drift - 3 * dt);
+  else if (car.drift > 0) car.drift = std::min(1.0, car.drift + 10 * dt);  // it slid again while the help was ending
+  double over = 0;
+  if (car.drift > 0) {
+    const double side = out < 0 ? -1 : 1, into = std::clamp(-wish * side, 0.0, 1.0);
+    const double most = kSlideCaught + (kSlideHeld - kSlideCaught) * into + kSlideAcross * std::clamp((car.pulled - kSlideLong) / 0.5, 0.0, 1.0);
+    over = car.drift * std::clamp((side * (out + kSlideLead * car.slideRate) - most) / kSlideFull, 0.0, 1.0);
+    const double caught = heading + side * 0.8 * best;
+    if (over > 0 && (caught - goal) * side > 0) goal += (caught - goal) * over;
+    goal = std::clamp(goal, -t.steerMax, t.steerMax);
+  }
   car.steer = car.aim = toward(car.steer, goal, std::max({useful, std::fabs(goal), 0.12}) / std::max(t.steerTime * (car.byHand ? kHandLag : 1), 0.02) * dt);
   const double wide = 0.5 * length(pos[car.wheels[0].left] - pos[car.wheels[1].right]), bend = std::tan(car.steer) / wheelbase;
   double angle[2];
@@ -118,7 +141,7 @@ void World::realForces(Car& car, double dt) {
   const double turning = dot(vel[car.frameFront] - vel[car.frameBack], left) / length(pos[car.frameFront] - pos[car.frameBack]);
   car.yaw += (turning - car.yaw) * std::min(1.0, dt * 40);
   double tooMuch = 0, tooLittle = 0;
-  if (t.esc > 0 && car.forwardSpeed > 6 && car.lever == 0 && car.shoved == 0 && !car.pushing) {
+  if (t.esc > 0 && car.forwardSpeed > 6 && car.lever == 0 && car.drift == 0 && car.shoved == 0 && !car.pushing) {
     const double most = 0.95 * mu * kGravity / car.forwardSpeed;
     const double want = std::clamp(car.forwardSpeed * car.steer / (wheelbase + 0.0025 * wheelbase * speed * speed), -most, most), off = car.yaw - want;
     const double much = std::clamp((std::fabs(off) - std::min(kStabilityYaw, 0.4 * most)) / kStabilityFull, 0.0, 1.0);
@@ -153,9 +176,9 @@ void World::realForces(Car& car, double dt) {
   double spinning = 0;
   for (int k = 0; k < 4; k++) if (on[k] && (k < 2 ? t.driveF > 0 : t.driveF < 1)) spinning = std::max(spinning, std::fabs(car.wheels[k].slip) * (car.wheels[k].slip * car.forwardSpeed < 0));
   const double allowed = std::clamp(1.2 * best, 0.05, 0.2);
-  double keep = t.tc > 0 && car.gas > 0 ? std::clamp(1 - (spinning - allowed) / 0.1, 0.0, 1.0) : 1;
+  double keep = t.tc > 0 && car.gas > 0 && car.drift == 0 ? std::clamp(1 - (spinning - allowed) / 0.1, 0.0, 1.0) : 1;
   car.held += (keep - car.held) * std::min(1.0, dt * (keep < car.held ? 60 : 8));
-  const double throttle = car.gas * car.held * (1 - 0.9 * std::max(tooMuch, 0.6 * tooLittle)) * (drive.shiftTimer > 0 ? 0 : 1);
+  const double throttle = car.gas * car.held * (1 - 0.9 * std::max(tooMuch, 0.6 * tooLittle)) * (1 - 0.9 * over) * (drive.shiftTimer > 0 ? 0 : 1);
 
   // Engine: gas against friction, with a flywheel. An idle control keeps it from stalling.
   engineHealth(car, dt);
@@ -168,7 +191,8 @@ void World::realForces(Car& car, double dt) {
   // Clutch: open while shifting and at a standstill. Moving off, it lets through more the faster the engine turns.
   const double turns = std::fabs(input), launch = idle + 0.3 * (redline - idle) * std::max(0.3, car.gas);
   double grab = drive.gear == 0 || drive.shiftTimer > 0 ? 0 : turns > 1.15 * idle ? 1 : car.gas > 0.02 ? std::clamp((drive.omega - idle) / (launch - idle), 0.0, 1.0) : 0;
-  drive.grab = grab < drive.grab && (drive.shiftTimer > 0 || drive.gear == 0) ? grab : toward(drive.grab, grab, kClutchRate * dt);
+  if (car.drift > 0 && car.lever > 0) grab *= 1 - car.lever;  // the lever opens the clutch, else the engine would keep the rear wheels turning
+  drive.grab = grab < drive.grab && (drive.shiftTimer > 0 || drive.gear == 0 || (car.drift > 0 && car.lever > 0)) ? grab : toward(drive.grab, grab, kClutchRate * dt);
   const double can = t.clutch * drive.grab, apart = drive.omega - input;
   drive.twist += apart * dt;
   double pass = kTwistStiffness * car.heft * drive.twist + kTwistDamping * car.heft * apart;
@@ -182,9 +206,10 @@ void World::realForces(Car& car, double dt) {
     const double lock = std::clamp(kSlipLock * (fast - slow), -(pre + ramp * std::fabs(total)), pre + ramp * std::fabs(total));
     a = total * share - lock; b = total * (1 - share) + lock;
   };
+  const double apartC = car.drift > 0 ? 1 - car.lever : 1;  // and parts the axles, else it would lock the front wheels too
   double axle[2], wheelTorque[4];
   if (t.driveF <= 0 || t.driveF >= 1) { axle[0] = shaft * t.driveF; axle[1] = shaft - axle[0]; }
-  else split(shaft, t.driveF, axleSpin[0], axleSpin[1], t.preC, t.rampC, axle[0], axle[1]);
+  else split(shaft, t.driveF, axleSpin[0], axleSpin[1], t.preC * apartC, t.rampC * apartC, axle[0], axle[1]);
   for (int k : {0, 1}) {
     const bool driven = k ? t.driveF < 1 : t.driveF > 0;
     if (driven) split(axle[k], 0.5, car.wheels[2 * k].spin, car.wheels[2 * k + 1].spin, k ? t.preR : t.preF, k ? t.rampR : t.rampF, wheelTorque[2 * k], wheelTorque[2 * k + 1]);
@@ -211,9 +236,9 @@ void World::realForces(Car& car, double dt) {
     press *= w.valve;
     // Stability control brakes the outer front wheel against a spin, and the inner rear wheel against running wide.
     const bool outer = (k % 2 == 0) == (car.yaw < 0);
-    if (front && outer) press = std::max(press, tooMuch * 0.8 * part * w.valve);
+    if (front && outer) press = std::max(press, std::max(tooMuch * 0.8, over * 0.8) * part * w.valve);
     if (!front && !outer) press = std::max(press, tooLittle * 0.5 * part * w.valve);
-    if (!front) press = std::max(press, car.lever * t.handbrake * 0.5);
+    if (!front) press = std::max(press, car.lever * t.handbrake * 0.5 * (1 - over));
     press *= 1 - kFadeMost * std::clamp((w.heat - kFadeFrom) / kFadeRange, 0.0, 1.0);
     if (!on[k]) press = 0;
     w.braked = w.bite = 0;
