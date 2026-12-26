@@ -43,7 +43,7 @@ for (const [name, v0, pulse, turn, moment, s] of [['forward', 7.01, [2.3, 4.5, 6
   });
 
 test('everyone fits into the car and sits still', { skip: id === 'tank' }, async () => {
-  const all = seatsOf(id), room = roomOf(id); assert.equal(all.length, id === 'sports' || id === 'truck' ? 2 : 5);
+  const all = seatsOf(id), room = roomOf(id); assert.equal(all.length, ['sports', 'rally', 'truck'].includes(id) ? 2 : 5);
   for (const s of all) assert.ok(s.pose[4].at[2] + 0.1 < room.roof, 'head under the roof');
   const s = await ride('wall', 0, { count: 5, belts: true, bags: true }, 0.5), d = s.dummies()!, was = d.slice(); s.step(1000); const now = s.dummies()!; assert.equal(s.dummyCount, all.length);
   for (let i = 0; i < all.length; i++) {

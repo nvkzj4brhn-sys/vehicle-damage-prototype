@@ -47,13 +47,13 @@ test('every vehicle has the weight, balance and ride height of its file, and par
     go(s, {}, 20); const b = look(s);
     t.diagnostic(`${id}: ${mass.toFixed(0)} kg, ${(front * 100).toFixed(0)}% on the front wheels, moved ${(Math.hypot(b.x - q.x, b.y - q.y) * 1000).toFixed(1)} mm in 20 s`);
     assert.ok(Math.abs(mass - v.body.mass) < 1 && Math.abs(front - v.body.front) < 0.02 && Math.abs(sum / 9.81 - mass) < 0.05 * mass);
-    assert.ok(Math.hypot(b.x - q.x, b.y - q.y) < 0.03 && Math.abs(q.roll) < 0.3); whole(s);
+    assert.ok(Math.hypot(b.x - q.x, b.y - q.y) < 0.03 && Math.abs(q.roll) < 0.3); whole(s); assert.ok(s.stats().plastic < 50, 'nothing bends by itself');
     assert.ok(DT * s.maxFrequency() < 1.8, 'room below the limit of the time step');
   }
 });
 
 test('acceleration and braking like the real thing', async t => {
-  const range: Record<string, number[]> = { sedan: [7, 9.5, 26, 31], sports: [3.6, 5, 22, 28], hatch: [9, 12, 27, 33], suv: [7, 9.5, 27, 35], truck: [10, 18, 38, 55] }; // 0-100 in s, 100-0 in m: as such a car on very good tires
+  const range: Record<string, number[]> = { sedan: [7, 9.5, 26, 31], sports: [3.6, 5, 22, 28], hatch: [9, 12, 27, 33], rally: [3.2, 5.2, 25, 31], suv: [7, 9.5, 27, 35], truck: [10, 18, 38, 55] }; // 0-100 in s, 100-0 in m: as such a car on very good tires
   for (const id of ALL) {
     const s = await make(id), start = look(s).pitch; let up = 0, squat = 0;
     while (look(s).v < 27.8 && up < 20) { go(s, { gas: 1 }, 0.02); up += 0.02; squat = Math.max(squat, look(s).pitch - start); }
@@ -66,7 +66,7 @@ test('acceleration and braking like the real thing', async t => {
 });
 
 test('cornering: real grip, body roll, and front tires that let go first and gradually', async t => {
-  const most: Record<string, number[]> = { sedan: [1, 1.3], sports: [1.1, 1.5], hatch: [0.95, 1.25], suv: [0.88, 1.15], truck: [0.6, 0.8] };
+  const most: Record<string, number[]> = { sedan: [1, 1.3], sports: [1.1, 1.5], hatch: [0.95, 1.25], rally: [0.95, 1.3], suv: [0.88, 1.15], truck: [0.6, 0.8] };
   for (const id of ALL) for (const kmh of [60, 120]) {
     const half = corner(await make(id, { speed: kmh, aids: 'none' }), kmh, 0.5), s = await make(id, { speed: kmh, aids: 'none' }), full = corner(s, kmh, 1);
     t.diagnostic(`${id} at ${kmh} km/h: ${half.g.toFixed(2)} and ${full.g.toFixed(2)} g with half and full steering, roll ${full.roll.toFixed(1)}, slip front ${full.front.toFixed(1)}, rear ${full.rear.toFixed(1)}`);
@@ -74,6 +74,15 @@ test('cornering: real grip, body roll, and front tires that let go first and gra
     assert.ok(best > most[id][0] && best < most[id][1]); assert.ok(Math.abs(full.g - half.g) < (id === 'sports' ? 0.26 : 0.2), 'no sudden loss of grip');
     assert.ok(full.front > full.rear && full.off < 12); assert.ok(full.roll > (id === 'sports' ? 2 : 3.5) && full.roll < 7); whole(s); balanced(s);
   }
+});
+
+test('the rally car: on gravel it leaves the others behind, in a straight line and in a bend', async t => {
+  const gravel = GROUNDS.indexOf('Gravel'), got: Record<string, number[]> = {};
+  for (const id of ['rally', 'sports', 'suv', 'hatch']) {
+    const s = await make(id, { ground: gravel }); let up = 0; while (look(s).v < 80 / 3.6 && up < 25) { go(s, { gas: 1 }, 0.02); up += 0.02; } whole(s); balanced(s);
+    const bend = await make(id, { ground: gravel, speed: 60 }), full = corner(bend, 60, 1); whole(bend); got[id] = [up, full.g]; t.diagnostic(`${id}: 0-80 on gravel in ${up.toFixed(1)} s, ${full.g.toFixed(2)} g in a bend`);
+  }
+  for (const id of ['sports', 'suv', 'hatch']) assert.ok(got.rally[0] < got[id][0] - 0.3 && got.rally[1] > got[id][1] - 0.02, id);
 });
 
 test('the vehicles differ: too much gas in a bend pushes the front-wheel drive wide and turns the rear-wheel drive around', async t => {

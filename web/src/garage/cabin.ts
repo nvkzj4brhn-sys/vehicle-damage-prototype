@@ -52,11 +52,11 @@ function carRoom(id: string): Room {
   return {
     id, part: 'body', truck: false, floor, half: x => F.halfWidthAt(x) - 0.088, belt, dash: { x: dash, top: line, low: line - 0.4 },
     seat: { y, wide: 0.5, back: eyeX - 0.1, front: eyeX + 0.44, top: inside(0.45), tall: inside(1.03) - inside(0.45), lean: 0.24, low: floor + 0.04 },
-    bench: F.doors.length > 1 ? { back: along(-0.99), front: along(-0.55), top: inside(0.45), tall: inside(1.0) - inside(0.45), lean: 0.2, half: 0.6 + wider * 0.6, places: 3 } : undefined,
+    bench: F.doors.length > 1 && id !== 'rally' ? { back: along(-0.99), front: along(-0.55), top: inside(0.45), tall: inside(1.0) - inside(0.45), lean: 0.2, half: 0.6 + wider * 0.6, places: 3 } : undefined,
     wheel: { x: dash - 0.16, z: line - 0.07, radius: 0.182, tilt: 0.42 }, eye: [eyeX, y, eyeZ], down: 0.1, view: 60,
     visor: { at: header, slope: Math.atan2(roof.z - belt(base.front), base.front - roof.front), long: 0.105, wide: 0.36 },
     doors: F.doors.map(d => ({ id: d.id, back: d.back + 0.012, front: d.front - 0.012, low: lerp(F.sill, belt(0), 0.13), high: 0.022, y: x => F.halfWidthAt(x) - 0.09 })),
-    lining: id === 'sports' ? '#4a4a4d' : '#b7b2a8', mirror: [roof.front + 0.1, 0, roof.z - 0.135],
+    lining: id === 'rally' ? '#d9dad8' : id === 'sports' ? '#4a4a4d' : '#b7b2a8', mirror: [roof.front + 0.1, 0, roof.z - 0.135],
   };
 }
 
@@ -127,6 +127,15 @@ function build(R: Room, body: BodyMesh[]): Cabin {
     for (const k of [-0.05, 0.05]) rod([head[0] + 0.02, y + k, head[2] - 0.09], [head[0], y + k, head[2] + 0.04], 0.007, 'metal', 5);
     pad(head, backUp, backOut, 0.26, R.truck ? 0.2 : Math.min(0.17, top + 0.09 - head[2]), 0.1, plain, plain, { hard: 3, n: 8, m: 8, corner: 0.24 });
     pad([s.back + 0.04, y, s.low], [1, 0, 0], [0, 0, 1], s.wide * 0.8, s.front - s.back - 0.08, (s.top - s.low) * 1.35 - 0.06, 'plastic', 'plastic', { n: 4, m: 4, hard: 9, light: 0.8 }); // what it stands on
+  }
+  if (R.id === 'rally') { // the cage: hoops behind the seats and along the windscreen, bars along the doors and roof, a cross in the back
+    const F = formOf(R.id), r = F.roof, hoop = Math.min(s.back - 0.34, -0.45), hi = r.z - 0.075, wide = r.halfWidth - 0.075, side = (x: number) => R.half(x) - 0.05, bar = (a: P, b: P) => rod(a, b, 0.019, 'metal', 7);
+    const up: P = [hoop, wide, hi], low: P = [hoop, side(hoop), R.floor], ahead: P = [r.front - 0.02, wide, hi], foot: P = [F.base.front - 0.2, side(F.base.front - 0.2) - 0.03, R.belt(F.base.front - 0.2) - 0.02], tail: P = [F.along(-1.2) + 0.04, side(-1) - 0.16, R.belt(-1.1) - 0.05], other = ([x, y, z]: P): P => [x, -y, z];
+    for (const at of [(p: P) => p, other]) {
+      bar(at(low), at([hoop, side(hoop), R.belt(hoop)])); bar(at([hoop, side(hoop), R.belt(hoop)]), at(up)); bar(at(up), at(ahead)); bar(at(ahead), at(foot)); bar(at(foot), at([foot[0], foot[1], R.floor])); bar(at(up), at(tail));
+      bar(at([hoop, side(hoop), R.floor + 0.3]), at([foot[0], foot[1], R.floor + 0.16])); bar(at(low), other(at(up)));
+    }
+    bar(up, other(up)); bar(ahead, other(ahead)); bar([hoop, side(hoop), R.belt(hoop) - 0.1], [hoop, -side(hoop), R.belt(hoop) - 0.1]);
   }
   if (R.bench) {
     const b = R.bench, [up, out] = tilt(b.lean);

@@ -105,7 +105,7 @@ for (const id of ['drive', 'wall', 'pole', 'roll', 'headon'])
         const a = full.meshes[k].pos, q = b.pos, M = b.matrix;
         if (!b.fresh) kept++;
         for (let v = 0; v < q.length; v += 9)
-          { const far = Math.hypot(...[0, 1, 2].map(r => M[r] * q[v] + M[r + 4] * q[v + 1] + M[r + 8] * q[v + 2] + M[r + 12] - a[v + r])); if (body[k].part === 'engine') inside = Math.max(inside, far); else off = Math.max(off, far); }
+          { const far = Math.hypot(...[0, 1, 2].map(r => M[r] * q[v] + M[r + 4] * q[v + 1] + M[r + 8] * q[v + 2] + M[r + 12] - a[v + r])); if (body[k].part === 'engine') inside = Math.max(inside, far); else if (KIND === 'rally' && body[k].part === 'trunk' && body[k].kind === 'plastic') continue; /* its wing stands far off the lid */ else off = Math.max(off, far); }
       });
     }
     assert.ok(kept > 0, 'some parts were only moved');

@@ -29,7 +29,7 @@ for (const [name, layout] of cases) test(`${name}: no gap to see when they touch
   const sides = Array.from({ length: s.carCount }, (_, c) => {
     const skin = new Skin(car, body), out = new Map<number, number>();
     skin.update(pos.slice(c * n, (c + 1) * n), strain.slice(c * s.beamCount, (c + 1) * s.beamCount));
-    for (const m of skin.meshes) if (['paint', 'trim', TRUCK ? 'metal' : KIND === 'sedan' ? 'plastic' : ''].includes(m.kind)) for (let v = 0; v < m.pos.length; v += 3) if (m.pos[v + 2] < (TRUCK ? 2.8 : 0.95)) {
+    for (const m of skin.meshes) if (['paint', 'trim', TRUCK ? 'metal' : KIND === 'sedan' || KIND === 'rally' ? 'plastic' : ''].includes(m.kind)) for (let v = 0; v < m.pos.length; v += 3) if (m.pos[v + 2] < (TRUCK ? 2.8 : 0.95)) {
       const k = Math.round(m.pos[v] / 0.15); out.set(k, c ? Math.min(out.get(k) ?? 99, m.pos[v + 1]) : Math.max(out.get(k) ?? -99, m.pos[v + 1]));
     }
     return out;

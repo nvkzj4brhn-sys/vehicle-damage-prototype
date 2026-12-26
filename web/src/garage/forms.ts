@@ -64,6 +64,19 @@ export const FORMS: Record<string, FormSpec> = {
     engine: { mass: 140, x: [1.1, 1.6], z: [0.33, 0.66] }, kg: { hood: 15, trunk: 20, door: 23, bumper: 8 }, spring: 38000, brakes: [1900, 1200],
     look: { bumper: 0.3, split: 0.6, lamp: { from: 1.78, y: 0.45, low: 0.68, high: 0.94 }, grille: { y: 0.4, low: 0.76, high: 0.84 }, intake: { y: 0.42, low: 0.2 }, tail: { y: 0.6, x: 1.8, low: 0.64, high: 0.97 }, cladding: 0.1, crown: 0.045 },
   },
+  // The hatchback again, made ready for gravel: it stands higher, its arches are wider, its body is welded together more stiffly.
+  // Along its length it is the same car, so that tools/rally-textures.py can start from the hatchback's pictures.
+  rally: {
+    id: 'rally', grip: 0.93, tail: 1.06, mass: 1350, stout: 1.1, halfLength: 2.02, halfWidth: 0.95, sill: 0.24,
+    belt: [[-2.07, 1.01], [-1.7, 1.03], [-1.2, 1.03], [-0.3, 1.0], [0.75, 0.97], [1.25, 0.93], [1.7, 0.86], [2.07, 0.76]],
+    roof: { front: 0.06, back: -1.5, halfWidth: 0.6, z: 1.51 }, base: { front: 0.86, back: -1.86, halfWidth: 0.8 },
+    axles: [1.22, -1.36], wheel: { radius: 0.325, width: 0.22, arch: 0.405 }, levels: [0.25, 0.55], firewall: 0.66,
+    doors: [{ id: 'doorF', label: 'front', front: 0.8, back: -0.16, glass: [-0.1, -0.3] }, { id: 'doorR', label: 'rear', front: -0.16, back: -0.95, glass: [-0.4, -0.64] }],
+    panes: [{ pane: 'quarter', from: 0.05, to: 0.28 }, { pane: 'rear', from: 0.32, to: 0.61, part: 'doorR' }, { pane: 'front', from: 0.66, to: 0.97, part: 'doorF' }],
+    hood: [0.92, 1.88], lid: { id: 'trunk', label: 'tailgate', kind: 'gate', range: [-2.0, -1.5], low: 0.68 },
+    engine: { mass: 150, x: [1.1, 1.6], z: [0.38, 0.71] }, kg: { hood: 17, trunk: 19, door: 24, bumper: 10 }, spring: 45000, brakes: [2400, 1700],
+    look: { bumper: 0.3, split: 0.6, lamp: { from: 1.78, y: 0.49, low: 0.68, high: 0.94 }, grille: { y: 0.42, low: 0.76, high: 0.84 }, intake: { y: 0.44, low: 0.2 }, tail: { y: 0.65, x: 1.8, low: 0.64, high: 0.97 }, cladding: 0.1, crown: 0.045 },
+  },
   // Tall, square and heavy, with a tailgate and ground clearance.
   suv: {
     id: 'suv', mass: 2050, stout: 1.2, grip: 0.8, tail: 1.1, halfLength: 2.36, halfWidth: 0.96, sill: 0.3,

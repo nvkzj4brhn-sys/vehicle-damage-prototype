@@ -36,6 +36,18 @@
     "air": { "drag": 0.41, "liftF": -0.1, "liftR": -0.08 }
   },
   {
+    "id": "rally", "name": "Rally car", "about": "All-wheel drive, 380 hp, long soft suspension and gravel tires",
+    "body": { "mass": 1350, "front": 0.53, "cog": 0.45, "lift": 0, "track": 0, "camberF": -1, "camberR": -1, "toeF": 0, "toeR": 0.3 },
+    "suspension": { "springF": 27000, "springR": 25000, "progressF": 420000, "progressR": 420000, "compressF": 2900, "compressR": 2700, "reboundF": 4600, "reboundR": 4300, "barF": 9000, "barR": 14000 },
+    "tires": { "gripF": 1.36, "gripR": 1.36, "slide": 0.9, "loadSense": 0.06, "loadRef": 3310, "treadF": 1.25, "treadR": 1.3, "loose": 1 },
+    "engine": { "torque": [120, 300, 460, 510, 500, 460, 400, 300], "idle": 1000, "redline": 7000, "flywheel": 0.1, "clutch": 900, "engineBrake": 70 },
+    "gearbox": { "gear": [3.3, 2.3, 1.72, 1.34, 1.07, 0.87], "reverse": 3.2, "final": 4.4, "shiftTime": 0.08 },
+    "drive": { "driveF": 0.45, "preF": 60, "preR": 100, "preC": 120, "rampF": 0.1, "rampR": 0.3, "rampC": 0.3 },
+    "brakes": { "brakes": 12500, "brakeF": 0.62, "handbrake": 4000 },
+    "steering": { "steerMax": 0.66, "steerTime": 0.14, "ackermann": 0.5 },
+    "air": { "drag": 0.5, "liftF": -0.15, "liftR": -0.3 }
+  },
+  {
     "id": "suv", "name": "SUV", "about": "All-wheel drive, 280 hp, tall and heavy, at home off the road",
     "body": { "mass": 2100, "front": 0.53, "cog": 0.48, "lift": 0, "track": 0, "camberF": 0, "camberR": -0.5, "toeF": 0.5, "toeR": 0.8 },
     "suspension": { "springF": 36000, "springR": 36000, "progressF": 700000, "progressR": 700000, "compressF": 3400, "compressR": 3400, "reboundF": 6200, "reboundR": 6200, "barF": 28000, "barR": 18000 },

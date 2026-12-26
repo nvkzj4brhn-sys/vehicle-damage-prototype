@@ -10,7 +10,7 @@ H switches between two kinds of handling, F opens the window "Driving forces" an
 
 | Handling | What it is |
 | --- | --- |
-| Realistic (default) | Five vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 500 hp sports car, a front-wheel drive hatchback, an all-wheel drive SUV and a cab-over truck. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
+| Realistic (default) | Six vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 500 hp sports car, a front-wheel drive hatchback, a 380 hp rally car, an all-wheel drive SUV and a cab-over truck. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
 | Easy | Any of the vehicles with extra grip and power, and help with drifting. The table below describes it |
 
 [How the vehicle physics works, and how close it comes](docs/VEHICLE-PHYSICS.md). The numbers for driving are in `cars/vehicles.json`; the shapes and structures are in `web/src/garage`.
@@ -24,17 +24,20 @@ Pick one in the menu under Vehicles, for driving, for the crash tests and, one b
 | Sedan | 1.4 t | 4.40 m | 864 nodes, 4,742 beams |
 | Sports car | 1.4 t | 4.44 m | 814 nodes, 4,508 beams |
 | Hatchback | 1.2 t | 4.04 m | 890 nodes, 4,876 beams |
+| Rally car | 1.35 t | 4.04 m | 890 nodes, 4,868 beams |
 | SUV | 2.05 t | 4.72 m | 890 nodes, 4,840 beams |
 | Truck | 8.1 t | 6.10 m | 648 nodes, 3,611 beams |
 | Tank | 45 t | 7.2 m, 9.6 with the gun | 255 nodes, 2,244 beams |
 
 The truck is a two-axle tractor for semi-trailers: a ladder frame with cross-members, a double-walled cab on four braced mounts with the engine under it, a bumper, steps, tanks, wind panels and a fifth wheel. Behind the cab everything gives way where it is hit: the frame's end folds, and the tanks, the side panels, the rear mudguards, the tail bar and the trailer plate have points and beams of their own. A frontal crash pushes the cab's front wall toward the driver, as there is no hood to crush. It has one structure, whatever the settings under Crash detail and Car structure say.
 
-**Driver's seat.** Under Camera, or with C, you sit inside and drive from there; drag to look around. Every vehicle has its own seats, a bench or bunks, a dashboard with working speed and rev needles, a steering wheel that turns with the front wheels, sun visors, door panels and a lining. All of it hangs on the same structure as the body, so it bends along in a crash. The five interiors share one picture sheet of 2048 x 1024 (about 260 KB with its relief) and one material. Only the cars you drive or crash have them; traffic keeps plain seats. The mirrors, the map and the fuel gauge are painted on and show nothing real, and nobody sits in the seats.
+**Rally car.** A stripped hatchback with 380 hp on all four wheels, long soft suspension, a roll cage and gravel tires. The tires grip less than the sports car's on asphalt and far more than the others' on gravel, dirt and grass, and the soft springs take jumps and ruts. It never drives in the park's traffic.
+
+**Driver's seat.** Under Camera, or with C, you sit inside and drive from there; drag to look around. Every vehicle has its own seats, a bench or bunks, a dashboard with working speed and rev needles, a steering wheel that turns with the front wheels, sun visors, door panels and a lining. All of it hangs on the same structure as the body, so it bends along in a crash. The interiors share one picture sheet of 2048 x 1024 (about 260 KB with its relief) and one material. Only the cars you drive or crash have them; traffic keeps plain seats. The mirrors, the map and the fuel gauge are painted on and show nothing real, and nobody sits in the seats.
 
 **Doors.** A shut door hangs on its hinges and latch and is held against its frame all around by seals, so doors and windows stay within about 3 cm in hard corners (`physics/tests/drive.test.ts`); the truck's window tops can still move about 5 cm against the cab as a whole. The seals let go together with the latch in a crash.
 
-`web/src/garage/forms.ts` describes the four cars by their outline and measures; `car.ts` makes the points and beams from that and `body.ts` the metal. `truck.ts` is the truck. To make another car, copy an entry in `forms.ts`.
+`web/src/garage/forms.ts` describes the five cars by their outline and measures; `car.ts` makes the points and beams from that and `body.ts` the metal. `truck.ts` is the truck. To make another car, copy an entry in `forms.ts`.
 
 | Control | What it does |
 | --- | --- |

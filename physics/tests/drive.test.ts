@@ -8,7 +8,7 @@ import { NO_INPUT, Sim, type CarFile, type Controls } from '../../web/src/sim.ts
 const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
 const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], yard: false };
 // What easy handling should reach: seconds to 100 km/h, metres back to 0, sideways g in fast bends, degrees by the handbrake, degrees of path in 3 s of bend.
-const WANT = ({ hatch: { up: [2.5, 4], stop: [20, 25], g: 1.2, swung: 65, path: [90, 75, 55] }, suv: { up: [3.5, 5.5], stop: [24, 31], g: 1, swung: 55, path: [85, 65, 50] }, truck: { up: [7, 11], stop: [36, 47], g: 0.7, swung: 40, path: [90, 60, 40] } } as Record<string, { up: number[]; stop: number[]; g: number; swung: number; path: number[] }>)[KIND]
+const WANT = ({ hatch: { up: [2.5, 4], stop: [20, 25], g: 1.2, swung: 65, path: [90, 75, 55] }, rally: { up: [2.5, 4], stop: [20, 25], g: 1.3, swung: 65, path: [90, 75, 55] }, suv: { up: [3.5, 5.5], stop: [24, 31], g: 1, swung: 55, path: [85, 65, 50] }, truck: { up: [7, 11], stop: [36, 47], g: 0.7, swung: 40, path: [90, 60, 40] } } as Record<string, { up: number[]; stop: number[]; g: number; swung: number; path: number[] }>)[KIND]
   ?? { up: [3, 4.5], stop: [19, 24], g: 1.45, swung: 70, path: [90, 75, 55] };
 const node = (id: string) => car.nodes.findIndex(n => n.id === id) * 3;
 const front = node(car.frame.front), back = node(car.frame.back);
@@ -296,7 +296,7 @@ test('the braking power slider: weaker and stronger, straight and in a bend, wit
 test('the body holds its shape while driving', async t => {
   // How much the distances between points of the same body, up to 1.5 m apart, change in a slalom and while braking.
   const ids = car.nodes.flatMap((n, i) => ((TRUCK ? n.part === 'cab' : n.part === 'body') && i % 3 === 0 ? [i] : [])), gap = (p: ArrayLike<number>, a: number, b: number) => Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]);
-  const rest = car.nodes.flatMap(n => n.pos), pairs = ids.flatMap(a => ids.filter(b => b > a && gap(rest, a, b) < 1.5).map(b => [a, b])), { s } = await toSpeed(50); let worst = 0, leant = 0;
+  const rest = car.nodes.flatMap(n => n.pos), pairs = ids.flatMap(a => ids.filter(b => b > a && gap(rest, a, b) < 1.5).map(b => [a, b])), { s } = await toSpeed(50, { other: undefined }); let worst = 0, leant = 0;
   // Of a truck also how far its cab leans over against the frame.
   const across = (part: string, z: number, p: ArrayLike<number>) => { const l = car.nodes.flatMap((n, i) => (n.part === part && Math.abs(n.pos[2] - z) < 0.03 && Math.abs(n.pos[1]) > 0.4 && n.pos[0] > 0.9 && n.pos[0] < 2 ? [i] : [])), side = (w: number) => { const q = l.filter(i => car.nodes[i].pos[1] * w > 0); return [1, 2].map(k => q.reduce((a, i) => a + p[i * 3 + k], 0) / q.length); }, [a, b] = [side(-1), side(1)]; return Math.atan2(b[1] - a[1], Math.hypot(b[0] - a[0], 0.001)) * 57.3; };
   for (let i = 0; i < 60; i++) {

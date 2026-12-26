@@ -119,6 +119,7 @@ function wheelMaker(vehicle: string, wheels: CarFile['wheels']) {
   rims ??= {
     alloy: new THREE.MeshStandardMaterial({ color: '#c3c7cb', roughness: 0.3, metalness: 0.75, vertexColors: true }),
     steel: new THREE.MeshStandardMaterial({ color: '#8b8d90', roughness: 0.4, metalness: 0.8, vertexColors: true }),
+    white: new THREE.MeshStandardMaterial({ color: '#e9eae8', roughness: 0.4, metalness: 0.1, vertexColors: true }),
     dark: new THREE.MeshStandardMaterial({ color: '#26282a', roughness: 0.6, metalness: 0.3, vertexColors: true, side: THREE.DoubleSide }),
     army: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75, metalness: 0.15, vertexColors: true, side: THREE.DoubleSide }),
   };
@@ -131,7 +132,7 @@ function wheelMaker(vehicle: string, wheels: CarFile['wheels']) {
       const g = new THREE.BufferGeometry(), r = radius / 0.31, wide = width / 0.2;
       g.setAttribute('position', new THREE.Float32BufferAttribute(w.pos.map((v, i) => v / 1e4 * (i % 3 === 1 ? wide : r)), 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(w.normal.map(v => v / 100), 3));
       g.setAttribute('color', shade(w.ao)); g.setIndex(w.idx);
-      return new THREE.Mesh(g, paints[kind]);
+      return new THREE.Mesh(g, paints[vehicle === 'rally' && kind === 'alloy' ? 'white' : kind]);
     });
     if (vehicle === 'truck' || vehicle === 'semi') { // twin tires at the rear
       const twin = width > 0.45, one = twin ? width * 0.47 : width;

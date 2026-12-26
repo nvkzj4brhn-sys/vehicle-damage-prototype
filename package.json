@@ -8,7 +8,7 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
-    "test": "for c in sedan sedan-basic sedan-nodes sedan-zones sedan-both sports hatch suv truck; do CAR=$c node --test physics/tests/*.test.ts || exit 1; done",
+    "test": "for c in sedan sedan-basic sedan-nodes sedan-zones sedan-both sports hatch rally suv truck; do CAR=$c node --test physics/tests/*.test.ts || exit 1; done",
     "test:browser": "node web/tests/browser.mjs"
   },
   "dependencies": {

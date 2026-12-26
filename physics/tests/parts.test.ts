@@ -107,6 +107,6 @@ test('an engine that has come off lands with a thud and stays, instead of bounci
     const s = await Sim.create(car, { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0); s.step(200); s.tossEngine([0, 5, drop], [kmh / 3.6, 0, 0]);
     let low = 9, hop = 0, z = 0;
     for (let k = 0; k < 300; k++) { s.step(20); const p = s.positions(); z = ids.reduce((a, i) => a + p[i * 3 + 2] / ids.length, 0); low = Math.min(low, z); hop = Math.max(hop, z - low); }
-    t.diagnostic(`dropped ${drop} m at ${kmh} km/h: comes up again by ${(hop * 100).toFixed(0)} cm`); assert.ok(hop < (KIND === 'hatch' || KIND === 'suv' ? 0.35 : 0.15) && z < 0.4); // theirs lies across, long and flat: rolling over its end lifts the middle
+    t.diagnostic(`dropped ${drop} m at ${kmh} km/h: comes up again by ${(hop * 100).toFixed(0)} cm`); assert.ok(hop < (['hatch', 'rally', 'suv'].includes(KIND) ? 0.35 : 0.15) && z < 0.4); // theirs lies across, long and flat: rolling over its end lifts the middle
   }
 });

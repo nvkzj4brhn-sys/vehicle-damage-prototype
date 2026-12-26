@@ -7,7 +7,7 @@ import { collect, lerp, range, withKeys, type P, type Tag, type XY } from './mes
 export function makeBody(id: string): BodyMesh[] {
   const F = formOf(id), { belt, along, wider: WIDER, look: LOOK, roof: ROOF, base: SCREEN_BASE, sill: SILL, halfLength: HALF_LENGTH, halfWidth: HALF_WIDTH } = F;
   const { grid, box: solid, meshes } = collect(0.6 + (F.levels[1] - 0.5));
-  const WHEEL_Z = F.wheel.radius, ARCH = F.wheel.arch, SEDAN = F.id === 'sedan', GATE = F.lid.kind === 'gate';
+  const WHEEL_Z = F.wheel.radius, ARCH = F.wheel.arch, SEDAN = F.id === 'sedan', RALLY = F.id === 'rally', GATE = F.lid.kind === 'gate';
   /** Distance to the nearer axle, along the car. */
   const fromAxle = (x: number) => x - (x > 0 ? F.axles[0] : F.axles[1]);
   /** Heights from the sedan's: below its rails by floor and rails, inside the cabin by the roof. */
@@ -186,7 +186,7 @@ export function makeBody(id: string): BodyMesh[] {
   const seat = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, lean = 0) => box(along(x0), along(x1), y0, y1, inside(z0), inside(z1), lean);
   seat(-0.24, 0.3, 0.14, 0.56, 0.3, 0.46); seat(-0.24, -0.12, 0.14, 0.56, 0.46, 1.12, -0.22); seat(-0.39, -0.31, 0.25, 0.45, 1.12, 1.25); // front seats
   if (F.doors.length > 1) {
-    seat(-1.06, -0.6, 0, 0.62, 0.3, 0.46); seat(-1.06, -0.94, 0, 0.62, 0.46, 1.08, -0.15); // rear bench
+    if (!RALLY) { seat(-1.06, -0.6, 0, 0.62, 0.3, 0.46); seat(-1.06, -0.94, 0, 0.62, 0.46, 1.08, -0.15); } // rear bench
     const x = F.doors[0].back; box(x - 0.05, x + 0.05, 0.71 + WIDER, 0.79 + WIDER, FLOOR, belt(x)); // post between the doors
   }
   box(F.firewall - 0.25, F.firewall - 0.01, 0, 0.7 + WIDER, inside(0.62), belt(0.6)); // dashboard
@@ -207,6 +207,31 @@ export function makeBody(id: string): BodyMesh[] {
     }
     if (F.id === 'suv') box(ROOF.back + 0.25, ROOF.front - 0.2, ROOF.halfWidth - 0.09, ROOF.halfWidth - 0.05, ROOF.z - 0.01, ROOF.z + 0.05, 0, 'plastic'); // roof rails
     if (GATE) grid([[[ROOF.back - 0.13, 0], [ROOF.back + 0.05, 0]], [[ROOF.back - 0.11, ROOF.halfWidth - 0.1], [ROOF.back + 0.05, ROOF.halfWidth - 0.08]]].map(r => [[r[0][0], r[0][1], ROOF.z - 0.055], [r[0][0], r[0][1], ROOF.z - 0.03], [r[1][0], r[1][1], ROOF.z + 0.012]] as P[]), () => ({ kind: 'paint', part: 'trunk' })); // spoiler above the rear window
+  }
+  if (RALLY) {
+    const B = ROOF.back, Z = ROOF.z, black = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, part?: string, lean = 0) => box(x0, x1, y0, y1, z0, z1, lean, 'plastic', part);
+    black(B - 0.27, B - 0.02, 0, 0.64, Z + 0.15, Z + 0.172, 'trunk'); black(B - 0.31, B - 0.27, 0, 0.64, Z + 0.152, Z + 0.2, 'trunk');   // the wing with its lip,
+    black(B - 0.33, B + 0.02, 0.64, 0.655, Z - 0.0, Z + 0.24, 'trunk'); black(B - 0.17, B + 0.0, 0.4, 0.418, Z - 0.05, Z + 0.15, 'trunk'); // its end plates and its feet
+    black(-0.46, -0.12, 0, 0.13, Z + 0.0, Z + 0.105, undefined, -0.25);                                                                  // air for the crew
+    for (const axle of F.axles) {                                                                                                        // edges of the arches, and flaps that catch the stones
+      const lip = range(-0.02, Math.PI + 0.02, 22).map(a => [axle + Math.cos(a), WHEEL_Z + Math.sin(a), a]);
+      grid(lip.map(([, , a]) => [[ARCH - 0.004, -0.05], [ARCH - 0.004, 0.016], [ARCH + 0.012, 0.02], [ARCH + 0.05, 0.012], [ARCH + 0.055, -0.03]].map(([r, o]): P => {
+        const x = axle + r * Math.cos(a); return [x, F.halfWidthAt(x) + o, WHEEL_Z + r * Math.sin(a)]; })), () => ({ kind: 'plastic' }));
+      black(axle - ARCH - 0.012, axle - ARCH, 0.62 + WIDER, F.halfWidthAt(axle - ARCH) - 0.02, 0.16, SILL + 0.05);
+    }
+    box(HALF_LENGTH - 0.62, HALF_LENGTH - 0.12, 0, 0.42, SILL - 0.012, SILL + 0.006, 0.8, 'metal'); // plate under the engine
+    tube(0.045, 0.036, -HALF_LENGTH - 0.03, -HALF_LENGTH + 0.3, 0.42, SILL + 0.06, 'metal', 'body');
+    for (const y of [0.13, 0.36]) { // four more lamps on the hood, each a housing with the reflector that rally-textures.py paints for them
+      const x = 1.8 - y * y * 0.35, z = belt(x) + 0.1;
+      tube(0.092, 0.092, x - 0.075, x, y, z, 'plastic', 'hood'); tube(0.092, 0.002, x - 0.11, x - 0.075, y, z, 'plastic', 'hood');
+      grid(range(0, 2 * Math.PI, 20).map(a => [0, 0.45, 0.86].map((r, k): P => [x - 0.004 + [0.012, 0.009, 0][k], y + 0.1 * r * Math.cos(a), z + 0.1 * r * Math.sin(a)])), () => ({ kind: 'lamp', part: 'hood' }));
+      grid(range(0, 2 * Math.PI, 20).map(a => [0.084, 0.092].map((r): P => [x, y + r * Math.cos(a), z + r * Math.sin(a)])), () => ({ kind: 'plastic', part: 'hood' }));
+    }
+    black(1.68, 1.72, 0, 0.42, belt(1.7) + 0.0, belt(1.7) + 0.06, 'hood');
+  }
+  /** Round, along the car, one on each side. */
+  function tube(r0: number, r1: number, x0: number, x1: number, y: number, z: number, kind: string, part: string) {
+    grid(range(0, 2 * Math.PI, 18).map(a => ([[x0, r1], [x1, r0]] as const).map(([x, r]): P => [x, y + r * Math.cos(a), z + r * Math.sin(a)])), () => ({ kind, part }));
   }
   /** A block on one side of the car only. */
   function shell([x0, x1, y0, y1, z0, z1]: number[], side: number, part: string) {
@@ -243,7 +268,7 @@ export function makeBody(id: string): BodyMesh[] {
   /** Where the views go on the picture for a car of another size. */
   function layout(): Record<View, Place> {
     const low = SILL - 0.02, end = -HALF_LENGTH - 0.01, tall = ROOF.z + 0.05 - low, half = HALF_WIDTH + 0.01;
-    const steep = F.id === 'hatch' || F.id === 'suv'; // the rear view then reaches up to the roof and needs that much height
+    const steep = GATE; // the rear view then reaches up to the roof and needs that much height
     const px = Math.floor(Math.min(2024 / (2 * HALF_LENGTH + 0.02), 850 / 2, steep ? 1480 / (2 * tall + half) : 1012 / (tall + half))), top = Math.ceil(24 + tall * px), row = Math.max(steep ? 0 : 1026, Math.ceil(top + 12 + half * px));
     const close = (kind: string, x: number): Place => { // the lamps get as many pixels as there is room for
       const m = meshes.get(kind + '|body|')!, ys = m.pos.filter((_, i) => i % 3 === 1).map(Math.abs), zs = m.pos.filter((_, i) => i % 3 === 2), from: XY = [Math.min(...ys) - 0.01, Math.min(...zs) - 0.01];
@@ -260,7 +285,9 @@ export function makeBody(id: string): BodyMesh[] {
     const { px, at, a, b, from, flip } = VIEWS[view], u = flip ? from[0] - p[a] : Math.abs(p[a] - (a ? 0 : from[0])) - (a ? from[0] : 0);
     return [(at[0] + u * px) / SHEET[0], 1 - (at[1] + (p[b] < 0 && b === 1 ? -p[b] : p[b]) * px - from[1] * px) / SHEET[1]];
   };
-  function unwrap(m: { kind: string; pos: number[]; idx: number[] }) {
+  /** The lamps on the hood share one round reflector: right of the side view, where the picture is empty. */
+  const spareLamp = (p: P): XY => { const y = Math.abs(p[1]), at = y < 0.245 ? 0.13 : 0.36, z = belt(1.8 - at * at * 0.35) + 0.1; return [(1860 + (y - at) / 0.1 * 120) / SHEET[0], 1 - (200 + (p[2] - z) / 0.1 * 120) / SHEET[1]]; };
+  function unwrap(m: { kind: string; part?: string; pos: number[]; idx: number[] }) {
     const sheet = ['paint', 'trim', 'lamp', 'tail', 'plate'].includes(m.kind), pos: number[] = [], uv: number[] = [], seen = new Map<string, number>();
     let c: P[] = [], top = 0, view: View = 'side';
     const idx = m.idx.map((_, t) => {
@@ -269,10 +296,10 @@ export function makeBody(id: string): BodyMesh[] {
         const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]].map(Math.abs), x = c[0][0] + c[1][0] + c[2][0]; top = n.indexOf(Math.max(...n));
         view = m.kind in VIEWS ? m.kind as View : top === 2 && x > 0.9 - 3 * HALF_LENGTH && c[0][2] > F.levels[1] + 0.1 ? 'top' : top === 0 && Math.abs(x) > 3 * HALF_LENGTH - 1.2 ? (x > 0 ? 'front' : 'rear') : top === 2 && c[0][2] > F.levels[1] + 0.1 ? 'top' : 'side';
       }
-      const p = c[t % 3], key = `${m.idx[t]} ${sheet ? view : top}`;
+      const p = c[t % 3], spare = m.kind === 'lamp' && m.part === 'hood', key = `${m.idx[t]} ${sheet ? view : top}`;
       if (!seen.has(key)) {
         seen.set(key, pos.length / 3); pos.push(...p);
-        uv.push(...(sheet ? uvOf(p, view) : [p[top === 0 ? 1 : 0] / TILE, p[top === 2 ? 1 : 2] / TILE]).map(v => Math.round(v * 1e4) / 1e4));
+        uv.push(...(spare ? spareLamp(p) : sheet ? uvOf(p, view) : [p[top === 0 ? 1 : 0] / TILE, p[top === 2 ? 1 : 2] / TILE]).map(v => Math.round(v * 1e4) / 1e4));
       }
       return seen.get(key)!;
     });

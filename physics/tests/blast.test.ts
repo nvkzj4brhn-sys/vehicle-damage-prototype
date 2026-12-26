@@ -36,7 +36,7 @@ test('a wall keeps splinters off, and armor stops them', ONCE, async t => {
 
 test('every hole finds its place on the visible body, close to where the structure was hit', ONCE, async t => {
   // The tracks of a tank are drawn in another way and show none.
-  for (const id of ['sedan', 'hatch', 'suv', 'sports', 'truck', 'tank']) {
+  for (const id of ['sedan', 'hatch', 'rally', 'suv', 'sports', 'truck', 'tank']) {
     const { all } = await beside(1.5, id), car = carOf(id, 'fine'), body = bodyOf(id), start = performance.now(), f = new Finder(car, body), made = performance.now(), index = new Map(car.nodes.map((n, i) => [n.id, i]));
     let placed = 0; const put = (h: Hole) => { const [a, b, c] = car.surface[h.tri].map(q => car.nodes[index.get(q)!].pos); return [0, 1, 2].map(k => a[k] + (b[k] - a[k]) * h.u + (c[k] - a[k]) * h.v); };
     for (const h of all) { const spots = f.find(h), at = put(h); if (spots.length) placed++; for (const s of spots) { const m = body[s.mesh], p = [0, 1, 2].map(k => { const v = [0, 1, 2].map(q => m.pos[m.idx[s.tri + q] * 3 + k]); return v[0] + (v[1] - v[0]) * s.u + (v[2] - v[0]) * s.v; }); assert.ok(Math.hypot(...p.map((v, k) => v - at[k])) < 0.31); } }

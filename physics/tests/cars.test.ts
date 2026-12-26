@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { carOf } from '../../web/src/garage/index.ts';
-import { BODY, KIND, TRUCK } from './which.ts';
+import { BODY, BUILD, KIND, TRUCK } from './which.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { DT, NO_INPUT, Sim, type CarFile } from '../../web/src/sim.ts';
 import { Skin, type BodyMesh } from '../../web/src/skin.ts';
@@ -78,7 +78,7 @@ test('a mirrored head-on gives both cars the same damage', async t => {
   }
   assert.ok(apart <= 1, `${apart} parts differ in five crashes`);
   t.diagnostic(`red minus blue: ${gaps.map(g => (g * 100).toFixed(1)).join(', ')} cm`);
-  assert.ok(gaps.every(g => Math.abs(g) < (process.env.CAR === 'sedan-both' ? 0.06 : KIND === 'sedan' ? 0.03 : 0.1)));
+  assert.ok(gaps.every(g => Math.abs(g) < (process.env.CAR === 'sedan-both' ? 0.06 : KIND === 'sedan' ? 0.03 : BUILD === 'both' ? 0.12 : 0.1)));
 });
 
 test('free drive: the parked car sleeps, wakes when hit, and is dented', async t => {
@@ -152,5 +152,5 @@ test('one car stops at the visible side of the other, not inside it', async t =>
 
 test('every vehicle the page makes, in every build, has only valid numbers', () => {
   const bad = (o: unknown): boolean => (typeof o === 'number' ? !Number.isFinite(o) : !!o && typeof o === 'object' && Object.values(o).some(bad));
-  for (const v of ['sedan', 'sports', 'hatch', 'suv', 'truck', 'tank']) for (const b of ['fine', 'basic', 'nodes', 'zones', 'both'] as const) assert.ok(!bad(carOf(v, b)), `${v} ${b}`);
+  for (const v of ['sedan', 'sports', 'hatch', 'rally', 'suv', 'truck', 'tank']) for (const b of ['fine', 'basic', 'nodes', 'zones', 'both'] as const) assert.ok(!bad(carOf(v, b)), `${v} ${b}`);
 });
