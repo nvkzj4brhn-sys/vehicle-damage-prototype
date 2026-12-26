@@ -184,7 +184,12 @@ void World::realForces(Car& car, double dt) {
   engineHealth(car, dt);
   const double curve[] = {t.torque0, t.torque1, t.torque2, t.torque3, t.torque4, t.torque5, t.torque6, t.torque7};
   const double at = std::clamp(drive.omega / redline * 7, 0.0, 6.999); const int low = int(at);
-  const double full = drive.omega > redline ? 0 : curve[low] + (at - low) * (curve[low + 1] - curve[low]);
+  double full = drive.omega > redline ? 0 : curve[low] + (at - low) * (curve[low + 1] - curve[low]);
+  if (t.blown > 0) {  // a turbo spins up when there is gas, sooner at high revs; off the gas the pressure is gone at once
+    const double awake = std::clamp(drive.omega / std::max(1.0, t.spool * rps), 0.15, 2.5), wants = throttle * std::min(1.0, 0.25 + awake), rate = wants > drive.boost ? awake / t.lag : 1 / (0.25 + 0.5 * t.lag);
+    drive.boost += (wants - drive.boost) * std::min(1.0, dt * rate * 2.3);
+    full *= 1 - t.blown * (1 - std::min(1.0, drive.boost * 1.02));
+  }
   const double rubbing = t.engineBrake * (0.35 + 0.65 * drive.omega / redline);
   double torque = drive.health > 0 ? (full + rubbing) * throttle * drive.health - rubbing : -rubbing;
   if (drive.health > 0 && drive.omega < idle) torque = std::max(torque, (idle - drive.omega) * 4 * car.heft + rubbing * 0.1);
@@ -244,7 +249,7 @@ void World::realForces(Car& car, double dt) {
     w.braked = w.bite = 0;
     const double before = e_.brakes;
     tireForces(car, w, on[k] ? wheelTorque[k] : 0, press, dt);
-    w.heat += (e_.brakes - before) / (kDiscHeat * car.heft) - (w.heat - 20) * (0.012 + 0.0012 * speed) * dt;
+    w.heat += (e_.brakes - before) / (kDiscHeat * car.heft * (t.discs > 0 ? t.discs : 1)) - (w.heat - 20) * (0.012 + 0.0012 * speed) * dt;
     if (front) { ground.grip += w.ground.grip * (w.load + 1); ground.stiff += w.ground.stiff * (w.load + 1); loads += w.load + 1; }
   }
   moreBraking(car, car.brake, dt);

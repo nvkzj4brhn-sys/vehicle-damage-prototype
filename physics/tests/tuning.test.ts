@@ -98,6 +98,16 @@ test('tires and rims of another size: how high it stands, the gearing, the grip,
   }
 });
 
+test('wheel angles, spacers, rear springs, brakes, cage, gears and wing', { skip: TANK }, async t => {
+  const same = async (more: Upgrades, v = 0) => { const s = await make(more, v); assert.ok(DT * s.maxFrequency() < 1.8 && s.stats().brokenBeams === 0, JSON.stringify(more)); return s; }, fits = (u: Upgrades) => cleaned(V, u);
+  for (const more of [{ camberF: -5, camberR: -5, toeR: 1.4, spacers: 60, springR: 140, steerFast: 160, spread: 80, cage: 'full', discs: 'carbon', wing: 200 }, { camberF: 0.5, camberR: 0.5, toeR: -0.4, springR: 70, steerFast: 60, spread: 120, cage: 'half', discs: 'sport', wing: 50 }] as Upgrades[]) {
+    const u = fits(more), s = await same(u), p = s.forces(); assert.ok(s.stats().plastic < 60); s.step(5000); const f = s.forces(); assert.ok(Math.hypot(f[0] - p[0], f[1] - p[1]) < 0.05 && speed(s) < 0.06, 'stands still'); const d = await same(u, TRUCK ? 60 : 110); for (const steer of [0.4, -0.4]) { d.controls({ ...NO_INPUT, steer, gas: 0.5 }); d.step(1500); } const way = stop(d); t.diagnostic(`${Object.keys(u).length} changes: stops in ${way.toFixed(1)} m, bent ${d.stats().plastic.toFixed(0)} J, dent ${(d.stats().dent * 100).toFixed(1)} cm`); assert.ok(d.stats().brokenBeams === 0 && d.stats().dent < 0.06);
+  }
+  if (!TRUCK) { const at = (u: Upgrades) => { const c = adapt(carFor(KIND), V, u), w = c.wheels[0], y = (id: string) => Math.abs(c.nodes.find(n => n.id === id)!.pos[1]); return (y(w.right) + y(w.left)) / 2; }; assert.ok(Math.abs(at({ spacers: 60 }) - at({}) - 0.06) < 0.01, `${at({ spacers: 60 }) - at({})}`); }
+  const air = { front: 0, rear: 0.6, drag: 0.08 }, load = async (wing?: number) => { const f = (await make(wing ? { wing } : {}, TRUCK ? 80 : 160, { air })).forces(); return f[65] + f[85]; }, a = await load(), b = await load(200); t.diagnostic(`a steeper wing: ${(b - a).toFixed(0)} N more on the rear wheels`); assert.ok(b > a + (TRUCK ? 60 : 300));
+  if (V.id === 'limo') assert.deepEqual(fits({ gearbox: 'race', spread: 80 }), {}); if (TRUCK) assert.deepEqual(fits({ camberF: -2, spacers: 20 }), {});
+});
+
 test('at high speed it calms down after a tap of the steering wheel, also with a racing suspension', { skip: TANK || TRUCK }, async t => {
   for (const more of [{}, { spring: 160, damping: 135, height: -30, barF: 150, barR: 150, tires: 'slick', weight: -8, engine: 'turbo' }] as Upgrades[]) for (const kmh of [160, 220]) {
     const s = await make(more, kmh), yaw: number[] = [];

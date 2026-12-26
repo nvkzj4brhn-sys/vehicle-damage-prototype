@@ -1,6 +1,8 @@
 // Turns the sedan into the vehicles of cars/vehicles.json: same body, other weight, suspension, tires, drivetrain and air.
 import list from '../../cars/vehicles.json' with { type: 'json' };
 import type { CarFile } from './sim.ts';
+import { OWN } from './engine/design.ts';
+import { engineFor } from './engine/fit.ts';
 import { rebuilt, upgrade, type Air, type Upgrades } from './upgrades.ts';
 
 type Listed = (typeof list)[number];
@@ -46,10 +48,20 @@ export function tuneOf(v: Vehicle, { aids, manual, front, lock, more, air }: Omi
   return more || air ? upgrade(v, t, more ?? {}, air) : t;
 }
 
+/** The same structure with the block of another engine, and with a cage: what is heavier hangs in stronger mounts, so that it does not bounce. */
+function rebuiltFrame(car: CarFile, id: string, more: Upgrades): CarFile {
+  if (!more.own && !more.cage) return car;
+  const box = id === 'truck' ? 200 : 55, by = more.own ? Math.min(2.4, Math.max(0.6, (engineFor(id, more.own).mass + box) / (engineFor(id, OWN[id]).mass + box))) : 1, cage = more.cage === 'full' ? 2 : more.cage === 'half' ? 1.5 : 1;
+  return {
+    ...car, nodes: by === 1 ? car.nodes : car.nodes.map(n => (n.part === 'engine' ? { ...n, mass: n.mass * by } : n)),
+    beams: car.beams.map(q => (by !== 1 && (q.material === 'engine' || q.material === 'engineMount') ? { ...q, k: by * (q.k ?? 1), yield: by * (q.yield ?? 1), damping: by * (q.damping ?? 1) } : cage !== 1 && (q.material === 'roof' || q.material === 'pillar') ? { ...q, yield: cage * (q.yield ?? 1) } : q)),
+  };
+}
+
 /** The car's structure with this vehicle's weight, ride height, track, camber, toe and springs. */
 export function adapt(car: CarFile, v: Vehicle, more?: Upgrades): CarFile {
   if (car.tank) return car; // it drives the same in both ways of handling
-  if (more) v = rebuilt(v, more);
+  if (more) { v = rebuilt(v, more); car = rebuiltFrame(car, v.id, more); }
   // Wheel carriers that flex let the rear wheels steer by themselves, and at high speed the car then weaves without end.
   // The basic structure is stiffer there by itself: on its own springs half as much is enough, and with more it breaks away more suddenly in a drift.
   const racing = (more?.spring ?? 100) > 100, given = v.body.carriers?.[racing ? 1 : 0] ?? 1, carriers = racing || car.nodes.length > 600 ? given : (1 + given) / 2;

@@ -1,6 +1,8 @@
 // What the player can change on a car, and what that does to its numbers. Only for realistic handling.
 // Everything is counted from the car's own standard, so that a value left out changes nothing at all.
 import type { Vehicle } from './vehicles.ts';
+import { cleanDesign, isDesign, OWN, type EngineDesign } from './engine/design.ts';
+import { engineFor, fits } from './engine/fit.ts';
 
 /** Sliders: from, to, step and standard. Percent of the car's own value unless said otherwise. `anew`: the car has to be put together again for it. */
 export const SLIDERS = {
@@ -11,6 +13,14 @@ export const SLIDERS = {
   damping: { name: 'Shock absorbers', from: 50, to: 150, step: 5, own: 100, unit: '%', about: 'How soon the body comes to rest after a bump.' },
   barF: { name: 'Anti-roll bar, front', from: 0, to: 250, step: 10, own: 100, unit: '%', about: 'More here makes the car run wide.' },
   barR: { name: 'Anti-roll bar, rear', from: 0, to: 250, step: 10, own: 100, unit: '%', about: 'More here makes the tail come round.' },
+  springR: { name: 'Rear springs', from: 70, to: 140, step: 5, own: 100, unit: '%', anew: true, about: 'Against the front ones. Stiffer here lets the tail come round, softer keeps it planted.' },
+  camberF: { name: 'Camber, front', from: -5, to: 0.5, step: 0.5, own: NaN, unit: '°', anew: true, about: 'Wheels that lean in stand flat on the road in a bend. Too much costs braking.' },
+  camberR: { name: 'Camber, rear', from: -5, to: 0.5, step: 0.5, own: NaN, unit: '°', anew: true, about: 'The same for the rear wheels.' },
+  toeR: { name: 'Toe-in, rear', from: -0.4, to: 1.4, step: 0.1, own: NaN, unit: '°', anew: true, about: 'Rear wheels that point inwards keep it straight; outwards they help it turn and make it nervous.' },
+  spacers: { name: 'Wheel spacers', from: 0, to: 60, step: 5, own: 0, unit: ' mm', anew: true, about: 'Move every wheel out by this much: it leans less and looks wider.' },
+  steerFast: { name: 'Steering speed', from: 60, to: 160, step: 10, own: 100, unit: '%', about: 'How quickly the front wheels follow the keys.' },
+  spread: { name: 'Gear spacing', from: 80, to: 120, step: 5, own: 100, unit: '%', about: 'Low keeps the gears close together and the engine at its best, high gives a long top gear.' },
+  wing: { name: 'Wing angle', from: 50, to: 200, step: 10, own: 100, unit: '%', about: 'How steeply the wing you have chosen under Body parts stands: more hold, more drag.' },
   weight: { name: 'Weight', from: -12, to: 20, step: 1, own: 0, unit: '%', anew: true, about: 'Light is quicker everywhere, but comes off worse against a heavier car.' },
   tireSize: { name: 'Tire height', from: 88, to: 116, step: 2, own: 100, unit: '%', anew: true, about: 'Tall tires lift the car over rough ground and make every gear longer; low ones are quicker away.' },
   tireWide: { name: 'Tire width', from: 75, to: 150, step: 5, own: 100, unit: '%', anew: true, about: 'Wide grips a little better on dry roads, and hangs on the air. In the wet it floats up sooner.' },
@@ -24,6 +34,8 @@ export const PARTS = {
   ] },
   gearbox: { name: 'Gear changes', of: [['stock', 'Standard', 'As built'], ['quick', 'Sport', 'Twice as quick'], ['race', 'Racing', 'Four times as quick']] },
   diff: { name: 'Differential', of: [['stock', 'Standard', 'As built'], ['open', 'Open', 'Turns easily, spins one wheel'], ['sport', 'Limited slip', 'Both wheels pull out of a bend'], ['locked', 'Locked', 'Both wheels turn as one: for drifting and mud']] },
+  discs: { name: 'Brakes', of: [['stock', 'Standard', 'As built'], ['sport', 'Sport', '15% stronger, and they stay cooler'], ['carbon', 'Carbon ceramic', '30% stronger, hardly ever fade, 14 kg lighter']] },
+  cage: { name: 'Roll cage', of: [['stock', 'None', 'As built'], ['half', 'Behind the seats', 'The roof holds longer, 25 kg'], ['full', 'Full cage', 'Roof and pillars twice as strong, 55 kg']] },
   tires: { name: 'Tires', of: [
     ['stock', 'Standard', 'As built'], ['sport', 'Sport', '8% more grip on asphalt'], ['slick', 'Slicks', '14% more on dry asphalt, bad in the wet and off the road'], ['rough', 'All-terrain', 'Best on gravel, mud and grass, less on asphalt'], ['drift', 'Drift', 'Less grip at the rear, so it slides early'],
   ] },
@@ -34,13 +46,13 @@ export const MOTORS: typeof PARTS.engine.of = [
 ] as unknown as typeof PARTS.engine.of;
 export const electric = (v: Vehicle) => !!v.electric;
 export type Part = keyof typeof PARTS;
-export type Upgrades = { [K in Slider]?: number } & { [K in Part]?: string };
+export type Upgrades = { [K in Slider]?: number } & { [K in Part]?: string } & { own?: EngineDesign }; // own: an engine from the workshop, instead of any in PARTS
 /** Wings and lips: how much they press the car down at the front and the rear, and hold it back, N per (m/s)². */
 export interface Air { front: number; rear: number; drag: number }
 
 const ENGINES: Record<string, number[]> = { chip: Array(8).fill(1.2), cams: [1, 1.1, 1.3, 1.45, 1.45, 1.47, 1.5, 1.5], turbo: [0.9, 0.95, 1.15, 1.6, 1.85, 1.85, 1.8, 1.7] };
 const DRIVES: typeof ENGINES = { chip: Array(8).fill(1.2), cams: [1.25, 1.25, 1.3, 1.45, 1.45, 1.45, 1.45, 1.45], turbo: [1.35, 1.35, 1.45, 1.8, 1.85, 1.85, 1.85, 1.85] };
-const engineOf = (v: Vehicle, u: Upgrades) => (electric(v) ? DRIVES : ENGINES)[u.engine ?? ''];
+const engineOf = (v: Vehicle, u: Upgrades) => (u.own ? undefined : (electric(v) ? DRIVES : ENGINES)[u.engine ?? '']);
 /** Front, rear, off the road (0 to 1; none: as it was), and how badly they do in the wet. */
 const TIRES: Record<string, { front: number; rear: number; loose?: number; bald?: number }> = {
   sport: { front: 1.08, rear: 1.08, loose: 0 }, slick: { front: 1.14, rear: 1.14, loose: 0, bald: 1 }, rough: { front: 0.92, rear: 0.92, loose: 1 }, drift: { front: 1, rear: 0.88 },
@@ -50,21 +62,28 @@ const HP = 7120.9; // N m times rpm in one metric horsepower
 /** The settings that make sense, and only those that differ from the standard. */
 export function cleaned(v: Vehicle, u: unknown): Upgrades {
   const out: Record<string, number | string> = {}, from = (u ?? {}) as Record<string, unknown>;
-  for (const [k, s] of Object.entries(SLIDERS)) { const x = from[k]; if (typeof x === 'number' && x >= s.from && x <= s.to && x !== ownOf(v, k as Slider)) out[k] = x; }
-  for (const [k, p] of Object.entries(PARTS)) { const x = from[k]; if (typeof x === 'string' && !(k === 'gearbox' && electric(v)) && p.of.findIndex(o => o[0] === x) > 0) out[k] = x; }
+  for (const [k, s] of Object.entries(SLIDERS)) { const x = from[k]; if (typeof x === 'number' && offered(v, k as Slider) && x >= s.from && x <= s.to && x !== ownOf(v, k as Slider)) out[k] = x; }
+  for (const [k, p] of Object.entries(PARTS)) { const x = from[k]; if (typeof x === 'string' && offered(v, k as Part) && p.of.findIndex(o => o[0] === x) > 0) out[k] = x; }
+  if (isDesign(from.own) && OWN[v.id]) { const own = cleanDesign(from.own, OWN[v.id]); if (fits(v.id, own)) { (out as Upgrades).own = own; delete out.engine; } }
   return out as Upgrades;
 }
 /** Where a slider stands on a car nobody has touched. */
-export const ownOf = (v: Vehicle, k: Slider) => (k === 'brakeF' ? Math.round(v.brakes.brakeF * 100) : SLIDERS[k].own);
+export const ownOf = (v: Vehicle, k: Slider) => (k === 'brakeF' ? Math.round(v.brakes.brakeF * 100) : k === 'camberF' || k === 'camberR' || k === 'toeR' ? v.body[k] : SLIDERS[k].own);
+/** Whether there is anything to change on this vehicle: an electric car has one gear, a truck other axles, and the rally car its cage. */
+export const offered = (v: Vehicle, k: Part | Slider) => !((electric(v) && (k === 'gearbox' || k === 'spread')) || (v.id === 'truck' && ['camberF', 'camberR', 'toeR', 'spacers', 'springR', 'cage'].includes(k)) || (v.id === 'rally' && k === 'cage'));
 /** Set up like this it can tip over in a fast bend: high up, and soft or on tires that hold too well. */
 export const tippy = (v: Vehicle, u: Upgrades) => v.body.cog > 0.4 && (u.height ?? 0) / 10 + ((u.tireSize ?? 100) - 100) / 3 + (100 - (u.spring ?? 100)) / 20 + (200 - (u.barF ?? 100) - (u.barR ?? 100)) / 100 + (u.tires === 'slick' ? 2 : u.tires === 'sport' ? 1 : 0) >= 5;
 /** Whether going from one to the other needs a car put together anew. */
-export const anew = (a: Upgrades, b: Upgrades) => (Object.keys(SLIDERS) as Slider[]).some(k => 'anew' in SLIDERS[k] && a[k] !== b[k]);
+export const anew = (a: Upgrades, b: Upgrades) => (Object.keys(SLIDERS) as Slider[]).some(k => 'anew' in SLIDERS[k] && a[k] !== b[k]) || JSON.stringify(a.own) !== JSON.stringify(b.own);
 
 /** Changes the numbers made from the vehicle's file; see `tuneOf`. */
 export function upgrade(v: Vehicle, t: Record<string, number>, u: Upgrades, air?: Air) {
   const times = (by: number | undefined, ...keys: string[]) => { if (by !== undefined) for (const k of keys) t[k] *= by; }, share = (n?: number) => (n === undefined ? n : n / 100);
   const engine = engineOf(v, u);
+  if (u.own) { // everything its own; the gears are made longer or shorter so that they suit its revs
+    const e = engineFor(v.id, u.own); e.eight.forEach((n, i) => { t[`torque${i}`] = n; });
+    Object.assign(t, { final: t.final * e.redline / t.redline, redline: e.redline, idle: e.idle, flywheel: e.flywheel, engineBrake: e.drag, clutch: Math.max(t.clutch, e.torque * 1.7), blown: e.blown, lag: e.lag, spool: e.spool, warms: e.heat, frail: e.frail });
+  }
   if (engine) { engine.forEach((by, i) => { t[`torque${i}`] *= by; }); t.clutch *= Math.max(...engine); }
   times(u.gearbox === 'quick' ? 0.5 : u.gearbox === 'race' ? 0.25 : undefined, 'shiftTime');
   if (u.diff && u.diff !== 'stock') {
@@ -81,18 +100,24 @@ export function upgrade(v: Vehicle, t: Record<string, number>, u: Upgrades, air?
   times(share(u.final), 'final'); times(share(u.barF), 'barF'); times(share(u.barR), 'barR');
   times(share(u.damping), 'compressF', 'compressR', 'reboundF', 'reboundR');
   if (u.spring !== undefined) times(share(u.spring), 'springF', 'springR', 'progressF', 'progressR');
+  if (u.springR !== undefined) times(share(u.springR), 'springR', 'progressR');
+  if (u.steerFast !== undefined) t.steerTime /= u.steerFast / 100;
+  if (u.spread !== undefined) for (let i = 2; i <= t.gears; i++) t[`gear${i}`] = t.gear1 * (t[`gear${i}`] / t.gear1) ** (u.spread / 100);
+  if (u.discs && u.discs !== 'stock') { times(u.discs === 'sport' ? 1.15 : 1.3, 'brakes'); t.discs = u.discs === 'sport' ? 1.7 : 3.2; }
   if (u.brakeF !== undefined) t.brakeF = u.brakeF / 100;
-  if (air) { t.liftF -= air.front; t.liftR -= air.rear; t.drag += air.drag; }
+  if (air) { const wing = (u.wing ?? 100) / 100, up = Math.max(0, air.rear) * (wing - 1); t.liftF -= air.front - up * 0.08; t.liftR -= air.rear + up; t.drag += air.drag + up * 0.16; }
   return t;
 }
 /** The vehicle with another weight, height and springs: what its structure is made from. The car itself is left as it is. */
 export function rebuilt(v: Vehicle, u: Upgrades): Vehicle {
-  if (u.weight === undefined && u.height === undefined && u.spring === undefined) return v;
+  if (u.weight === undefined && u.height === undefined && u.spring === undefined && !u.own && ![u.springR, u.camberF, u.camberR, u.toeR, u.spacers, u.cage, u.discs].some(x => x !== undefined)) return v;
   const lift = (u.height ?? 0) / 1000, k = (u.spring ?? 100) / 100, s = v.suspension;
-  return { ...v, body: { ...v.body, mass: v.body.mass * (1 + (u.weight ?? 0) / 100), lift: v.body.lift + lift, cog: v.body.cog + lift }, suspension: { ...s, springF: s.springF * k, springR: s.springR * k } };
+  const more = u.own ? engineFor(v.id, u.own).mass - engineFor(v.id, OWN[v.id]).mass : 0, plain = v.body.mass * (1 + (u.weight ?? 0) / 100) + (u.cage === 'half' ? 25 : u.cage === 'full' ? 55 : 0) - (u.discs === 'carbon' ? 14 : 0), mass = plain + more; // a heavier engine weighs on the front wheels
+  return { ...v, body: { ...v.body, mass, front: (plain * v.body.front + more * 0.88) / mass, lift: v.body.lift + lift, cog: v.body.cog + lift, track: v.body.track + (u.spacers ?? 0) / 500, camberF: u.camberF ?? v.body.camberF, camberR: u.camberR ?? v.body.camberR, toeR: u.toeR ?? v.body.toeR }, suspension: { ...s, springF: s.springF * k, springR: s.springR * k * (u.springR ?? 100) / 100 } };
 }
 /** Most power, metric hp. */
 export function power(v: Vehicle, u: Upgrades) {
+  if (u.own) return Math.round(engineFor(v.id, u.own).hp);
   const curve = v.engine.torque.map((n, i) => n * (engineOf(v, u)?.[i] ?? 1)); let most = 0;
   for (let r = 0; r <= 1; r += 0.01) { const at = Math.min(r * 7, 6.999), i = Math.floor(at); most = Math.max(most, (curve[i] + (at - i) * (curve[i + 1] - curve[i])) * r * v.engine.redline / HP); }
   return Math.round(most / 5) * 5;

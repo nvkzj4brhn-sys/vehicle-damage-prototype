@@ -21,7 +21,7 @@ test('every part fits: on the car, and hardly longer or wider than it', { skip: 
 });
 test('what is kept is checked, and what does nothing in the wind says so', () => {
   assert.deepEqual(styled(KIND, { wing: 'none', roof: 7, tint: 'pink', color: 'red', rim: '#C0FFEE', finish: 'gloss' }), {}); assert.deepEqual(styled(KIND, null), {}); assert.deepEqual(styled(KIND, { color: '#123456', tint: 'dark' }), { tint: 'dark', color: '#123456' });
-  assert.equal(airOf({ color: '#123456' }), undefined); assert.ok(airOf({ wing: 'gt' })!.rear > airOf({ wing: 'lip' })!.rear);
+  assert.deepEqual(styled(KIND, { number: '27', stripes: 'camo', finish: 'pearl' }), { stripes: 'camo', finish: 'pearl', number: '27' }); for (const number of ['0', '100', '7a', 7]) assert.deepEqual(styled(KIND, { number }), {}); assert.equal(airOf({ color: '#123456' }), undefined); assert.ok(airOf({ wing: 'gt' })!.rear > airOf({ wing: 'lip' })!.rear);
   for (const [r] of WHEELS) for (const { pos, idx } of Object.values(rimOf(r))) { assert.ok(idx.every(i => i < pos.length / 3) && idx.length / 3 < 3000, r); for (let i = 0; i < pos.length; i += 3) assert.ok(Math.hypot(pos[i], pos[i + 2]) < 0.2215 && Math.abs(pos[i + 1]) < 0.112, r); }
   for (const [name, , kit] of KITS) { const own = { color: '#123456', stripes: 'one', wing: 'gt' }, on = kitted(KIND, own, kit); assert.equal(on.color, '#123456'); assert.equal(on.stripes, 'one'); assert.ok(wears(KIND, on, kit), name); assert.deepEqual(styled(KIND, on), on); for (const k of fits) assert.ok(!on[k] || optionsFor(KIND, k).some(o => o[0] === on[k])); }
 });

@@ -46,7 +46,7 @@ export interface CarFile {
 
 const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 'startEnergy', 'kinetic', 'stored',
   'plastic', 'damping', 'fracture', 'friction', 'error',
-  'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'skid', 'wheel', 'heat', 'water', 'leak', 'cooked', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7', 'air0', 'air1', 'air2', 'air3', 'askew0', 'askew1', 'askew2', 'askew3'] as const;
+  'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'skid', 'wheel', 'heat', 'water', 'leak', 'cooked', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7', 'air0', 'air1', 'air2', 'air3', 'askew0', 'askew1', 'askew2', 'askew3', 'boost'] as const;
 export type Stats = Record<(typeof STATS)[number], number> & { dent: number; otherDent: number };
 
 export interface Controls { gas: number; brake: number; steer: number; handbrake: number }

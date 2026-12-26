@@ -314,5 +314,6 @@ API double* sim_stats(int all) {
   for (int k = 0; k < 8; k++) stats[n++] = k / 4 < int(w->cars.size()) && k % 4 < int(w->cars[k / 4].wheels.size()) ? w->cars[k / 4].wheels[k % 4].angle : 0;
   for (int k = 0; k < 4; k++) stats[n++] = k < int(car.wheels.size()) ? car.wheels[k].air : 1;
   for (int k = 0; k < 4; k++) stats[n++] = k < int(car.wheels.size()) ? car.wheels[k].askew * 57.3 : 0;
+  stats[n++] = car.drive.boost;
   return stats;
 }

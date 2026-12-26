@@ -6,7 +6,7 @@ A browser-based car crash simulator. Damage comes from a node-beam (soft-body) p
 
 Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
 
-H switches between two kinds of handling, F opens the window "Driving forces" and I the window "Impact forces", G opens the garage: driven wheels (FWD, RWD, AWD with adjustable share), the largest steering angle (15 to 55 degrees), tuning, upgrades, body parts and paint. It is remembered for each car and works with realistic handling. The "Braking power" slider in the side panel and the menu goes from 25 to 200% and works with both kinds of handling, also while driving.
+H switches between two kinds of handling, F opens the window "Driving forces" and I the window "Impact forces", G opens the garage, where there is also the way into the engine workshop: driven wheels (FWD, RWD, AWD with adjustable share), the largest steering angle (15 to 55 degrees), tuning, upgrades, body parts and paint. It is remembered for each car and works with realistic handling. The "Braking power" slider in the side panel and the menu goes from 25 to 200% and works with both kinds of handling, also while driving.
 
 | Handling | What it is |
 | --- | --- |
@@ -173,18 +173,43 @@ G opens it, also while driving. Everything is remembered for each vehicle, and o
 | Tab | What there is |
 | --- | --- |
 | Drive | Driven wheels, most steering angle |
-| Engine | Four ready-made sets (street, track, drift, off-road), three stages of more power, quicker gear changes, gearing, differential, weight |
-| Tires | Sport, slicks, all-terrain, drift; brake balance |
-| Suspension | Ride height, springs, shock absorbers, both anti-roll bars |
-| Body parts | Eight ready-made kits (street, track, wide body, drift, muscle, rally, off-road, expedition), or part by part: 6 rear wings, 6 fronts, 4 rear bumpers, 5 hoods, 6 roofs, louvres and visor, skirts, blades and steps, 3 kinds of arches, flaps, 5 exhausts. The rally car and the truck take only some of them, and the electric limousine has no exhaust or blower |
+| Engine | The way into the [engine workshop](#the-engine-workshop), five ready-made sets (street, track, time attack, drift, off-road), three stages of more power, quicker gear changes, gearing, gear spacing, differential |
+| Tires and brakes | Sport, slicks, all-terrain, drift; sport and carbon ceramic brakes; brake balance |
+| Suspension | Ride height, springs, rear springs against the front ones, shock absorbers, both anti-roll bars |
+| Wheel angles | Camber front and rear, rear toe-in, wheel spacers, steering speed |
+| Frame and weight | Weight, half or full roll cage, wing angle |
+| Body parts | Eight ready-made kits (street, track, wide body, drift, muscle, rally, off-road, expedition), or part by part: 6 rear wings, 6 fronts, 4 rear bumpers, 5 hoods, 8 roofs, 4 grilles, hood pins and straps, windscreen strip and visor, tow points, light under the car, louvres and visor, skirts, blades and steps, 3 kinds of arches, flaps, 5 exhausts. The rally car and the truck take only some of them, and the electric limousine has no exhaust or blower |
 | Wheels | 18 designs besides the standard one, rim size, tire height and tire width by slider, color, color of the rim's edge, lines on the side of the tire. The truck's wheels take a color and the tire sizes |
-| Paint | Colors, finish, stripes, window tint, color of the added parts, also carbon |
+| Paint | Colors, six finishes (one turns from the car color to the stripe color), nine patterns from stripes to camouflage, race number, window tint, color of the added parts, also carbon |
 
 Tire height and width change how the car drives, so they count as tuning: a tall tire lifts the whole car, clears rougher ground and makes every gear longer, a low one is quicker away; half as wide again grips about 6% better in a bend, but costs some speed and floats sooner in the wet. The size of the rim is for the looks only. Not included: tires rubbing in the arches, and extra weight.
 
 Tuning works with realistic handling only; looks work everywhere except in the crash test center, where each car keeps the color it is known by. Wings and splitters press the car down more the faster it goes, and slow it a little. The added parts bend and come off with the panel they sit on, but the structure does not know them: a bull bar does not protect, a roof box weighs nothing, and a blower adds no power. Wheels only change how the car looks, too; grip is under Tires. Front, Side, Rear and Wheel in the window walk the camera around the car. Extreme settings are allowed to be bad: high up, on soft springs and sticky tires, a car tips over in a fast bend, and the window says so.
 
 `web/src/upgrades.ts` holds the settings and what they do, `web/src/garage/extras.ts` the body parts, kits and paint, `web/src/garage/wheels.ts` the wheels, `web/src/garageview.ts` the window.
+
+## The engine workshop
+
+A window of its own, from the menu or from Engine in the garage. Choose one of six cars, then build an engine for it from nothing or from one of twelve ideas between a three-cylinder turbo and a W16.
+
+| Step | What there is to decide |
+| --- | --- |
+| Block | Inline, V, boxer or W, 2 to 16 cylinders, angle, bore, stroke, five metals, open or closed deck, gasket |
+| Crank and pistons | Crankshaft, flat or cross plane, rods, pistons, balance shafts, rod length, compression, flywheel |
+| Head and valves | Pushrods to five valves, ports, variable timing, springs, valve metal and size, cam drive, duration, lift |
+| Intake | Pipe length, manifold, throttles, filter |
+| Boost | Three blowers, five kinds of turbo, pressure, size, charge cooler, bearings, anti-lag |
+| Fuel and spark | Six fuels with diesel and methanol, fuel system, ignition, timing, mixture, rev limit |
+| Exhaust | Manifold, pipe length and width, silencer, catalytic converter |
+| Oil and cooling | Sump, oil cooler, radiator, water pump |
+
+The engine is drawn from these measures and can be looked into, taken apart or seen in the car. Beside it stand power and torque over the revs against the car's own engine, whether it fits, how much of its strength each part uses, the price, and what the car would do with it. *Test at full power* runs it up on the bench, and if something is overloaded, that part breaks. *Start the engine* lets you play with the gas. Designs can be saved.
+
+**In the car** its torque, weight, revs, flywheel, turbo delay and sound are used. A heavy engine weighs on the front wheels. With breakdowns on, a radiator that is too small lets it overheat, and overloaded parts wear out until it breaks.
+
+**How true it is.** `web/src/engine/model.ts` works out the average over each turn, not the waves in the pipes. For nine engines of the kinds found in real cars, from a 1.8 to a 12.7 litre truck diesel, power and torque come out within 11% of the usual figures; far from those it is an educated guess. Strength limits, life, fuel use and prices are rough. Money is only shown, there is no budget. The electric limousine and the tank take no engine, and under the hood in the game the engine still looks like the standard one. The times to 100 km/h in the window are estimates.
+
+`web/src/engine/design.ts` has the parts and prices, `shape.ts` the picture, `view.ts` the window, `fit.ts` the room in each car; `physics/tests/engine.test.ts` checks it.
 
 ## The race track
 

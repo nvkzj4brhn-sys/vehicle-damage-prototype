@@ -1,7 +1,7 @@
 // All sound is made here from the lists of samples in tones.ts and from noise, so there are no audio files to load.
 import type { Stats } from './sim.ts';
 import { DID } from './shells.ts';
-import { blast, cannon, clatterLoop, LINKS, burst, clank, crunch, engineLoop, FLAPS, flapLoop, shatter, squealLoop, VOICES } from './tones.ts';
+import { blast, cannon, clatterLoop, LINKS, burst, clank, crunch, engineLoop, FLAPS, flapLoop, shatter, squealLoop, VOICES, type Voice } from './tones.ts';
 
 export class Sound {
   on: boolean;
@@ -47,6 +47,15 @@ export class Sound {
 
   /** Which car's engine is heard. */
   voice(vehicle: string) { this.vehicle = vehicle; if (this.nodes && this.nodes.running !== vehicle) this.nodes.motor(vehicle); }
+  /** An engine of the player's own, from the workshop: gives the name to call it by. */
+  own(name: string, voice: Voice) { VOICES[name] ??= voice; return name; }
+  /** Only an engine, on the test bench. `gas` 0..1; nothing else is heard. */
+  bench(name: string, rpm: number, gas: number) {
+    this.voice(name); const n = this.nodes; if (!n || !this.on) return; const v = VOICES[n.running], [low, high] = v.at, t = this.ctx!.currentTime, to = (p: AudioParam, x: number) => p.setTargetAtTime(x, t, 0.03), rev = Math.max(rpm, 300), mix = Math.min(1, Math.max(0, Math.log(rev / (low * 1.25)) / Math.log(high / low / 1.5))), turning = Math.min(1.3, rev / high);
+    this.inside(false); to(n.slowRate, rev / low); to(n.fastRate, rev / high); to(n.slowly.gain, Math.cos(mix * Math.PI / 2)); to(n.fast.gain, Math.sin(mix * Math.PI / 2)); to(n.tone, 320 + 900 * turning + gas * (900 + 3600 * turning)); to(n.engine.gain, rpm > 60 ? v.loud * (0.1 + 0.13 * gas + 0.08 * turning) : 0);
+  }
+  /** Something in it breaks. */
+  bang() { const n = this.nodes; if (!n || !this.on) return; n.thud(0.9, 1); n.play(n.crunches[1], 0.8, 0.9); n.play(n.clanks[0], 0.6, 0.8, 0.08); n.play(n.clanks[2], 0.5, 1, 0.3); }
   /** From the driver's seat everything outside sounds duller. */
   inside(on: boolean) { if (this.nodes) this.nodes.ear.frequency.setTargetAtTime(on ? 2600 : 18000, this.ctx!.currentTime, 0.08); }
 
@@ -134,7 +143,7 @@ export function build(ctx: BaseAudioContext, vehicle: string) {
   const kept = new Map<string, AudioBuffer[]>(); let running = '', motors: AudioBufferSourceNode[] = [];
   const motor = (of: string) => {
     const name = VOICES[of] ? of : 'sedan'; if (name === running) return;
-    let b = kept.get(name); if (!b) kept.set(name, b = VOICES[name].at.map(rpm => clip(engineLoop(VOICES[name], rpm, rate))));
+    let b = kept.get(name); if (kept.size > 24) kept.clear(); if (!b) kept.set(name, b = VOICES[name].at.map(rpm => clip(engineLoop(VOICES[name], rpm, rate))));
     const rates = motors.map(m => m.playbackRate.value); for (const m of motors) { m.stop(); m.disconnect(); }
     motors = [loop(b[0], slowly), loop(b[1], fast)]; motors.forEach((m, i) => { m.playbackRate.value = rates[i] ?? 0.5; }); running = name;
   };

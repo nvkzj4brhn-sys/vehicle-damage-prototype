@@ -130,7 +130,7 @@ struct Controls { double gas = 0, brake = 0, steer = 0, handbrake = 0; };
 
 struct Drivetrain {
   int gear = 1;           // -1 reverse, 1..5
-  double rpm = 900, shiftTimer = 0, health = 1;
+  double rpm = 900, shiftTimer = 0, health = 1, boost = 0;  // boost: 0..1 of what the turbo can give
   double omega = 90, grab = 0, twist = 0;  // realistic driving: the engine's speed in rad/s, how far the clutch is closed, and the twist of the shafts
 };
 

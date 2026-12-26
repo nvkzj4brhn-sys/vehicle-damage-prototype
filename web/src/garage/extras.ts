@@ -14,18 +14,23 @@ export const EXTRAS = {
   front: { name: 'Front', of: [['none', 'Standard'], ['lip', 'Lip', air(0.12, 0, 0.005)], ['splitter', 'Splitter', air(0.28, 0, 0.02)], ['race', 'Splitter and canards', air(0.42, 0, 0.045)], ['bull', 'Bull bar', air(0, 0, 0.05)], ['lamps', 'Extra lamps', air(0, 0, 0.02)], ['skid', 'Skid plate and winch', air(0, 0, 0.02)]] as Choice },
   rear: { name: 'Rear bumper', of: [['none', 'Standard'], ['diffuser', 'Diffuser', air(0, 0.12, 0)], ['race', 'Race diffuser', air(0, 0.26, 0.01)], ['bar', 'Crash bar', air(0, 0, 0.01)], ['guard', 'Step and tow hooks', air(0, 0, 0.01)]] as Choice },
   hood: { name: 'Hood', of: [['none', 'Standard'], ['scoop', 'Air scoop', air(0, 0, 0.01)], ['vents', 'Vents', air(0.03, 0, 0)], ['duct', 'Race duct', air(0.08, 0, 0.01)], ['dome', 'Power dome'], ['blower', 'Blower', air(0, 0, 0.04)]] as Choice },
-  roof: { name: 'Roof', of: [['none', 'Standard'], ['rack', 'Roof rack', air(0, 0, 0.04)], ['bar', 'Light bar', air(0, 0, 0.03)], ['box', 'Roof box', air(0, 0, 0.07)], ['scoop', 'Roof scoop', air(0, 0, 0.01)], ['fin', 'Shark fin'], ['camp', 'Expedition rack', air(0, 0, 0.09)]] as Choice },
+  roof: { name: 'Roof', of: [['none', 'Standard'], ['rack', 'Roof rack', air(0, 0, 0.04)], ['bar', 'Light bar', air(0, 0, 0.03)], ['box', 'Roof box', air(0, 0, 0.07)], ['scoop', 'Roof scoop', air(0, 0, 0.01)], ['fin', 'Shark fin'], ['camp', 'Expedition rack', air(0, 0, 0.09)], ['aerial', 'Two long aerials'], ['sign', 'Taxi sign', air(0, 0, 0.02)]] as Choice },
   back: { name: 'Rear window', of: [['none', 'Standard'], ['louvres', 'Louvres', air(0, 0.02, 0.01)], ['visor', 'Visor', air(0, 0.02, 0.005)]] as Choice },
   sides: { name: 'Side skirts', of: [['none', 'None'], ['skirts', 'Skirts', air(0.04, 0.04, 0)], ['blades', 'Race blades', air(0.07, 0.07, 0.005)], ['steps', 'Side steps', air(0, 0, 0.01)]] as Choice },
   arches: { name: 'Wheel arches', of: [['none', 'Standard'], ['wide', 'Wide edges', air(0, 0, 0.02)], ['bolt', 'Bolted on', air(0, 0, 0.03)], ['box', 'Box flares', air(0.02, 0.02, 0.03)]] as Choice },
   flaps: { name: 'Mud flaps', of: [['none', 'None'], ['flaps', 'Mud flaps', air(0, 0, 0.01)], ['big', 'Rally flaps', air(0, 0, 0.015)]] as Choice },
+  grille: { name: 'Grille', of: [['none', 'Standard'], ['bars', 'Metal bars'], ['mesh', 'Racing mesh'], ['line', 'Line of light'], ['big', 'Large and framed', air(0, 0, 0.01)]] as Choice },
+  hold: { name: 'Hood locks', of: [['none', 'Standard'], ['pins', 'Pins'], ['straps', 'Straps']] as Choice },
+  banner: { name: 'Top of the windscreen', of: [['none', 'Standard'], ['strip', 'Colored strip'], ['visor', 'Sun visor', air(0, 0, 0.02)]] as Choice },
+  hooks: { name: 'Tow points', of: [['none', 'Standard'], ['straps', 'Straps'], ['rings', 'Rings']] as Choice },
+  glow: { name: 'Light under the car', of: [['none', 'None'], ['white', 'White'], ['blue', 'Blue'], ['red', 'Red'], ['green', 'Green'], ['purple', 'Purple'], ['orange', 'Orange']] as Choice },
   exhaust: { name: 'Exhaust tips', of: [['none', 'Standard'], ['two', 'Two'], ['four', 'Four'], ['big', 'Big bore'], ['middle', 'In the middle'], ['side', 'Side pipes']] as Choice },
 } as const;
 export type Extra = keyof typeof EXTRAS;
 export const PAINTWORK = {
   look: { name: 'Color of the added parts', of: [['black', 'Black'], ['body', 'As the car'], ['second', 'Stripe color'], ['carbon', 'Carbon']] as Choice },
-  finish: { name: 'Finish', of: [['gloss', 'Gloss'], ['metal', 'Metallic'], ['matte', 'Matte'], ['chrome', 'Chrome']] as Choice },
-  stripes: { name: 'Stripes', of: [['none', 'None'], ['twin', 'Two over the top'], ['one', 'One at the side'], ['flank', 'Along the doors'], ['roof', 'Roof in this color']] as Choice },
+  finish: { name: 'Finish', of: [['gloss', 'Gloss'], ['metal', 'Metallic'], ['pearl', 'Turns to the stripe color'], ['satin', 'Satin'], ['matte', 'Matte'], ['chrome', 'Chrome']] as Choice },
+  stripes: { name: 'Stripes', of: [['none', 'None'], ['twin', 'Two over the top'], ['one', 'One at the side'], ['flank', 'Along the doors'], ['roof', 'Roof in this color'], ['low', 'Lower half'], ['fade', 'Fades to the rear'], ['sweep', 'Rally sweep'], ['checker', 'Checkered sides'], ['camo', 'Camouflage']] as Choice },
   tint: { name: 'Windows', of: [['none', 'Standard'], ['clear', 'Clear'], ['dark', 'Dark'], ['black', 'Black']] as Choice },
   rims: { name: 'Wheels', of: WHEELS as Choice },
   edge: { name: 'Edge of the rim', of: [['none', 'As the wheel'], ['polished', 'Polished'], ['black', 'Black'], ['gold', 'Gold'], ['red', 'Red'], ['blue', 'Blue'], ['yellow', 'Yellow']] as Choice },
@@ -34,20 +39,21 @@ export const PAINTWORK = {
 export type Paintwork = keyof typeof PAINTWORK;
 /** Colors as #rrggbb; one left out is the car's own. */
 export const TINTS = { color: { name: 'Car color', own: '#c8160f' }, second: { name: 'Stripe color', own: '#f2f2ee' }, rim: { name: 'Wheel color', own: '#c3c7cb' } } as const;
-export type Style = { [K in Extra | Paintwork | 'size' | keyof typeof TINTS]?: string };
+export type Style = { [K in Extra | Paintwork | 'size' | 'number' | keyof typeof TINTS]?: string };
 
 /** Which of the paintwork is about wheels: a tab of its own. */
 export const WHEELWORK: (Paintwork | 'size')[] = ['rims', 'size', 'edge', 'wall'];
 export const EDGE_COLORS: Record<string, string> = { polished: '#e3e6e8', black: '#17181a', gold: '#b98a3a', red: '#c8160f', blue: '#1f5fa8', yellow: '#f0b90b' };
+export const GLOWS: Record<string, string> = { white: '#ffffff', blue: '#2f7bff', red: '#ff2a1c', green: '#2cff5a', purple: '#a63cff', orange: '#ff8a1c' };
 export const WALL_COLORS: Record<string, string> = { white: '#e6e5df', wide: '#e6e5df', red: '#c4231b', yellow: '#e2b213' };
 
 /** Ready-made: everything that belongs together, on whatever of it fits the vehicle. The colors stay as they are. */
 export const KITS: readonly (readonly [string, string, Style])[] = [
   ['Street', 'Low lips, skirts, a diffuser', { wing: 'lip', front: 'lip', sides: 'skirts', rear: 'diffuser', exhaust: 'two', look: 'body', rims: 'split', size: '112' }],
-  ['Track', 'Swan neck wing, splitter, carbon', { wing: 'swan', front: 'race', hood: 'duct', sides: 'blades', rear: 'race', exhaust: 'middle', look: 'carbon', rims: 'multi', size: '112' }],
+  ['Track', 'Swan neck wing, splitter, carbon', { wing: 'swan', front: 'race', hood: 'duct', sides: 'blades', rear: 'race', exhaust: 'middle', hold: 'pins', hooks: 'straps', grille: 'mesh', look: 'carbon', rims: 'multi', size: '112' }],
   ['Wide body', 'Box flares and a double wing', { wing: 'double', front: 'race', hood: 'duct', arches: 'box', sides: 'blades', rear: 'race', roof: 'fin', exhaust: 'big', look: 'body', rims: 'deepmesh', size: '118', edge: 'polished' }],
-  ['Drift', 'Bolted arches, ducktail, crash bar', { wing: 'duck', front: 'lip', arches: 'bolt', sides: 'skirts', rear: 'bar', hood: 'vents', exhaust: 'big', rims: 'dish', size: '112', edge: 'polished' }],
-  ['Muscle', 'Blower, louvres, side pipes', { wing: 'whale', front: 'lip', hood: 'blower', back: 'louvres', exhaust: 'side', rims: 'five', edge: 'polished', wall: 'white' }],
+  ['Drift', 'Bolted arches, ducktail, crash bar', { wing: 'duck', front: 'lip', arches: 'bolt', sides: 'skirts', rear: 'bar', hood: 'vents', exhaust: 'big', hold: 'pins', hooks: 'straps', banner: 'strip', rims: 'dish', size: '112', edge: 'polished' }],
+  ['Muscle', 'Blower, louvres, side pipes', { wing: 'whale', front: 'lip', hood: 'blower', back: 'louvres', exhaust: 'side', grille: 'bars', rims: 'five', edge: 'polished', wall: 'white' }],
   ['Rally', 'Lamps, roof scoop, flaps', { wing: 'gt', front: 'lamps', hood: 'vents', roof: 'scoop', arches: 'wide', flaps: 'big', rear: 'guard', exhaust: 'big', rims: 'rally', size: '88' }],
   ['Off-road', 'Skid plate, winch, steps', { front: 'skid', hood: 'scoop', roof: 'bar', arches: 'bolt', sides: 'steps', flaps: 'flaps', rear: 'guard', rims: 'bead', size: '88' }],
   ['Expedition', 'Bull bar and a loaded roof', { front: 'bull', roof: 'camp', arches: 'wide', sides: 'steps', flaps: 'flaps', rear: 'guard', rims: 'steel', size: '88' }],
@@ -65,7 +71,7 @@ export function optionsFor(id: string, k: Extra): Choice {
   const of = EXTRAS[k].of, only = (...ids: string[]) => of.filter(o => o[0] === 'none' || ids.includes(o[0])), F = FORMS[id];
   if (id === 'truck') return k === 'front' ? only('splitter', 'bull', 'lamps') : k === 'roof' ? only('rack', 'bar', 'box') : [];
   if (!F) return [];
-  if (id === 'rally') return k === 'front' || k === 'sides' ? of : k === 'roof' ? of.filter(o => o[0] !== 'scoop') : k === 'rear' ? of : [];
+  if (id === 'rally') return k === 'front' || k === 'sides' ? of : k === 'roof' ? of.filter(o => o[0] !== 'scoop') : k === 'rear' || k === 'hooks' || k === 'glow' || k === 'hold' ? of : [];
   if (k === 'back') return F.lid.kind === 'gate' ? [] : of;
   if (id === 'limo') return k === 'exhaust' ? [] : k === 'hood' ? of.filter(o => o[0] !== 'blower') : of; // no engine to feed
   return of;
@@ -78,7 +84,7 @@ export function styled(id: string, from: unknown): Style {
   const out: Style = {}, f = (from ?? {}) as Record<string, unknown>, fits = extrasFor(id) as string[];
   for (const [k, of] of [...fits.map(k => [k, optionsFor(id, k as Extra)] as const), ...Object.entries(PAINTWORK).map(([k, p]) => [k, p.of] as const)]) if (of.findIndex(o => o[0] === f[k]) > 0) out[k as Extra] = f[k] as string;
   for (const [k, c] of Object.entries(TINTS)) if (typeof f[k] === 'string' && /^#[0-9a-f]{6}$/.test(f[k]) && f[k] !== c.own) out[k as Extra] = f[k];
-  const size = OLD_SIZE[f.size as string] ?? f.size, n = Number(size); if (typeof size === 'string' && n >= RIM.from && n <= RIM.to && n !== 100) out.size = size;
+  const size = OLD_SIZE[f.size as string] ?? f.size, n = Number(size); if (typeof size === 'string' && n >= RIM.from && n <= RIM.to && n !== 100) out.size = size; if (typeof f.number === 'string' && /^[1-9]\d?$/.test(f.number)) out.number = f.number; // the race number on the doors
   return out;
 }
 /** What the chosen parts do in the wind; nothing if they do nothing. */
@@ -274,6 +280,28 @@ function onCar(id: string, k: Extra, which: string, kind: string, body: BodyMesh
     for (let i = 0; i < 9; i++) { const x = a + 0.18 + i * (b - a - 0.4) / 8; slab(x, x + 0.05, y - 0.02, y + 0.036, z + 0.02, z + 0.034, 'body', 0, 'plastic'); }
     grid(ring().map(q => [0, 0.03].map((r): P => [a - 0.046, y + r * Math.cos(q), z + r * Math.sin(q)])), () => ({ kind: 'liner', part: 'body' }));
   } else if (k === 'exhaust') for (const [y, r] of ({ two: [[0.44, 0.036]], four: [[0.36, 0.036], [0.5, 0.036]], big: [[0.44, 0.058]], middle: [[0.075, 0.045]] } as Record<string, [number, number][]>)[which]) { pipe(g, r, -L - 0.022, -L + 0.2, y, sill + 0.035, 'metal', 'body'); grid(ring().map(a => [0, r - 0.002].map((q): P => [-L + 0.04, y + q * Math.cos(a), sill + 0.035 + q * Math.sin(a)])), () => ({ kind: 'liner', part: 'body' })); }
+  if (k === 'grille') {
+    const low = sill + (belt(L - 0.1) - sill) * Math.max(0.3, look.split - 0.3), high = sill + (belt(L - 0.1) - sill) * (look.split + (which === 'big' ? 0.12 : -0.02)), half = W * (which === 'big' ? 0.4 : 0.34), face = (y: number, z: number, h: number): P => [end(y) + h, y, z], ys = range(0, half, 6), tag = (q: string) => () => ({ kind: q, part: 'frontBumper' });
+    const bar = (z: number, t: number, h: number, as: string) => across(half, y => [end(y), z], [[h, -t], [h + 0.006, 0], [h, t], [-0.02, t], [-0.02, -t]], 'frontBumper', as);
+    if (which === 'line') bar(high + 0.02, 0.008, 0.012, 'light');
+    else { grid([low, high].map(z => ys.map(y => face(y, z, 0.008))), tag('liner')); if (which === 'mesh') { for (const z of range(low, high, 5)) bar(z, 0.0025, 0.013, 'plastic'); for (const y of range(0, half, 11)) rod(g, 0.0026, face(y, low, 0.013), face(y, high, 0.013), 'plastic', 'frontBumper'); } else for (const z of range(low + 0.014, high - 0.014, which === 'big' ? 6 : 4)) bar(z, 0.006, 0.016, 'metal'); }
+    if (which === 'big') { bar(low, 0.013, 0.022, 'metal'); bar(high, 0.013, 0.022, 'metal'); rod(g, 0.013, face(half, low, 0.012), face(half, high, 0.012), 'metal', 'frontBumper'); }
+  }
+  if (k === 'hold') {
+    const b = F.hood[1], px = b - 0.13, y = W * 0.5; if (which === 'pins') for (const x of [px]) { rod(g, 0.021, [x, y, deck(x, y) - 0.004], [x, y, deck(x, y) + 0.006], 'metal', 'hood'); rod(g, 0.007, [x, y, deck(x, y)], [x, y, deck(x, y) + 0.034], 'metal', 'hood'); rod(g, 0.0035, [x - 0.03, y, deck(x, y) + 0.018], [x + 0.03, y, deck(x, y) + 0.018], 'accent', 'hood'); }
+    else grid(range(px - 0.16, b - 0.02, 5).map(x => [y - 0.022, y + 0.022].map((q): P => [x, q, deck(x, q) + 0.008])), () => ({ kind: 'plastic', part: 'hood' })), slab(px - 0.05, px - 0.02, y - 0.03, y + 0.03, deck(px, y), deck(px, y) + 0.016, 'hood', 0, 'metal');
+  }
+  if (k === 'banner') {
+    const B = F.base, zb = belt(B.front), at = (t: number) => ({ x: R.front + (B.front - R.front) * t, z: R.z + (zb - R.z) * t, half: R.halfWidth + (B.halfWidth - R.halfWidth) * t - 0.07 });
+    if (which === 'strip') grid([0.03, 0.2].map(at).map(p => range(0, p.half, 5).map((y): P => [p.x + 0.012, y, p.z + 0.01])), () => ({ kind: 'accent', part: 'body' })); else { const p = at(0.02); across(p.half, y => [p.x - 0.02 * (y / p.half) ** 2, p.z], [[-0.03, 0.006], [0.07, -0.002], [0.13, -0.022], [0.13, -0.028], [0.06, -0.012]], 'body'); }
+  }
+  if (k === 'hooks') for (const s of [1, -1]) { // on the right in front, on the left behind; both sides are drawn alike
+    const part = s > 0 ? 'frontBumper' : 'rearBumper', y = W * 0.44, x = s * end(y), z = sill + 0.1; if (which === 'straps') { slab(Math.min(x, x + s * 0.045), Math.max(x, x + s * 0.045), y - 0.016, y + 0.016, z - 0.09, z + 0.004, part, 0, 'accent'); rod(g, 0.008, [x - s * 0.02, y, z + 0.008], [x + s * 0.03, y, z + 0.008], 'metal', part); }
+    else { const c = range(0, 2 * Math.PI, 8).map((q): P => [x + s * 0.025 + 0.024 * Math.cos(q), y, z - 0.01 + 0.024 * Math.sin(q)]); for (let i = 0; i < 8; i++) rod(g, 0.0075, c[i], c[i + 1], 'accent', part); }
+  }
+  if (k === 'glow') { const z = sill - 0.012, y = W - 0.1; slab(axles[1] + wheel.arch + 0.05, axles[0] - wheel.arch - 0.05, y, y + 0.02, z - 0.012, z, 'body', 0, 'glow'); slab(L - 0.36, L - 0.34, 0, W * 0.55, z - 0.012, z, 'frontBumper', 0, 'glow'); slab(-L + 0.34, -L + 0.36, 0, W * 0.55, z - 0.012, z, 'rearBumper', 0, 'glow'); }
+  if (k === 'roof' && which === 'aerial') rod(g, 0.004, [R.back + 0.12, R.halfWidth * 0.5, R.z - 0.01], [R.back - 0.12, R.halfWidth * 0.52, R.z + 0.5], 'plastic', 'body');
+  if (k === 'roof' && which === 'sign') { const x = (R.front + R.back) / 2 + 0.12; slab(x - 0.075, x + 0.075, 0, 0.23, R.z, R.z + 0.022, 'body', 0, 'plastic'); grid([[0.066, 0.022], [0.045, 0.13], [-0.045, 0.13], [-0.066, 0.022]].map(([a, h]) => [[x + a, 0, R.z + h], [x + a, 0.21, R.z + h]] as P[]), () => ({ kind: 'light', part: 'body' })); grid([[[x + 0.066, 0.21, R.z + 0.022], [x + 0.045, 0.21, R.z + 0.13]], [[x - 0.066, 0.21, R.z + 0.022], [x - 0.045, 0.21, R.z + 0.13]]], () => ({ kind: 'light', part: 'body' })); }
   return finish(g, body, [(R.front + R.back) / 2, R.halfWidth * 0.75, R.z]);
 }
 function onTruck(k: Extra, which: string): Worn[] {

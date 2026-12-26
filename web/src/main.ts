@@ -26,6 +26,10 @@ import { SIDES, writeForces, writeImpact } from './forces.ts';
 import { STARTS } from './yard.ts';
 import { GROUNDS, LOCK, standard, vehicleOf, VEHICLES, WEATHER, type Tuning, type Aids, type Setup } from './vehicles.ts';
 import type { Detail, FromWorker, Snapshot, ToWorker } from './worker.ts';
+import { Workshop } from './engine/view.ts';
+import { CHASSIS, type EngineDesign } from './engine/design.ts';
+import { engineFor } from './engine/fit.ts';
+import { voiceOf } from './engine/model.ts';
 import PhysicsWorker from './worker.ts?worker&inline';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -43,6 +47,7 @@ function start() {
   const tires = () => { const m = preset.drive && picks.handling === 'realistic' ? tuned[picks.vehicle]?.more : undefined; return m?.tireSize || m?.tireWide ? { tall: (m.tireSize ?? 100) / 100, wide: (m.tireWide ?? 100) / 100 } : undefined; };
   const models = () => vehicles.map((vehicle, i) => ({ vehicle, car: cars[i], style: i ? undefined : dressed(), tires: i ? undefined : tires() }));
   let quality: Quality = 'auto', detail: Detail = 'auto', structure: Structure = 'current', build: Build = 'fine';
+  let workshop: Workshop | undefined;
   let vehicles = ['sedan', 'sedan'], cars = vehicles.map(v => carOf(v, build)), car = cars[0]; // what is on the screen; the player's comes first
   try { const d = localStorage.getItem('detail'); if (d === 'fine' || d === 'basic') detail = d; const s = localStorage.getItem('structure'); if (s && s in STRUCTURES) structure = s as Structure; } catch { /* private window */ }
   const STEERINGS = ['direct', 'smooth', 'mouse', 'slide'] as const; type Steering = typeof STEERINGS[number];
@@ -139,7 +144,7 @@ function start() {
     sync();
   };
   /** How fast the physics should run. */
-  const tell = () => send({ type: 'rate', rate: paused || replay || planner.editing || menu.open || raceView.dialog.open || document.hidden ? 0 : rate });
+  const tell = () => send({ type: 'rate', rate: paused || replay || planner.editing || menu.open || raceView.dialog.open || workshop?.open || document.hidden ? 0 : rate });
   document.addEventListener('visibilitychange', tell); // nobody watches: the car waits, and the processor rests
   /** The setup screen of the crash test center. */
   const edit = () => {
@@ -268,7 +273,9 @@ function start() {
   } catch { /* private window, or not ours */ }
   const now = () => { const s = standard(vehicleOf(picks.vehicle)), t = tuned[picks.vehicle]; return { front: t?.front ?? s.front, lock: t?.lock ?? s.lock }; };
   const sendTuning = () => { const { vehicle: _, ...rest } = setup(); send({ type: 'aids', ...rest }); };
-  let restart = false;
+  let restart = false, heard: { d: EngineDesign; name: string } | undefined;
+  /** Whose engine is heard: the car's, or the one built for it. */
+  const voice = () => { const own = preset.center || picks.handling !== 'realistic' ? undefined : tuned[vehicles[0]]?.more?.own; if (!own) return vehicles[0]; if (heard?.d !== own) heard = { d: own, name: sound.own('own ' + JSON.stringify(own), voiceOf(own, engineFor(vehicles[0], own))) }; return heard.name; };
   const change = (t?: Tuning, done = true) => {
     const was = tuned[picks.vehicle]?.more ?? {}; if (t) tuned[picks.vehicle] = { ...tuned[picks.vehicle], ...t }; else delete tuned[picks.vehicle];
     try { localStorage.setItem('tuning', JSON.stringify(tuned)); } catch { /* private window */ }
@@ -294,6 +301,12 @@ function start() {
   share.oninput = () => change({ front: Number(share.value) / 100 });
   lock.oninput = () => change({ lock: Number(lock.value) });
   $('tuneReal').onclick = () => pick('handling', 'realistic');
+  workshop = new Workshop({ button, sound, own: id => tuned[id]?.more?.own, more: id => tuned[id]?.more ?? {}, closed: () => { heard = undefined; tell(); sync(); }, install: (id, d) => {
+    const { engine: _, ...rest } = tuned[id]?.more ?? {}; tuned[id] = { ...tuned[id], more: cleaned(vehicleOf(id), { ...rest, own: d }) }; try { localStorage.setItem('tuning', JSON.stringify(tuned)); } catch { /* private window */ }
+    const other = picks.vehicle !== id; if (picks.handling !== 'realistic') pick('handling', 'realistic'); if (other) pick('vehicle', id); if (!preset.drive || race) choose(PRESETS.findIndex(p => p.drive)); else if (!other) crash(); sendTuning(); showTuning();
+  } });
+  const openWorkshop = () => { if (replay) leave(); if (menu.open) menu.close(); if (tune.open) tune.close(); release(); sound.hush(); send({ type: 'rate', rate: 0 }); workshop!.enter(picks.vehicle); };
+  for (const b of document.querySelectorAll<HTMLElement>('.worksOpen')) b.onclick = openWorkshop;
   const openTune = () => { if (tune.open) return tune.close(); if (!preset.drive) choose(0); if (menu.open) menu.close(); showTuning(); tune.show(); (document.activeElement as HTMLElement)?.blur(); };
   tune.addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail) b.blur(); }); // else Space, the handbrake, would press it again
   $('tuneClose').onclick = () => tune.close(); tune.addEventListener('close', () => { scene.endSide(); sync(); });
@@ -682,6 +695,7 @@ function start() {
   function frame(now: number) {
     requestAnimationFrame(frame);
     pace(now);
+    if (workshop?.open) { drawn = now; return; } // it has a picture of its own
     if (planner.editing) { planner.draw(); scene.render(now); planner.overlay(); return; }
     const gap = Math.min(100, now - drawn); drawn = now;
     // In very slow motion the steps of the physics are far apart in real time: draw later, so that there still is one on both sides. Slows down into it instead of jumping back.
@@ -699,7 +713,7 @@ function start() {
       scene.setClock(b.stats.time, false);
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
       scene.setGauges(Math.hypot(was.vx + (t.vx - was.vx) * u, was.vy + (t.vy - was.vy) * u) * 3.6, was.rpm + (t.rpm - was.rpm) * u);
-      scene.setTanks(tanksAt(a, b, u), was.time + (t.time - was.time) * u); scene.setFaults(t); sound.voice(vehicles[0]); sound.inside(scene.seated);
+      scene.setTanks(tanksAt(a, b, u), was.time + (t.time - was.time) * u); scene.setFaults(t); sound.voice(voice()); sound.inside(scene.seated);
       scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy); scene.setSteam(t, pos); fireworks(a, b, was.time + (t.time - was.time) * u, b.rate);
       if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u); scene.setStirred(b.stirred, a?.stirred, u);
       if (b.dummies) { scene.setDummies(between(a?.dummies, b.dummies, u), cramped(b.vehicles, b.aboard)); scene.setPanes(b.panes); } else scene.setDummies(undefined);

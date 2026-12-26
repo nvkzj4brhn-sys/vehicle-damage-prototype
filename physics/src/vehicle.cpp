@@ -183,11 +183,13 @@ void World::coolEngine(Car& car, double dt) {
   const double gas = car.tune.real > 0 ? car.gas * car.held : drive.gear < 0 ? car.controls.brake : car.controls.gas;
   const bool runs = drive.health > 0;
   car.water = std::max(0.0, car.water - dt * (car.leak / kDrains + (car.heat > 118 ? 0.02 : 0)));
-  double change = runs ? 0.35 + 3 * gas * turning : 0;
+  const double warms = car.tune.real > 0 && car.tune.warms > 0 ? 0.35 + 5.4 * car.tune.warms * gas * std::min(1.0, turning) : 0.35 + 3 * gas * turning;  // at 1 the radiator just keeps up
+  double change = runs ? warms : 0;
   change -= 0.004 * (car.heat - 20) * (1 + speed / 15);                                     // air around it
   change -= 6 * std::min(1.0, car.water / 0.4) * std::clamp((car.heat - 88) / 10, 0.0, 1.0);  // the radiator, behind its thermostat
   if (runs && car.heat < 90 && car.water > 0.4) change = std::max(change, 0.0);  // it stays warm
   car.heat = std::clamp(car.heat + change * dt, 20.0, 150.0);
+  if (runs && car.tune.real > 0 && car.tune.frail > 0) car.cooked = std::min(1.0, car.cooked + dt * car.tune.frail * gas * std::pow(std::min(1.05, drive.rpm / redline), 3));  // parts that bear more than they can
   if (car.heat > kSeizes) car.cooked = std::min(1.0, car.cooked + dt * (car.heat - kSeizes) / 10 / 12);
   drive.health *= car.cooked >= 1 ? 0 : (1 - 0.5 * car.cooked) * std::clamp(1 - (car.heat - 115) / 28, 0.4, 1.0);
 }
