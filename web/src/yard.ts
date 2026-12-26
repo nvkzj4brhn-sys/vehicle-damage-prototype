@@ -1,13 +1,15 @@
 // The proving ground beside the free drive: five lanes of bumps for the suspension and three ways up a rocky hill.
 // Heights on a grid of 20 cm, 0 along the edge. Used by the physics and by the picture, so that both see the same ground.
+import { fillPark, TRAILS } from './crawl.ts';
 import { dice, noise } from './land.ts';
 
-export interface Yard { along: number; across: number; cell: number; left: number; low: number; height: Float32Array }
+export interface Yard { along: number; across: number; cell: number; left: number; low: number; height: Float32Array; stone: Uint8Array }
 /** `y`: middle of the lane; `half`: half its width. `hue`: how hard it is, for the paint at its start. */
 export interface Lane { name: string; y: number; from: number; to: number; half: number; hue: string; height: (x: number, side: number) => number }
 /** Where a drive can begin; Repair brings the car back there. */
 export const STARTS: { id: string; name: string; x: number; y: number }[] = [
   { id: 'start', name: 'Wall and ramp', x: 0, y: 0 }, { id: 'bumps', name: 'Bumps', x: 6, y: -36.4 }, { id: 'rocks', name: 'Rocks', x: 6, y: -67 },
+  ...TRAILS.map(t => ({ id: t.id, name: `Rock park: ${t.name.toLowerCase()}`, x: 6, y: t.y })),
 ];
 
 const clamp = (v: number, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v);
@@ -83,9 +85,11 @@ export const ROCKY = -51;
 let made: Yard | undefined;
 export function buildYard(): Yard {
   if (made) return made;
-  const cell = 0.2, left = 14, low = -86, along = 321, across = 321, height = new Float32Array(along * across);
-  for (let j = 1; j < across - 1; j++) for (let i = 1; i < along - 1; i++) {
-    const x = left + i * cell, y = low + j * cell;
+  const cell = 0.2, left = 14, low = -206, along = 701, across = 921, height = new Float32Array(along * across), stone = new Uint8Array(along * across);
+  fillPark({ along, across, cell, left, low, height, stone });
+  const own = 600, wide = 321; // the lanes and the hill: the corner that was here first
+  for (let j = own; j < across - 1; j++) for (let i = 1; i < wide - 1; i++) {
+    const x = left + i * cell, y = -86 + (j - own) * cell;
     if (y < ROCKY) { height[j * along + i] = rocks(x, y); continue; }
     const lane = LANES.find(l => Math.abs(y - l.y) < l.half);
     if (lane && x > lane.from - 4 && x < lane.to + 4) height[j * along + i] = Math.max(0, lane.height(x, y - lane.y)) * ease((lane.half - Math.abs(y - lane.y)) / (lane.half > 2.5 ? 0.9 : 0.4));
@@ -96,7 +100,7 @@ export function buildYard(): Yard {
     const o = j * along + i;
     height[o] = (4 * was[o] + 2 * (was[o - 1] + was[o + 1] + was[o - along] + was[o + along]) + was[o - along - 1] + was[o - along + 1] + was[o + along - 1] + was[o + along + 1]) / 16;
   }
-  return (made = { along, across, cell, left, low, height });
+  return (made = { along, across, cell, left, low, height, stone });
 }
 /** Height and rise along x and y, on the flat triangles that are drawn; 0 outside. */
 export function yardAt(l: Yard, x: number, y: number, out = [0, 0, 0]): number[] {

@@ -182,7 +182,7 @@ async function breakdownTest() {
 async function yardTest() {
   const page = await open({ width: 1100, height: 760 }); await page.keyboard.press('0'); await settle(page, 0.3);
   const again = () => page.waitForFunction(() => +document.body.dataset.time < 0.5);
-  for (const [spot, seconds] of [['bumps', 9], ['rocks', 9]]) {
+  for (const [spot, seconds] of [['bumps', 9], ['rocks', 9], ['creek', 9]]) {
     await page.selectOption('[data-pick=spot]', spot); await again(); await page.keyboard.down('w'); await page.waitForFunction(() => +document.getElementById('v').textContent > 9); await page.keyboard.up('w');
     for (let i = 0; i < 200 && await page.evaluate(() => +document.body.dataset.time) < seconds; i++) { const slow = await num(page, 'v') < 10; await page.keyboard[slow ? 'down' : 'up']('w'); await page.waitForTimeout(60); }
     await page.keyboard.up('w'); await page.screenshot({ path: `${out}/yard-${spot}.png` }); assert.ok(await num(page, 'dent') < 8, `${spot}: ${await num(page, 'dent')} cm, ${await page.evaluate(() => [document.body.dataset.time, document.getElementById('v').textContent].join(' s, '))} km/h`);

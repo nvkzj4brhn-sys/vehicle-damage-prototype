@@ -24,7 +24,7 @@ import { ANCHORS, cabinOf, wheelShape, type Cabin, type CabinMesh } from './gara
 import { bodyOf, sizeOf } from './structures.ts';
 import { groundAt, HALF, WATER, type Land } from './land.ts';
 import { buildYard, yardAt } from './yard.ts';
-import { drawYard } from './yardview.ts';
+import { drawYard, type YardView } from './yardview.ts';
 import { HAZE, Nature, seeThrough } from './nature.ts';
 import { ForceView, ImpactView } from './forces.ts';
 import { IMPACT, type Forces } from './sim.ts';
@@ -395,7 +395,7 @@ export class Scene {
   private labMarks = new THREE.Group();
   private driveMarks = new THREE.Group();
   private laneMarks = new THREE.Group();
-  private yard?: THREE.Group;
+  private yard?: YardView; private lifted = 0;
   private cars: CarView[] = [];
   private count = 1;          // cars in this preset
   private view: View = 'body';
@@ -802,8 +802,8 @@ export class Scene {
     Object.assign(this.controls, { maxDistance: this.center ? 260 : 80, mouseButtons: { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }, touches: { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN } });
     this.driving = !!p.drive; this.trails = !p.drive && (!!p.other || !!p.tumble);
     this.labMarks.visible = !p.drive && !p.center; this.driveMarks.visible = (!!p.drive && !p.park) || this.center; this.laneMarks.visible = !!p.drive && !p.park;
-    if (p.yard && !this.yard) { this.world.add(this.yard = drawYard(buildYard(), ORDER.obstacles, ORDER.marks)); this.warm = Math.max(this.warm, 1); }
-    if (this.yard) this.yard.visible = !!p.yard;
+    if (p.yard && !this.yard) { this.yard = drawYard(buildYard(), ORDER.obstacles, ORDER.marks); this.world.add(this.yard.group); this.warm = Math.max(this.warm, 1); }
+    if (this.yard) this.yard.group.visible = !!p.yard;
     this.resetCamera();
   }
 
@@ -1456,6 +1456,7 @@ export class Scene {
   }
 
   render(now: number) {
+    if (this.preset?.yard && !this.park) this.yard?.look(this.camera.position.x, -this.camera.position.z, false);
     const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, r = this.renderer.getPixelRatio();
     const next = unpacked.shift(); if (next) { this.renderer.initTexture(next); awaited--; }
     if (this.warm === 2 || (this.warm === 1 && !awaited)) { this.warm--; this.getReady(); } // again once the pictures have loaded
@@ -1478,8 +1479,12 @@ export class Scene {
       if (this.crowd) { const d = this.camera.getWorldDirection(new THREE.Vector3()), l = Math.hypot(d.x, d.z) || 1; this.crowd.draw(at.x, -at.z, d.x / l, -d.z / l); }
       this.hideUnseen();
     } else if (this.preset?.yard && !this.seat && !this.hood && !this.flight) {
-      const at = this.camera.position, low = yardAt(buildYard(), at.x, -at.z)[0] + 0.5;
-      if (at.y < low) { at.y = low; this.camera.lookAt(this.controls.target); }
+      // Over the stones behind the car, and high enough to see it over those in between. It rises before it gets there, so that it does not jump.
+      const at = this.camera.position, to = this.carAt, yard = buildYard(), high = (x: number, z: number) => yardAt(yard, x, -z)[0];
+      let want = 0; for (let k = 0; k < 8; k++) { const u = k / 10 - 0.2, g = high(at.x + (to.x - at.x) * u, at.z + (to.z - at.z) * u) + 0.5; want = Math.max(want, (g - at.y - Math.max(0, u) * (to.y + 0.6 - at.y)) / (1 - Math.max(0, u))); }
+      this.lifted += (Math.min(want, 4) - this.lifted) * (1 - Math.exp(-this.sinceLast / (want > this.lifted ? 140 : 450)));
+      const low = Math.max(at.y + (this.chase ? this.lifted : 0), high(at.x, at.z) + 0.25);
+      if (at.y < low - 1e-3) { at.y = low; this.camera.lookAt(this.controls.target); }
     } else if (this.flight) { this.camera.position.y = Math.max(this.camera.position.y, 0.3); this.controls.target.copy(this.camera.position).addScaledVector(this.lookingAt(), 10); this.camera.lookAt(this.controls.target); }
     this.renderer.render(this.scene, this.camera);
   }

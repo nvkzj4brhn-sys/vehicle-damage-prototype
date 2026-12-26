@@ -5,6 +5,7 @@ import { PRESETS } from '../../web/src/presets.ts';
 import { Sim } from '../../web/src/sim.ts';
 import { Skin } from '../../web/src/skin.ts';
 import { buildYard, LANES, ROUTES, STARTS, yardAt } from '../../web/src/yard.ts';
+import { STAIRS, TRAILS } from '../../web/src/crawl.ts';
 import { BODY, carFor, KIND } from './which.ts';
 
 const car = carFor(KIND), id = KIND, drive = PRESETS.find(p => p.id === 'drive')!, yard = buildYard();
@@ -26,7 +27,7 @@ async function along(y: number, kmh: number, real: boolean, watch?: (s: Sim) => 
 
 test('the yard is flat around its edge, never below the floor, and its starts are free', () => {
   const { height: h, along: n, across: m } = yard;
-  assert.ok(h.every(v => v >= 0 && v < 3.5));
+  assert.ok(h.every((v, i) => v >= 0 && v < (i < 600 * n ? 13 : 3.5)));
   for (let i = 0; i < n; i++) assert.equal(h[i] + h[(m - 1) * n + i], 0);
   for (let j = 0; j < m; j++) assert.equal(h[j * n] + h[j * n + n - 1], 0);
   for (const s of STARTS) for (let x = -4; x <= 4; x++) for (const y of [-1.5, 0, 1.5]) assert.equal(yardAt(yard, s.x + x, s.y + y)[0], 0, s.id);
@@ -53,6 +54,41 @@ test('the way up the rocks: easy for all, hard for the SUV', async t => {
     if (route === ROUTES[0] || id === 'suv') assert.ok(far > 77, `stopped at ${far.toFixed(1)}`);
     assert.ok(upright > 0.8); assert.ok([end.askew0, end.askew1, end.askew2, end.askew3].every(a => Math.abs(a) < 4), 'no folded wheel');
   }
+});
+
+/** Drives along a line of points at about this speed; how much of it was driven, 0..1. */
+async function crawl(way: number[][], kmh: number, more = {}) {
+  const s = await Sim.create(car, drive, 0, undefined, false, { x: way[0][0], y: way[0][1], heading: 0 }, undefined, { vehicle: id, aids: 'all', manual: false, more }); s.suffers(true);
+  let i = 0, far = 0, still = 0, push = 0, upright = 1;
+  for (let t = 0; t < 110 && i < way.length - 1 && still < 8; t += 0.05) {
+    const o = s.of(0), v = s.stats().forward * 3.6, along = () => { const [ax, ay] = way[i], dx = way[i + 1][0] - ax, dy = way[i + 1][1] - ay, l = Math.hypot(dx, dy); return { ax, ay, dx: dx / l, dy: dy / l, l, q: ((o.x - ax) * dx + (o.y - ay) * dy) / l }; };
+    let a = along(); while (a.q > a.l && ++i < way.length - 1) a = along(); if (i >= way.length - 1) break;
+    const off = Math.atan2(a.ay + a.dy * (a.q + 4) - o.y, a.ax + a.dx * (a.q + 4) - o.x) - Math.atan2(o.hy, o.hx); assert.ok(Number.isFinite(off), 'the numbers hold');
+    push = Math.max(0, Math.min(1, push + (kmh - v) * 0.005));
+    s.controls({ gas: Math.max(0, Math.min(1, (kmh - v) * 0.08 + push)), brake: v > kmh + 3 ? 0.4 : 0, steer: Math.max(-1, Math.min(1, Math.atan2(Math.sin(off), Math.cos(off)) * 2)), handbrake: 0 }); s.step(100);
+    upright = Math.min(upright, s.of(0).up); if (o.x > far + 0.15) { far = o.x; still = 0; } else still += 0.05;
+  }
+  return { through: i >= way.length - 1, far, upright, end: s.stats() };
+}
+const CRAWLER = { diff: 'locked', tires: 'rough', height: 50 }, [creek, garden, gapsWay, mountain] = TRAILS, stairs = [mountain.way[0], ...STAIRS, [100, -173], [156, -173]];
+test('the rock park: the creek bed is for everyone', async t => {
+  const { through, far, upright, end } = await crawl(creek.way, 9); t.diagnostic(`got to ${far.toFixed(0)} m, least upright ${upright.toFixed(2)}`);
+  assert.ok(through && upright > 0.9 && end.brokenBeams === 0);
+});
+for (const [name, way, kmh, more] of [['boulders', garden.way, 9, {}], ['gaps', gapsWay.way, 8, {}], ['ledges of the mountain', stairs, 9, {}], ['slabs of the mountain, with parts for it', mountain.way, 11, CRAWLER]] as const) test(`the rock park, ${name}: the SUV gets through, others at least stay whole`, { skip: !['suv', 'sedan', 'truck', 'tank'].includes(id) }, async t => {
+  const { through, far, upright, end } = await crawl(way as number[][], kmh, id === 'tank' ? {} : more); t.diagnostic(`${through ? 'through' : 'stuck'} at ${far.toFixed(0)} m, least upright ${upright.toFixed(2)}, ${end.brokenBeams} broken`);
+  if (id === 'suv') assert.ok(through); if (id === 'sedan' && more !== CRAWLER) assert.ok(!through, 'as built, a sedan gets stuck');
+  assert.ok(end.brokenBeams < 40 && upright > 0.5);
+});
+test('driven into a boulder as high as a truck, the car crumples and stays outside it', async t => {
+  let at = [0, 0, 0]; for (let y = -200; y < -94; y += 0.4) for (let x = 20; x < 27; x += 0.4) { const h = yardAt(yard, x, y)[0]; if (h > at[2]) at = [x, y, h]; }
+  const kmh = id === 'tank' ? 40 : 90, s = await Sim.create(car, drive, kmh, undefined, false, { x: 8, y: at[1], heading: 0 }, undefined, setup(true)), skin = new Skin(car, BODY); skin.setObstacles(drive); let deep = 0, out = 0; const g = [0, 0, 0];
+  for (let i = 0; i < 70; i++) {
+    s.step(50); const p = s.positions(); for (let q = 0; q < car.nodes.length; q++) { yardAt(yard, p[q * 3], p[q * 3 + 1], g); if (g[0] > 0) deep = Math.max(deep, (g[0] - p[q * 3 + 2]) / Math.hypot(g[1], g[2], 1)); }
+    if (i % 5 === 0) { skin.update(p.subarray(0, car.nodes.length * 3), s.strain().subarray(0, s.beamCount), true); for (const m of skin.meshes) if (m.fresh) for (let k = 0; k < m.pos.length; k += 3) out = Math.max(out, yardAt(yard, m.pos[k], m.pos[k + 1])[0] - m.pos[k + 2]); }
+  }
+  const e = s.stats(); t.diagnostic(`${at[2].toFixed(1)} m high, ${kmh} km/h: ${(deep * 100).toFixed(0)} cm into the stone at most, the picture ${(out * 1000).toFixed(1)} mm, ${e.brokenBeams} broken, ${(e.forward * 3.6).toFixed(0)} km/h after`);
+  assert.ok(at[2] > 2.5); assert.ok(deep < 0.25); assert.ok(out < 0.005); assert.ok(Math.abs(e.error) < 0.15 * e.startEnergy); assert.ok(e.forward * 3.6 < kmh * 0.8);
 });
 
 test('a car left among the stones comes to rest, on them and not in them', async t => {

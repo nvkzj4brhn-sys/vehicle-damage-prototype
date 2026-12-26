@@ -120,6 +120,19 @@ To the right of the wall and the ramp of the free drive. "Start at" in the side 
 
 Behind the lanes three ways lead through boulders and up a hill 3 m high: easy, medium with ledges of 18 cm, and hard with ledges of 30 cm at the steepest. Every vehicle gets up the easy one. The hard one is for the all-wheel drive SUV; the others mostly get stuck there.
 
+### The rock park
+
+Behind that hill, 132 by 112 m full of boulders, from rubble to giants about 5 m high, with room to find your own way between them. Four trails lead through it. "Start at" puts the car in front of any of them.
+
+| Trail | What is on it | Who gets through |
+| --- | --- | --- |
+| Creek bed | A winding bed of small stones between big ones | Every vehicle |
+| Boulders | Stones up to about 40 cm close together and a rise in the middle | SUV, rally car, tank |
+| The gaps | Five crevasses 30 to 75 cm wide, two of them slanted, craters left and right in turn, a long crevasse to straddle, four steps down. Rubble fills the crevasses on the left side | SUV, with care |
+| Mountain | 8 m high. Straight ahead over two slabs, the upper one at 26 degrees; to the right over ledges of 34 cm | SUV over the ledges. The slabs want a locked differential, all-terrain tires and more ride height; with these even the sedan gets up |
+
+Slow is right: 8 to 10 km/h, and look where the wheels go. `web/src/crawl.ts` lays the stones out, the same ones every time. The picture uses fewer points further away and is put together piece by piece while the game runs. Nothing overhangs, and the stones neither roll nor break.
+
 `web/src/yard.ts` holds the shape as plain formulas over a grid of 20 cm, `web/src/yardview.ts` draws it. On this ground a wheel is a round disc as wide as its tire that touches wherever it is nearest to its hub (`tireForces` in `physics/src/vehicle.cpp`), so it meets the face of a stone before it is on top of it. `physics/tests/yard.test.ts` drives all of it. The stones do not move or break.
 
 ## Breakdowns

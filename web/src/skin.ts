@@ -360,8 +360,11 @@ export class Skin {
       for (let k = 0; k < near.length; k++) near[k].push(pos, o, p[bindNode[o / 3 * FOLLOW] * 3], p[bindNode[o / 3 * FOLLOW] * 3 + 1]);
       m.pushed = Math.max(m.pushed, Math.abs(pos[o] - x), Math.abs(pos[o + 1] - y), Math.abs(pos[o + 2] - z));
     }
-    if (this.yard && this.overYard(p, m.nodes[0])) for (let o = 0; o < pos.length; o += 3) if (pos[o + 2] < 4) {
-      const g = yardAt(this.yard, pos[o], pos[o + 1], SPOT)[0]; if (g > 0 && pos[o + 2] < g + 0.01) pos[o + 2] = g + 0.01;
+    if (this.yard && this.overYard(p, m.nodes[0])) for (let o = 0; o < pos.length; o += 3) if (pos[o + 2] < 14) {
+      let g = yardAt(this.yard, pos[o], pos[o + 1], SPOT)[0]; if (!(g > 0 && pos[o + 2] < g + 0.01)) continue;
+      const sx = SPOT[1], sy = SPOT[2], out = (g + 0.01 - pos[o + 2]) / (1 + sx * sx + sy * sy); // straight out of a steep stone, not up along it
+      if (sx * sx + sy * sy > 0.5) { pos[o] -= sx * out; pos[o + 1] -= sy * out; pos[o + 2] += out; g = yardAt(this.yard, pos[o], pos[o + 1], SPOT)[0]; }
+      if (g > 0 && pos[o + 2] < g + 0.01) pos[o + 2] = g + 0.01;
     }
     if (this.land) { // nor below hilly ground
       const height = this.land.height, g = [0, 0, 0]; let top = -Infinity;
