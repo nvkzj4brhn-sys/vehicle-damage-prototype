@@ -34,6 +34,7 @@ export interface SkinMesh {
 }
 
 export const FOLLOW = 6;                        // nodes per skin point
+const APART = 0.6 ** 2;                    // m2 between two points whose beam has broken: they no longer turn together
 const TEAR = 2.4, TEAR_MIN = 0.18;       // a triangle edge this many times longer, and this much longer, is torn
 const STIFF = 0.0008;                    // a part whose nodes all kept their places within this, metres, is moved as one solid piece
 const CRACK = 0.012, SHATTER = 0.05;     // average edge stretch of a window
@@ -322,6 +323,7 @@ export class Skin {
         const o = i * 4, x = from[o], y = from[o + 1], z = from[o + 2], w = from[o + 3], own = 4;
         let sx = x * own, sy = y * own, sz = z * own, sw = w * own;
         for (let e = start[i]; e < start[i + 1]; e++) {
+          if (beamStrain[this.nearBeam[e]] < 0) { const q = node[e] * 3, u = p[q] - p[i * 3], v = p[q + 1] - p[i * 3 + 1], t = p[q + 2] - p[i * 3 + 2]; if (u * u + v * v + t * t > APART) continue; } // blown off, and turns in its own way
           const j = node[e] * 4, k = x * from[j] + y * from[j + 1] + z * from[j + 2] + w * from[j + 3] < 0 ? -1 : 1;
           sx += k * from[j]; sy += k * from[j + 1]; sz += k * from[j + 2]; sw += k * from[j + 3];
         }

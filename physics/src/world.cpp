@@ -284,6 +284,7 @@ void World::place(int k, const float* at, Vec3 v, double yaw) {
   matchGear(c);
   e_.work += held() - before;
   near_.clear(); pairs_.clear();
+  for (Part& p : parts) if (p.car == k && !p.whole.empty()) { p.surface = p.whole; p.whole.clear(); }
   c.blasted = false;
   partTick_ = 0;  // look for contacts at once
 }

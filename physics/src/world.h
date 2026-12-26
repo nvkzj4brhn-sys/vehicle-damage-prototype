@@ -119,7 +119,7 @@ struct Part {
   double wheelReach = 0;          // how far its tire reaches from the end of the axle
   PartState state = PartState::fixed;
   std::vector<int> nodes, links;  // links = beams to other parts
-  std::vector<int> surface;       // triangles
+  std::vector<int> surface, whole;  // triangles; all of them, once a shell has torn some apart
   Box bounds{};
   double groundTop = 1e9;         // highest ground below it: nodes above that need no check
   Vec3 speed{}; double spread = 0;  // average velocity, and the most any node differs from it
@@ -156,6 +156,8 @@ struct Hole { double time; int car, triangle; double u, v, wayU, wayV, wayN, siz
 struct Blast {
   struct Push { float r; int node; Vec3 dv; };
   struct Late { double when; int car, a, b, c; Vec3 dv, at, way; double mass, energy; };  // what a splinter does once it is there
+  struct Cut { float r; int beam; };                                    // a beam on a tear line
+  std::vector<Cut> cuts; size_t cut = 0; std::vector<int> cell;         // cell: per node, the piece it belongs to, or -1
   std::vector<Late> late; Vec3 at, axis; double born = 0, front = 0; unsigned seed = 0; std::vector<Push> pushes; size_t next = 0; int thrown = 0;
 };
 
@@ -393,6 +395,7 @@ class World {
   void tear(Bond& b);
   void burst(Vec3 at, Vec3 axis, double strength);
   void mark(int triangle, Vec3 at, Vec3 way, double size, int kind, const Blast* from, double when);
+  void rip(Blast& b, Car& c, std::vector<Vec3>& gain, double most);
   void startBlast(Vec3 at, Vec3 axis, double strength);
   void stepBlasts(double dt);
   void splinters(Blast& b);

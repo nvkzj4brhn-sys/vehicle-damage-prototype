@@ -33,7 +33,7 @@ constexpr double kBrakePower = 1.75, kBrakeSlip = 0.13, kBendSlip = 0.06;
 // goes straight into the body.
 constexpr double kBrakeGrip = 0.4, kBodyBrake = 0.6;
 constexpr double kTailFrom = 0.08, kTailFull = 0.2;  // rad
-constexpr double kBrakeSteer = 0.5;
+constexpr double kBrakeSteer = 0.5, kSteadyTurn = 0.75;
 constexpr double kLeverRate = 8, kHandbrakeTorque = 2500;  // the lever takes a moment to pull
 constexpr double kPadStiffness = 3e4, kPadDamping = 40;      // brake pads, N m/rad and N m s/rad
 constexpr double kRollingResistance = 0.012;
@@ -153,6 +153,12 @@ void World::steerWheels(Car& car, const double* angle, bool slack) {
       e_.work += 0.5 * rod.stiffness * (b * b - a * a);
     }
     rod.actuation = next;
+    if (car.tune.steerDamp > 0 && rod.alive) {  // a steering damper: braked hard in a bend, a front wheel would flutter left and right and hop
+      const Vec3 arm = pos[w.left] - pos[w.right];
+      Vec3 turns = cross(arm, vel[w.left] - vel[w.right]) * (1 / dot(arm, arm)); turns.z -= car.yaw;
+      const Vec3 back = turns * -car.tune.steerDamp;
+      couple(w.right, w.left, back); couple(w.mountA, w.mountB, back * -1);
+    }
   }
 }
 
@@ -326,6 +332,8 @@ void World::vehicleForces(Car& car, double dt) {
   const double steady = slowing && speed > 3 ? std::clamp((0.3 - car.slide) / 0.2, 0.0, 1.0) : 1;  // the rear brakes let go as the tail steps out
   const double bend = std::clamp((speed - 5) / 5, 0.0, 1.0) * std::min(1.0, std::max(turned, car.slide * 5));
   const double tail = std::clamp((speed - 5) / 5, 0.0, 1.0) * std::clamp((car.slide - kTailFrom) / (kTailFull - kTailFrom), 0.0, 1.0);
+  // Braked in a bend, the car would swing: turn less, then too much. How far it is off a steady turn, rad/s, times how hard that is met.
+  const double off = car.tune.steady * braking * turned * std::clamp((speed - 8) / 6, 0.0, 1.0) * (car.yaw - c.steer * kSteadyTurn * feel.yawGrip * car.grip * car.stick / std::max(speed, 8.0));
   for (Wheel& w : wheels) {
     bool attached = isOn(w);
     double torque = w.driven && attached ? axle * direction : 0;
@@ -335,6 +343,7 @@ void World::vehicleForces(Car& car, double dt) {
       brake *= std::clamp(1 - (std::fabs(w.slip) - (kBrakeSlip + (kBendSlip - kBrakeSlip) * bend)) / 0.1, 0.0, 1.0);
       if (!w.steered) brake *= 1 - tail;
     }
+    if (off != 0) brake *= std::clamp(1 - ((&w - wheels.data()) % 2 ? -off : off), 0.15, 1.0);
     if (!coasting && car.brakePower < 1) brake = std::min(brake, car.brakePower * braking * w.most);
     // Far turned wheels, as when countersteering, brake less: the pulsing of the ABS would shake them and bend the steering.
     if (w.steered && !coasting) brake *= 1 - 0.65 * std::clamp((std::max(std::fabs(car.steer), std::fabs(car.aim)) - 0.18) / 0.2, 0.0, 1.0);
@@ -556,6 +565,10 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     Vec3 ft = forward * fLong + side * fLat;
     const Vec3 direct = forward * (fLong * inBody), hubs = ft - direct;
     push(w.right, hubs * 0.5); push(w.left, hubs * 0.5);
+    if (w.steered && car.tune.steerTrue != 0) {  // the pull along the wheel acts beside its pivot and turns it: in a bend the loaded one straightened under braking
+      const Vec3 mid = (pos[w.top] + pos[w.bottom]) * 0.5; const double beside = dot(hub - mid, axis);
+      couple(w.right, w.left, normal * (car.tune.steerTrue * beside * fLong * (1 - inBody)));
+    }
     push(w.mountA, direct * 0.5); push(w.mountB, direct * 0.5);
     e_.work += dot(direct, (vel[w.mountA] + vel[w.mountB] - vel[w.right] - vel[w.left]) * 0.5) * dt;
     e_.tires -= (fLong * sLong + fLat * sLat) * dt;

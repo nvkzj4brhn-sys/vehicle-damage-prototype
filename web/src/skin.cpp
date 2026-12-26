@@ -36,6 +36,18 @@ API void place(int count, const float* rest, const u16* node, const float* weigh
         spread += weight[k] * hold[node[k]] * dot(d, d);
       }
       split[v] = spread / sum > SPLIT * SPLIT;
+      if (spread / sum > 16 * SPLIT * SPLIT) {  // torn clean apart: the point goes with the piece that holds it best, so that pieces keep their edges
+        int best = 0; for (int k = 1; k < FOLLOW; k++) if (weight[k] * hold[node[k]] > weight[best] * hold[node[best]]) best = k;
+        if (hold[node[best]] > 0.1f) {
+          const f4* m = moves + node[best] * 4; const f4 home = m[0] * a + m[1] * b + m[2] * c + m[3];
+          f4 together{}; float held = 0;
+          for (int k = 0; k < FOLLOW; k++) {
+            const f4* q = moves + node[k] * 4; const f4 p = q[0] * a + q[1] * b + q[2] * c + q[3], d = p - home; const float w = weight[k] * hold[node[k]];
+            if (dot(d, d) < 4 * SPLIT * SPLIT) { together += all(w) * p; held += w; }
+          }
+          at = together / all(held); split[v] = 0;
+        }
+      }
     }
     crush[v] = maxFold <= 0 || at[3] < 0 ? 0 : at[3] > 0.7f ? 0.7f : at[3];
     float fold = at[3] - FOLD_FROM;  // light dents stay smooth

@@ -12,6 +12,8 @@ constexpr int kSplinters = 3200, kPerStep = 70, kMostHoles = 1100;          // p
 constexpr double kSplinterSpeed = 1050, kSplinterGram = 0.0016, kSplinterReach = 45;  // m/s, kg, m
 constexpr double kSteel = 7800, kSlowed = 0.022, kBeamCut = 0.06;             // kg/m3; share of its speed 1 g loses per m of air; m from its way within which a heavy one cuts
 constexpr double kStall = 45000;                                             // J of splinters in an engine that stop it
+constexpr double kRip = 1.75, kPiece = 0.42;                                // m around the burst in which metal is torn to pieces; and how big those are, close to it
+constexpr double kTearOff = 10;                                             // m/s that a door, hood or bumper must gain against the body to be torn off its hinges, give or take
 constexpr int kSide = 14;                                                    // the space around a burst is looked at in 6 * 14 * 14 directions
 }  // namespace
 
@@ -38,7 +40,7 @@ void World::mark(int triangle, Vec3 at, Vec3 way, double size, int kind, const B
 }
 
 void World::startBlast(Vec3 at, Vec3 axis, double strength) {
-  Blast b; b.at = at; b.axis = axis; b.born = time; b.seed = unsigned(shotCount) * 7919 + unsigned(time * 2000); b.front = 0;
+  Blast b; b.cell.assign(nodes.size(), -1); b.at = at; b.axis = axis; b.born = time; b.seed = unsigned(shotCount) * 7919 + unsigned(time * 2000); b.front = 0;
   for (size_t k = 0; k < cars.size(); k++) {
     Car& c = cars[k]; const Box& o = c.bounds; c.splinters = 0;
     const Vec3 closest{std::clamp(at.x, o.lo.x, o.hi.x), std::clamp(at.y, o.lo.y, o.hi.y), std::clamp(at.z, o.lo.z, o.hi.z)};
@@ -68,20 +70,88 @@ void World::startBlast(Vec3 at, Vec3 axis, double strength) {
       for (int i : {q.a, q.b, q.c}) push[i - c.firstNode] = push[i - c.firstNode] + each;
     }
     const double most = 0.7 * strength / std::pow(c.heft, c.tracked ? 0.85 : 0.45);  // armor shrugs it off, a truck's sheet metal does not
+    std::vector<Vec3> gain(push.size()); std::vector<float> when(push.size());
     for (int i = c.firstNode; i < c.endNode; i++) {
       const Vec3 d = pos[i] - at; const double r = length(d); Vec3 dv = push[i - c.firstNode] * (1 / nodes[i].mass);
       if (r < kNear) { const double u = r / 0.95, v = most * (1 / (1 + u * u) - 0.02) * (walled[directionOf(d)] ? 0.12 : 1); if (v > 0.05) dv = dv + unit(d + Vec3{0, 0, 0.12 + 0.2 * r}) * v; }
-      const double v = length(dv); if (v < 0.03) continue;
-      b.pushes.push_back({float(r), i, dv * std::min(1.0, kPushMost / v)});
+      const double v = length(dv); gain[i - c.firstNode] = dv * std::min(1.0, kPushMost / std::max(v, 1e-9)); when[i - c.firstNode] = float(r);
     }
+    if (!c.tracked) rip(b, c, gain, seen);
+    for (int i = c.firstNode; i < c.endNode; i++) if (const Vec3 dv = gain[i - c.firstNode]; dot(dv, dv) > 0.0009) b.pushes.push_back({when[i - c.firstNode], i, dv});
   }
   std::sort(b.pushes.begin(), b.pushes.end(), [](const Blast::Push& p, const Blast::Push& q) { return p.r < q.r; });
+  std::sort(b.cuts.begin(), b.cuts.end(), [](const Blast::Cut& p, const Blast::Cut& q) { return p.r < q.r; });
   blasts.push_back(std::move(b));
+}
+
+// Sheet metal does not fall into its points: it tears along lines, into pieces the size of a hand up close and of a fender farther out. So the points around
+// the burst are sorted by which of some scattered places they are closest to, and beams between two such pieces break once the front is there. A piece that
+// nothing holds any more flies as one. Doors, hoods and bumpers are torn off their hinges by what they gain against the body.
+void World::rip(Blast& b, Car& c, std::vector<Vec3>& gain, double seen) {
+  auto dice = [&](unsigned k) { unsigned h = b.seed * 31 + k * 2654435761u; h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16; return (h + 0.5) / 4294967296.0; };
+  const double size = std::pow(c.heft, 0.2), reach = kRip / std::pow(c.heft, 0.1) * (seen > 0.3 ? 1 : 0.5); const int first = c.firstNode;
+  auto whole = [&](const Part& p) { return p.isWheel || p.isBlock || p.fitted; };
+  auto dv = [&](int i) -> Vec3& { return gain[i - first]; };
+  // The middle of the car, from its front to its back, stays in one piece: that is what the rest is torn off.
+  const Vec3 back = pos[c.frameBack], spine = pos[c.frameFront] - back; const double along = dot(spine, spine);
+  auto core = [&](Vec3 p) { return length(p - back - spine * std::clamp(dot(p - back, spine) / along, 0.0, 1.0)); };
+  struct Piece { Vec3 at; int part; double wide; }; std::vector<Piece> places;
+  for (int q = c.body; q < c.endPart; q++) if (!whole(parts[q])) {
+    std::vector<int> near; for (int i : parts[q].nodes) if (length(pos[i] - b.at) < reach + 0.7) near.push_back(i);
+    std::sort(near.begin(), near.end(), [&](int i, int j) { return dice(i) < dice(j); });
+    const size_t from = places.size();
+    for (int i : near) { const double wide = kPiece * size * (0.7 + 0.6 * dice(i + 7)) * (0.8 + 0.5 * length(pos[i] - b.at) / reach); bool room = !parts[q].isBody || core(pos[i]) > 0.35;
+      for (size_t k = from; k < places.size() && room; k++) room = length(places[k].at - pos[i]) > 0.5 * (wide + places[k].wide) * 1.25;
+      if (room) places.push_back({pos[i], q, wide}); }
+    for (int i : near) { double best = parts[q].isBody ? std::max(0.0, core(pos[i]) - 0.1) : 1e9; int at = -1;
+      for (size_t k = from; k < places.size(); k++) if (const double d = length(places[k].at - pos[i]); d < best) { best = d; at = int(k); }
+      b.cell[i] = at; }
+  }
+  std::vector<char> cut(c.endBeam - c.firstBeam, 0);
+  auto drop = [&](int l) { if (beams[l].alive && !cut[l - c.firstBeam]) { cut[l - c.firstBeam] = 1; b.cuts.push_back({float(length((pos[beams[l].a] + pos[beams[l].b]) * 0.5 - b.at)), l}); } };
+  for (int l = c.firstBeam; l < c.endBeam; l++) if (const Beam& o = beams[l]; o.alive && partOf_[o.a] == partOf_[o.b] && b.cell[o.a] != b.cell[o.b]) {
+    const int low = std::min(b.cell[o.a], b.cell[o.b]), high = std::max(b.cell[o.a], b.cell[o.b]);  // the whole line gives way or none of it: some pieces stay hanging on one side
+    if (length((pos[o.a] + pos[o.b]) * 0.5 - b.at) < reach * (0.6 + 0.4 * dice(unsigned(low + 2) * 977 + high))) drop(l);
+  }
+  // Hinges, latches and mounts.
+  auto mean = [&](const Part& p) { Vec3 v{}; double m = 0; for (int i : p.nodes) { v = v + dv(i) * nodes[i].mass; m += nodes[i].mass; } return v * (1 / std::max(m, 1e-9)); };
+  const Vec3 body = mean(parts[c.body]);
+  for (int q = c.body; q < c.endPart; q++) if (const Part& p = parts[q]; !p.isBody && !p.isHull && !whole(p)) {
+    const double v = length(mean(p) - body);
+    for (int l : p.links) if (v > kTearOff * (0.6 + 0.8 * dice(beams[l].joint >= 0 ? beams[l].joint : l))) drop(l);
+  }
+  // Which pieces hang on nothing any more? Those fly as one, with what the wave gives them all together.
+  std::vector<int> up(c.endNode - first); for (size_t i = 0; i < up.size(); i++) up[i] = int(i);
+  auto top = [&](int i) { while (up[i] != i) i = up[i] = up[up[i]]; return i; };
+  for (int l = c.firstBeam; l < c.endBeam; l++) if (beams[l].alive && !cut[l - c.firstBeam] && !(whole(parts[partOf_[beams[l].a]]) || whole(parts[partOf_[beams[l].b]]))) up[top(beams[l].a - first)] = top(beams[l].b - first);
+  const int main = top(c.frameFront - first);
+  std::vector<std::vector<int>> flying(up.size());
+  for (int i = first; i < c.endNode; i++) if (!whole(parts[partOf_[i]]) && top(i - first) != main) flying[top(i - first)].push_back(i);
+  int count = 0;
+  for (const std::vector<int>& own : flying) if (own.size() >= 3) {
+    Vec3 mid{}, push{}, turn{}; double mass = 0, wide = 0; bool new_ = false;
+    for (int i : own) { const double m = nodes[i].mass; mid = mid + pos[i] * m; push = push + dv(i) * m; mass += m; new_ = new_ || b.cell[i] >= 0; }
+    if (!new_ || length(mid * (1 / mass) - b.at) > reach + 1) continue;  // torn off by an earlier shell, and lies elsewhere
+    mid = mid * (1 / mass); push = push * (1 / mass);
+    for (int i : own) { const Vec3 d = pos[i] - mid; turn = turn + cross(d, dv(i)) * nodes[i].mass; wide += dot(d, d) * nodes[i].mass; }
+    turn = turn * (1 / std::max(wide, 1e-6)); if (const double w = length(turn); w > 22) turn = turn * (22 / w);
+    push = push + Vec3{0, 0, 1.5 + 2 * dice(unsigned(own[0]))};
+    for (int i : own) dv(i) = push + cross(turn, pos[i] - mid);
+    if (const Part& p = parts[partOf_[own[0]]]; p.solid() && own.size() < p.nodes.size() / 2) count++;
+  }
+  // A wheel or the engine does not go along with a loose piece of sheet metal.
+  for (int q = c.body; q < c.endPart; q++) if (whole(parts[q])) for (int l : parts[q].links) { const int i = partOf_[beams[l].a] == q ? beams[l].b : beams[l].a; if (!whole(parts[partOf_[i]]) && top(i - first) != main) drop(l); }
+  // Metal between two pieces is gone: nothing can touch it any more.
+  for (int q = c.body; q < c.endPart; q++) { Part& p = parts[q]; if (whole(p)) continue; const std::vector<int> before = p.surface;
+    std::erase_if(p.surface, [&](int t) { const Triangle& o = triangles[t]; return top(o.a - first) != top(o.b - first) || top(o.b - first) != top(o.c - first); });
+    if (p.surface.size() != before.size() && p.whole.empty()) p.whole = before; }
+  if (count) mark(triangles.empty() ? 0 : c.firstTriangle, b.at, {}, count, 4, &b, time);
 }
 
 void World::stepBlasts(double dt) {
   for (Blast& b : blasts) {
     b.front += dt * kSound * std::sqrt(1 + 6.0 / 7 * std::min(pressureAt(b.front), 10.0) / kAir);  // it outruns sound while it is strong
+    for (; b.cut < b.cuts.size() && b.cuts[b.cut].r <= b.front; b.cut++) if (Beam& o = beams[b.cuts[b.cut].beam]; o.alive) breakBeam(o);
     std::vector<Vec3> gained(cars.size());
     for (; b.next < b.pushes.size() && b.pushes[b.next].r <= b.front; b.next++) { const Blast::Push& p = b.pushes[b.next]; shove(p.node, p.dv); gained[carOf_[p.node]] = gained[carOf_[p.node]] + p.dv * nodes[p.node].mass; }
     for (size_t k = 0; k < cars.size(); k++) if (dot(gained[k], gained[k]) > 1) { kicked(cars[k], b.at, gained[k]); cars[k].blasted = true; cars[k].blastedAt = b.born; }

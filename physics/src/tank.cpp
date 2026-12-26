@@ -355,7 +355,8 @@ void World::burst(Vec3 at, Vec3 axis, double strength) {
     const double close = c.tracked ? 0 : 0.6 / std::pow(c.heft, 0.2), joints = 2.2 * close;
     for (int i = c.firstBeam; i < c.endBeam; i++) if (beams[i].alive) {
       const Beam& b = beams[i]; const double r = length((pos[b.a] + pos[b.b]) * 0.5 - at);
-      if (r < close || (b.joint >= 0 && r < joints)) breakBeam(beams[i]);
+      const int cell = blasts.back().cell[b.a]; const bool piece = cell >= 0 && cell == blasts.back().cell[b.b];  // what flies off as one piece, see World::rip
+      if (r < (piece ? 0.4 * close : close) || (b.joint >= 0 && r < joints)) breakBeam(beams[i]);
     }
     for (int q = c.body; q < c.endPart; q++) if (parts[q].isBlock) { Vec3 mid{}; for (int i : parts[q].nodes) mid = mid + pos[i] * (1.0 / parts[q].nodes.size()); if (length(mid - at) < 1.3 && c.heft < 10) c.dead = true; }
     breakTracks(c, at, 0.8);

@@ -85,6 +85,16 @@ test('the rally car: on gravel it leaves the others behind, in a straight line a
   for (const id of ['sports', 'suv', 'hatch']) assert.ok(got.rally[0] < got[id][0] - 0.3 && got.rally[1] > got[id][1] - 0.02, id);
 });
 
+test('the rally car keeps turning the way it is steered while it brakes, evenly and on four wheels', async t => {
+  for (const easy of [false, true]) for (const kmh of [80, 130, 170]) for (const way of [-1, 1]) {
+    const s = await Sim.create(carFor('rally'), flat, kmh, DT, false, undefined, undefined, easy ? undefined : { vehicle: 'rally', aids: 'all', manual: false }); s.step(400); go(s, { steer: way, gas: 0.4 }, 1.2);
+    let least = 1e9, most = 0, back = 0, roll = 0, light = 0, n = 0; const last: number[] = [];
+    go(s, { steer: way, brake: 1 }, 3, q => { if (q.v < 8) return; last.push(q.yaw * way * deg); if (last.length > 4) last.shift(); if (last.length < 4) return; const yaw = last.reduce((a, b) => a + b) / 4; least = Math.min(least, yaw); most = Math.max(most, yaw); back = Math.max(back, most - yaw); roll = Math.max(roll, Math.abs(q.roll)); n++; if (q.wheels[way < 0 ? 0 : 1].load < 2500) light++; });
+    t.diagnostic(`${easy ? 'easy' : 'realistic'} ${kmh} km/h ${way < 0 ? 'right' : 'left'}: turns at ${least.toFixed(0)} to ${most.toFixed(0)} degrees/s, falls back by ${back.toFixed(0)}, roll ${roll.toFixed(1)}`);
+    assert.ok(least > 3, 'turns the other way'); assert.ok(back < 22); assert.ok(roll < 8); assert.ok(light < 0.03 * n, 'the outer front wheel hops'); whole(s);
+  }
+});
+
 test('the vehicles differ: too much gas in a bend pushes the front-wheel drive wide and turns the rear-wheel drive around', async t => {
   const off: Record<string, number> = {};
   for (const id of ['hatch', 'sports']) {

@@ -91,6 +91,12 @@ async function driveTest() {
   for (let d = 80; d >= -250; d -= 10) await page.mouse.move(...at(-d)); await turnedTo(180); // full lock is half a turn
   await page.mouse.up(); await turnedTo(0); // let go, it springs back
   await page.keyboard.down('a'); await turnedTo(-180); await page.keyboard.up('a'); // the keys turn it too
+  // The other mouse steering: only left and right count, without a button.
+  await page.keyboard.press('v'); const mid = view.x + view.width / 2, high = view.y + view.height * 0.4;
+  await page.mouse.move(mid + view.width * 0.4, high); await turnedTo(180); await page.screenshot({ path: `${out}/slide.png` });
+  await page.mouse.move(mid + view.width * 0.4, high + 150); await page.waitForTimeout(300); await turnedTo(180); // up and down do nothing
+  await page.mouse.move(mid - view.width * 0.2, high); await page.waitForTimeout(1500); const some = await angle(); assert.ok(some < -40 && some > -140, `half way is part of the lock, ${some}`);
+  await page.mouse.move(mid, high); await turnedTo(0); await page.keyboard.down('d'); await turnedTo(180); await page.keyboard.up('d'); await turnedTo(0);
   await page.keyboard.press('v'); assert.ok(!await page.locator('#wheel').isVisible(), 'V switches back to direct steering');
   await page.keyboard.press('r'); // back to the start, then straight into the wall
   await page.waitForFunction(() => document.body.dataset.run === 'drive-2');
@@ -275,7 +281,7 @@ async function tankTest() {
   await page.keyboard.press(' '); await page.waitForFunction(() => /^Loading/.test(document.getElementById('gunState').textContent)); await page.waitForTimeout(300);
   assert.match(await page.locator('#otherCar').textContent(), /^Dent [1-9]/, 'the shell wrecks the car'); assert.equal(await page.locator('#gunDid').textContent(), 'Exploded on target');
   await page.click('#cameras [data-v=chase]'); await page.waitForTimeout(500); await page.screenshot({ path: `${out}/tank-hit.png` });
-  const [through, pits] = (await page.evaluate(() => document.body.dataset.holes)).split(' ').map(Number); assert.ok(through > 100 && pits > 50, `splinters leave holes, ${through}`); assert.match(await page.locator('#holeSizes').textContent(), /^[1-9]\.\d to 110 mm$/);
+  const [through, pits] = (await page.evaluate(() => document.body.dataset.holes)).split(' ').map(Number); assert.ok(through > 100 && pits > 50, `splinters leave holes, ${through}`); assert.match(await page.locator('#holeSizes').textContent(), /^[1-9]\.\d to 110 mm$/); assert.match(await page.locator('#ripped').textContent(), /^\d+ pieces? of the body torn off$/); assert.match(await page.locator('#otherCar').textContent(), /Came off: /);
   await page.keyboard.press('u'); assert.equal(await page.locator('#markHoles').getAttribute('aria-pressed'), 'true'); await page.click('#seeHits'); assert.equal(await page.evaluate(() => document.body.dataset.flying), 'true');
   await page.waitForTimeout(800); await page.screenshot({ path: `${out}/tank-holes.png` }); await page.keyboard.press('j'); assert.equal(await page.evaluate(() => document.body.dataset.flying), 'false'); await page.keyboard.press('u');
   await page.keyboard.down('w'); await page.waitForFunction(() => +document.getElementById('v').textContent > 8, null, { timeout: 30000 }); await page.keyboard.up('w');

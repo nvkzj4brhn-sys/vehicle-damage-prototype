@@ -64,7 +64,9 @@ body:not(.drive) .driving,body.drive .testing,body:not(.drive) #hint,body:not(.d
 #wheel{display:none;position:absolute;right:14px;bottom:14px;width:104px;height:104px;pointer-events:none}body.drive.smooth #wheel{display:block}#rim{fill:none;stroke:var(--ink);stroke-width:9;transform-origin:0 0}#rim .back{stroke:#f4f2ecb3;stroke-width:15}#rim path{stroke:inherit;stroke-width:inherit;transition:none}#rim .top{stroke:var(--hi)}
 body.drive.mouse #wheel{pointer-events:auto;touch-action:none;cursor:grab;width:min(230px,34vh);height:min(230px,34vh);right:50%;bottom:10px;transform:translateX(50%);border-radius:50%}body.mouse.turning #wheel{cursor:grabbing}body.mouse #rim{stroke-width:7}body.mouse #rim .back{stroke-width:11}
 #cameras{grid-template-columns:repeat(2,minmax(0,1fr))}
-#steering,#steeringMenu{grid-template-columns:repeat(3,minmax(0,1fr))}
+#steering,#steeringMenu{grid-template-columns:repeat(2,minmax(0,1fr))}
+#slide{display:none;position:absolute;left:12.5%;right:12.5%;bottom:12px;height:6px;border-radius:3px;background:#f4f2ecb3;box-shadow:0 0 0 1.5px var(--ink);pointer-events:none}body.drive.slide:not(.flying,.replaying,.aiming) #slide{display:block}#slide::before{content:'';position:absolute;left:calc(50% - 1px);top:-5px;width:2px;height:16px;background:var(--ink)}#slideAt{position:absolute;left:50%;top:-6px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:var(--hi);border:2px solid var(--ink);box-sizing:border-box}body.drive.slide #wheel{bottom:36px}body.drive.slide:not(.flying,.replaying,.aiming) #status{bottom:34px}
+@media(pointer:coarse){[data-v=slide],body #slide{display:none!important}}
 #pedals{position:absolute;inset:auto 14px 44px;justify-content:space-between;pointer-events:none}
 #pedals div{display:flex;gap:10px}
 #pedals button{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;width:74px;height:74px;background:#f4f2ecd9;border-color:var(--ink);font-weight:700}
@@ -123,6 +125,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <section id="laps" aria-label="Lap times"><header><b id="lapNumber">Warm-up lap</b><span id="lapGap"></span></header><p id="lapNow">0:00.0</p><dl><div><dt>Last</dt><dd id="lapLast">–</dd></div><div><dt>Best</dt><dd id="lapBest">–</dd></div></dl><p id="lapSays" role="status">The clock starts at the line</p><button id="lapForget" type="button">Clear best</button></section>
   <div id="limit" role="img" aria-label="Speed limit" hidden></div>
   <div id="police" role="status" hidden><i></i><i></i><p><b></b><span></span></p><em aria-hidden="true"></em></div>
+  <div id="slide" aria-hidden="true"><i id="slideAt"></i></div>
   <svg id="wheel" viewBox="-60 -60 120 120" aria-hidden="true"><g id="rim"><g class="back"><circle r="48"/><path d="M-48 0H48M0 0V48"/></g><circle r="48"/><path d="M-48 0H48M0 0V48"/><path class="top" d="M-12.4 -46.4A48 48 0 0 1 12.4 -46.4"/></g></svg>
   <div id="pedals">
     <div><button type="button" data-k="left" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8"/></svg></button><button type="button" data-k="right" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8"/></svg></button></div>
@@ -132,7 +135,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
     <div id="aimPads"><button type="button" data-k="up" aria-label="Gun up"><svg viewBox="0 0 24 24"><path d="m4 16 8-9 8 9"/></svg></button><button type="button" data-k="port" aria-label="Turret left"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8"/></svg></button><button type="button" data-k="down" aria-label="Gun down"><svg viewBox="0 0 24 24"><path d="m4 8 8 9 8-9"/></svg></button><button type="button" data-k="starboard" aria-label="Turret right"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8"/></svg></button></div>
     <div id="gun"><p><b id="gunState">Loaded</b><span id="gunFar"></span></p><i><b id="loading"></b></i><p id="gunDid"></p><button id="shell" type="button"></button><button id="fire" type="button" data-k="fire">Fire</button><button id="stabilizer" type="button" aria-label="Stabilizer (L)">Stabilizer on</button><button id="zoom" type="button" aria-label="Gunner’s sight and its zoom (Q)">Sight</button><button id="mouseAim" type="button" aria-label="Aim with the mouse (O)">Mouse aim on</button></div>
   </div>
-  <div id="windows"><section id="holes" hidden aria-labelledby="holeCount"><h2 id="holeCount"></h2><p id="holeSizes"></p><p id="holePits"></p><button id="seeHits" type="button">See hits (J)</button><button id="markHoles" type="button" aria-pressed="false">Mark holes (U)</button></section><section id="forces" hidden aria-labelledby="forcesTitle">
+  <div id="windows"><section id="holes" hidden aria-labelledby="holeCount"><h2 id="holeCount"></h2><p id="holeSizes"></p><p id="holePits"></p><p id="ripped"></p><button id="seeHits" type="button">See hits (J)</button><button id="markHoles" type="button" aria-pressed="false">Mark holes (U)</button></section><section id="forces" hidden aria-labelledby="forcesTitle">
     <h2 id="forcesTitle">Driving forces</h2>
     <table><thead><tr><th></th><th>Front left</th><th>Front right</th><th>Rear left</th><th>Rear right</th></tr></thead><tbody></tbody></table>
     <dl></dl>

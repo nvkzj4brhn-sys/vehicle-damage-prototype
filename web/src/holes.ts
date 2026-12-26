@@ -5,7 +5,7 @@ import type { BodyMesh, Skin, SkinMesh } from './skin.ts';
 import type { CarFile } from './sim.ts';
 
 export const HOLE = 18;                      // numbers per hole, see `sim_hole_list` in physics/src/api.cpp
-export const WENT = { in: 0, out: 1, mark: 2, wave: 3 } as const;
+export const WENT = { in: 0, out: 1, mark: 2, wave: 3, rip: 4 } as const;
 const CHARGE = 3;                            // kg of TNT, as in physics/src/blast.cpp
 const DEEP = 0.3, CELL = 0.12;               // m along its way that a hole is looked for on the visible body; size of the boxes its triangles are sorted into
 const MOST = 6000, BUDGET = 3;               // holes kept per car; ms per picture for finding places
@@ -39,14 +39,14 @@ export class HoleLog {
   }
   /** How many there are at the time `t`: through the metal, only dents, and the smallest and largest hole, mm. */
   count(t: number) {
-    let through = 0, marks = 0, small = Infinity, big = 0;
-    for (const all of this.cars.values()) for (const h of all) { if (h.t > t || h.kind === WENT.wave) continue; if (h.kind === WENT.mark) { marks++; continue; } through++; small = Math.min(small, h.size); big = Math.max(big, h.size); }
-    return { through, marks, small: small * 1000, big: big * 1000 };
+    let through = 0, marks = 0, small = Infinity, big = 0, pieces = 0;
+    for (const all of this.cars.values()) for (const h of all) { if (h.t > t || h.kind === WENT.wave) continue; if (h.kind === WENT.rip) { pieces += h.size; continue; } if (h.kind === WENT.mark) { marks++; continue; } through++; small = Math.min(small, h.size); big = Math.max(big, h.size); }
+    return { through, marks, pieces, small: small * 1000, big: big * 1000 };
   }
   /** Where the last shell did the most: the middle of its holes in the car it hit most, and where it burst. */
   worst(t: number) {
-    let last = -1; for (const all of this.cars.values()) for (const h of all) if (h.t <= t && h.kind !== WENT.wave) last = Math.max(last, h.t);
-    let best: Hole[] = [], key = ''; for (const [k, all] of this.cars) { const mine = all.filter(h => h.t <= t && h.t > last - 0.3 && h.kind !== WENT.wave); if (mine.length > best.length) { best = mine; key = k; } }
+    let last = -1; for (const all of this.cars.values()) for (const h of all) if (h.t <= t && h.kind < WENT.wave) last = Math.max(last, h.t);
+    let best: Hole[] = [], key = ''; for (const [k, all] of this.cars) { const mine = all.filter(h => h.t <= t && h.t > last - 0.3 && h.kind < WENT.wave); if (mine.length > best.length) { best = mine; key = k; } }
     return best.length ? { key, holes: best } : undefined;
   }
 }
@@ -175,7 +175,7 @@ export class HoleView {
       for (const h of all) if (!h.spots) {
         if (performance.now() - start > BUDGET) break;
         let f = finders.get(view.shape); if (!f) finders.set(view.shape, f = new Finder(view.model.car, view.shape));
-        h.spots = h.kind === WENT.wave ? [] : f.find(h); found = true;
+        h.spots = h.kind >= WENT.wave ? [] : f.find(h); found = true;
         if (h.kind === WENT.wave) this.press(view, h); else for (const s of h.spots) if (s.glass) this.pierceGlass(view.skin, s.mesh, h);
       }
       const n = all.reduce((k, h) => k + +(h.t <= t && !!h.spots), 0), own = view.holes ??= new HoleMesh(view.body, this.look, this.order);

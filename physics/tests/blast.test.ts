@@ -12,7 +12,7 @@ const facing = async (target: string, extra: Partial<Preset> = {}) => { const s 
 /** A shell that comes down on the ground this far to the left of the car, and what it has done to it. */
 const beside = async (away: number, target = 'sedan', extra: Partial<Preset> = {}) => {
   const s = await facing(target, extra), log = new HoleLog(); s.shoot(0, [X - 0.9 - away, 0, 4], [0, 0, -900]); s.step(200); log.add(s.holesSince(), 2, []); s.step(3000);
-  const all = (log.cars.get('c1') ?? []).filter(h => h.kind !== WENT.wave); assert.ok(s.positions().every(Number.isFinite)); return { s, all, dent: s.stats().otherDent, broken: s.of(1).broken };
+  const all = (log.cars.get('c1') ?? []).filter(h => h.kind < WENT.wave); assert.ok(s.positions().every(Number.isFinite)); return { s, all, dent: s.stats().otherDent, broken: s.of(1).broken };
 };
 
 test('the farther away a shell bursts, the fewer holes and the smaller the dent', ONCE, async t => {
@@ -26,7 +26,7 @@ test('pressure and splinters take their time to arrive', ONCE, async () => {
   const s = await facing('sedan'); s.shoot(0, [X - 6.9, 0, 0.1], [0, 0, -900]); s.step(2); const calm = s.positions().slice(); s.step(4); // 2 ms: the front has come 3 m
   const moved = () => { const p = s.positions(); let most = 0; for (let i = tank.nodes.length * 3; i < p.length; i++) most = Math.max(most, Math.abs(p[i] - calm[i])); return most; };
   assert.ok(moved() < 0.0005); s.step(60); assert.ok(moved() > 0.01, `${moved()}`);
-  const h = s.holesSince()!; for (let o = 0; o < h.length; o += HOLE) if (h[o + 9] !== WENT.wave) { const d = Math.hypot(h[o + 10] - h[o + 14], h[o + 11] - h[o + 15], h[o + 12] - h[o + 16]); if (h[o + 13] >= 0) assert.ok(h[o] - h[o + 13] > d / 1400 && h[o] - h[o + 13] < d / 500, 'about 1 km/s'); }
+  const h = s.holesSince()!; for (let o = 0; o < h.length; o += HOLE) if (h[o + 9] < WENT.wave) { const d = Math.hypot(h[o + 10] - h[o + 14], h[o + 11] - h[o + 15], h[o + 12] - h[o + 16]); if (h[o + 13] >= 0) assert.ok(h[o] - h[o + 13] > d / 1400 && h[o] - h[o + 13] < d / 500, 'about 1 km/s'); }
 });
 
 test('a wall keeps splinters off, and armor stops them', ONCE, async t => {
@@ -53,4 +53,35 @@ test('armor-piercing shells leave a hole on each side', ONCE, async () => {
 test('the front of the pressure on the page is the one of the physics', ONCE, () => {
   assert.ok(pressureAt(2) > 100 && pressureAt(10) > 10 && pressureAt(10) < 40 && pressureAt(20) < 12); // kPa, for 3 kg of TNT
   for (const r of [1, 5, 15]) assert.ok(Math.abs(frontAt(arrivesAt(r)) - r) < 0.1); assert.ok(arrivesAt(15) < 15 / 343);
+});
+
+/** Pieces that hang together, largest first, and which of the car's parts have come off. */
+const pieces = (s: Sim, id: string, place = 1) => {
+  const car = carOf(id, 'fine'), index = new Map(car.nodes.map((n, i) => [n.id, i])), up = car.nodes.map((_, i) => i), top = (i: number): number => { while (up[i] !== i) i = up[i]; return i; }, strain = s.strainOf(place);
+  car.beams.forEach((b, k) => { if (strain[k] >= 0) up[top(index.get(b.a)!)] = top(index.get(b.b)!); });
+  const size = new Map<number, number>(); car.nodes.forEach((_, i) => size.set(top(i), (size.get(top(i)) ?? 0) + 1));
+  return { sizes: [...size.values()].sort((a, b) => b - a), off: place >= s.carCount ? [] : car.parts.filter((_, i) => s.parts(place)[i] === 2).map(p => p.id) };
+};
+
+test('a hit tears pieces out of the body and doors off, and what is torn off flies away and comes to rest', ONCE, async t => {
+  for (const id of ['sedan', 'hatch', 'rally', 'limo', 'suv', 'sports', 'truck']) {
+    const s = await facing(id), log = new HoleLog(); s.shoot(0, [X - 1.6, -0.3, 0.7], [900, 0, 0]); s.step(400); log.add(s.holesSince(), 2, []); s.step(2000);
+    const { sizes, off } = pieces(s, id), flown = s.positions(), told = log.count(99).pieces; s.step(28000); const later = s.positions();
+    t.diagnostic(`${id}: ${sizes.filter(n => n > 2).length} pieces of ${sizes.slice(0, 5).join(', ')} points, ${told} of the body, off: ${off.join(' ') || '-'}`);
+    assert.ok(sizes[0] > 0.3 * carOf(id, 'fine').nodes.length, 'the middle of the car stays'); assert.ok(sizes.filter(n => n > 2).length > (id === 'truck' ? 2 : 8)); assert.ok(told >= 1); if (id !== 'truck') assert.ok(off.length > 2);
+    assert.ok(flown.every(Number.isFinite) && later.every(Number.isFinite)); s.step(1); const last = s.positions(); let most = 0; for (let i = tank.nodes.length * 3; i < last.length; i++) most = Math.max(most, Math.abs(last[i] - later[i])); assert.ok(most < 0.002, `still moving, ${most * 2000} m/s`);
+  }
+});
+
+test('a near miss tears doors off, one farther away tears nothing off', ONCE, async t => {
+  const got = []; for (const d of [2, 6, 10]) { const { s } = await beside(d), p = pieces(s, 'sedan'); got.push(p); t.diagnostic(`${d} m: ${p.sizes.length} pieces, off: ${p.off.join(' ') || '-'}`); }
+  assert.ok(got[0].off.length >= 1); assert.equal(got[1].off.length + got[2].off.length, 0); assert.equal(got[1].sizes.length, 1);
+});
+
+test('a traffic car that was blown up and comes back is whole again, for shells too', ONCE, async () => {
+  const UP = 260; // in the air, well above the hills of the park, where one car stands parked already
+  const sedan = carOf('sedan', 'fine'), s = await Sim.create(tank, PRESETS.find(p => p.park)!, 0, undefined, false, { x: 0, y: 0, heading: 0 }, [{ vehicle: 'sedan', car: sedan }]), log = new HoleLog(), at = Float32Array.from(sedan.nodes.flatMap(n => [n.pos[0] + X, n.pos[1], n.pos[2] + UP]));
+  s.put(0, at, [0, 0, 0], 0); s.step(20); s.shoot(0, [X, -2, UP + 0.6], [0, 900, 0]); s.step(3000); assert.ok(pieces(s, 'sedan', 2).sizes.length > 5);
+  s.put(0, at, [0, 0, 0], 0); s.step(200); assert.equal(pieces(s, 'sedan', 2).sizes.length, 1); s.put(0, at, [0, 0, 0], 0); s.step(20); s.holesSince(); s.shoot(1, [X, -6, UP + 0.6], [0, 1550, 0]); s.step(200); log.add(s.holesSince(), 2, [{ slot: 0, use: 'taxi' }]);
+  assert.ok(log.cars.get('taxi')!.some(h => h.kind === WENT.in) && log.cars.get('taxi')!.some(h => h.kind === WENT.out));
 });

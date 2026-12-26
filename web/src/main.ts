@@ -38,8 +38,8 @@ function start() {
   let quality: Quality = 'auto', detail: Detail = 'auto', structure: Structure = 'current', build: Build = 'fine';
   let vehicles = ['sedan', 'sedan'], cars = vehicles.map(v => carOf(v, build)), car = cars[0]; // what is on the screen; the player's comes first
   try { const d = localStorage.getItem('detail'); if (d === 'fine' || d === 'basic') detail = d; const s = localStorage.getItem('structure'); if (s && s in STRUCTURES) structure = s as Structure; } catch { /* private window */ }
-  const STEERINGS = ['direct', 'smooth', 'mouse'] as const; type Steering = typeof STEERINGS[number];
-  let steering: Steering = 'direct'; // the keys turn the front wheels, or a steering wheel, or the mouse holds that wheel
+  const STEERINGS = ['direct', 'smooth', 'mouse', 'slide'] as const; type Steering = typeof STEERINGS[number];
+  let steering: Steering = 'direct'; // the keys turn the front wheels, or a steering wheel, or the mouse holds that wheel, or it only moves left and right
   try { steering = STEERINGS.find(s => s === localStorage.getItem('steering')) ?? 'direct'; } catch { /* private window */ }
   try { const q = localStorage.getItem('graphics'); if (q === 'full' || q === 'simple') quality = q; } catch { /* private window */ }
   try { scene = new Scene($<HTMLCanvasElement>('view'), models(), quality); }
@@ -201,9 +201,10 @@ function start() {
   $('views').append(...(['body', 'both', 'beams'] as View[]).map(v => button({ body: 'Body', both: 'X-ray', beams: 'Beams' }[v], () => setView(v), v)));
   const setQuality = (q: Quality) => { quality = q; scene.setQuality(q); try { localStorage.setItem('graphics', q); } catch { /* private window */ } sync(); };
   $('quality').append(...(['auto', 'full', 'simple'] as Quality[]).map(q => button({ auto: 'Auto', full: 'Full', simple: 'Simple' }[q], () => setQuality(q), q)));
-  const setSteering = (how: Steering) => { steering = how; hand.grab = -1; hand.turn = 0; send({ type: 'smooth', how: how === 'mouse' ? how : how === 'smooth' }); steerCar(); try { localStorage.setItem('steering', how); } catch { /* private window */ } sync(); };
-  for (const id of ['steering', 'steeringMenu']) $(id).append(button('Direct', () => setSteering('direct'), 'direct', id === 'steering' ? '' : 'The wheels turn at once'), button('Smooth', () => setSteering('smooth'), 'smooth', id === 'steering' ? '' : 'The keys turn a steering wheel'), button('Mouse', () => setSteering('mouse'), 'mouse', id === 'steering' ? '' : 'Turn the wheel with the mouse'));
-  send({ type: 'smooth', how: steering === 'mouse' ? steering : steering === 'smooth' });
+  const byMouse = () => steering === 'mouse' || steering === 'slide';
+  const setSteering = (how: Steering) => { steering = how; hand.grab = -1; hand.turn = hand.goal = 0; hand.keys = false; send({ type: 'smooth', how: byMouse() ? 'mouse' : how === 'smooth' }); steerCar(); try { localStorage.setItem('steering', how); } catch { /* private window */ } sync(); };
+  for (const id of ['steering', 'steeringMenu']) $(id).append(button('Direct', () => setSteering('direct'), 'direct', id === 'steering' ? '' : 'The wheels turn at once'), button('Smooth', () => setSteering('smooth'), 'smooth', id === 'steering' ? '' : 'The keys turn a steering wheel'), button('Mouse left/right', () => setSteering('slide'), 'slide', id === 'steering' ? '' : 'Just move the mouse to the side'), button('Mouse wheel', () => setSteering('mouse'), 'mouse', id === 'steering' ? '' : 'Grab the wheel and turn it'));
+  send({ type: 'smooth', how: byMouse() ? 'mouse' : steering === 'smooth' });
   // What the player drives, and on what. Remembered from visit to visit, except the ground.
   const LISTS: Record<keyof typeof picks, [string, string, string?][]> = {
     handling: [['realistic', 'Realistic', 'Real grip, weight and suspension'], ['easy', 'Easy', 'Extra grip and power, and help with drifting']],
@@ -525,11 +526,11 @@ function start() {
   };
   let sent = JSON.stringify(NO_INPUT);
   const steerCar = () => {
-    const c: Controls = { gas: +held.gas, brake: +held.brake, steer: steering === 'mouse' && !aim.on ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand };
+    const c: Controls = { gas: +held.gas, brake: +held.brake, steer: byMouse() && !aim.on ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand };
     if (JSON.stringify(c) !== sent) { sent = JSON.stringify(c); send({ type: 'controls', controls: c }); }
   };
   // Steering with the mouse: grab the wheel on the screen and turn it around its middle. Let go, it springs back.
-  const wheel = document.getElementById('wheel') as unknown as SVGSVGElement, hand = { grab: -1, turn: 0, angle: 0, at: 0 }; // turn: 1 is full lock to the left
+  const wheel = document.getElementById('wheel') as unknown as SVGSVGElement, hand = { grab: -1, turn: 0, angle: 0, at: 0, goal: 0, keys: false }; // turn: 1 is full lock to the left
   const HALF_TURN = Math.PI; // of the wheel, from the middle to full lock
   const around = (e: PointerEvent) => { const r = wheel.getBoundingClientRect(), x = e.clientX - r.x - r.width / 2, y = e.clientY - r.y - r.height / 2; return Math.hypot(x, y) < r.width * 0.07 ? undefined : Math.atan2(y, x); };
   wheel.onpointerdown = e => {
@@ -545,14 +546,23 @@ function start() {
   };
   const letGo = () => { hand.grab = -1; document.body.classList.remove('turning'); };
   wheel.onpointerup = wheel.onpointercancel = wheel.onlostpointercapture = letGo; wheel.oncontextmenu = e => e.preventDefault();
-  /** Once per picture: the wheel springs back when nobody holds it, or follows the keys. */
+  // Or the mouse only moves left and right: the middle of the picture is straight ahead, three quarters of the way to its edge is full lock. No button, and up and down do nothing.
+  const SLIDE = 0.75, STILL = 0.03; // of half the width; around the middle the wheel stays straight
+  addEventListener('pointermove', e => {
+    if (steering !== 'slide' || e.pointerType !== 'mouse' || e.buttons || menu.open || aim.on) return; // a pressed button looks around, and the wheel stays as it is
+    const r = view3d.getBoundingClientRect(), x = (e.clientX - r.x) / r.width * 2 - 1, far = Math.max(0, Math.min(1, (Math.abs(x) - STILL) / (SLIDE - STILL)));
+    hand.goal = -Math.sign(x) * far ** 1.4; hand.keys = false; // finer near the middle
+  });
+  /** Once per picture: the wheel springs back when nobody holds it, or follows the keys or the place of the mouse. */
   const turnHand = (now: number) => {
     const dt = Math.min(0.05, (now - hand.at) / 1000); hand.at = now;
     if (hand.grab < 0 && !paused && !menu.open) {
-      const goal = +held.left - +held.right, most = (goal ? 2.2 : 3.5) * dt;
+      const keys = +held.left - +held.right; if (keys) hand.keys = true; // the keys take over until the mouse moves again
+      const slides = steering === 'slide' && !hand.keys && !aim.on, goal = slides ? hand.goal : keys, most = (slides ? 8 : goal ? 2.2 : 3.5) * dt;
       hand.turn += Math.max(-most, Math.min(most, goal - hand.turn)); steerCar();
     }
     $('rim').style.transform = `rotate(${(-180 * hand.turn).toFixed(1)}deg)`;
+    if (steering === 'slide') $('slideAt').style.left = `${(50 - 50 * Math.sign(hand.turn) * Math.abs(hand.turn) ** (1 / 1.4)).toFixed(2)}%`;
   };
   // The free camera in the park: W A S D fly it, Q and E sink and climb, Shift is fast. The arrow keys still drive the car.
   const AIR: Record<string, [number, number, number]> = { KeyW: [1, 0, 0], KeyS: [-1, 0, 0], KeyD: [0, 1, 0], KeyA: [0, -1, 0], KeyE: [0, 0, 1], KeyQ: [0, 0, -1] };
@@ -626,7 +636,7 @@ function start() {
     for (const b of $('cameras').children) if (/seat|hood/.test((b as HTMLElement).dataset.v!)) b.textContent = (b as HTMLElement).dataset.v === 'seat' ? (armed() ? 'Gunner’s sight' : 'Driver’s seat') : armed() ? 'Commander' : 'Hood';
     $('stabilizer').textContent = `Stabilizer ${stable ? 'on' : 'off'}`; $('stabilizer').setAttribute('aria-pressed', String(stable)); $('mouseAim').textContent = `Mouse aim ${mousing ? 'on' : 'off'}`; $('mouseAim').setAttribute('aria-pressed', String(mousing)); $('zoom').textContent = scene.seated ? `Zoom ${scene.zoom}×` : 'Sight';
     for (const id of ['steering', 'steeringMenu']) press(id, steering);
-    document.body.classList.toggle('smooth', steering !== 'direct'); document.body.classList.toggle('mouse', steering === 'mouse');
+    document.body.classList.toggle('smooth', steering !== 'direct'); document.body.classList.toggle('mouse', steering === 'mouse'); document.body.classList.toggle('slide', steering === 'slide');
     scene.setLift(replay ? 0.1 : steering === 'mouse' && preset.drive && !matchMedia('(pointer:coarse)').matches ? 0.1 : 0);
     $('replay').textContent = replay ? 'Close the replay' : 'Replay'; $('replay').setAttribute('aria-pressed', String(!!replay)); if (replay) { $('tapePlay').textContent = replay.playing ? 'Pause' : 'Play'; speeds.value = String(replay.speed); }
     $('hint').textContent = replay ? (scene.flying ? 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around. Z goes back.' : 'Replay: drag to look around, C changes the camera, Z flies freely. Space plays, left and right step.') : armed() && !scene.flying ? aim.on ? 'The mouse aims, click fires, right click opens the sight, the wheel zooms. W A S D drive, E changes the shell. Esc lets the mouse go.' : canAim() && !matchMedia('(pointer:coarse)').matches ? 'Click the picture to aim with the mouse. W A S D drive, the arrow keys aim too, Space fires, E changes the shell, Q sight, C the view.' : 'W A S D drive, the arrow keys aim, Space fires, E changes the shell, Q sight and zoom, C the view.' : scene.seated && steering !== 'mouse' ? 'Drive with W A S D or the arrow keys. Drag to look around, C changes the camera.' : scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' : 'Drive with W A S D or the arrow keys. Space is the handbrake.'; document.body.classList.toggle('realistic', picks.handling === 'realistic');
@@ -689,7 +699,7 @@ function start() {
       const { stats, rate } = snaps.at(-1)!;
       if (paused || menu.open) safely(() => sound.hush());
       else safely(() => { sound.update(stats, !!preset.drive, Math.max(+held.gas, +(held.brake && stats.gear < 0)), rate, scene.glassDamage); sound.siren(preset.park ? scene.siren(pos) : 0, rate); });
-      if (steering === 'mouse' && preset.drive) turnHand(now);
+      if (byMouse() && preset.drive) turnHand(now);
       else if (steering === 'smooth' && preset.drive) $('rim').style.transform = `rotate(${(-120 * (was.wheel + (t.wheel - was.wheel) * u)).toFixed(1)}deg)`;
       if (charts[here()] && preset.park && now - placed > 45) { placed = now; safely(() => place(pos)); if (preset.race) safely(showLaps); }
       if (now - shown > 90) { shown = now; safely(() => readout(b)); }
@@ -810,8 +820,8 @@ function start() {
     const over = s.pos[roof] - s.pos[floor] < 0.3;
     const mine0 = s.tanks?.[0], gone = mine0 && (mine0[T.dead] || (mine0[T.broken] && mine0[T.broken + 1]));
     if (mine0 && preset.drive) { const left = mine0[T.reload], far = mine0[T.what] ? Math.hypot(mine0[T.at] - s.pos[floor - 2], mine0[T.at + 1] - s.pos[floor - 1]) : 0; say('gunState', mine0[T.dead] ? 'Destroyed' : left > 0 ? `Loading ${left.toFixed(1)} s` : 'Loaded'); document.body.dataset.aim = String(mine0[T.what]); say('gunFar', far ? `${far.toFixed(0)} m` : 'Out of range'); say('gunDid', lastShot(shots.all, s.stats.time)); $('loading').style.width = `${(100 - left / RELOAD * 100).toFixed(0)}%`; $('gun').classList.toggle('ready', left <= 0 && !mine0[T.dead]); }
-    const holed = pierced.count(s.stats.time), some = holed.through + holed.marks > 0; $('holes').hidden = !some; $('seeHits').textContent = scene.flying ? 'Back (J)' : 'See hits (J)'; document.body.dataset.holes = `${holed.through} ${holed.marks}`;
-    if (some) { say('holeCount', `${holed.through} hole${holed.through === 1 ? '' : 's'}`); say('holeSizes', holed.through ? (holed.big - holed.small < 1 ? `${holed.big.toFixed(0)} mm` : `${holed.small.toFixed(1)} to ${holed.big.toFixed(0)} mm`) : ''); say('holePits', holed.marks ? `${holed.marks} pits, not through` : ''); }
+    const holed = pierced.count(s.stats.time), some = holed.through + holed.marks + holed.pieces > 0; $('holes').hidden = !some; $('seeHits').textContent = scene.flying ? 'Back (J)' : 'See hits (J)'; document.body.dataset.holes = `${holed.through} ${holed.marks}`;
+    if (some) { say('holeCount', `${holed.through} hole${holed.through === 1 ? '' : 's'}`); say('holeSizes', holed.through ? (holed.big - holed.small < 1 ? `${holed.big.toFixed(0)} mm` : `${holed.small.toFixed(1)} to ${holed.big.toFixed(0)} mm`) : ''); say('holePits', holed.marks ? `${holed.marks} pits, not through` : ''); say('ripped', holed.pieces ? `${holed.pieces} piece${holed.pieces === 1 ? '' : 's'} of the body torn off` : ''); }
     const wet = !!preset.park && s.pos[floor] < WATER - 0.2;
     $('stuck').hidden = !preset.drive || !(over || wet || t.engine < 0.05 || (front.length > 0 && front.every(v => v === 2)) || !!gone);
     const what = car.tank ? 'tank' : 'car';

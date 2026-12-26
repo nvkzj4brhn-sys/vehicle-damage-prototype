@@ -5,7 +5,7 @@
 #define TUNE_FIELDS(X) \
   X(real)          /* 1: realistic driving, 0: the easy handling, which ignores everything below */ \
   X(abs) X(tc) X(esc) X(manual) /* driver aids, and shifting by hand */ \
-  X(steerMax) X(steerTime) X(ackermann) /* rad; s from straight to as far as is useful; 0 parallel wheels, 1 both follow the same bend */ \
+  X(steerMax) X(steerTime) X(ackermann) X(steerDamp) X(steerTrue) X(steady) /* rad; s from straight to as far as is useful; 0 parallel wheels, 1 both follow the same bend; N m s/rad against fluttering front wheels; how much of the brakes' pull on them goes past the steering, 1 = all; easy handling: how hard the brakes of one side ease off to keep it turning evenly */ \
   X(springF) X(springR) X(progressF) X(progressR) /* N/m at the strut, and N/m2 more the further it is pressed in */ \
   X(compressF) X(compressR) X(reboundF) X(reboundR) /* dampers, N s/m */ \
   X(barF) X(barR)  /* anti-roll bars, N/m between the two struts of an axle */ \

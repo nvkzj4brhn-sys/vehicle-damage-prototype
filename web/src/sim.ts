@@ -8,7 +8,7 @@ import { buildLand, CELL, groundAt, HALF, SIDE, TREE_CELL, TREE_SIDE, WATER, typ
 import { build } from './breakable.ts';
 import { board, EACH, stand as standAt, type Riders, type Window } from './dummies.ts';
 import type { Preset } from './presets.ts';
-import { adapt, stopOf, tuneOf, vehicleOf, type Setup } from './vehicles.ts';
+import { adapt, stopOf, tuneOf, VEHICLES, vehicleOf, type Setup } from './vehicles.ts';
 
 /** Whether this browser knows vector instructions (all since 2023 do). The skin's small module is a ready example. */
 const createPhysics = WebAssembly.validate(Uint8Array.from(atob(FAST), c => c.charCodeAt(0))) ? createFast : createPlain;
@@ -168,7 +168,10 @@ export class Sim {
       const tops = car.wheels.map(w => w.top);
       this.stops = car.struts.flatMap((t, i) => (tops.includes(t.a) || i >= 4 ? [] : [car.beams.length + i]));
       this.aids(setup);
-    }
+    } else this.cars.forEach((c, k) => { // the easy handling takes nothing else from there
+      const s = VEHICLES.find(v => v.id === c.name)?.steering as Record<string, number> | undefined; names ??= text(p, p._sim_tune_names()).trim().split(' ');
+      for (const n of ['steerDamp', 'steady']) if (s?.[n]) p._sim_tune(k, names.indexOf(n), s[n]);
+    });
     this.slots.forEach(({ vehicle }, i) => { this.tune(this.carCount + i, trafficSetup(vehicle)); p._sim_by_angle(this.carCount + i); });
     if (preset.drive) for (const i of radiator(car)) p._sim_cooler(0, i);
     p._sim_start();
@@ -295,6 +298,8 @@ export class Sim {
   positions(): Float32Array { return this.places(0, this.nodeAt[this.carCount]); }
   /** Permanent strain per beam; -1 means broken. */
   strain(): Float32Array { return this.bent(0, this.beamAt[this.carCount]); }
+  /** The same for one car; traffic follows the player's cars. */
+  strainOf(car: number): Float32Array { const all = this.carCount, i = car - all; return i < 0 ? this.bent(this.beamAt[car], this.beamAt[car + 1]) : this.bent(this.beamAt[all] + this.slotBeamAt[i], this.beamAt[all] + this.slotBeamAt[i + 1]); }
   private places(from: number, to: number): Float32Array { return this.copy(this.p._sim_positions(from, to) + from * 12, (to - from) * 3); }
   private bent(from: number, to: number): Float32Array { return this.copy(this.p._sim_strain(from, to) + from * 4, to - from); }
   /** One state per entry of the car's `parts`: 0 fixed, 1 hanging loose, 2 off. */
