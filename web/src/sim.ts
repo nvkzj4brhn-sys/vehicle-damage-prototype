@@ -1,4 +1,5 @@
 // Typed wrapper around the C++ physics: loads a car file, builds a crash test, steps it.
+import { behind, couple, type Tow } from './hitch.ts';
 import createFast from './generated/physics.mjs';
 import createPlain from './generated/physics-plain.mjs';
 import { FAST } from './generated/skin.ts';
@@ -36,6 +37,8 @@ export interface CarFile {
   }[];
   frame: { front: string; back: string };
   engine: string[];
+  /** A trailer: its coupling in its own axes, the nodes around it, how far along its length it is straight, and the middle of its axles. */
+  trailer?: { at: number[]; nodes: string[]; reach: number; axle: number; semi: boolean };
   /** Tracks instead of steered wheels, and a gun: see garage/tank.ts. `front` and `back`: muzzle and breech. Of each beam of a motor, `a` is the end on the part that turns around `axis` through `at`. */
   tank?: { tracks: string[]; front: string; back: string; motors: { part: string; at: number[]; axis: number[]; low: number; high: number; beams: number[] }[] };
 }
@@ -88,7 +91,7 @@ export class Sim {
   /** End stops of the front wheels' steering. */
   private stops: number[] = [];
 
-  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, slots: SlotCar[] = [], setup?: Setup, others: CarFile[] = [], riders?: Riders) {
+  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, slots: SlotCar[] = [], setup?: Setup, others: CarFile[] = [], riders?: Riders, tows: Tow[] = []) {
     if (car.tank) setup = undefined; // it drives the same in both ways of handling
     this.p = p; this.setup = setup;
     const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle));
@@ -97,22 +100,25 @@ export class Sim {
     this.nodeCount = car.nodes.length;
     this.beamCount = car.beams.length + car.struts.length; // struts follow the beams
     this.partCount = car.parts.length;
-    this.carCount = preset.cars?.length ?? (preset.other ? 2 : 1);
+    const free = preset.cars?.length ?? (preset.other ? 2 : 1); this.carCount = free + tows.length; // trailers come last
     for (let k = 0; k < this.carCount; k++) {
-      const c = k ? others[k - 1] ?? plain : car; this.cars.push(c);
+      const c = k >= free ? tows[k - free].car : k ? others[k - 1] ?? plain : car; this.cars.push(c);
       this.nodeAt.push(this.nodeAt[k] + c.nodes.length); this.beamAt.push(this.beamAt[k] + c.beams.length + c.struts.length); this.partAt.push(this.partAt[k] + c.parts.length + 1); // each car's list of parts starts with its body
     }
     const [, second] = this.cars;
     p._sim_create();
     const v = speedKmh / 3.6;
     const own = turn(car, preset.heading, preset.tumble);
+    /** Puts the trailers behind the cars in front, moving as these do. `at`: where those stand. */
+    const tow = (at: number[][][], move: (k: number) => number[], height: (x: number, y: number) => number = () => 0) => tows.forEach(({ behind: k, car: c }, i) => { load(p, c, behind(this.cars[k], at[k], c, height), 0, 0); p._sim_velocity(free + i, ...move(k)); });
     if (land) {
       p._sim_land();
       const at = place ?? land.start;
-      load(p, car, stand(car, land, at), 0, 0); load(p, second, stand(second, land, land.parked), 0, 0);
+      const mine = stand(car, land, at); load(p, car, mine, 0, 0); load(p, second, stand(second, land, land.parked), 0, 0);
       const ground = groundAt(land.height, at.x, at.y), cos = Math.cos(at.heading), sin = Math.sin(at.heading);
       p._sim_velocity(0, v * cos, v * sin, v * (ground[1] * cos + ground[2] * sin)); // along the slope, or a fast car would start in the air
       p._sim_controls(1, 0, 0, 0, 1);
+      tow([mine], () => [v * cos, v * sin, v * (ground[1] * cos + ground[2] * sin)], (x, y) => groundAt(land.height, x, y)[0]);
       this.slots.forEach(({ car }, i) => load(p, car, car.nodes.map(n => n.pos), 1e5 + i * 1000, 0));
       for (const b of land.buildings) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.base + b.height, b.yaw);
     } else if (preset.cars) {
@@ -120,21 +126,26 @@ export class Sim {
         load(p, this.cars[k], turn(this.cars[k], c.heading), c.x, c.y);
         p._sim_velocity(k, c.speed / 3.6 * Math.cos(c.way), c.speed / 3.6 * Math.sin(c.way), 0); p._sim_rolls(k, +c.rolls);
       });
+      tow(preset.cars.map((c, k) => turn(this.cars[k], c.heading).map(([x, y, z]) => [x + c.x, y + c.y, z])), k => { const c = preset.cars![k]; return [c.speed / 3.6 * Math.cos(c.way), c.speed / 3.6 * Math.sin(c.way), 0]; });
       p._sim_each();
     } else if (preset.other) {
       const o = preset.other, there = turn(second, o.heading);
       // In a crash test the other car's nearest point is at x = 0. In free drive its position is given directly.
       const x = preset.drive ? o.x : -Math.min(...there.map(n => n[0]));
       const start = preset.drive ? 0 : -Math.max(...own.map(n => n[0])) - preset.gap;
-      load(p, car, own, preset.drive && place ? place.x : start, preset.drive && place ? place.y : 0); load(p, second, there, x, o.y);
+      const [ax, ay] = [preset.drive && place ? place.x : start, preset.drive && place ? place.y : 0]; load(p, car, own, ax, ay); load(p, second, there, x, o.y);
       p._sim_velocity(0, v, 0, 0);
       if (o.moving) p._sim_velocity(1, -v, 0, 0);
       else p._sim_controls(1, 0, 0, 0, 1);
+      tow([own.map(([x, y, z]) => [x + ax, y + ay, z])], () => [v, 0, 0]);
     } else {
-      load(p, car, own, (preset.drive ? 0 : nearestX(preset, own)) - preset.gap, 0);
+      const all = tows.reduce((list, t) => [...list, ...behind(car, own, t.car, () => 0)], own), start = (preset.drive ? 0 : nearestX(preset, all)) - preset.gap; // backwards the trailer arrives first
+      load(p, car, own, start, 0);
       p._sim_velocity(0, v, 0, 0);
+      tow([own.map(([x, y, z]) => [x + start, y, z])], () => [v, 0, 0]);
       if (preset.tumble) p._sim_tumble(0, 0, preset.tumble.spin);
     }
+    tows.forEach(({ behind: k, car: c }, i) => this.hitches.push(couple(p, k, this.cars[k], free + i, c)));
     if (!preset.drive && !preset.cars) p._sim_coast();
     if (ice) p._sim_ice();
     if (preset.yard) { theYard(p); p._sim_yard(); }
@@ -150,7 +161,7 @@ export class Sim {
       for (const b of bonds) p._sim_bond(first + b.a, b.b < 0 ? -1 : first + b.b, ...b.at, ...b.u, ...b.v, b.strength);
       this.pieceCount += pieces.length;
     }
-    if (riders?.count) { let skin = 0; for (let k = 0; k < this.carCount; k++) { this.aboard.push(board(p, k, this.cars[k], skin, riders, this.windows)); skin += this.cars[k].surface.length; } }
+    if (riders?.count) { let skin = 0; for (let k = 0; k < this.carCount; k++) { this.aboard.push(k >= free ? 0 : board(p, k, this.cars[k], skin, riders, this.windows)); skin += this.cars[k].surface.length; } }
     for (const q of preset.people ?? []) standAt(p, q.x, q.y, q.yaw);
     this.dummyCount = this.aboard.reduce((a, b) => a + b, 0) + (preset.people?.length ?? 0);
     if (setup) { // the player's car comes first: its struts follow its beams
@@ -165,10 +176,10 @@ export class Sim {
     this.meters = this.cars.map((c, k) => (this.cars.indexOf(c) === k ? dentMeter(c) : undefined)).map((m, k, all) => m ?? all[this.cars.indexOf(this.cars[k])]!);
   }
 
-  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, slots?: SlotCar[], setup?: Setup, others?: CarFile[], riders?: Riders) {
+  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, slots?: SlotCar[], setup?: Setup, others?: CarFile[], riders?: Riders, tows?: Tow[]) {
     physics ??= createPhysics();
     const p = await physics;
-    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place, slots, setup, others, riders);
+    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p) : undefined, place, slots, setup, others, riders, tows);
   }
   /** Driver aids, manual shifting, driven wheels and the lock of the steering can change while driving. */
   aids(s: Omit<Setup, 'vehicle'>) {
@@ -185,6 +196,10 @@ export class Sim {
       this.p._sim_tune(car, i, k === 'gripR' ? v * ((car < this.carCount ? this.cars[car] : this.slots[car - this.carCount].car).settled ?? 1) : v);
     }
   }
+  private hitches: number[] = [];
+  /** Whether each trailer still hangs on the car in front, and the force in the couplings, N. */
+  hitched() { return this.hitches.map(h => !!this.p._sim_hitched(h)); }
+  pulls() { return this.hitches.map(h => this.p._sim_hitch_pull(h) as number); }
   /** What the ground is made of: a place in GROUNDS. */
   ground(kind: number) { this.p._sim_ground(kind); }
   /** Share of the grip the player's rear tires lose while the tail is pushed sideways. */
@@ -402,6 +417,7 @@ function load(p: any, car: CarFile, placed: number[][], dx: number, dy: number) 
     }
     p._sim_gun_nodes(id(car.tank.front), id(car.tank.back));
   }
+  if (car.trailer) p._sim_long(car.trailer.reach);
   for (const n of car.engine) p._sim_engine_node(id(n));
 }
 

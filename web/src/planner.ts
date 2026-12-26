@@ -4,7 +4,8 @@ import type { Preset } from './presets.ts';
 import type { Scene } from './scene.ts';
 import { turn, type CarFile } from './sim.ts';
 import { VEHICLES } from './vehicles.ts';
-import { sizeOf } from './structures.ts';
+import { behind } from './hitch.ts';
+import { sizeOf, trailersFor } from './structures.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const HANDLE = 11, FINGER = 24; // px: the turning handle, and how near a click must be
@@ -156,7 +157,11 @@ export class Planner {
     const rows: HTMLElement[] = [];
     if (i.kind === 'car') { // what it is
       const l = document.createElement('label'), s = document.createElement('select'); s.append(...VEHICLES.map(v => new Option(v.name, v.id))); s.value = i.vehicle ?? 'sedan'; s.id = 'kindOfCar';
-      s.onchange = () => { i.vehicle = s.value; this.commit(); $('kindOfCar').focus(); }; l.append('What it is', s); l.className = 'kind'; rows.push(l);
+      s.onchange = () => { i.vehicle = s.value; if (!trailersFor(s.value).some(t => t.id === i.trailer)) i.trailer = undefined; this.commit(); $('kindOfCar').focus(); }; l.append('What it is', s); l.className = 'kind'; rows.push(l);
+      const some = trailersFor(i.vehicle ?? 'sedan'); if (some.length) {
+        const l = document.createElement('label'), s = document.createElement('select'); s.append(new Option('None', ''), ...some.map(t => new Option(t.name, t.id))); s.value = i.trailer ?? ''; s.id = 'trailerOfCar';
+        s.onchange = () => { i.trailer = s.value || undefined; this.commit(); $('trailerOfCar').focus(); }; l.append('Trailer', s); l.className = 'kind'; rows.push(l);
+      }
     }
     if (i.kind === 'car') rows.push(this.row(i, 'speed', 'Speed', 'km/h', 0, TOP_SPEED, 1));
     if (turns(i.kind)) rows.push(this.row(i, 'dir', i.kind === 'car' ? 'Direction it drives' : i.kind === 'ramp' ? 'Direction it rises' : i.kind === 'light' ? 'Direction its arm points' : 'Direction it faces', '°', 0, 359, 1));
@@ -233,11 +238,13 @@ export class Planner {
   draw() {
     if (this.stale) {
       this.stale = false;
-      const p = toPreset(this.items, this.base), cars = p.cars!.map(c => this.car(c.vehicle!));
-      this.scene.setCars(p.cars!.map((c, k) => ({ vehicle: c.vehicle!, car: cars[k] }))); this.scene.place(p);
-      const pos = new Float32Array(cars.reduce((n, c) => n + c.nodes.length * 3, 0)); let o = 0;
-      p.cars!.forEach((c, k) => { for (const [x, y, z] of turn(cars[k], c.heading)) { pos[o++] = x + c.x; pos[o++] = y + c.y; pos[o++] = z; } });
-      this.scene.update(pos, new Float32Array(cars.reduce((n, c) => n + c.beams.length + c.struts.length, 0)), Array(cars.length * 4).fill(0), []);
+      const p = toPreset(this.items, this.base), cars = [...p.cars!.map(c => c.vehicle!), ...p.tows!.map(t => t.trailer)].map(vehicle => ({ vehicle, car: this.car(vehicle) }));
+      this.scene.setCars(cars); this.scene.place(p);
+      const pos = new Float32Array(cars.reduce((n, { car: c }) => n + c.nodes.length * 3, 0)); let o = 0;
+      const placed = p.cars!.map((c, k) => turn(cars[k].car, c.heading).map(([x, y, z]) => [x + c.x, y + c.y, z]));
+      p.tows!.forEach((t, k) => placed.push(behind(cars[t.behind].car, placed[t.behind], cars[p.cars!.length + k].car, () => 0)));
+      for (const list of placed) for (const at of list) for (const v of at) pos[o++] = v;
+      this.scene.update(pos, new Float32Array(cars.reduce((n, { car: c }) => n + c.beams.length + c.struts.length, 0)), Array(cars.length * 4).fill(0), []);
     }
   }
   /** Ways, places of the first hit and handles, over the 3D picture. */

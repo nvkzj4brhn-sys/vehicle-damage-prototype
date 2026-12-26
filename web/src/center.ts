@@ -1,14 +1,14 @@
 // The crash test center: what can be placed there, ready-made setups, and what is going to hit what.
 import { BARREL, BRICK_THICK, build, CONCRETE, CRATE, FENCE_THICK, LIGHT_RADIUS, RAIL, type BreakDef, type BreakKind } from './breakable.ts';
 import type { Preset } from './presets.ts';
-import { MODELS, sizeOf } from './structures.ts';
+import { MODELS, sizeOf, TRAILERS, trailersFor } from './structures.ts';
 
 export type Kind = 'car' | 'wall' | 'barrier' | 'pole' | 'ramp' | 'dummy' | BreakKind;
 export type Size = 'long' | 'wide' | 'high' | 'hold' | 'heavy';
 /** Metres and km/h. `dir` in degrees as on a compass: 0 = up on the plan, 90 = right. For a car it is the way it drives, for a wall the way it faces. */
 export interface Item {
   kind: Kind; x: number; y: number; dir: number;
-  speed?: number; slide?: number; rolls?: boolean; paint?: number; vehicle?: string; // cars: km/h, degrees the body is turned against its way, after a hit, place in COLORS, see cars/vehicles.json
+  speed?: number; slide?: number; rolls?: boolean; paint?: number; vehicle?: string; trailer?: string; // cars: km/h, degrees the body is turned against its way, after a hit, place in COLORS, see cars/vehicles.json
   long?: number; wide?: number; high?: number;                      // obstacles; a pole's thickness is `wide`; crates are counted
   hold?: number; heavy?: number;                                    // breakable ones: strength in % of the usual, kg
 }
@@ -52,12 +52,12 @@ export const points = (i: Item) => angle(i.dir - (i.slide ?? 0));
 
 /** What the simulation needs. The cars keep their order. */
 export function toPreset(items: Item[], base: Preset): Preset {
-  const cars = items.filter(i => i.kind === 'car').map(i => ({ x: i.x, y: i.y, heading: points(i), way: angle(i.dir), speed: i.speed!, rolls: !!i.rolls, paint: i.paint!, vehicle: i.vehicle ?? 'sedan' }));
+  const cars = items.filter(i => i.kind === 'car').map(i => ({ x: i.x, y: i.y, heading: points(i), way: angle(i.dir), speed: i.speed!, rolls: !!i.rolls, paint: i.paint!, vehicle: i.vehicle ?? 'sedan', trailer: i.trailer })), tows = cars.flatMap((c, behind) => (c.trailer ? [{ behind, trailer: c.trailer }] : []));
   const boxes = items.filter(i => i.kind === 'wall' || i.kind === 'barrier').map(i => ({ x: i.x, y: i.y, halfX: i.wide! / 2, halfY: i.long! / 2, height: i.high!, yaw: angle(i.dir) }));
   const poles = items.filter(i => i.kind === 'pole').map(i => ({ x: i.x, y: i.y, radius: i.wide! / 200 }));
   const ramps = items.filter(i => i.kind === 'ramp').map(i => ({ x: i.x - i.long! / 2 * Math.cos(angle(i.dir)), y: i.y - i.long! / 2 * Math.sin(angle(i.dir)), length: i.long!, halfWidth: i.wide! / 2, height: i.high!, yaw: angle(i.dir) }));
   const people = items.filter(i => i.kind === 'dummy').map(i => ({ x: i.x, y: i.y, yaw: angle(i.dir) }));
-  return { ...base, people, cars, boxes, poles, ramps, breakables: items.filter(i => BREAKABLE.includes(i.kind)).map(breakDef) };
+  return { ...base, people, cars, tows, boxes, poles, ramps, breakables: items.filter(i => BREAKABLE.includes(i.kind)).map(breakDef) };
 }
 const breakDef = (i: Item): BreakDef => { const n = i.kind === 'crates' ? CRATE : 1; return { kind: i.kind as BreakKind, x: i.x, y: i.y, yaw: angle(i.dir), long: (i.long ?? 0) * n, high: (i.high ?? 0) * n, hold: (i.hold ?? 100) / 100, mass: i.heavy ?? 0 }; };
 export const pieceCount = (items: Item[]) => items.reduce((n, i) => n + (BREAKABLE.includes(i.kind) ? build(breakDef(i)).pieces.length : 0), 0);
@@ -79,6 +79,12 @@ export function shape(i: Item) {
   return { x: i.x, y: i.y, a: i.wide! / 2, b: i.long! / 2, yaw: angle(i.dir), round: false };
 }
 type Shape = ReturnType<typeof shape>;
+/** The same for the trailer behind a car. */
+function towed(i: Item): Shape | undefined {
+  const t = TRAILERS[i.trailer ?? '']; if (!t) return;
+  const { long, ahead } = sizeOf(i.vehicle), yaw = points(i), back = (i.vehicle === 'truck' ? -1.85 : ahead - long / 2 - 0.1) - t.hitch[0];
+  return { x: i.x + back * Math.cos(yaw), y: i.y + back * Math.sin(yaw), a: t.long / 2, b: t.half, yaw, round: false };
+}
 
 /** How far two outlines are apart along the best dividing line; below 0 they overlap. */
 export function apart(p: Shape, q: Shape): number {
@@ -102,8 +108,8 @@ const CLOSE = 0.06, LONGEST = 30, TICK = 0.01; // metres that count as touching,
 export interface Outlook { overlap?: [Item, Item]; hit?: { a: Item; b: Item; t: number; x: number; y: number } }
 /** Cars go straight on until something is hit: finds the first hit, or things that already overlap. A ramp only counts from behind or from the side. */
 export function lookAhead(items: Item[]): Outlook {
-  const all = items.map(i => ({ i, s: shape(i), v: i.kind === 'car' ? i.speed! / 3.6 : 0, way: angle(i.dir) }));
-  const pairs = all.flatMap((p, k) => all.slice(k + 1).filter(q => p.i.kind === 'car' || q.i.kind === 'car').map(q => {
+  const all = items.flatMap(i => [shape(i), towed(i)].flatMap(s => (s ? [{ i, s, v: i.kind === 'car' ? i.speed! / 3.6 : 0, way: angle(i.dir) }] : [])));
+  const pairs = all.flatMap((p, k) => all.slice(k + 1).filter(q => p.i !== q.i && (p.i.kind === 'car' || q.i.kind === 'car')).map(q => {
     const vx = q.v * Math.cos(q.way) - p.v * Math.cos(p.way), vy = q.v * Math.sin(q.way) - p.v * Math.sin(p.way);
     return { p, q, vx, vy, reach: Math.hypot(p.s.a, p.s.b) + Math.hypot(q.s.a, q.s.b) + CLOSE };
   }));
@@ -134,6 +140,8 @@ export const EXAMPLES: { name: string; items: Item[] }[] = [
   { name: 'Pile-up of five', items: [make('car', 12, 0, 90, { speed: 0 }), make('car', 0, 0.3, 90, { speed: 60, paint: 1 }), make('car', -12, -0.3, 90, { speed: 70, paint: 2 }), make('car', -25, 0.4, 90, { speed: 80, paint: 3 }), make('car', -40, -0.2, 90, { speed: 90, paint: 4 })] },
   { name: 'Truck against car', items: [make('car', -20, 0, 90, { speed: 50, vehicle: 'truck' }), make('car', 20, 0.6, 270, { speed: 50, paint: 1 })] },
   { name: 'Every kind of car', items: [make('car', 0, 0, 0, { speed: 0, vehicle: 'truck' }), make('car', -24, 0, 90, { speed: 60, paint: 1, vehicle: 'suv' }), make('car', 25, 0.8, 270, { speed: 60, paint: 2, vehicle: 'sports' }), make('car', 0.4, -34, 0, { speed: 60, paint: 4, vehicle: 'hatch' })] },
+  { name: 'Trailer across the road', items: [make('car', 6, 0.4, 0, { speed: 0, vehicle: 'truck', trailer: 'semi' }), make('car', -26, -7, 90, { speed: 80, paint: 1 })] },
+  { name: 'Caravan against caravan', items: [make('car', -20, 0, 90, { speed: 60, trailer: 'caravan' }), make('car', 20, 1.1, 270, { speed: 60, paint: 3, vehicle: 'suv', trailer: 'caravan' })] },
   { name: 'Skid into a tree', items: [make('car', -15, 0, 90, { speed: 55, slide: 90 }), make('pole', 0, 0, 0, { wide: 50 })] },
   { name: 'Along a barrier', items: [make('car', -16, -4.4, 70, { speed: 90, rolls: true }), make('barrier', 6, 1.9, 180, { long: 40 })] },
   { name: 'Ramp onto parked cars', items: [make('car', -26, 0, 90, { speed: 50 }), make('ramp', -8, 0, 90, { high: 1.4 }), make('car', 1, 0, 0, { speed: 0, paint: 1 }), make('car', 4, 0.5, 0, { speed: 0, paint: 2 })] },
@@ -157,6 +165,7 @@ export function restore(data: unknown): Item[] {
     if (car) {
       let paint = Math.round(num(d.paint, 0, MOST_CARS - 1, 0)); while (paints.has(paint)) paint = (paint + 1) % MOST_CARS;
       paints.add(paint); Object.assign(i, { paint, speed: num(d.speed, 0, TOP_SPEED, 50), slide: num(d.slide, -180, 180, 0), rolls: !!d.rolls, vehicle: MODELS.includes(d.vehicle) ? d.vehicle : 'sedan' });
+      if (trailersFor(i.vehicle!).some(t => t.id === d.trailer)) i.trailer = d.trailer;
     }
     for (const [k, [, , lo, hi]] of Object.entries(SIZES[kind]) as [Size, [string, string, number, number, number]][]) i[k] = num(d[k], lo, hi, i[k]!);
     out.push(i);

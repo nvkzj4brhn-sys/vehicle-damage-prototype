@@ -56,6 +56,16 @@ API void sim_wear(int beam, double limit) { w->beams[beam].wear = limit; }
 API void sim_joint(int beam, int joint) { w->beams[beam].joint = joint; }
 API void sim_frame(int front, int back) { w->cars.back().frameFront = front; w->cars.back().frameBack = back; }
 API void sim_engine_node(int node) { engineNodes.push_back(node); w->setEngine(engineNodes); }
+// A trailer behind another car, see `Hitch` in world.h. Nodes are counted from the first of their own car.
+API int sim_hitch(int front, int back, double strength, double rub, double lean, double leanCalm) {
+  const int h = w->addHitch(front, back); Hitch& o = w->hitches[h]; o.strength = strength; o.rub = rub; o.lean = lean; o.leanCalm = leanCalm; return h;
+}
+API void sim_hitch_node(int hitch, int side, int node, double weight) { w->addHitchNode(hitch, side, node, weight); }
+API void sim_hitch_clear(int hitch, int side, int node) { w->hitches[hitch].clear[side].push_back(node); }
+API void sim_hitch_axis(int hitch, int side, int which, int node) { w->hitches[hitch].axes[side][which] = w->cars[w->hitches[hitch].car[side]].firstNode + node; }
+API int sim_hitched(int hitch) { return w->hitches[hitch].held; }
+API double sim_hitch_pull(int hitch) { return w->hitches[hitch].pull; }
+API void sim_long(double reach) { w->cars.back().reach = reach; }
 API void sim_coast() { w->coasting = true; }
 // Crash test center: every car glides until something hits it, and then brakes, or rolls on if `rolls`.
 API void sim_each() { w->coasting = w->each = true; }
@@ -197,7 +207,7 @@ API double* sim_where(int car) {
   std::copy(std::begin(s), std::end(s), out);
   return out;
 }
-API float* sim_angles(int car) { static float a[4]; for (int k = 0; k < 4; k++) a[k] = float(w->cars[car].wheels[k].angle); return a; }
+API float* sim_angles(int car) { static float a[4]; for (int k = 0; k < 4; k++) a[k] = float(w->cars[car].wheels[k % w->cars[car].wheels.size()].angle); return a; }
 // The forces at work on a car, for display: centre of mass, velocity, turning speed (all three xyz, along the car's own axes for the
 // turning: roll, pitch, yaw), acceleration without gravity is left to the page, clutch, brake temperatures and 20 numbers per wheel.
 API double* sim_forces(int car) {

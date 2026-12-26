@@ -46,6 +46,13 @@ export function tanksAt(a: Seen | undefined, b: Seen, u: number): Snapshot['tank
   });
 }
 
+/** Turns turret and gun toward a direction seen from the ground (rad: `way` from x, `up` over the horizon), as fast as they can and without shooting past it: what `Sim.gun` needs. */
+export function follow(tank: ArrayLike<number>, at: { way: number; up: number }) {
+  const side = Math.atan2(Math.sin(at.way - tank[T.bearing]), Math.cos(at.way - tank[T.bearing])), high = at.up - tank[T.height];
+  const pace = (off: number, gain: number, brake: number, most: number) => Math.sign(off) * Math.min(1, gain * Math.abs(off) / most, Math.sqrt(2 * brake * Math.abs(off)) / most);
+  return { turn: pace(side, 7, 2.5, 0.7), lift: pace(high, 7, 0.5, 0.16) };
+}
+
 /** What the gunner's sight magnifies, and how much it then shows from top to bottom, degrees. */
 export const ZOOMS = [2, 4, 8, 16] as const;
 export const sightAngle = (zoom: number) => 2 * Math.atan(Math.tan(24 * Math.PI / 360) * ZOOMS[0] / zoom) * 180 / Math.PI;

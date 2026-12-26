@@ -1,6 +1,7 @@
 // What the driver sees: seats, benches, dashboard, dials, sun visors, door panels and the lining, for the cars that one drives or crashes.
 // Traffic keeps the plain blocks of body.ts and truck.ts instead: nobody sits in there. Everything here hangs on the same structure
 // as the body, so it bends along in a crash. All of it is one material with one picture (sheet.ts), so it costs one draw call per part.
+import { isTrailer } from './trailer.ts';
 import type { BodyMesh } from '../skin.ts';
 import { formOf, FORMS } from './forms.ts';
 import { lerp, range, type P } from './mesh.ts';
@@ -32,11 +33,11 @@ interface Room {
   lining: string; mirror?: P;
 }
 
-/** Nobody can look into a tank. `look`: through the gunner's sight. */
+/** Nobody can look into a tank, or sits in a trailer. `look`: through the gunner's sight. */
 const NONE: Cabin = { meshes: [], bare: m => m.idx, wheel: { radius: 0, tilt: 0 }, look: { down: 0, view: 24 }, dials: { wide: 1, high: 1, speed: 1, rpm: 1 } };
 const cabins = new Map<string, Cabin>();
 export function cabinOf(id: string, body: BodyMesh[]): Cabin {
-  let c = cabins.get(id); if (!c) cabins.set(id, c = id === 'tank' ? NONE : build(id === 'truck' ? truckRoom() : carRoom(id), body));
+  let c = cabins.get(id); if (!c) cabins.set(id, c = id === 'tank' || isTrailer(id) ? NONE : build(id === 'truck' ? truckRoom() : carRoom(id), body));
   return c;
 }
 

@@ -126,14 +126,14 @@ function wheelMaker(vehicle: string, wheels: CarFile['wheels']) {
   const parts = ({ radius, width }: { radius: number; width: number }) => {
     const key = `${radius} ${width}`; let list = kinds.get(key);
     if (list) return list;
-    if (vehicle === 'truck') list = truckRim(radius, width).map(({ kind, geometry }) => new THREE.Mesh(geometry, kind === 'tire' ? tire : paints[kind]));
+    if (vehicle === 'truck' || vehicle === 'semi') list = truckRim(radius, width).map(({ kind, geometry }) => new THREE.Mesh(geometry, kind === 'tire' ? tire : paints[kind]));
     else list = Object.entries(LOOKS.sedan.wheel!).map(([kind, w]) => { // the sedan's rim, stretched to size
       const g = new THREE.BufferGeometry(), r = radius / 0.31, wide = width / 0.2;
       g.setAttribute('position', new THREE.Float32BufferAttribute(w.pos.map((v, i) => v / 1e4 * (i % 3 === 1 ? wide : r)), 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(w.normal.map(v => v / 100), 3));
       g.setAttribute('color', shade(w.ao)); g.setIndex(w.idx);
       return new THREE.Mesh(g, paints[kind]);
     });
-    if (vehicle === 'truck') { // twin tires at the rear
+    if (vehicle === 'truck' || vehicle === 'semi') { // twin tires at the rear
       const twin = width > 0.45, one = twin ? width * 0.47 : width;
       for (const at of twin ? [-1, 1] : [0]) list.push(new THREE.Mesh(tireGeometry(radius, one, 0.285).translate(0, at * (width - one) / 2, 0), tire));
     } else list.unshift(new THREE.Mesh(tireGeometry(radius, width), tire));
@@ -294,7 +294,7 @@ function baseMaterials() {
     return m;
   };
   return {
-    ...Object.fromEntries(COLORS.map(([, c], i) => [PAINT(i), paint(c)])), // the player's car is red, the other one blue
+    ...Object.fromEntries([...COLORS, ...COLORS].map(([, c], i) => [PAINT(i), paint(c)])) /* once more for their trailers */, // the player's car is red, the other one blue
     seam: new THREE.MeshBasicMaterial({ color: '#040505', side: THREE.DoubleSide }) as THREE.Material as THREE.MeshStandardMaterial, trim: std('#ffffff', 0.62, outside), plate: std('#ffffff', 0.4, outside),
     lamp: new THREE.MeshStandardMaterial({ map: color, roughness: 0.12, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.25, side: THREE.DoubleSide }),
     tail: new THREE.MeshStandardMaterial({ map: color, roughness: 0.12, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.3, side: THREE.DoubleSide }),
@@ -655,6 +655,8 @@ export class Scene {
     this.styled = v; this.last = undefined;
   }
 
+  /** How much farther away the camera follows because of a trailer, 0 without one. */
+  private towed = 0;
   /** Puts the obstacles there and shows as many cars as needed. */
   place(p: Preset) {
     this.preset = p; this.park = !!p.park;
@@ -688,11 +690,12 @@ export class Scene {
     }
     this.placePieces(p, swap);
     this.crew.set(p.people?.length ? new Float32Array(p.people.flatMap(q => standing(q.x, q.y, q.yaw))) : undefined);
-    this.count = p.cars?.length ?? (p.other ? 2 : 1);
+    const free = p.cars?.length ?? (p.other ? 2 : 1); this.count = free + (p.tows?.length ?? 0);
+    this.towed = Math.max(0, ...(p.tows ?? []).filter(t => !t.behind).map(t => ({ semi: 3.7, caravan: 2.4 })[t.trailer] ?? 1.8));
     this.needCars(this.count);
     for (const c of [...this.cars, ...this.real]) c?.skin.setObstacles(p, this.park ? this.land : undefined);
     for (let i = 0; i < this.count; i++) {
-      const m = this.materials[PAINT(i)], color = COLORS[p.cars?.[i].paint ?? i][1];
+      const m = this.materials[PAINT(i)], color = i < free ? COLORS[p.cars?.[i].paint ?? i][1] : '#efefec';
       m.color.set(color); (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(color);
     }
     this.setView(this.view);
@@ -1124,6 +1127,16 @@ export class Scene {
     s.scale.setScalar(this.seat ? 0.034 * ZOOMS[0] / this.zoomed : 0.034);
     g.on = true; s.position.copy(g.aim); s.material.color.set(n[T.what] === 5 ? '#ff5a3c' : '#ffffff'); s.material.opacity = n[T.reload] > 0 ? 0.45 : 1;
   }
+  /** Where the player wants the gun, rad: from x, and over the horizon. The cameras behind it and in the hatch look that way at once; the gun follows. */
+  wanted?: { way: number; up: number };
+  private reach = 100;
+  /** Where that is in the picture, in pixels of the page. */
+  wantedAt(): [number, number] | undefined {
+    const w = this.wanted, g = this.gun; if (!w || !g.of) return;
+    const eye = this.seat ? this.gunEye : g.at, far = g.on ? new THREE.Vector3(g.aim.x, g.aim.z, -g.aim.y).distanceTo(eye) : 300; this.reach += (far - this.reach) * 0.15;
+    const p = new THREE.Vector3(Math.cos(w.up) * Math.cos(w.way), Math.sin(w.up), -Math.cos(w.up) * Math.sin(w.way)).multiplyScalar(this.reach).add(eye).project(this.camera), el = this.renderer.domElement;
+    return p.z > 1 ? undefined : [(p.x + 1) / 2 * el.clientWidth, (1 - p.y) / 2 * el.clientHeight];
+  }
   private gunEye = new THREE.Vector3();
   private crew = new DummyView(ORDER.inside);
   /** The crash test dummies, after `update`. */
@@ -1290,7 +1303,8 @@ export class Scene {
       return;
     }
     if (this.hood && this.gun.of) { // the commander looks out of the hatch, along the gun
-      this.camera.position.copy(this.onTurret(SIGHT.hatch)); this.controls.target.copy(this.camera.position).addScaledVector(this.gun.flat, 10); this.controls.target.y += Math.max(-1.5, Math.min(1.5, this.gun.dir.y * 6)) - 1;
+      const w = this.wanted, flat = w ? new THREE.Vector3(Math.cos(w.way), 0, -Math.sin(w.way)) : this.gun.flat, up = w ? Math.sin(w.up) : this.gun.dir.y;
+      this.camera.position.copy(this.onTurret(SIGHT.hatch)); this.controls.target.copy(this.camera.position).addScaledVector(flat, 10); this.controls.target.y += Math.max(-1.5, Math.min(1.5, up * 6)) - 1;
       this.camera.lookAt(this.controls.target);
       return;
     }
@@ -1307,13 +1321,14 @@ export class Scene {
     // Look between where the car points and where it is going, so that a slide shows as a slide.
     const speed = this.going.length(), along = speed > 0.1 ? this.going.dot(this.carDir) / speed : 1;
     const drift = 1.2 * Math.max(0, (along + 0.4) / 1.4) * Math.min(1, speed / 8);
-    const way = armed ? this.gun.flat.clone() : this.carDir.clone().addScaledVector(this.going, drift / Math.max(speed, 0.1)), turn = Math.atan2(way.z, way.x) - this.angle;
-    this.angle += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
+    const way = armed ? (this.wanted ? new THREE.Vector3(Math.cos(this.wanted.way), 0, -Math.sin(this.wanted.way)) : this.gun.flat.clone()) : this.carDir.clone().addScaledVector(this.going, drift / Math.max(speed, 0.1)), turn = Math.atan2(way.z, way.x) - this.angle;
+    this.angle += Math.atan2(Math.sin(turn), Math.cos(turn)) * (armed && this.wanted ? 1 - Math.exp(-this.sinceLast / 45) : ease);
     // Only the angle and a little of the distance trail behind. The car itself stays put in the picture and answers at once.
     this.back += (Math.min(speed, 45) * 0.045 - this.back) * ease;
-    const dir = new THREE.Vector3(Math.cos(this.angle), 0, Math.sin(this.angle)), far = (this.camera.aspect < 1 ? 8.6 : 6.6) * this.view1 + this.back;
-    this.camera.position.copy(this.carAt).addScaledVector(dir, -far); this.camera.position.y += 2.1 * this.view1;
-    this.controls.target.copy(this.carAt).addScaledVector(dir, 1.5); this.controls.target.y += (this.view1 - 1) * 0.9;
+    const dir = new THREE.Vector3(Math.cos(this.angle), 0, Math.sin(this.angle)), far = (this.camera.aspect < 1 ? 8.6 : 6.6) * Math.max(this.view1, this.towed) + this.back;
+    this.camera.position.copy(this.carAt).addScaledVector(dir, -far); this.camera.position.y += 2.1 * Math.max(this.view1, this.towed);
+    this.controls.target.copy(this.carAt).addScaledVector(dir, 1.5); this.controls.target.y += (Math.max(this.view1, this.towed) - 1) * 0.9;
+    if (armed && this.wanted) this.controls.target.y += this.wanted.up * 0.75 * far; // up and down with the mouse
     if (this.preset?.yard) { // up the rocks it goes along too
       const high = yardAt(buildYard(), this.carAt.x, -this.carAt.z)[0] > 0.4 ? Math.max(-0.4, Math.min(0.4, this.rise * Math.max(0, dir.dot(this.carDir)))) : 0;
       this.climb += (high - this.climb) * ease * 0.4; this.camera.position.y -= this.climb * far * 0.75; this.controls.target.y += this.climb * 1.5;

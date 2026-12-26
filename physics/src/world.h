@@ -224,6 +224,8 @@ struct Car {
   bool rolls = false;      // crash test center: rolls on after a hit instead of braking
   int broken = 0;          // beams
   bool tumbles = false, drowned = false;
+  int towedBy = -1, tows = -1;             // cars
+  double reach = 0;                        // m from its middle along which it is long and flat, 0 = like a car
   bool tracked = false, dead = false;      // a tank; and its engine has been shot
   Track tracks[2]; std::vector<Motor> motors; Gun gun;  // left and right; the turret, then the gun
   bool asleep = false;     // standing still with nothing near: skipped until something comes close
@@ -290,6 +292,14 @@ struct Dummy {
   double head[128] = {}, chestLast[8] = {}, headLast[8] = {}; unsigned tick = 0; double sum = 0, smooth[16] = {};
   double read[24] = {}, wasGive = 0; double startedAt = 0;
 };
+// Holds a trailer to the vehicle in front of it, see trailer.cpp. car, at, clear, axes: first of the towing vehicle, then of the trailer.
+struct Hitch {
+  int car[2] = {}; std::vector<std::pair<int, double>> at[2];  // the coupling as the weighted middle of these nodes
+  std::vector<int> clear[2];                 // nodes that lie in the coupling and must not collide with the other one, counted from its first
+  int axes[2][4] = {};                       // of a fifth wheel: back and front, right and left of the plate and of the trailer's floor above it
+  double strength = 0, rub = 0, lean = 0, leanCalm = 0;  // N; Nm; Nm per rad and Nms against leaning, 0 = a ball
+  double k = 0, c = 0, pull = 0, brokeAt = -1; Vec3 gap{}, force{}; bool held = true;
+};
 struct Pane { int car = 0; bool wind = false, open = false; double crushed = 0; };
 
 class World {
@@ -300,6 +310,9 @@ class World {
   void setForm(int piece, int form, int ends);
   std::vector<Joint> joints; std::vector<Carrier> carriers; std::vector<Plate> plates; std::vector<Dummy> dummies; std::vector<Pane> panes; std::vector<int> paneOf;  // by triangle, or -1
   void hold(int piece, Vec3 v) { pieces[piece].speed = v; pieces[piece].spin = {}; pieces[piece].asleep = false; }  // for tests
+  std::vector<Hitch> hitches;
+  int addHitch(int front, int back);
+  void addHitchNode(int hitch, int side, int node, double weight);
   int addPiece(Vec3 at, Vec3 half, double yaw, double mass, bool round);
   void addBond(int a, int b, Vec3 at, Vec3 u, Vec3 v, double strength);  // at = middle; the places are at +-u +-v; strength per place, N
   int addCar();  // everything added after this belongs to the new car
@@ -360,6 +373,12 @@ class World {
   int sideOf(int node) const;
   Vec3 beltAt(int node, Vec3 out) const;
   void dragBelt(int node, Vec3 belt, Vec3 f);
+  void startHitches();
+  void hitchForces(double dt);
+  void trailerForces(Car& c, double dt);
+  Vec3 placeOf(const std::vector<std::pair<int, double>>& at) const;
+  Vec3 twist(const std::vector<std::pair<int, double>>& at, Vec3 moment);
+  std::vector<int> apart_;                   // by node: the car it must not touch because the coupling holds the two together, or -1
   void tankForces(Car& c, double dt);
   void gunForces(Car& c, double dt);
   void calmGun(const Car& c, double dt);

@@ -1,5 +1,5 @@
 // The kinds of cars in the park's traffic: how many of each there are, how big they are, and how people drive them.
-import { carOf, sizeOf } from './garage/index.ts';
+import { carOf, isTrailer, sizeOf } from './garage/index.ts';
 import type { CarFile } from './sim.ts';
 import { vehicleOf } from './vehicles.ts';
 
@@ -16,7 +16,7 @@ export const SLOT_KINDS = STOCK.flatMap((n, kind) => Array<number>(n).fill(kind)
 /** Measured from the point a car is placed by, m, a little roomier than the metal. */
 export interface Shape {
   nose: number; tail: number; side: number; // to the front, to the back, and half the width
-  rings: number[];                          // middles of three circles of radius `side` that cover it
+  rings: number[];                          // middles of three or more circles of radius `side` that cover it
   front: number; rear: number; track: number; radius: number; // axles, half their width, and the size of the wheels
 }
 /** `pull`: speeding up, m/s2. `bend`: sideways, m/s2. `top`: m/s. `pedal`: what the whole brake pedal would do, m/s2, if the tires held. */
@@ -24,11 +24,11 @@ export interface Kind { shape: Shape; car: CarFile; pull: number; bend: number; 
 
 const shapes = new Map<string, Shape>();
 export function shapeOf(id: string): Shape {
-  if (!KINDS.includes(id) && id !== 'tank') id = 'sedan'; // all builds of the sedan look the same
+  if (!KINDS.includes(id) && id !== 'tank' && !isTrailer(id)) id = 'sedan'; // all builds of the sedan look the same
   let s = shapes.get(id); if (s) return s;
-  const car = carOf(id, 'basic'), { long, wide, ahead } = sizeOf(id), at = (w: number) => car.nodes.find(n => n.id === car.wheels[w].left)!.pos;
+  const car = carOf(id, 'basic'), { long, wide, ahead } = sizeOf(id), at = (w: number) => car.nodes.find(n => n.id === car.wheels[w % car.wheels.length].left)!.pos, rings = Math.max(3, Math.ceil(long / wide / 0.9));
   const nose = long / 2 + ahead + 0.1, tail = long / 2 - ahead + 0.1, side = wide / 2 + 0.07, a = nose - side + 0.05, b = side - tail - 0.05;
-  shapes.set(id, s = { nose, tail, side, rings: [b, (a + b) / 2, a], front: at(0)[0], rear: at(2)[0], track: at(0)[1] - 0.05, radius: car.wheels[0].radius });
+  shapes.set(id, s = { nose, tail, side, rings: Array.from({ length: rings }, (_, k) => b + (a - b) * k / (rings - 1)), front: at(0)[0], rear: at(2)[0], track: at(0)[1] - 0.05, radius: car.wheels[0].radius });
   return s;
 }
 

@@ -19,6 +19,12 @@ const TANK: Record<string, string> = {
   trackL: 'M9 30Q9 24 15 24H25V194H15Q9 194 9 188Z', trackR: 'M91 30Q91 24 85 24H75V194H85Q91 194 91 188Z', front: 'M28 30L36 22H64L72 30V76H28Z', cabin: 'M28 76H72V136H28Z', rear: 'M28 136H72V194H28Z',
   turret: 'M41 72H59L72 88L74 130L66 148H34L26 130L28 88Z', gun: 'M47 4H53V72H57V84H43V72H47Z',
 };
+/** A trailer, as long as its axles need: the box in three parts, what pulls it, and the wheels. */
+const trailer = (car: CarFile): Record<string, string> => {
+  const rows = car.wheels.length / 2, semi = car.trailer!.semi, side = semi ? 24 : 27, top = semi ? 14 : 58, low = 198, third = (low - top) / 3, box = (k: number) => `M${side} ${top + k * third}H${100 - side}V${top + (k + 1) * third}H${side}Z`;
+  const at = (r: number) => top + (low - top) * (semi ? 0.66 + r * 0.095 : 0.54) , tall = semi ? 14 : 28;
+  return { ...(semi ? {} : { bar: 'M34 58L47 14H53L66 58H58L50 28L42 58Z' }), front: box(0), cabin: box(1), rear: box(2), ...Object.fromEntries(Array.from({ length: rows * 2 }, (_, k) => { const r = k >> 1, x = k % 2 ? 100 - side + 1 : side - 11; return [`wheel${r + 1}${k % 2 ? 'R' : 'L'}`, `M${x} ${at(r)}h10v${tall}h-10Z`]; })) };
+};
 const TWO_DOORS = { doorFL: 'M13 76H21V134H13Z', doorFR: 'M79 76H87V134H79Z' };
 const WINDOWS = 'M30 74H70L64 88H36ZM36 136H64L70 145H30Z';
 const FULL: Record<string, number> = { front: 0.12, cabin: 0.03, rear: 0.12 }; // average bending drawn in the strongest colour
@@ -31,8 +37,8 @@ export class DamageMap {
     svg.replaceChildren(); svg.setAttribute('viewBox', '4 2 92 204');
     const make = (d: string) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); svg.append(p); return p; };
     const node = new Map(car.nodes.map(n => [n.id, n]));
-    const has = (id: string) => car.parts.some(p => p.id === id), truck = has('cab'), tank = !!car.tank;
-    const shapes = tank ? TANK : truck ? TRUCK : has('doorRL') ? SHAPES : { ...Object.fromEntries(Object.entries(SHAPES).filter(([id]) => !id.startsWith('doorR'))), ...TWO_DOORS };
+    const has = (id: string) => car.parts.some(p => p.id === id), truck = has('cab'), tank = !!car.tank, towed = !!car.trailer;
+    const shapes = towed ? trailer(car) : tank ? TANK : truck ? TRUCK : has('doorRL') ? SHAPES : { ...Object.fromEntries(Object.entries(SHAPES).filter(([id]) => !id.startsWith('doorR'))), ...TWO_DOORS };
     this.groups = Object.entries(shapes).map(([id, d]) => {
       const zone = id in FULL, beams = car.beams.flatMap((b, i) => {
         const p = node.get(b.a)!, q = node.get(b.b)!;
@@ -40,7 +46,7 @@ export class DamageMap {
       });
       return { path: make(d), beams, full: zone || id === 'cab' ? FULL[id] ?? 0.08 : 0.1, part: car.parts.findIndex(p => p.id === id) };
     });
-    if (!tank) make(truck ? 'M22 24Q50 18 78 24L76 34Q50 29 24 34Z' : WINDOWS).setAttribute('class', 'glass');
+    if (!tank && !towed) make(truck ? 'M22 24Q50 18 78 24L76 34Q50 29 24 34Z' : WINDOWS).setAttribute('class', 'glass');
   }
 
   update(strain: Float32Array, parts: number[]) {

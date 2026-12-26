@@ -269,7 +269,7 @@ async function tankTest() {
   assert.ok(await page.locator('#gun').isVisible()); assert.equal(await page.locator('#gunState').textContent(), 'Loaded');
   await page.keyboard.press('e'); assert.equal(await page.locator('#shell').textContent(), 'Armor piercing'); await page.keyboard.press('e'); assert.equal(await page.locator('#shell').textContent(), 'High explosive');
   await page.click('#cameras [data-v=seat]'); assert.ok(await page.locator('#sight').isVisible());
-  await page.keyboard.down('ArrowDown'); await page.waitForTimeout(700); await page.keyboard.up('ArrowDown'); // from the wall down to the height of a car
+  await page.keyboard.down('ArrowDown'); await page.waitForFunction(() => parseInt(document.getElementById('gunFar').textContent) < 42, null, { timeout: 40000 }); await page.keyboard.up('ArrowDown'); // from the wall down to the height of a car
   await page.keyboard.down('ArrowRight'); await page.waitForFunction(() => document.body.dataset.aim === '5', null, { timeout: 40000 }); await page.keyboard.up('ArrowRight'); await page.waitForTimeout(600);
   await page.screenshot({ path: `${out}/tank-sight.png` });
   await page.keyboard.press(' '); await page.waitForFunction(() => /^Loading/.test(document.getElementById('gunState').textContent)); await page.waitForTimeout(300);
@@ -287,9 +287,36 @@ async function tankTest() {
   for (const z of [4, 8, 16]) { await page.keyboard.press('q'); await page.waitForFunction(z => document.getElementById('sightZoom').textContent === `${z}×`, z); } assert.ok(await page.locator('#ladder i').count() >= 3); await page.screenshot({ path: `${out}/tank-zoom.png` });
   await page.mouse.move(300, 300); await page.mouse.wheel(0, 100); await page.waitForFunction(() => document.getElementById('zoom').textContent === 'Zoom 8×');
   await page.keyboard.press('l'); assert.equal(await page.locator('#stabilizer').textContent(), 'Stabilizer off'); await page.keyboard.press('l'); assert.equal(await page.locator('#stabilizer').getAttribute('aria-pressed'), 'true');
-  console.log('tank: aims, fires and wrecks a car, the holes show, and the sight zooms');
+  // The mouse: a click catches it. A browser without a screen reports odd movements while it is locked, so here it stays a pointer, as in pages that may not lock it.
+  await page.click('#cameras [data-v=chase]'); await page.evaluate(() => { Element.prototype.requestPointerLock = () => Promise.reject(new Error('not here')); });
+  const has = c => page.evaluate(c => document.body.classList.contains(c), c), way = () => page.evaluate(() => document.getElementById('aimDot').style.transform), dot = page.locator('#aimDot');
+  assert.ok(await dot.isHidden()); await page.mouse.click(300, 300); assert.ok(await has('aiming')); assert.equal(await page.locator('#gunState').textContent(), 'Loaded', 'the first click only catches'); await page.waitForFunction(() => !document.getElementById('aimDot').hidden);
+  const target = await page.evaluate(() => document.body.dataset.aim); await page.mouse.move(420, 330, { steps: 6 }); await page.waitForTimeout(1500); assert.ok(await way(), target); await page.screenshot({ path: `${out}/tank-mouse.png` });
+  await page.mouse.down(); await page.waitForFunction(() => /^Loading/.test(document.getElementById('gunState').textContent)); await page.mouse.up();
+  await page.mouse.click(420, 330, { button: 'right' }); await page.waitForFunction(() => document.body.classList.contains('seated')); await page.mouse.click(420, 330, { button: 'right' }); await page.waitForFunction(() => !document.body.classList.contains('seated'));
+  await page.keyboard.press('Escape'); assert.ok(!await has('aiming') && !await page.evaluate(() => document.getElementById('menu').open), 'Esc first lets the mouse go'); assert.ok(await dot.isHidden());
+  await page.keyboard.press('o'); assert.equal(await page.locator('#mouseAim').textContent(), 'Mouse aim off'); await page.mouse.click(300, 300); assert.ok(!await has('aiming')); await page.keyboard.press('o');
+  console.log('tank: aims, fires and wrecks a car, the holes show, the sight zooms, and the mouse aims');
   await page.close();
 }
+async function trailerTest() {
+  const page = await open({ width: 1200, height: 800 });
+  const body = k => page.evaluate(k => document.body.dataset[k], k), pick = (id, v) => page.locator(id).selectOption(v), again = async r => page.waitForFunction(r => document.body.dataset.run !== r && document.body.dataset.time, r);
+  await settle(page, 0.3); await page.locator('#go [data-v=drive]').click();
+  let r = await body('run'); await pick('#trailer', 'caravan'); await again(r);
+  assert.equal(await body('vehicle'), 'sedan sedan caravan'); assert.equal(await body('hitched'), '1'); assert.ok(await page.locator('#towed').isVisible());
+  await page.keyboard.down('w'); await page.waitForFunction(() => Number(document.getElementById('v').textContent) > 20, null, { timeout: 40000 }); await page.screenshot({ path: `${out}/trailer.png` }); await page.keyboard.up('w');
+  assert.equal(await body('hitched'), '1');
+  r = await body('run'); await pick('[data-pick=vehicle]', 'truck'); await again(r); assert.equal(await body('vehicle'), 'truck sedan', 'the truck has a choice of its own'); assert.ok(!await page.locator('#towed').isVisible());
+  r = await body('run'); await pick('#trailer', 'semi'); await again(r); assert.equal(await body('vehicle'), 'truck sedan semi');
+  r = await body('run'); await pick('[data-pick=vehicle]', 'tank'); await again(r); assert.ok(!await page.locator('#trailerPick').isVisible(), 'nothing for the tank');
+  await page.reload(); await settle(page, 0.3); assert.equal(await page.evaluate(() => localStorage.getItem('trailers')), '{"car":"caravan","truck":"semi"}');
+  await page.locator('#go [data-v=drive]').click(); r = await body('run'); await pick('[data-pick=vehicle]', 'sedan'); await again(r); assert.equal(await body('vehicle'), 'sedan sedan caravan', 'remembered');
+  r = await body('run'); await page.evaluate(() => { document.querySelector('#speed').value = '110'; document.querySelector('#walls [data-v=roll]').click(); }); await again(r); assert.equal(await body('vehicle'), 'sedan', 'no trailer in the rollover');
+  await page.keyboard.press('Escape');
+  await page.close();
+}
+
 async function parkTest() {
   const page = await open({ width: 1000, height: 660 });
   page.on('console', m => { if (/useProgram|Shader Error/.test(m.text())) errors.push(m.text()); });
@@ -432,7 +459,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('trailer') ? [trailerTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });

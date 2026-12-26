@@ -199,6 +199,7 @@ void World::engineHealth(Car& car, double dt) {
 
 void World::vehicleForces(Car& car, double dt) {
   if (car.tracked) return tankForces(car, dt);
+  if (car.towedBy >= 0) return trailerForces(car, dt);
   if (car.tune.real > 0 && !coasting && car.wheels.size() == 4) return realForces(car, dt);
   std::vector<Wheel>& wheels = car.wheels;
   Drivetrain& drive = car.drive;

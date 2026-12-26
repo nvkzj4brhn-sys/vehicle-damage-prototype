@@ -4,17 +4,19 @@ import { test } from 'node:test';
 import { angle, apart, EXAMPLES, lookAhead, make, restore, shape, toPreset, type Item } from '../../web/src/center.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { Sim } from '../../web/src/sim.ts';
+import { trailersFor } from '../../web/src/structures.ts';
 import { carFor, KIND, TRUCK } from './which.ts';
 
 const base = PRESETS.find(p => p.center)!;
 const run = async (items: Item[], seconds: number) => {
-  const [car, ...others] = items.filter(i => i.kind === 'car').map(i => carFor(i.vehicle ?? 'sedan')), s = await Sim.create(car, toPreset(items, base), 0, undefined, false, undefined, undefined, undefined, others); s.step(seconds * 2000);
+  const [car, ...others] = items.filter(i => i.kind === 'car').map(i => carFor(i.vehicle ?? 'sedan')), preset = toPreset(items, base);
+  const s = await Sim.create(car, preset, 0, undefined, false, undefined, undefined, undefined, others, undefined, preset.tows!.map(t => ({ behind: t.behind, car: carFor(t.trailer) }))); s.step(seconds * 2000);
   let reports = s.reports(s.positions(), s.strain()); for (let i = 0; i < s.carCount; i++) reports = s.reports(s.positions(), s.strain());
   return { s, reports, e: s.stats() };
 };
 
 /** The same setup with the vehicle under test in place of the first car, or of every car. */
-const own = (items: Item[], all = false) => items.map((i, k) => (i.kind === 'car' && i.vehicle === 'sedan' && (all || k === items.findIndex(q => q.kind === 'car')) ? { ...i, vehicle: KIND } : i));
+const own = (items: Item[], all = false) => items.map((i, k) => (i.kind === 'car' && i.vehicle === 'sedan' && (all || k === items.findIndex(q => q.kind === 'car')) ? { ...i, vehicle: KIND, trailer: trailersFor(KIND).some(t => t.id === i.trailer) ? i.trailer : undefined } : i));
 for (const { name, items: given } of EXAMPLES) test(`example: ${name}`, async t => {
   const items = own(given);
   const seen = lookAhead(items); assert.ok(seen.hit && !seen.overlap);

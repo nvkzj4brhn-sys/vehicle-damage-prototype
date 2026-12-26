@@ -242,6 +242,7 @@ void World::start() {
   behind_.assign(nodes.size(), {}); nearBlock_.assign(parts.size(), {}); blockHalf_.assign(parts.size(), {});
   packBeams();
   startPieces();
+  startHitches();
   e_ = {};
   Energy now = energy();
   e_.start = now.kinetic + now.elastic;
@@ -466,8 +467,9 @@ void World::findPairs() {
     auto middle = [&](const Part& o) { const Box& b = o.state == PartState::off || o.isHull ? o.bounds : parts[cars[o.car].body].bounds; return (b.lo + b.hi) * 0.5; };
     Vec3 from = middle(p), at0 = middle(q);
     // A tank is long and drives over things: seen from its nearest cross-section, what lies below it is below it.
-    auto along = [&](const Car& c, Vec3 other) { const Vec3 x = pos[c.frameFront] - pos[c.frameBack], m = (pos[c.frameFront] + pos[c.frameBack]) * 0.5; const double l = length(x); return m + x * (std::clamp(dot(other - m, x) / l, -2.6, 2.6) / l); };
-    if (cars[q.car].tracked) at0 = along(cars[q.car], from); else if (cars[p.car].tracked) from = along(cars[p.car], at0);
+    auto along = [&](const Car& c, Vec3 other) { const Vec3 x = pos[c.frameFront] - pos[c.frameBack], m = (pos[c.frameFront] + pos[c.frameBack]) * 0.5; const double l = length(x), far = c.tracked ? 2.6 : c.reach; return m + x * (std::clamp(dot(other - m, x) / l, -far, far) / l); };
+    const bool coupled = !hitches.empty() && (cars[p.car].towedBy == q.car || cars[q.car].towedBy == p.car);
+    if (cars[q.car].tracked || cars[q.car].reach > 0) at0 = along(cars[q.car], from); else if (cars[p.car].tracked || cars[p.car].reach > 0) from = along(cars[p.car], at0);
     Vec3 toward = unit(from - at0);
     static thread_local std::vector<int> facing;
     facing.clear();
@@ -475,6 +477,7 @@ void World::findPairs() {
     close.clear();
     Box around = kNowhere;
     for (int i : p.nodes) {
+      if (coupled && apart_[i] == q.car) continue;
       Vec3 v = pos[i];
       if (v.x < q.bounds.lo.x - far || v.x > q.bounds.hi.x + far || v.y < q.bounds.lo.y - far || v.y > q.bounds.hi.y + far ||
           v.z < q.bounds.lo.z - far || v.z > q.bounds.hi.z + far) continue;
@@ -1194,6 +1197,7 @@ void World::step(double dt) {
   partForces(dt);
   blockForces(dt);
   surfaceForces(dt);
+  if (!hitches.empty()) hitchForces(dt);
   pieceForces(dt);
   if (!shells.empty()) stepShells(dt);
   if (!blasts.empty()) stepBlasts(dt);

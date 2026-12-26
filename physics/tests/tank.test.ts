@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { carOf } from '../../web/src/garage/index.ts';
 import { PRESETS, type Preset } from '../../web/src/presets.ts';
-import { DID, drop, lastShot, sightAngle, shellsAt, ShotLog, T, tanksAt } from '../../web/src/shells.ts';
+import { DID, drop, lastShot, sightAngle, follow, shellsAt, ShotLog, T, tanksAt } from '../../web/src/shells.ts';
 import { NO_INPUT, Sim } from '../../web/src/sim.ts';
 
 const ONCE = { skip: (process.env.CAR ?? 'sedan') !== 'sedan' };
@@ -111,4 +111,13 @@ test('the stabilizer keeps the gun still while the tank stops hard, fires and tu
 test('the marks in the sight agree with how shells fly, and the zoom with the angle', ONCE, async () => {
   for (const kind of [0, 1]) { const s = await alone({ boxes: [] }); s.shoot(kind, [0, 0, 30], [kind ? 1550 : 900, 0, 0]); let far = 0, low = 0; for (let k = 0; k < 40; k++) { s.step(50); const f = s.shells().shells; if (f.length) { far = f[0]; low = 30 - f[2]; } } assert.ok(far > 700); assert.ok(Math.abs(Math.atan2(low, far) - drop(kind, far)) < 1e-4, `${kind}: ${low} m lower after ${far}`); }
   assert.ok(Math.abs(Math.tan(sightAngle(2) * Math.PI / 360) / Math.tan(sightAngle(16) * Math.PI / 360) - 8) < 1e-9);
+});
+
+test('the gun follows the mouse: there quickly, no overshoot, and it stays there while the tank drives and turns', ONCE, async () => {
+  const s = await alone(), at = { way: 0.9, up: 0.06 }, off = () => { const p = s.positions(), d = turned(p, muzzle, breech) - at.way; return [Math.atan2(Math.sin(d), Math.cos(d)), lift(p, muzzle, breech) - at.up]; };
+  const chase = (seconds: number, c: object, each: () => void) => { s.controls({ ...NO_INPUT, ...c }); for (let k = 0; k < seconds * 100; k++) { const { turn: t, lift: l } = follow(s.tank()!, at); s.gun(t, l, false, 0); s.stabilizer(true, true); s.step(20); each(); } };
+  let past = 0; chase(3, {}, () => { past = Math.max(past, off()[0]); });
+  assert.ok(past < 0.006, `shoots past by ${(past * 1000).toFixed(1)} mrad`); assert.ok(Math.abs(off()[0]) < 0.004 && Math.abs(off()[1]) < 0.004, off().map(v => (v * 1000).toFixed(1)).join(' '));
+  let worst = 0; chase(1.5, { gas: 1 }, () => {}); chase(3, { gas: 0.6, steer: 0.3 }, () => { worst = Math.max(worst, Math.abs(off()[0])); }); assert.ok(worst < 0.03, `off by ${(worst * 1000).toFixed(0)} mrad in a bend`);
+  at.way -= 0.01; chase(0.6, {}, () => {}); assert.ok(Math.abs(off()[0]) < 0.004, 'small moves too');
 });

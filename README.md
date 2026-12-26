@@ -28,7 +28,7 @@ Pick one in the menu under Vehicles, for driving, for the crash tests and, one b
 | Truck | 8.1 t | 6.10 m | 648 nodes, 3,611 beams |
 | Tank | 45 t | 7.2 m, 9.6 with the gun | 255 nodes, 2,244 beams |
 
-The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder frame with cross-members, a double-walled cab on four braced mounts with the engine under it, a bumper, steps, tanks, wind panels and a fifth wheel. Behind the cab everything gives way where it is hit: the frame's end folds, and the tanks, the side panels, the rear mudguards, the tail bar and the trailer plate have points and beams of their own. A frontal crash pushes the cab's front wall toward the driver, as there is no hood to crush. It has one structure, whatever the settings under Crash detail and Car structure say.
+The truck is a two-axle tractor for semi-trailers: a ladder frame with cross-members, a double-walled cab on four braced mounts with the engine under it, a bumper, steps, tanks, wind panels and a fifth wheel. Behind the cab everything gives way where it is hit: the frame's end folds, and the tanks, the side panels, the rear mudguards, the tail bar and the trailer plate have points and beams of their own. A frontal crash pushes the cab's front wall toward the driver, as there is no hood to crush. It has one structure, whatever the settings under Crash detail and Car structure say.
 
 **Driver's seat.** Under Camera, or with C, you sit inside and drive from there; drag to look around. Every vehicle has its own seats, a bench or bunks, a dashboard with working speed and rev needles, a steering wheel that turns with the front wheels, sun visors, door panels and a lining. All of it hangs on the same structure as the body, so it bends along in a crash. The five interiors share one picture sheet of 2048 x 1024 (about 260 KB with its relief) and one material. Only the cars you drive or crash have them; traffic keeps plain seats. The mirrors, the map and the fuel gauge are painted on and show nothing real, and nobody sits in the seats.
 
@@ -44,6 +44,26 @@ The truck is a two-axle tractor for semi-trailers, without a trailer: a ladder f
 | Mouse steering | Grab the steering wheel at the bottom of the screen with the mouse and turn it around its middle: half a turn is full lock. It stays where it is held and springs back when let go. Gas, brakes and handbrake stay on the keyboard |
 | Smooth steering | A and D turn a simulated steering wheel, shown on the screen. It takes about half a second to turn fully and springs back when let go |
 
+## Trailers
+
+Choose one under Vehicles in the panel or in the menu. The choice is remembered, once for the cars and once for the truck. In the crash test center every car has its own choice.
+
+| Trailer | Behind | Weight | Length of the box | Structure |
+| --- | --- | --- | --- | --- |
+| Semi-trailer | Truck | 10.6 t with its load | 13.6 m, 3 axles | 393 nodes, 2,241 beams |
+| Cargo trailer | Cars | 0.76 t | 2.5 m, 1 axle | 200 nodes, 1,045 beams |
+| Caravan | Cars | 1.1 t | 4.7 m, 1 axle | 288 nodes, 1,485 beams |
+
+A trailer is a vehicle of its own, of points and beams like the cars, so it dents, tears and gets hit by others. It hangs on a coupling that turns freely, pulls and pushes, and can break. It brakes together with the vehicle in front of it, with ABS, and also when it has been torn off.
+
+- **Driving.** Starts are slower, and corners need more room: the trailer cuts them. When backing up it swings the other way and folds up if you keep going; then the two bodies touch.
+- **Crashes.** A light trailer pushes from behind. Straight into a wall, the coupling holds the cargo trailer behind the sedan up to about 100 km/h; a caravan behind the stiff, heavy SUV tears off from about 30, the semi-trailer from about 40, and then pushes on into the cab.
+- **Replay, repair, damage picture and traffic** know it: other drivers and the police see how long you are.
+
+What it leaves out: wheels hang on single arms, not on solid axles; the load is part of the frame and cannot shift; there is no way to unhitch while driving; traffic has no trailers. With easy handling, a violent swerve at about 90 km/h tips the truck over with its trailer. There is no trailer for the tank and none in the rollover test.
+
+`web/src/garage/trailer.ts` has structure and body, `web/src/hitch.ts` puts the two together, `physics/src/trailer.cpp` has the coupling and the brakes, `physics/tests/trailer.test.ts` checks it. The three share one picture sheet, made by `tools/trailer-textures.py`.
+
 ## The tank
 
 Pick it under Vehicles, as your car or as the other one. It belongs to no real army and no real model.
@@ -51,6 +71,7 @@ Pick it under Vehicles, as your car or as the other one. It belongs to no real a
 | Key | What it does |
 | --- | --- |
 | W A S D | Drive. It steers with its tracks and can turn on the spot |
+| Mouse | Click the picture, then move the mouse: turret and gun follow the yellow mark as fast as they can. Click fires, right click opens or closes the gunner's sight, the wheel zooms, Esc lets the mouse go. O or the button turns it off |
 | Arrow keys | Turn the turret, lift and lower the gun. Slowly at first, for fine aiming |
 | Space | Fire. Loading takes 3 s |
 | E | Change the shell |
@@ -142,7 +163,7 @@ A third map: an empty space for replaying real crashes. Up to 8 cars and 20 obst
 | Set each car | Speed up to 200 km/h, direction, how far the body is turned against its way (90 slides sideways, 180 goes backwards), and whether it brakes or rolls on after its first hit |
 | Check the plan | Lines show where every car goes, dashed outlines where it will be at the first hit. The panel says when that is and between what |
 | Start | The panel then lists for every car the speed at its first hit, the change of speed, the force and the dent. Click a car for its damage |
-| Keep it | The plan is remembered. Setups can also be saved under a name, in this browser only. Fourteen examples are included |
+| Keep it | The plan is remembered. Setups can also be saved under a name, in this browser only. Sixteen examples are included |
 
 Until something hits a car, it keeps exactly the speed and direction it was given: no driver, tire grip or air drag. The change of speed is the most that hits, without the car's own brakes, have changed its velocity within 0.15 s, which is close to what crash investigators call delta-v. Breakable obstacles are solid pieces held together by bonds that tear one by one (`physics/src/pieces.cpp`; what each is made of is in `web/src/breakable.ts`). Their strength can be set from 25% to 400%, a barrel's weight from 10 to 300 kg. Pieces hit cars, the ground and each other, and cost nothing while they lie still.
 

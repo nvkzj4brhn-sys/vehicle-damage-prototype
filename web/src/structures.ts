@@ -1,5 +1,5 @@
 // The builds of a vehicle that can be chosen. All of one vehicle share its body and one physics; garage/ makes them.
-export { bodyOf, carOf, MODELS, sizeOf, type Build } from './garage/index.ts';
+export { bodyOf, carOf, isTrailer, MODELS, sizeOf, TRAILERS, trailersFor, type Build } from './garage/index.ts';
 
 /** What the player chose: the car as it was, or one of the trials to compare it with. */
 export type Structure = 'current' | 'nodes' | 'zones' | 'both';

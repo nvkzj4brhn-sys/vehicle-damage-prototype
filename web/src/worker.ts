@@ -1,4 +1,5 @@
 // Runs the physics in the background at its own pace and posts snapshots to the page.
+import { follow } from './shells.ts';
 import { carOf, type Build, type Structure } from './structures.ts';
 import { PRESETS, type Preset } from './presets.ts';
 import { nearestRoad, type Land } from './land.ts';
@@ -12,7 +13,7 @@ import type { Riders, Window } from './dummies.ts';
 
 /** `vehicles`: what each car is, the player's first. */
 export type ToWorker =
-  | { type: 'start'; preset: string; vehicles: string[]; speed: number; run: number; detail: Detail; structure?: Structure; setup?: Setup; ground?: number; at?: Place; here?: boolean; layout?: Pick<Preset, 'cars' | 'boxes' | 'poles' | 'ramps' | 'breakables' | 'people'>; riders?: Riders } // here: repair the car on the nearest road instead of going back to the start
+  | { type: 'start'; preset: string; vehicles: string[]; speed: number; run: number; detail: Detail; structure?: Structure; setup?: Setup; ground?: number; at?: Place; here?: boolean; layout?: Pick<Preset, 'cars' | 'boxes' | 'poles' | 'ramps' | 'breakables' | 'people'>; riders?: Riders; tows?: Preset['tows'] } // here: repair the car on the nearest road instead of going back to the start
   | { type: 'rate'; rate: number }       // 1 = real time, 0 = paused
   | { type: 'autoSlow'; on: boolean }
   | { type: 'controls'; controls: Controls }
@@ -22,7 +23,7 @@ export type ToWorker =
   | { type: 'aids' } & Omit<Setup, 'vehicle'>
   | { type: 'ground'; kind: number }     // see GROUNDS
   | { type: 'shift'; up: number }        // 1 or -1
-  | { type: 'gun'; turn: number; lift: number; fire: boolean; kind: number; stable: boolean; hold: boolean } // of the player's tank, see Sim.gun and Sim.stabilizer
+  | { type: 'gun'; turn: number; lift: number; fire: boolean; kind: number; stable: boolean; hold: boolean; at?: { way: number; up: number } } // `at`: it turns that way by itself. Of the player's tank, see Sim.gun and Sim.stabilizer
   | { type: 'police'; on: boolean }
   | { type: 'traffic'; count: number }; // cars driving in the park
 /** A traffic car that is real at the moment. `use` changes when the slot gets another car. */
@@ -34,6 +35,7 @@ export interface Snapshot {
   pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[][]; asleep: boolean[]; spin: number[]; cars?: CarReport[]; pieces?: Float32Array; rate: number; load: number; behind: boolean; build: Build; vehicles: string[]; // what the cars are
  
   dummies?: Float32Array; aboard?: number[]; panes?: Window[]; // see dummies.ts: all their numbers, how many sit in each car, and the windows they broke
+  hitched?: boolean[]; // whether each trailer still hangs on its car
   impacts: Float64Array; forces?: Forces; traffic?: Float32Array; slots: SlotState[]; police?: Chase;
   tanks?: (Float32Array | undefined)[]; fire?: Float32Array; shots?: Float64Array; holes?: Float64Array; // see shells.ts and holes.ts: the numbers of each car that is a tank, the shells in the air, and what they have done since the last snapshot
   // see `pack` in traffic.ts
@@ -58,7 +60,7 @@ async function measure() {
   return best / (50 * DT * 1000);
 }
 
-let gun = { turn: 0, lift: 0, fire: false, kind: 0, stable: true, hold: false }, trigger = false, pointed: Float32Array | undefined, pointedAt = 0; // trigger: pressed, though perhaps only for a moment
+let gun = { turn: 0, lift: 0, fire: false, kind: 0, stable: true, hold: false } as Omit<Extract<ToWorker, { type: 'gun' }>, 'type'>, trigger = false, pointed: Float32Array | undefined, pointedAt = 0; // trigger: pressed, though perhaps only for a moment
 const AIM_EVERY = 30; // ms between two looks at what the gun points at: each follows a shell all the way
 function tanks(at: number) {
   if (!sim!.armed) return {};
@@ -76,7 +78,7 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   const slots: SlotState[] = [], moving: ArrayBufferLike[] = [], cars = preset?.park ? traffic?.pack() : undefined;
   if (cars) moving.push(cars.buffer);
   if (cars) for (let i = 0; i < SLOT_KINDS.length; i++) { const c = traffic!.slotOf(i); if (!c) continue; const s = sim!.slot(i); moving.push(s.pos.buffer, s.strain.buffer); slots.push({ slot: i, use: `${c.id}-${c.replaced}-${c.real}`, paint: c.paint, ...s }); }
-  const msg: Snapshot = { ...tanks(at), vehicles, police: cars && police ? traffic!.police.report : undefined, dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
+  const msg: Snapshot = { ...tanks(at), vehicles, police: cars && police ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 
@@ -104,18 +106,18 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
     building = new Promise(r => { done = r; }); await before; // one at a time: there is only one world, and building it can pause while the physics is still being loaded
     try {
       if (mine !== run) return;
-      const chosen: Preset = { ...PRESETS.find(p => p.id === data.preset)!, ...data.layout }, count = chosen.cars?.length ?? (chosen.other ? 2 : 1);
+      const chosen: Preset = { ...PRESETS.find(p => p.id === data.preset)!, ...data.layout, tows: data.tows }, count = chosen.cars?.length ?? (chosen.other ? 2 : 1);
       const picked = data.structure && data.structure !== 'current' ? data.structure : undefined; // a trial build is used whatever the crash detail says, or the comparison would mean nothing
       if (data.detail === 'auto' && !picked) cost ??= await measure();
-      const good = data.detail === 'fine' || (data.detail === 'auto' && !tooSlow.has(count) && cost! < (FINE_LOAD[count] ?? 0.5 / count)), wanted: Build = picked ?? (good ? 'fine' : 'basic');
+      const good = data.detail === 'fine' || (data.detail === 'auto' && !tooSlow.has(count + (data.tows?.length ?? 0)) && cost! < (FINE_LOAD[count] ?? 0.5 / count)), wanted: Build = picked ?? (good ? 'fine' : 'basic');
       let place = data.at;
       if (old && chosen.park && parkLand()) {
         const p = old.positions(), n = carOf(vehicles[0], build), at = (id: string) => n.nodes.findIndex(q => q.id === id) * 3, f = at(n.frame.front), b = at(n.frame.back);
         place = nearestRoad(parkLand()!, p[f], p[f + 1], Math.atan2(p[f + 1] - p[b + 1], p[f] - p[b]));
       }
       if (chosen.park) settled ??= await settle((c, vehicle) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0, DT, false, undefined, undefined, trafficSetup(vehicle)));
-      const [car, ...others] = data.vehicles.map(v => carOf(v, wanted));
-      const next = await Sim.create(car, chosen, data.speed, DT, false, place, chosen.park ? slotCars() : undefined, chosen.drive ? data.setup : undefined, others, data.riders);
+      const [car, ...others] = data.vehicles.slice(0, count).map(v => carOf(v, wanted)), tows = (chosen.tows ?? []).map(t => ({ behind: t.behind, car: carOf(t.trailer, wanted) }));
+      const next = await Sim.create(car, chosen, data.speed, DT, false, place, chosen.park ? slotCars() : undefined, chosen.drive ? data.setup : undefined, others, data.riders, tows);
       if (chosen.drive) { next.ground(data.ground ?? 0); next.brakes(brakes); next.suffers(breakdowns); }
       if (mine !== run) return;
       if (chosen.park) {
@@ -137,7 +139,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   }
 };
 
-const aim = () => { if (sim?.armed && preset?.drive) { sim.gun(gun.turn, gun.lift, gun.fire || trigger, gun.kind); sim.stabilizer(gun.stable, gun.hold); } };
+const aim = () => { if (sim?.armed && preset?.drive) { const { turn, lift } = gun.at ? follow(sim.tank()!, gun.at) : gun; sim.gun(turn, lift, gun.fire || trigger, gun.kind); sim.stabilizer(gun.stable, gun.hold); } };
 setInterval(() => {
   if (!sim) return;
   const now = wall(), elapsed = Math.min(now - last, 100);
@@ -151,7 +153,7 @@ setInterval(() => {
   if (n > 0) {
     const t = performance.now(), load = pace.stepMs / (DT * 1000), finely = lost[0] < hotUntil && load < 0.6 ? FINELY : 20; let posting = 0;
     for (let k = n; k > 0; k -= 20) { // at most 10 ms between two looks of the drivers
-      const some = Math.min(k, 20);
+      const some = Math.min(k, 20); if (gun.at) aim();
       for (let j = some; j > 0; j -= finely) {
         sim.step(Math.min(j, finely)); const left = k - some + Math.max(0, j - finely);
         if (left && finely === FINELY) { const p = performance.now(); stamp = Math.max(stamp, now - (pace.owed + left) * DT * 1000 / current); post(stamp, current, load, pace.behind); posting += performance.now() - p; }

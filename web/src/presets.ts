@@ -6,7 +6,7 @@ export interface BoxDef { x: number; y: number; halfX: number; halfY: number; he
 export interface RampDef { x: number; y: number; length: number; halfWidth: number; height: number; yaw: number }
 export interface PoleDef { x: number; y: number; radius: number }
 /** `heading` is where it points and `way` where it goes. After a hit it brakes, or `rolls` on. `paint`: a place in COLORS of center.ts. `vehicle`: see cars/vehicles.json; a sedan if left out. */
-export interface CarDef { x: number; y: number; heading: number; way: number; speed: number; rolls: boolean; paint: number; vehicle?: string }
+export interface CarDef { x: number; y: number; heading: number; way: number; speed: number; rolls: boolean; paint: number; vehicle?: string; trailer?: string }
 export interface Preset {
   id: string; name: string; speed: number; // km/h
   heading: number;                          // which way the car points, radians
@@ -26,6 +26,8 @@ export interface Preset {
   /** The crash test center: these cars and nothing else, each with its own place, direction (radians) and speed (km/h). */
   cars?: CarDef[];
   center?: boolean;
+  /** Trailers, and the place in the list of cars of the one that pulls each. They come after all the cars. */
+  tows?: { behind: number; trailer: string }[];
   breakables?: BreakDef[];
   people?: { x: number; y: number; yaw: number }[]; // dummies that stand there
   aim?: [number, number];                   // the middle of the picture there; `camera` counts from it
