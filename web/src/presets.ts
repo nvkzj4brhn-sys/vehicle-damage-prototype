@@ -25,6 +25,8 @@ export interface Preset {
   race?: boolean;
   /** With the bumps and rocks of yard.ts beside it. */
   yard?: boolean;
+  /** The drag strip: a second car beside the player's, both at the start line. Always with realistic handling; see drag.ts. */
+  drag?: boolean;
   /** The crash test center: these cars and nothing else, each with its own place, direction (radians) and speed (km/h). */
   cars?: CarDef[];
   center?: boolean;
@@ -37,6 +39,8 @@ export interface Preset {
 }
 
 const deg = Math.PI / 180;
+/** The drag strip: from the middle to the middle of each lane and to the walls, and where it begins and ends, m. The cars drive along +x, the start line is at x = 0. */
+export const LANE = 3.3, STRIP = { wall: 9, from: -50, to: 2060 };
 export const PRESETS: Preset[] = [
   {
     id: 'drive', name: 'Free drive', about: 'Walls, a ramp, a track of bumps, and a rock park to crawl through', drive: true, yard: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], other: { x: 20, y: -6.5, heading: 100 * deg },
@@ -62,4 +66,6 @@ export const PRESETS: Preset[] = [
   { id: 'park', name: 'Nature park', about: 'Highway, winding hill roads, dirt roads and forest', drive: true, park: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [], other: { x: 0, y: 0, heading: 0 } },
   { id: 'track', name: 'Race track', about: '3.5 km with twelve corners, hills, curbs, gravel traps and a lap clock', drive: true, park: true, race: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [] },
   { id: 'center', name: 'Crash test center', about: 'An empty space: place cars and obstacles, choose directions and speeds, and see what happens', center: true, speed: 0, heading: 0, gap: 0, camera: [0, -14, 7], boxes: [], poles: [], ramps: [], cars: [] },
+  { id: 'drag', name: 'Drag strip', about: 'Two cars side by side: race the computer, or let it drive both and compare engines', drive: true, drag: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], other: { x: 0, y: 0, heading: 0 }, poles: [],
+    boxes: [1, -1].map(side => ({ x: (STRIP.from + STRIP.to) / 2, y: side * (STRIP.wall + 0.3), halfX: (STRIP.to - STRIP.from) / 2, halfY: 0.3, height: 1, yaw: 0 })) },
 ];

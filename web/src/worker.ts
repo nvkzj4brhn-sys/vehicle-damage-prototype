@@ -10,12 +10,13 @@ import { Pace } from './pace.ts';
 import { buildCourse, COURSES, postsOf, type Course } from './courses.ts';
 import { Race, raceSlots, settleRivals, type RaceSetup, type RaceState } from './race.ts';
 import { DT, NO_INPUT, parkLand, Sim, trafficSetup, type CarReport, type Place, type CarFile, type Controls, type Forces, type Stats } from './sim.ts';
+import { Drag, type DragSetup, type DragState } from './drag.ts';
 import type { Setup } from './vehicles.ts';
 import type { Riders, Window } from './dummies.ts';
 
 /** `vehicles`: what each car is, the player's first. */
 export type ToWorker =
-  | { type: 'start'; preset: string; vehicles: string[]; speed: number; run: number; detail: Detail; structure?: Structure; setup?: Setup; ground?: number; at?: Place; here?: boolean; layout?: Pick<Preset, 'cars' | 'boxes' | 'poles' | 'ramps' | 'breakables' | 'people'>; riders?: Riders; tows?: Preset['tows']; race?: RaceSetup } // race: against these opponents; with `here` the one going on is not started again.  here: repair the car on the nearest road instead of going back to the start
+  | { type: 'start'; preset: string; vehicles: string[]; speed: number; run: number; detail: Detail; structure?: Structure; setup?: Setup; ground?: number; at?: Place; here?: boolean; layout?: Pick<Preset, 'cars' | 'boxes' | 'poles' | 'ramps' | 'breakables' | 'people'>; riders?: Riders; tows?: Preset['tows']; race?: RaceSetup; drag?: DragSetup } // race: against these opponents; with `here` the one going on is not started again.  here: repair the car on the nearest road instead of going back to the start
   | { type: 'rate'; rate: number }       // 1 = real time, 0 = paused
   | { type: 'autoSlow'; on: boolean }
   | { type: 'controls'; controls: Controls }
@@ -38,7 +39,7 @@ export interface Snapshot {
  
   dummies?: Float32Array; aboard?: number[]; panes?: Window[]; // see dummies.ts: all their numbers, how many sit in each car, and the windows they broke
   hitched?: boolean[]; // whether each trailer still hangs on its car
-  impacts: Float64Array; forces?: Forces; traffic?: Float32Array; slots: SlotState[]; police?: Chase; race?: RaceState;
+  impacts: Float64Array; forces?: Forces; traffic?: Float32Array; slots: SlotState[]; police?: Chase; race?: RaceState; drag?: DragState;
   tanks?: (Float32Array | undefined)[]; fire?: Float32Array; shots?: Float64Array; holes?: Float64Array; // see shells.ts and holes.ts: the numbers of each car that is a tank, the shells in the air, and what they have done since the last snapshot
   // see `pack` in traffic.ts
 }
@@ -54,9 +55,10 @@ let vehicles = ['sedan'];
 /** Whether other cars drive there: in the park, not on the race track. */
 const town = (p?: Preset) => !!p?.park && !p.race;
 /** A race going on. The roads of the park are closed for it: no traffic. */
+let drag: Drag | undefined; // on the drag strip
 let race: Race | undefined, raced = ''; const stood = new Map<string, Float32Array>(), courses = new Map<string, Course>();
 const busy = () => town(preset) && !race;
-const steer = () => sim?.controls(race ? race.held(controls) : controls);
+const steer = () => drag?.setup.auto ? undefined : sim?.controls(race ? race.held(controls) : drag ? drag.held(controls) : controls);
 let sim: Sim | undefined, preset: Preset | undefined, run = 0, rate = 1, autoSlow = true, last = 0, pace = new Pace(DT, 0.06), sinceImpact = -1, controls = NO_INPUT, stamp = 0, build: Build = 'fine', late = 0, cost: number | undefined, sent = new Set<string>(), smooth: boolean | 'mouse' = false, traffic: Traffic | undefined, settled: Float32Array[] | undefined, crowd = 0, police = true;
 const tooSlow = new Set<number>(); // numbers of cars this device could not keep up with
 
@@ -88,7 +90,7 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   const slots: SlotState[] = [], moving: ArrayBufferLike[] = [], cars = race ? race.pack() : busy() ? traffic?.pack() : undefined, all: { slotOf(k: number): { id: number; replaced: number; real: number; paint: number } | undefined } = race ?? traffic!;
   if (cars) moving.push(cars.buffer);
   if (cars) for (let i = 0; i < (race ? race.racers.length : SLOT_KINDS.length); i++) { const c = all.slotOf(i); if (!c) continue; const s = sim!.slot(i); moving.push(s.pos.buffer, s.strain.buffer); slots.push({ slot: i, use: `${race ? 'race' : ''}${c.id}-${c.replaced}-${c.real}`, paint: c.paint, ...s }); }
-  const msg: Snapshot = { ...tanks(at), vehicles, race: race?.state, police: cars && police && !race ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred: sim!.stirred(), dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
+  const msg: Snapshot = { ...tanks(at), vehicles, race: race?.state, drag: drag?.state, police: cars && police && !race ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred: sim!.stirred(), dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 
@@ -134,10 +136,11 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
         next2.weather(data.ground ?? 0); place = data.here && next2.time > 0 ? next2.resume : next2.start; chosen.boxes = postsOf(course, land).map(b => ({ x: b.x, y: b.y, halfX: b.halfX, halfY: b.halfY, height: b.base + b.height, yaw: b.yaw }));
       }
       const [car, ...others] = data.vehicles.slice(0, count).map(v => carOf(v, wanted)), tows = (chosen.tows ?? []).map(t => ({ behind: t.behind, car: carOf(t.trailer, wanted) }));
-      const next = await Sim.create(car, chosen, data.speed, DT, false, place, data.race ? raceSlots(data.race.rivals) : town(chosen) ? slotCars() : undefined, chosen.drive ? data.setup : undefined, others, data.riders, tows);
+      const next = await Sim.create(car, chosen, data.speed, DT, false, place, data.race ? raceSlots(data.race.rivals) : town(chosen) ? slotCars() : undefined, chosen.drive ? data.setup : undefined, others, data.riders, tows, data.drag?.lanes[1]);
+      const strip = data.drag && chosen.drag ? new Drag(data.drag) : undefined; if (strip?.setup.auto) next.byAngle(0);
       if (chosen.drive) { next.ground(data.ground ?? 0); next.brakes(brakes); next.suffers(breakdowns); }
       if (mine !== run) return;
-      race = next2; raced = key;
+      race = next2; raced = key; drag = strip;
       if (town(chosen) && !race) {
         const land = parkLand()!, at = place ?? land.start;
         traffic ??= new Traffic(land, settled!, Date.now() >>> 0);
@@ -177,7 +180,7 @@ setInterval(() => {
         sim.step(Math.min(j, finely)); const left = k - some + Math.max(0, j - finely);
         if (left && finely === FINELY) { const p = performance.now(); stamp = Math.max(stamp, now - (pace.owed + left) * DT * 1000 / current); post(stamp, current, load, pace.behind); posting += performance.now() - p; }
       }
-      if (race) { race.step(some * DT, sim); steer(); } else if (traffic && busy()) traffic.step(some * DT, sim);
+      if (race) { race.step(some * DT, sim); steer(); } else if (drag) { const was = drag.state.phase; drag.step(some * DT, sim); if (was !== drag.state.phase) steer(); } else if (traffic && busy()) traffic.step(some * DT, sim);
     }
     if (trigger) { trigger = false; aim(); }
     pace.took(n, performance.now() - t - posting);

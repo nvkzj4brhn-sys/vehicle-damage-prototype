@@ -25,6 +25,7 @@ import { bodyOf, sizeOf } from './structures.ts';
 import { groundAt, HALF, WATER, type Land } from './land.ts';
 import { buildYard, yardAt } from './yard.ts';
 import { drawYard, type YardView } from './yardview.ts';
+import { StripView } from './stripview.ts';
 import { HAZE, Nature, seeThrough } from './nature.ts';
 import { ForceView, ImpactView } from './forces.ts';
 import { IMPACT, type Forces } from './sim.ts';
@@ -442,7 +443,7 @@ export class Scene {
   private controls: OrbitControls;
   private obstacles = new THREE.Group();
   private labMarks = new THREE.Group();
-  private driveMarks = new THREE.Group();
+  private driveMarks = new THREE.Group(); strip?: StripView; // the drag strip, once it has been needed
   private laneMarks = new THREE.Group();
   private yard?: YardView; private lifted = 0;
   private cars: CarView[] = [];
@@ -633,7 +634,7 @@ export class Scene {
     const swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
     for (let i = 0; i < n; i++) {
       if (this.cars[i]) continue;
-      const model = this.models[i] ?? this.models[0], kit = this.kit(model), style = i ? undefined : model.style, tires = i ? undefined : model.tires, rimmed = !!style && !!(style.rim || style.rim2 || style.caliper || WHEELWORK.some(k => style[k])), key = `${i} ${model.vehicle}${rimmed ? ' ' + [style.rims, style.rims2, !!style.rim2, !!style.caliper, style.size, !!style.edge, style.wall === 'wide' ? 2 : +!!style.wall].join() : ''}${tires ? ` ${tires.tall} ${tires.wide}` : ''}`, paint = this.materials[PAINT(i)] as THREE.MeshStandardMaterial;
+      const model = this.models[i] ?? this.models[0], kit = this.kit(model), style = i ? undefined : model.style, tires = model.tires, rimmed = !!style && !!(style.rim || style.rim2 || style.caliper || WHEELWORK.some(k => style[k])), key = `${i} ${model.vehicle}${rimmed ? ' ' + [style.rims, style.rims2, !!style.rim2, !!style.caliper, style.size, !!style.edge, style.wall === 'wide' ? 2 : +!!style.wall].join() : ''}${tires ? ` ${tires.tall} ${tires.wide}` : ''}`, paint = this.materials[PAINT(i)] as THREE.MeshStandardMaterial;
       let wheels = this.wheels.get(key);
       if (!wheels) this.wheels.set(key, wheels = model.car.wheels.map((_, k) => { const g = kit.makeWheel(k, rimmed ? { shape: (k > 1 && style.rims2) || (style.rims ?? 'none'), caliper: style.caliper ? this.materials.caliperMine : undefined, paint: k > 1 && style.rim2 ? this.materials.rimMine2 : this.materials.rimMine, edge: style.edge ? this.materials.rimEdge : undefined, size: Number(style.size ?? 100) / 100, wall: style.wall === 'wide' ? 'broad' : style.wall ? 'line' : undefined, line: this.materials.tireLine } : undefined, tires); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; }));
       this.repaint(paint, kit.maps, !!model.car.tank, fancy(style)); if (!i) this.finish(model.vehicle, style ?? {});
@@ -808,7 +809,7 @@ export class Scene {
     const add = (m: THREE.Mesh, x: number, y: number, z: number, yaw = 0) => {
       m.position.set(x, y, z); m.rotation.z = yaw; m.castShadow = m.receiveShadow = true; m.renderOrder = ORDER.obstacles; this.obstacles.add(m);
     };
-    for (const b of p.boxes) {
+    for (const b of p.drag ? [] : p.boxes) { // the strip draws its own walls
       add(new THREE.Mesh(new THREE.BoxGeometry(b.halfX * 2, b.halfY * 2, b.height), swap(solids.concrete)), b.x, b.y, b.height / 2, b.yaw);
       for (const side of p.center ? [1, -1] : [1]) {
         const face = new THREE.Mesh(repeat(new THREE.PlaneGeometry(b.halfY * 2, 0.4), b.halfY * 2 / 0.4, 1), swap(solids.stripes));
@@ -875,7 +876,9 @@ export class Scene {
     this.eye = p.camera; this.aim = p.aim ?? [0, 0]; this.look3 = 0; this.hits = [];
     Object.assign(this.controls, { maxDistance: this.center ? 260 : 80, mouseButtons: { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }, touches: { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN } });
     this.driving = !!p.drive; this.trails = !p.drive && (!!p.other || !!p.tumble);
-    this.labMarks.visible = !p.drive && !p.center; this.driveMarks.visible = (!!p.drive && !p.park) || this.center; this.laneMarks.visible = !!p.drive && !p.park;
+    this.labMarks.visible = !p.drive && !p.center; this.driveMarks.visible = (!!p.drive && !p.park && !p.drag) || this.center; this.laneMarks.visible = !!p.drive && !p.park && !p.drag;
+    if (p.drag && !this.strip) { this.strip = new StripView(402.34, ORDER.marks, ORDER.obstacles); this.world.add(this.strip.group); this.warm = Math.max(this.warm, 1); }
+    if (this.strip) this.strip.group.visible = !!p.drag;
     if (p.yard && !this.yard) { this.yard = drawYard(buildYard(), ORDER.obstacles, ORDER.marks); this.world.add(this.yard.group); this.warm = Math.max(this.warm, 1); }
     if (this.yard) this.yard.group.visible = !!p.yard;
     if (!this.driving || !this.sided || this.camera1 !== 'free' || this.flying) this.resetCamera(); // in the garage one keeps looking at what one changes
@@ -1045,9 +1048,9 @@ export class Scene {
     lab.floor.visible = !on;
     this.scene.environment = on && nature ? nature.environment : lab.environment;
     this.scene.environmentIntensity = on ? 0.55 : 0.38;
-    this.scene.fog = on ? new THREE.Fog(HAZE, 120, 3400) : this.center ? new THREE.Fog(lab.fog.color, 260, 790) : lab.fog;
+    this.scene.fog = on ? new THREE.Fog(HAZE, 120, 3400) : this.center ? new THREE.Fog(lab.fog.color, 260, 790) : this.preset?.drag ? new THREE.Fog(lab.fog.color, 250, 1400) : lab.fog; lab.floor.position.x = this.preset?.drag ? 1000 : 0;
     this.scene.background = on ? new THREE.Color(HAZE) : lab.sky;
-    this.camera.far = on ? 7000 : 800; this.lens();
+    this.camera.far = on ? 7000 : this.preset?.drag ? 1500 : 800; this.lens();
     Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: wide ? -90 : -20, far: wide ? 110 : 50 }); sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.normalBias = wide ? 0.05 : 0.03;
     this.setGround(...this.surface);
@@ -1517,6 +1520,7 @@ export class Scene {
     const dir = new THREE.Vector3(Math.cos(this.angle), 0, Math.sin(this.angle)), far = (this.camera.aspect < 1 ? 8.6 : 6.6) * Math.max(this.view1, this.towed) + this.back;
     this.camera.position.copy(this.carAt).addScaledVector(dir, -far); this.camera.position.y += 2.1 * Math.max(this.view1, this.towed);
     this.controls.target.copy(this.carAt).addScaledVector(dir, 1.5); this.controls.target.y += (Math.max(this.view1, this.towed) - 1) * 0.9;
+    if (this.preset?.drag) { this.camera.position.addScaledVector(dir, -3.4); this.camera.position.y += 0.9; this.camera.position.z += 2.9; this.controls.target.z += 2.5; } // both lanes in the picture
     if (armed && this.wanted) this.controls.target.y += this.wanted.up * 0.75 * far; // up and down with the mouse
     if (this.preset?.yard) { // up the rocks it goes along too
       const high = yardAt(buildYard(), this.carAt.x, -this.carAt.z)[0] > 0.4 ? Math.max(-0.4, Math.min(0.4, this.rise * Math.max(0, dir.dot(this.carDir)))) : 0;

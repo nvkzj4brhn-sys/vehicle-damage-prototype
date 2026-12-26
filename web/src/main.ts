@@ -19,7 +19,10 @@ import { between, cramped, EACH, LIMITS, MOST_RIDERS, R, READ, SEAT_NAMES, value
 import { Tape, type Moment } from './tape.ts';
 import { KINDS } from './fleet.ts';
 import { buildCourse, COURSES, spot as onCourse, type Course } from './courses.ts';
-import { COATS, type RaceSetup } from './race.ts';
+import { COATS, RACERS, type RaceSetup } from './race.ts';
+import { DragView } from './dragview.ts';
+import type { DragSetup } from './drag.ts';
+import type { Upgrades } from './upgrades.ts';
 import { RaceView } from './raceview.ts';
 import { MOST, PACK } from './traffic.ts';
 import { SIDES, writeForces, writeImpact } from './forces.ts';
@@ -44,8 +47,11 @@ function start() {
   const picks = { handling: 'realistic', vehicle: 'sedan', other: 'sedan', aids: 'all', gears: 'automatic', ground: '0', weather: '0', spot: 'start' };
   let tuned: Record<string, Tuning> = {}; // what the player changed, for each car
   /** The sizes of the player's tires, wherever the physics has them too: driving, with realistic handling. */
-  const tires = () => { const m = preset.drive && picks.handling === 'realistic' ? tuned[picks.vehicle]?.more : undefined; return m?.tireSize || m?.tireWide ? { tall: (m.tireSize ?? 100) / 100, wide: (m.tireWide ?? 100) / 100 } : undefined; };
-  const models = () => vehicles.map((vehicle, i) => ({ vehicle, car: cars[i], style: i ? undefined : dressed(), tires: i ? undefined : tires() }));
+  const sized = (m?: Upgrades) => (m?.tireSize || m?.tireWide ? { tall: (m.tireSize ?? 100) / 100, wide: (m.tireWide ?? 100) / 100 } : undefined);
+  /** Whether the player's car drives the realistic way: always on the drag strip. */
+  const real = () => !!drag || picks.handling === 'realistic', moreNow = () => (drag ? drag.lanes[0].more : tuned[vehicles[0]]?.more);
+  const models = () => vehicles.map((vehicle, i) => ({ vehicle, car: cars[i], style: i ? undefined : dressed(), tires: drag ? sized(drag.lanes[i]?.more) : i || !preset.drive || !real() ? undefined : sized(tuned[picks.vehicle]?.more) }));
+  let drag: DragSetup | undefined; // both cars on the drag strip
   let quality: Quality = 'auto', detail: Detail = 'auto', structure: Structure = 'current', build: Build = 'fine';
   let workshop: Workshop | undefined;
   let vehicles = ['sedan', 'sedan'], cars = vehicles.map(v => carOf(v, build)), car = cars[0]; // what is on the screen; the player's comes first
@@ -85,17 +91,20 @@ function start() {
     focus = Math.min(focus, list.length - 1); scene.setCars(models()); learn();
   };
   /** What the cars of the chosen test are. */
-  const wanted = () => [...(preset.center ? preset.cars!.map(c => c.vehicle ?? 'sedan') : preset.other ? [picks.vehicle, picks.other] : [picks.vehicle]), ...(preset.tows ?? []).map(t => t.trailer)];
+  const wanted = () => [...(preset.center ? preset.cars!.map(c => c.vehicle ?? 'sedan') : drag ? drag.lanes.map(l => l.vehicle) : preset.other ? [picks.vehicle, picks.other] : [picks.vehicle]), ...(preset.tows ?? []).map(t => t.trailer)];
   /** The trailer the player chose, for the truck and for all cars. */
   const towing: Record<string, string> = {}, towKind = () => (picks.vehicle === 'truck' ? 'truck' : 'car'), towed = () => (trailersFor(picks.vehicle).some(t => t.id === towing[towKind()]) ? towing[towKind()] : '');
   /** A test with the player's trailer. Nothing hangs on a car that is thrown onto its roof. */
-  const withTrailer = (p: Preset): Preset => (p.center ? p : { ...p, tows: towed() && !p.tumble && !race ? [{ behind: 0, trailer: towed() }] : [] });
+  const withTrailer = (p: Preset): Preset => (p.center ? p : { ...p, tows: towed() && !p.tumble && !p.drag && !race ? [{ behind: 0, trailer: towed() }] : [] });
   let focus = 0; // the car whose values are shown
   learn();
-  const setup = (): Setup => ({ vehicle: picks.vehicle, aids: picks.aids as Aids, manual: picks.gears === 'manual', ...tuned[picks.vehicle], air: airOf(styles[picks.vehicle] ?? {}) });
+  const setup = (): Setup => (drag ? drag.lanes[0] : { vehicle: picks.vehicle, aids: picks.aids as Aids, manual: picks.gears === 'manual', ...tuned[picks.vehicle], air: airOf(styles[picks.vehicle] ?? {}) });
   const ground = () => Number(preset.park ? picks.weather : picks.ground), showGround = () => scene.setGround(Number(picks.ground), Number(picks.weather));
   let forces = false, impact = false, felt: { f: Float64Array; time: number } | undefined;
   const planner = new Planner(scene, PRESETS.find(p => p.center)!, v => carOf(v, build));
+
+  /** How far the gas is down. */
+  const pedal = (s: Snapshot) => (drag?.auto ? s.drag?.gas ?? 0 : Math.max(+held.gas, +(held.brake && s.stats.gear < 0)));
 
   worker.onerror = () => fail('The physics could not start in this browser.');
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
@@ -109,7 +118,7 @@ function start() {
     if (snaps.length > 40) snaps.shift();
     maxDent = Math.max(maxDent, data.stats.dent); otherDent = Math.max(otherDent, data.stats.otherDent);
     if (preset.race && laps) lapOn(data);
-    if (!replay) tape.add(data, !!preset.drive, [maxDent, otherDent], Math.max(+held.gas, +(held.brake && data.stats.gear < 0)));
+    if (!replay) tape.add(data, !!preset.drive, [maxDent, otherDent], pedal(data));
   };
 
   // The crash test dummies: whether there are any is remembered for each map, the rest counts everywhere.
@@ -133,6 +142,7 @@ function start() {
         if (!planner.aimed) scene.switchCamera(); // nothing to look at but the car itself
       }
     }
+    if (preset.drag) { drag = dragView.make(); dragView.begin(drag); scene.strip?.setLength(drag.length); }
     if (!planner.editing) wear(wanted(), build);
     scene.setCars(models()); scene.repair(); sound.reset(); shots.clear(); pierced.clear(); told0 = -1;
     if (!race && fielded) { fielded = false; scene.setField(); }
@@ -140,11 +150,11 @@ function start() {
     if (preset.park && !preset.race && !lands[0]) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
     tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps();
     tell();
-    send({ type: 'start', riders: manned() ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, setup: preset.drive && picks.handling === 'realistic' ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: preset.yard ? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked, race });
+    send({ type: 'start', riders: manned() ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, layout: preset.center ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: preset.yard ? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked, race });
     sync();
   };
   /** How fast the physics should run. */
-  const tell = () => send({ type: 'rate', rate: paused || replay || planner.editing || menu.open || raceView.dialog.open || workshop?.open || document.hidden ? 0 : rate });
+  const tell = () => send({ type: 'rate', rate: paused || replay || planner.editing || menu.open || raceView.dialog.open || dragView.dialog.open || workshop?.open || document.hidden ? 0 : rate });
   document.addEventListener('visibilitychange', tell); // nobody watches: the car waits, and the processor rests
   /** The setup screen of the crash test center. */
   const edit = () => {
@@ -166,7 +176,7 @@ function start() {
   const choose = (i: number, against?: RaceSetup) => {
     race = against; if (!race) raceView.begin();
     if (planner.editing) { planner.close(); document.body.classList.remove('editing'); $<HTMLButtonElement>('crash').disabled = false; }
-    preset = withTrailer(PRESETS[i]); focus = 0;
+    preset = withTrailer(PRESETS[i]); focus = 0; if (preset.drag) drag = dragView.make(); else if (drag) { drag = undefined; dragView.begin(); }
     document.body.classList.toggle('center', !!preset.center);
     if (menu.open && run) menu.close();
     if (!preset.drive) speed.value = String(preset.speed);
@@ -181,6 +191,10 @@ function start() {
   const raceView = new RaceView({ button, mine: () => ({ vehicle: picks.vehicle, more: tuned[picks.vehicle]?.more }), open: () => openRace(), go: (setup, def) => choose(PRESETS.findIndex(p => !!p.park && !!p.race === def.race), setup), leave: () => choose(PRESETS.findIndex(p => p.id === preset.id)) });
   raceView.dialog.addEventListener('close', () => tell());
   const openRace = () => { if (replay) leave(); if (menu.open) menu.close(); sound.hush(); send({ type: 'rate', rate: 0 }); raceView.open(preset.race ? 'circuit' : preset.park ? 'summit' : undefined); };
+  const dragView = new DragView({ button, open: () => openDrag(), leave: () => choose(0), workshop: () => openWorkshop(), vehicle: () => picks.vehicle, player: () => ({ aids: picks.aids as Aids, manual: picks.gears === 'manual' }),
+    mine: id => ({ ...tuned[id], air: airOf(styles[id] ?? {}) }), go: id => { picks.vehicle = id; try { localStorage.setItem('vehicle', id); } catch { /* private window */ } choose(PRESETS.findIndex(p => p.drag)); } });
+  dragView.dialog.addEventListener('close', () => tell());
+  const openDrag = () => { if (replay) leave(); if (menu.open) menu.close(); sound.hush(); send({ type: 'rate', rate: 0 }); dragView.open(); };
   const setRate = (r: number) => { if (replay) replay.speed = slow = r; else { rate = r; tell(); } sync(); };
   // The replay: the run waits meanwhile. It starts a moment before the last hit, or else a few seconds back.
   const watch = () => {
@@ -204,7 +218,7 @@ function start() {
   const pause = () => { if (replay) return play(); if (planner.editing) return; paused = !paused; if (paused) sound.hush(); tell(); sync(); };
   const setView = (v: View) => { view = v; scene.setView(v); sync(); };
 
-  for (const [id, wanted] of [['go', PRESETS.filter(p => p.drive || p.center)], ['walls', PRESETS.filter(p => !p.drive && !p.other && !p.center)], ['others', PRESETS.filter(p => !p.drive && p.other)]] as const)
+  for (const [id, wanted] of [['go', PRESETS.filter(p => (p.drive && !p.drag) || p.center)], ['walls', PRESETS.filter(p => !p.drive && !p.other && !p.center)], ['others', PRESETS.filter(p => !p.drive && p.other)]] as const)
     $(id).append(...wanted.map(p => button(p.name, () => choose(PRESETS.indexOf(p)), p.id, p.about)));
   // The menu holds the car still while it is open, except at the very start, when nothing moves yet.
   const openMenu = (hold = true) => { if (menu.open) return; if (hold) { sound.hush(); send({ type: 'rate', rate: 0 }); } menu.showModal(); $('go').querySelector('button')!.focus(); };
@@ -234,6 +248,8 @@ function start() {
   const changed = () => { preset = withTrailer(preset); wear(wanted(), build); scene.setPreset(preset); showFlying(); crash(!race); };
   const pick = (id: keyof typeof picks, v: string) => {
     if (!LISTS[id].some(o => o[0] === v) || picks[id] === v) return;
+    if (drag && id === 'vehicle') { if (!RACERS.includes(v)) return choose((picks.vehicle = v, 0)); dragView.entries[0].vehicle = v; } // the tank has no place on the strip
+    if (drag && id === 'handling') return;
     picks[id] = v;
     if (id !== 'ground' && id !== 'weather' && id !== 'spot') try { localStorage.setItem(id, v); } catch { /* private window */ }
     if (id === 'spot') return crash();
@@ -272,15 +288,15 @@ function start() {
     const worn = JSON.parse(localStorage.getItem('style') ?? '{}'); for (const v of VEHICLES) { const s = styled(v.id, worn?.[v.id]); if (Object.keys(s).length) styles[v.id] = s; }
   } catch { /* private window, or not ours */ }
   const now = () => { const s = standard(vehicleOf(picks.vehicle)), t = tuned[picks.vehicle]; return { front: t?.front ?? s.front, lock: t?.lock ?? s.lock }; };
-  const sendTuning = () => { const { vehicle: _, ...rest } = setup(); send({ type: 'aids', ...rest }); };
+  const sendTuning = () => { if (drag) drag = dragView.make(); const { vehicle: _, ...rest } = setup(); send({ type: 'aids', ...rest }); };
   let restart = false, heard: { d: EngineDesign; name: string } | undefined;
   /** Whose engine is heard: the car's, or the one built for it. */
-  const voice = () => { const own = preset.center || picks.handling !== 'realistic' ? undefined : tuned[vehicles[0]]?.more?.own; if (!own) return vehicles[0]; if (heard?.d !== own) heard = { d: own, name: sound.own('own ' + JSON.stringify(own), voiceOf(own, engineFor(vehicles[0], own))) }; return heard.name; };
+  const voice = () => { const own = preset.center || !real() ? undefined : moreNow()?.own; if (!own) return vehicles[0]; if (heard?.d !== own) heard = { d: own, name: sound.own('own ' + JSON.stringify(own), voiceOf(own, engineFor(vehicles[0], own))) }; return heard.name; };
   const change = (t?: Tuning, done = true) => {
     const was = tuned[picks.vehicle]?.more ?? {}; if (t) tuned[picks.vehicle] = { ...tuned[picks.vehicle], ...t }; else delete tuned[picks.vehicle];
     try { localStorage.setItem('tuning', JSON.stringify(tuned)); } catch { /* private window */ }
     restart ||= anew(was, tuned[picks.vehicle]?.more ?? {}); sendTuning(); showTuning();
-    if (done && restart && picks.handling === 'realistic') { restart = false; crash(); } // another weight or height: put together again
+    if (done && restart && real()) { restart = false; crash(); } // another weight or height: put together again
   };
   const garage = new GarageView({ button, turned: () => showTuning(), side: s => { scene.showSide(s, innerWidth > 700 && tune.offsetWidth < innerWidth * 0.6 ? tune.offsetWidth : 0); sync(); }, tune: (u, done) => (u ? change({ more: cleaned(vehicleOf(picks.vehicle), u) }, done) : change()), style: s => {
     const v = picks.vehicle, next = styled(v, s ?? {}); styles[v] = Object.keys(next).length ? next : undefined;
@@ -551,7 +567,7 @@ function start() {
     if (text !== gunSent) { gunSent = text; send({ type: 'gun', ...g }); }
   };
   /** What the boost key works on: nitrous, or a hybrid's motor. */
-  const extraPower = () => { const v = vehicleOf(vehicles[0]), on = !!preset.drive && picks.handling === 'realistic', more = tuned[vehicles[0]]?.more; return { nitro: on && !!more?.nitro, motor: on && !!v.hybrid && more?.hybrid !== 'off' }; }, boosts = () => { const p = extraPower(); return p.nitro || p.motor; };
+  const extraPower = () => { const v = vehicleOf(vehicles[0]), on = !!preset.drive && real(), more = moreNow(); return { nitro: on && !!more?.nitro, motor: on && !!v.hybrid && more?.hybrid !== 'off' }; }, boosts = () => { const p = extraPower(); return p.nitro || p.motor; };
   let sent = JSON.stringify(NO_INPUT);
   const steerCar = () => {
     const c: Controls = { gas: +held.gas, brake: +held.brake, steer: byMouse() && !aim.on ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand, ...(held.boost && boosts() ? { boost: 1 } : {}) };
@@ -669,13 +685,13 @@ function start() {
     $('replay').textContent = replay ? 'Close the replay' : 'Replay'; $('replay').setAttribute('aria-pressed', String(!!replay)); if (replay) { $('tapePlay').textContent = replay.playing ? 'Pause' : 'Play'; speeds.value = String(replay.speed); }
     $('hint').textContent = replay ? (scene.flying ? 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around. Z goes back.' : 'Replay: drag to look around, C changes the camera, Z flies freely. Space plays, left and right step.') : armed() && !scene.flying ? aim.on ? 'The mouse aims, click fires, right click opens the sight, the wheel zooms. W A S D drive, E changes the shell. Esc lets the mouse go.' : canAim() && !matchMedia('(pointer:coarse)').matches ? 'Click the picture to aim with the mouse. W A S D drive, the arrow keys aim too, Space fires, E changes the shell, Q sight, C the view.' : 'W A S D drive, the arrow keys aim, Space fires, E changes the shell, Q sight and zoom, C the view.' : scene.seated && steering !== 'mouse' ? 'Drive with W A S D or the arrow keys. Drag to look around, C changes the camera.' + (boosts() ? ' Shift or L gives extra power.' : '') : scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' + (boosts() ? ' Shift or L gives extra power.' : '') : 'Drive with W A S D or the arrow keys. Space is the handbrake.' + (boosts() ? ' Shift or L gives extra power.' : ''); document.body.classList.toggle('boosts', boosts()); document.body.classList.toggle('realistic', picks.handling === 'realistic');
     for (const s of document.querySelectorAll<HTMLSelectElement>('[data-pick]')) s.value = picks[s.dataset.pick as keyof typeof picks];
-    press('handlingMenu', picks.handling); press('vehicleMenu', picks.vehicle); $('otherPick').hidden = !preset.other; showTrailers(); showStructure();
+    press('handlingMenu', picks.handling); press('vehicleMenu', picks.vehicle); $('otherPick').hidden = !preset.other || !!drag; showTrailers(); showStructure();
     if (!preset.drive) tune.close(); showTuning();
     const seen = forces && !!preset.drive; $('forces').hidden = !seen; scene.showForces(seen); $('forcesOn').setAttribute('aria-pressed', String(forces));
     const struck = impact && !planner.editing; $('impact').hidden = !struck; scene.showImpact(struck); $('impactOn').setAttribute('aria-pressed', String(impact));
     showCrew(); const judged = crew.seen && !planner.editing; $('dummies').hidden = !judged; scene.markDummies(judged); $('dummiesOn').setAttribute('aria-pressed', String(crew.seen)); if (judged && snaps.length) writeDummy(replay?.shown?.m.s ?? snaps.at(-1)!);
     $('speedOut').textContent = `${speed.value} km/h`;
-    $('now').textContent = preset.name; $('crash').textContent = planner.editing ? 'Start the crash' : preset.drive ? 'Repair car' : 'Crash again';
+    $('now').textContent = preset.name; $('crash').textContent = planner.editing ? 'Start the crash' : preset.drag ? 'Run again' : preset.drive ? 'Repair car' : 'Crash again';
     for (const b of document.querySelectorAll('.mute')) b.textContent = sound.on ? 'Sound on' : 'Sound off';
     $('pause').textContent = paused ? 'Resume' : 'Pause';
   }
@@ -723,12 +739,13 @@ function start() {
       if (b.forces) scene.setForces(b.forces, a?.forces, u);
       scene.setImpact(b.impacts, t.time);
       if (race) raceView.update(b.race, course);
+      if (drag) { dragView.update(b.drag); scene.strip?.show(b.drag); }
       if (preset.park && !!race === fielded) scene.updateTraffic(a, b, u);
       scene.setHoles(pierced, was.time + (t.time - was.time) * u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
       if (paused || menu.open) safely(() => sound.hush());
-      else safely(() => { sound.update(stats, !!preset.drive, Math.max(+held.gas, +(held.brake && stats.gear < 0)), rate, scene.glassDamage); sound.siren(preset.park ? scene.siren(pos) : 0, rate); });
+      else safely(() => { sound.update(stats, !!preset.drive, pedal(snaps.at(-1)!), rate, scene.glassDamage); sound.siren(preset.park ? scene.siren(pos) : 0, rate); });
       if (byMouse() && preset.drive) turnHand(now);
       else if (steering === 'smooth' && preset.drive) $('rim').style.transform = `rotate(${(-120 * (was.wheel + (t.wheel - was.wheel) * u)).toFixed(1)}deg)`;
       if (charts[here()] && preset.park && now - placed > 45) { placed = now; safely(() => place(pos)); if (preset.race) safely(showLaps); }
@@ -759,6 +776,7 @@ function start() {
     if (m.b.forces) scene.setForces(m.b.forces, m.a.forces, m.u);
     scene.setImpact(m.a.impacts, t.time);
     if (race) raceView.update(s.race, course, true);
+    if (drag) { dragView.update(s.drag, true); scene.strip?.show(s.drag); }
     if (preset.park && !!race === fielded) scene.updateTraffic({ traffic: m.far.a.traffic, slots: [] }, { traffic: m.far.b.traffic, slots: s.slots }, m.far.u);
     scene.setHoles(pierced, t.time);
     safely(() => { if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); sound.siren(preset.park ? scene.siren(s.pos) : 0, r.speed); } });

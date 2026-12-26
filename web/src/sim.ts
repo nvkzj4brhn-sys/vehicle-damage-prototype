@@ -8,7 +8,7 @@ import { buildLand, CELL, groundAt, HALF, SIDE, TREE_CELL, TREE_SIDE, WATER, typ
 import { build, type BondDef, type LinkDef, type PieceDef } from './breakable.ts';
 import { roadside } from './roadside.ts';
 import { board, EACH, stand as standAt, type Riders, type Window } from './dummies.ts';
-import type { Preset } from './presets.ts';
+import { LANE, type Preset } from './presets.ts';
 import { adapt, stopOf, tuneOf, VEHICLES, vehicleOf, type Setup } from './vehicles.ts';
 
 /** Whether this browser knows vector instructions (all since 2023 do). The skin's small module is a ready example. */
@@ -92,7 +92,7 @@ export class Sim {
   /** End stops of the front wheels' steering. */
   private stops: number[] = [];
 
-  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, slots: SlotCar[] = [], setup?: Setup, others: CarFile[] = [], riders?: Riders, tows: Tow[] = []) {
+  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, slots: SlotCar[] = [], setup?: Setup, others: CarFile[] = [], riders?: Riders, tows: Tow[] = [], rival?: Setup) {
     if (car.tank) setup = undefined; // it drives the same in both ways of handling
     this.p = p; this.setup = setup;
     const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle), setup.more);
@@ -103,10 +103,10 @@ export class Sim {
     this.partCount = car.parts.length;
     const free = preset.cars?.length ?? (preset.other ? 2 : 1); this.carCount = free + tows.length; // trailers come last
     for (let k = 0; k < this.carCount; k++) {
-      const c = k >= free ? tows[k - free].car : k ? others[k - 1] ?? plain : car; this.cars.push(c);
+      const c = k >= free ? tows[k - free].car : k ? (k === 1 && rival ? adapt(others[0] ?? plain, vehicleOf(rival.vehicle), rival.more) : others[k - 1] ?? plain) : car; this.cars.push(c);
       this.nodeAt.push(this.nodeAt[k] + c.nodes.length); this.beamAt.push(this.beamAt[k] + c.beams.length + c.struts.length); this.partAt.push(this.partAt[k] + c.parts.length + 1); // each car's list of parts starts with its body
     }
-    const [, second] = this.cars;
+    const [, second] = this.cars; if (rival && this.carCount < 2) rival = undefined;
     p._sim_create();
     const v = speedKmh / 3.6;
     const own = turn(car, preset.heading, preset.tumble);
@@ -129,6 +129,8 @@ export class Sim {
       });
       tow(preset.cars.map((c, k) => turn(this.cars[k], c.heading).map(([x, y, z]) => [x + c.x, y + c.y, z])), k => { const c = preset.cars![k]; return [c.speed / 3.6 * Math.cos(c.way), c.speed / 3.6 * Math.sin(c.way), 0]; });
       p._sim_each();
+    } else if (preset.drag) { // side by side, each with its nose at the line
+      [car, second].forEach((c, k) => { const at = turn(c, 0); load(p, c, at, -Math.max(...at.map(n => n[0])) - 0.15, k ? -LANE : LANE); p._sim_controls(k, 0, 0, 0, 1); });
     } else if (preset.other) {
       const o = preset.other, there = turn(second, o.heading);
       // In a crash test the other car's nearest point is at x = 0. In free drive its position is given directly.
@@ -165,13 +167,14 @@ export class Sim {
     if (setup) { // the player's car comes first: its struts follow its beams
       const tops = car.wheels.map(w => w.top);
       this.stops = car.struts.flatMap((t, i) => (tops.includes(t.a) || i >= 4 ? [] : [car.beams.length + i]));
-      this.aids(setup);
+      this.aids(setup); if (rival) this.tune(1, rival);
     } else this.cars.forEach((c, k) => { // the easy handling takes nothing else from there
       const s = VEHICLES.find(v => v.id === c.name)?.steering as Record<string, number> | undefined; names ??= text(p, p._sim_tune_names()).trim().split(' ');
       for (const n of ['steerDamp', 'steady', 'aimCalm']) if (s?.[n]) p._sim_tune(k, names.indexOf(n), s[n]);
     });
     this.slots.forEach(({ vehicle, setup: s }, i) => { this.tune(this.carCount + i, s ?? trafficSetup(vehicle)); p._sim_by_angle(this.carCount + i); });
     if (preset.drive) for (const i of radiator(car)) p._sim_cooler(0, i);
+    if (preset.drag) p._sim_by_angle(1);
     p._sim_start();
     this.slots.forEach((_, i) => p._sim_away(this.carCount + i));
     this.meters = this.cars.map((c, k) => (this.cars.indexOf(c) === k ? dentMeter(c) : undefined)).map((m, k, all) => m ?? all[this.cars.indexOf(this.cars[k])]!);
@@ -186,10 +189,10 @@ export class Sim {
   /** What stands beside the roads and has been hit: how many pieces, then number, place and turn of each. */
   stirred(): Float32Array | undefined { if (!this.fixed) return; const at = this.p._sim_stirred(), n = this.p.HEAPF32[at >> 2]; return n ? this.copy(at + 4, n * 8) : undefined; }
 
-  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, slots?: SlotCar[], setup?: Setup, others?: CarFile[], riders?: Riders, tows?: Tow[]) {
+  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, slots?: SlotCar[], setup?: Setup, others?: CarFile[], riders?: Riders, tows?: Tow[], rival?: Setup) {
     physics ??= createPhysics();
     const p = await physics;
-    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p, !!preset.race) : undefined, place, slots, setup, others, riders, tows);
+    return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p, !!preset.race) : undefined, place, slots, setup, others, riders, tows, rival);
   }
   /** Driver aids, manual shifting, driven wheels and the lock of the steering can change while driving. */
   aids(s: Omit<Setup, 'vehicle'>) {
@@ -238,6 +241,9 @@ export class Sim {
   smooth(how: boolean | 'mouse') { this.p._sim_smooth(0, how === 'mouse' ? 2 : +how); }
   /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
   controls(c: Controls) { this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(0, +!!c.boost); }
+  /** The same for any car; one that steers `byAngle` is told the angle of its front wheels, rad. */
+  command(car: number, c: Controls) { this.p._sim_controls(car, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(car, +!!c.boost); }
+  byAngle(car: number) { this.p._sim_by_angle(car); }
   /** The gun of a tank: which way the player turns the turret (1 left) and the barrel (1 up), whether they fire, and the shell: 0 high explosive, 1 armor piercing. */
   gun(turn: number, lift: number, fire: boolean, kind: number, car = 0) { this.p._sim_gun(car, turn, lift, +fire, kind); }
   /** Whether the gun is stabilized: `on` keeps its height while the tank pitches, `hold` also its bearing while the tank turns. */

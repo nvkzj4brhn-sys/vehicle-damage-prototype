@@ -117,6 +117,13 @@ body.racing #count:not(:empty){display:block}#count{position:absolute;left:50%;t
 body.racing #raceSays:not(:empty){display:block}#raceSays{position:absolute;left:50%;top:14px;transform:translateX(-50%);margin:0;padding:6px 16px;background:var(--hi);border-radius:4px;font-size:21px;font-weight:700;text-align:center}
 #raceEnd{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100% - 24px));max-height:calc(100% - 24px);overflow-y:auto;padding:18px 20px;background:var(--panel);border:2px solid var(--ink);border-radius:4px}#raceEnd[hidden]{display:none}#raceEnd h2{font-size:34px;line-height:1.05}#raceEnd p{margin:0 0 10px}#raceEnd table{width:100%;border-collapse:collapse;margin-bottom:14px;font-variant-numeric:tabular-nums}#raceEnd td{border-top:1px solid var(--line);padding:3px 6px}#raceEnd td:last-child{text-align:right;font-weight:700}#raceEnd .me{background:var(--ink);color:#fff}#raceEnd .set{grid-template-columns:repeat(3,1fr)}#raceAgain,#raceGo{background:var(--hi);border-color:var(--hi);font-weight:700}
 #raceGo{width:100%;margin-top:20px;font-size:22px;min-height:54px;position:sticky;bottom:0}#raceSetup p{margin:4px 0;font-size:15px}.slideRow{margin-top:14px}.slideRow label{font-size:18px}.slideRow output{font-weight:500}dialog>.raceOpen{width:100%;margin-top:6px;padding:12px 16px;text-align:left;font-size:22px;font-weight:700;line-height:1.1}dialog>.raceOpen small{font-size:16px;margin-top:2px}body.racing #hint{display:none!important}
+#drag,#tree,#dragSays,.inStrip{display:none}body.strip :is(#drag,.inStrip){display:block}body.strip :is(#laps,#cars #other,.notStrip,#hint){display:none!important}body.strip #tree:not([hidden]){display:flex}
+#drag{position:absolute;right:14px;top:14px;width:270px;padding:8px 12px 11px;background:#f4f2ecee;border:2px solid var(--ink);border-radius:4px;font-variant-numeric:tabular-nums}#drag p{margin:0;display:grid;grid-template-columns:1fr auto;column-gap:8px;font-size:15px;line-height:1.3}#drag p+div+p{margin-top:9px}#drag b{font-size:17px}#drag small{color:var(--soft);font-size:14px}#drag output{font-weight:700;text-align:right;font-size:17px}#drag div{height:7px;margin-top:4px;background:#1b1b1b22;border-radius:4px;overflow:hidden}#drag i{display:block;height:100%;width:0;background:#c0392b}#drag div+p+div i{background:#1f5fa8}
+#tree{position:absolute;left:50%;top:14px;transform:translateX(-50%);gap:12px;padding:10px 14px;background:#17191bee;border-radius:8px;pointer-events:none}#tree span{display:grid;gap:7px}#tree i{width:26px;height:26px;border-radius:50%;background:#4a3a1c}#tree i:nth-child(4){background:#1c3a22}#tree i:nth-child(5){background:#401c18}#tree i.on{background:#ffb31a;box-shadow:0 0 14px #ffb31a}#tree i.on:nth-child(4){background:#2dff57;box-shadow:0 0 16px #2dff57}#tree i.on:nth-child(5){background:#ff2a1a;box-shadow:0 0 16px #ff2a1a}
+body.strip #dragSays:not(:empty){display:block}#dragSays{position:absolute;left:50%;top:208px;transform:translateX(-50%);margin:0;padding:6px 16px;background:var(--hi);border-radius:4px;font-size:21px;font-weight:700;text-align:center;white-space:nowrap}
+#dragEnd{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(620px,calc(100% - 24px));max-height:calc(100% - 24px);overflow-y:auto;padding:18px 20px;background:var(--panel);border:2px solid var(--ink);border-radius:4px}#dragEnd[hidden]{display:none}#dragEnd h2{font-size:32px;line-height:1.05;margin-top:0}#dragEnd p{margin:0 0 8px}#dragEnd p:empty{display:none}.slip{width:100%;border-collapse:collapse;margin-bottom:12px;font-variant-numeric:tabular-nums;font-size:16px}.slip :is(td,th){border-top:1px solid var(--line);padding:4px 6px;text-align:right;font-weight:400;vertical-align:bottom}.slip thead th{border-top:0;font-weight:700;line-height:1.15}.slip :is(td,th):first-child{text-align:left}.slip .main :is(td,th){font-weight:700;background:var(--ink);color:#fff}#dragEnd .set{grid-template-columns:repeat(3,1fr)}#dragAgain,#dragGo{background:var(--hi);border-color:var(--hi);font-weight:700}
+#dragWho{margin-top:14px}#dragSetup{width:min(760px,calc(100% - 24px))}#dragGo{width:100%;margin-top:18px;font-size:22px;min-height:54px;position:sticky;bottom:0}#dragSetup p{margin:6px 0;font-size:15px}#dragLanes{display:grid;grid-template-columns:1fr 1fr;gap:18px}#dragLanes h2{margin-top:14px}#dragLength,#dragDriver{grid-template-columns:repeat(3,1fr)}#dragLanes label{display:block;margin-top:8px;font-size:15px}#dragLanes select{width:100%;margin-top:2px}.pair{display:flex;gap:8px;margin-top:8px}.pair button{flex:1}#dragBest .slip td:nth-child(3){text-align:left}#dragBest .slip td:nth-child(2){text-align:left}dialog>.dragOpen{width:100%;margin-top:6px;padding:12px 16px;text-align:left;font-size:22px;font-weight:700;line-height:1.1}dialog>.dragOpen small{font-size:16px;margin-top:2px}
+@media(max-width:640px){#dragLanes{grid-template-columns:1fr;gap:4px}#drag{top:126px;right:6px;width:168px;padding:5px 8px 8px}#drag b,#drag output{font-size:14px}#drag small{display:none}#tree{top:126px;left:8px;transform:none;padding:7px 9px;gap:8px}#tree i{width:17px;height:17px}#dragSays{top:auto;bottom:210px;font-size:16px}.slip{font-size:14px}}
 @media(max-width:640px){#race{top:126px;right:6px;width:132px;padding:4px 6px}#race p{font-size:13px}#racePlaceNow{font-size:21px}#standings{font-size:12px}#standings li:nth-child(n+7):not(.me){display:none}#count{font-size:96px}#raceSays{top:auto;bottom:210px;font-size:16px}#raceTime{display:none}}
 #works{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;padding:0;overflow:hidden;background:var(--panel)}#works[open]{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(330px,390px) minmax(0,1fr) minmax(320px,360px)}
 #works>header{grid-column:1/-1;padding:10px 16px;border-bottom:2px solid var(--ink);flex-wrap:wrap;justify-content:flex-start}#works h1{font-size:26px;outline:0}#worksName{font:inherit;font-size:20px;font-weight:700;min-height:44px;width:230px;padding:2px 10px;border:1px solid var(--line);border-radius:4px;background:#fff;color:inherit}#worksFor{margin:0;color:var(--soft)}#worksPrice{margin-left:auto;font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}#works>header button{padding-inline:14px}
@@ -150,6 +157,9 @@ body.racing #raceSays:not(:empty){display:block}#raceSays{position:absolute;left
   <canvas id="map" role="img" aria-label="Map of the nature park, with your car as a red arrow, traffic as blue dots and police cars as larger ones"></canvas>
   <section id="laps" aria-label="Lap times"><header><b id="lapNumber">Warm-up lap</b><span id="lapGap"></span></header><p id="lapNow">0:00.0</p><dl><div><dt>Last</dt><dd id="lapLast">–</dd></div><div><dt>Best</dt><dd id="lapBest">–</dd></div></dl><p id="lapSays" role="status">The clock starts at the line</p><button id="lapForget" type="button">Clear best</button></section>
   <section id="race" aria-label="Race"><p><b id="racePlaceNow"></b> <span id="raceOf"></span><output id="raceTime"></output></p><p id="raceLap"></p><ol id="standings"></ol></section>
+  <section id="drag" aria-label="Drag race"><p><b id="lane0name"></b><output id="lane0time"></output><small id="lane0engine"></small><small id="lane0speed"></small></p><div><i id="lane0bar"></i></div><p><b id="lane1name"></b><output id="lane1time"></output><small id="lane1engine"></small><small id="lane1speed"></small></p><div><i id="lane1bar"></i></div></section>
+  <div id="tree" aria-hidden="true"><span><i></i><i></i><i></i><i></i><i></i></span><span><i></i><i></i><i></i><i></i><i></i></span></div><p id="dragSays" role="status"></p>
+  <section id="dragEnd" hidden aria-labelledby="dragResult"><h2 id="dragResult"></h2><p id="dragSummary"></p><table class="slip"><thead><tr id="dragHead"></tr></thead><tbody id="dragRows"></tbody></table><p id="dragNews"></p><div class="set"><button id="dragAgain" type="button">Run again</button><button id="dragOther" type="button">Change cars or engines</button><button class="dragLeave" type="button">Free drive</button></div></section>
   <p id="count" role="status"></p><p id="raceSays" role="status"></p>
   <section id="raceEnd" hidden aria-labelledby="raceResult"><h2 id="raceResult"></h2><p id="raceSummary"></p><table><tbody id="raceTable"></tbody></table><div class="set"><button id="raceAgain" type="button">Race again</button><button id="raceOther" type="button">Change the race</button><button class="raceLeave" type="button">Free drive</button></div></section>
   <div id="limit" role="img" aria-label="Speed limit" hidden></div>
@@ -218,8 +228,8 @@ body.racing #raceSays:not(:empty){display:block}#raceSays{position:absolute;left
     <input id="speed" type="range" min="10" max="120" step="1" value="56"></section>
   <section class="preset picks"><h2>Vehicles</h2>
     <label>Your car<select data-pick="vehicle"></select></label><label id="otherPick">Other car<select data-pick="other"></select></label>
-    <label id="trailerPick">Trailer<select id="trailer"></select></label>
-    <label id="spotPick" class="driving">Start at<select data-pick="spot"></select></label></section>
+    <label id="trailerPick" class="notStrip">Trailer<select id="trailer"></select></label>
+    <label id="spotPick" class="driving notStrip">Start at<select data-pick="spot"></select></label></section>
   <div class="set"><button id="crash" type="button">Crash again</button><button id="pause" class="running" type="button">Pause</button><button id="replay" class="running" type="button" disabled>Replay</button><button id="change" class="center running" type="button">Change the setup</button></div>
   <section class="planning"><h2>Add</h2><div class="set" id="adds"></div><h3>Highway barriers</h3><div class="set" id="highway"></div><h3>Breakable</h3><div class="set" id="breaks"></div></section>
   <section class="planning"><h2>On the plan</h2><div class="set" id="items"></div>
@@ -229,6 +239,7 @@ body.racing #raceSays:not(:empty){display:block}#raceSays{position:absolute;left
   <section class="planning"><h2>Setups</h2><select id="setups" aria-label="Load a setup"></select>
     <form id="saveSetup"><input id="setupName" type="text" maxlength="40" placeholder="Name" aria-label="Name for this setup" autocomplete="off"><button type="submit">Save</button></form>
     <button id="forget" type="button" hidden>Delete this saved setup</button><p id="savedNote" role="status"></p></section>
+  <section class="inStrip"><h2>Drag strip</h2><div class="set"><button class="dragOpen" type="button">Cars and engines</button><button class="dragLeave" type="button">Leave the strip</button></div></section>
   <section class="racePick"><h2>Racing</h2><div class="set"><button class="raceOpen" type="button">Race opponents</button><button class="raceLeave inRace" type="button">End the race</button></div></section>
   <section class="traffic park"><label>Traffic<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving in the park"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></section>
   <section class="slide brakes driving"><label>Braking power<output>100%, standard</output></label><input type="range" min="25" max="200" step="5" value="100" aria-label="Braking power"></section>
@@ -237,7 +248,7 @@ body.racing #raceSays:not(:empty){display:block}#raceSays{position:absolute;left
     <label>Dummies in each car<select class="crewCount"></select></label>
     <label class="check"><input class="crewBelts" type="checkbox"> Seat belts</label><label class="check"><input class="crewBags" type="checkbox"> Airbags</label></section>
   <section class="driving picks"><h2>Handling and road</h2>
-    <label>Handling<select data-pick="handling"></select></label>
+    <label class="notStrip">Handling<select data-pick="handling"></select></label>
     <label class="real">Driver aids<select data-pick="aids"></select></label><label class="real">Gears<select data-pick="gears"></select></label>
     <label id="groundPick">Ground<select data-pick="ground"></select></label><label id="weatherPick">Weather<select data-pick="weather"></select></label>
     <button class="tuneOpen" type="button">Garage</button><button id="forcesOn" type="button">Driving forces</button></section>
@@ -279,6 +290,7 @@ body.racing #raceSays:not(:empty){display:block}#raceSays{position:absolute;left
   <header><h1 id="title">Crash test lab</h1><button class="mute" type="button">Sound on</button></header>
   <div id="go" class="set"></div>
   <button class="raceOpen" type="button">Race against opponents<small>On the race track or the streets of the nature park</small></button>
+  <button class="dragOpen" type="button">Drag strip<small>Race the computer in a straight line, or test engines against each other</small></button>
   <button class="worksOpen" type="button">Engine workshop<small>Design a whole new engine for one of the cars, test it and drive it</small></button>
   <h2>Car structure</h2><div class="set structure"></div><p class="structureAbout"></p>
   <h2>Your car</h2><div class="set" id="vehicleMenu"></div>
@@ -308,6 +320,21 @@ body.racing #raceSays:not(:empty){display:block}#raceSays{position:absolute;left
     <h2>In this car</h2><dl id="worksFacts" class="facts"></dl>
     <details><summary>What it costs</summary><dl id="worksBill" class="facts"></dl></details>
   </div>
+</dialog>
+<dialog id="dragSetup" aria-labelledby="dragTitle">
+  <header><h1 id="dragTitle">Drag strip</h1><button id="dragCancel" type="button">Close</button></header>
+  <div class="set" id="dragWho"></div>
+  <div id="dragLanes">
+    <section><h2 id="drag0title"></h2>
+      <label>Car<select id="drag0vehicle"></select></label><label>Engine<select id="drag0engine"></select></label><label>Everything else<select id="drag0rest"></select></label><p id="drag0says"></p></section>
+    <section><h2 id="drag1title"></h2>
+      <label>Car<select id="drag1vehicle"></select></label><label>Engine<select id="drag1engine"></select></label><label>Everything else<select id="drag1rest"></select></label><p id="drag1says"></p></section>
+  </div>
+  <div class="pair"><button id="dragSame" type="button">Same car in both lanes</button><button id="dragSwap" type="button">Swap the lanes</button><button id="dragWorks" type="button">Build an engine</button></div>
+  <h2>Distance</h2><div class="set" id="dragLength"></div>
+  <div id="dragDriverBox"><h2>Your opponent</h2><div class="set" id="dragDriver"></div></div>
+  <div id="dragBest"><h2 id="dragBestTitle"></h2><table class="slip"><tbody id="dragBestRows"></tbody></table><button id="dragForget" type="button">Delete this list</button></div>
+  <button id="dragGo" type="button">To the start line</button>
 </dialog>
 <dialog id="raceSetup" aria-labelledby="raceTitle">
   <header><h1 id="raceTitle">Race</h1><button id="raceCancel" type="button">Close</button></header>

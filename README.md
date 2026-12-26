@@ -248,6 +248,22 @@ Race opponents on the race track or on the closed roads of the nature park: in t
 
 `web/src/courses.ts` holds the courses, racing lines and speeds, `web/src/race.ts` the drivers, `web/src/raceview.ts` the windows, `web/src/courseview.ts` the gates and arrow boards.
 
+## The drag strip
+
+Two cars side by side in a straight line: in the menu under **Drag strip**.
+
+| | |
+| --- | --- |
+| You drive | You are in the left lane, the computer in the right one. Three yellow lights, then green: whoever moves before that gets a red light and has lost. The opponent reacts sleepily, awake or like a professional |
+| Compare engines | The computer drives both cars in exactly the same way and starts both at the same moment, so only the cars count. Less than 5 ms between them is a tie |
+| Each lane | Any car except the tank; any engine that fits: standard, stage 1 and 2, big turbo, those you built in the workshop and the workshop's ideas; everything else as built, as in your garage, or in a tuning class |
+| Distance | 1/8 mile, 1/4 mile or 1000 m |
+| Afterwards | A time slip for both lanes: start after green, times at 18 m, 1/8 and 1/4 mile, time and speed at the finish, 0–100 and 0–200 km/h, and the differences. The best run of every car with every engine is remembered in a list |
+
+As at a real strip, a lane's clock starts when its car has rolled one foot (30 cm), and whoever is first over the finish line wins, whatever the clocks say. Times are worked out between two steps of the physics. The strip always uses realistic handling. The air is calm, the tires are always warm and the track grips evenly, so times come out more regular than on a real one, and turbo cars cannot build up pressure before the start.
+
+`web/src/drag.ts` holds the lights, clocks and drivers, `web/src/dragview.ts` the windows, `web/src/stripview.ts` the picture; `physics/tests/drag.test.ts` checks them.
+
 ## The nature park
 
 A second map of 4 by 4 km with about 32 km of roads: a 10 km highway loop, winding asphalt roads over a 211 m high pass, dirt roads and narrow forest tracks, with some 139,000 trees, rocks, a lake and a lodge. Trees and rocks are solid. Dirt and grass grip less than asphalt. Deep water stops the engine. Repairing puts the car on the nearest road.
