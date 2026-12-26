@@ -38,7 +38,8 @@ import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
 import { blendAngle, Crowd, type KindLook, type Piece, type WheelPiece } from './crowd.ts';
 import { carOf } from './garage/index.ts';
-import { extrasOf, rimOf, TINTS, type Style } from './garage/extras.ts';
+import { EDGE_COLORS, extrasOf, TINTS, WALL_COLORS, WHEELWORK, type Style } from './garage/extras.ts';
+import { RIM_SIZE, rimOf } from './garage/wheels.ts';
 import { FORMS, formOf } from './garage/forms.ts';
 import { fleet, KINDS, SEDAN, SLOT_KINDS } from './fleet.ts';
 import { COATS, type Rival } from './race.ts';
@@ -86,8 +87,8 @@ const SUN = new THREE.Vector3(-5, 11, 7);
 export interface Model { vehicle: string; car: CarFile; style?: Style } // style: what the player put on it, see garage/extras.ts
 /** Everything that all cars of one kind share. */
 interface Kit { rich: BodyMesh[]; cabin: Cabin; body: BodyMesh[]; ao: number[][]; maps: { map: THREE.Texture; aoMap: THREE.Texture; normalMap: THREE.Texture }; own: Record<string, string>; makeWheel(k: number, rims?: Rims): THREE.Group }
-/** Another shape of rim than the standard one, and its paint. */
-interface Rims { shape: string; paint: THREE.Material }
+/** Another shape of rim than the standard one, its paint and size, and a line around the side of the tire. */
+interface Rims { shape: string; paint: THREE.Material; edge?: THREE.Material; size: number; wall?: 'line' | 'broad'; line: THREE.Material }
 const rimShapes = new Map<string, THREE.BufferGeometry>();
 /** Parts whose pictures are painted for one kind of car. */
 const PAINTED = ['trim', 'plate', 'lamp', 'tail'];
@@ -154,18 +155,33 @@ function wheelMaker(vehicle: string, wheels: CarFile['wheels']) {
     return (k: number) => { const kind = Math.max(10, k & ~1), g = new THREE.Group(), geo = shapes.get(kind) ?? shapes.set(kind, tankWheel(k)).get(kind)!, m = new THREE.Mesh(geo, army); if (k % 2) m.rotation.x = Math.PI; m.receiveShadow = true; m.renderOrder = ORDER.wheels; g.add(m); return g; };
   }
   /** The chosen rim, stretched to the size of this wheel. */
-  const other = ({ radius, width }: { radius: number; width: number }, shape: string) => {
-    const key = `${shape} ${radius} ${width}`; let g = rimShapes.get(key);
+  const other = ({ radius, width }: { radius: number; width: number }, shape: string, part: 'face' | 'edge') => {
+    const key = `${shape} ${part} ${radius} ${width}`; let g = rimShapes.get(key);
     if (!g) {
-      const { pos, idx } = rimOf(shape); rimShapes.set(key, g = new THREE.BufferGeometry());
+      const { pos, idx } = rimOf(shape)[part]; rimShapes.set(key, g = new THREE.BufferGeometry());
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos.map((v, i) => v * (i % 3 === 1 ? width / 0.2 : radius / 0.31)), 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(pos.map((_, i) => { const y = pos[i - i % 3 + 1]; return Math.min(1, 0.45 + Math.max(0, y) * 6); }), 3)); g.setIndex(idx); g.computeVertexNormals();
     }
     return g;
   };
+  /** The tire around a rim of another size, and the line on its side, a hair in front of it. */
+  const fitted = ({ radius, width }: { radius: number; width: number }, size: number, line?: string) => {
+    const key = `tire ${radius} ${width} ${size} ${line ?? ''}`; let g = rimShapes.get(key); if (g) return g; const rim = 0.212 * radius / 0.31 * size;
+    if (!line) g = tireGeometry(radius, width, rim);
+    else { const a = rim + 0.03, b = radius - 0.022, m = (a + b) / 2, w = line === 'broad' ? (b - a) * 0.36 : 0.0045, y = width / 2 * (1 - 0.01 * (m - a) / (b - a)) + 0.0025; g = new THREE.RingGeometry(m - w, m + w, 48).rotateX(-Math.PI / 2).translate(0, y, 0); }
+    rimShapes.set(key, g); return g;
+  };
   return (k: number, mine?: Rims) => {
     const g = new THREE.Group(), turned = new THREE.Group(), w = wheels[k];
     if (w.name.endsWith('R')) turned.rotation.x = Math.PI;
-    for (const p of parts(w)) { const alloy = !!mine && (p.material === paints.alloy || p.material === paints.white), m = new THREE.Mesh(alloy && mine!.shape !== 'none' && !big ? other(w, mine!.shape) : p.geometry, alloy ? mine!.paint : p.material); if (p.material === tire) m.userData.tire = [w.radius, p.geometry]; m.castShadow = p.material === tire; m.receiveShadow = true; m.renderOrder = ORDER.wheels; turned.add(m); }
+    const add = (geometry: THREE.BufferGeometry, material: THREE.Material, rubbery: boolean, size = 1) => { const m = new THREE.Mesh(geometry, material); if (rubbery) m.userData.tire = [w.radius, geometry]; m.scale.set(size, 1, size); m.castShadow = material === tire; m.receiveShadow = true; m.renderOrder = ORDER.wheels; turned.add(m); }, size = mine && !big ? mine.size : 1;
+    for (const p of parts(w)) {
+      if (p.material === tire) { add(size === 1 ? p.geometry : fitted(w, size), tire, true); continue; }
+      const alloy = !!mine && (p.material === paints.alloy || p.material === paints.white);
+      if (!alloy) add(p.geometry, p.material as THREE.Material, false, p.material === paints.steel && size > 1 ? 1 : size); // the brake disc grows with nothing
+      else if (big || mine!.shape === 'none') add(p.geometry, mine!.paint, false, size);
+      else { add(other(w, mine!.shape, 'face'), mine!.paint, false, size); add(other(w, mine!.shape, 'edge'), mine!.edge ?? mine!.paint, false, size); }
+    }
+    if (mine && !big) { if (mine.shape === 'none' && mine.edge) add(other(w, 'none', 'edge'), mine.edge, false, size); if (mine.wall) add(fitted(w, size, mine.wall), mine.line, true); }
     g.add(turned);
     return g;
   };
@@ -315,6 +331,12 @@ function makeMaterials() {
   const cop = out.police = all.paint.clone(); cop.color.set('#e9ebec'); cop.onBeforeCompile = policed;
   return out;
 }
+/** Carbon fibre: strands that go over two and under two. */
+function weaving() {
+  const c = document.createElement('canvas'), n = 8, d = 8; c.width = c.height = n * d; const g = c.getContext('2d')!;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const over = (i + j) % 4 < 2, x = i * d, y = j * d, f = over ? g.createLinearGradient(x, y, x + d, y) : g.createLinearGradient(x, y, x, y + d), [a, b] = over ? ['#23262a', '#3b4046'] : ['#101214', '#1d2023']; f.addColorStop(0, a); f.addColorStop(0.5, b); f.addColorStop(1, a); g.fillStyle = f; g.fillRect(x, y, d, d); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+}
 function baseMaterials() {
   const cloth = picture(clothColor, true, true), weave = picture(clothNormal, false, true), grain = picture(grainNormal, false, true);
   const std = (color: string, roughness: number, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, side: THREE.DoubleSide, ...more });
@@ -334,6 +356,8 @@ function baseMaterials() {
     cabin: std('#ffffff', 0.72, { map: picture(cabinColor, true), normalMap: picture(cabinNormal), vertexColors: true }), lining: std('#fffaf2', 0.95, { ...inside, normalScale: new THREE.Vector2(0.3, 0.3) }),
     light: new THREE.MeshStandardMaterial({ color: '#dfe6ea', roughness: 0.15, emissive: '#fff6df', emissiveIntensity: 0.35, side: THREE.DoubleSide, vertexColors: true }),
     glassMine: new THREE.MeshStandardMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }), rimMine: new THREE.MeshStandardMaterial({ color: '#c3c7cb', roughness: 0.3, metalness: 0.75, vertexColors: true, side: THREE.DoubleSide }),
+    rimEdge: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.22, metalness: 0.7, side: THREE.DoubleSide }), tireLine: std('#e6e5df', 0.8), accent: new THREE.MeshStandardMaterial({ color: '#b3261e', roughness: 0.4, metalness: 0.1, side: THREE.DoubleSide, vertexColors: true }),
+    carbon: new THREE.MeshStandardMaterial({ map: weaving(), roughness: 0.28, metalness: 0.35, side: THREE.DoubleSide, vertexColors: true }),
     needle: new THREE.MeshBasicMaterial({ color: '#ff4a2e' }) as THREE.Material as THREE.MeshStandardMaterial,
     // The same glass for whoever looks out of the car: hardly tinted, or driving would be like wearing sunglasses.
     clear: new THREE.MeshStandardMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false }),
@@ -544,9 +568,9 @@ export class Scene {
     const swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
     for (let i = 0; i < n; i++) {
       if (this.cars[i]) continue;
-      const model = this.models[i] ?? this.models[0], kit = this.kit(model), style = i ? undefined : model.style, rimmed = !!style && !!(style.rims || style.rim), key = `${i} ${model.vehicle}${rimmed ? ' ' + (style.rims ?? 'none') : ''}`, paint = this.materials[PAINT(i)] as THREE.MeshStandardMaterial;
+      const model = this.models[i] ?? this.models[0], kit = this.kit(model), style = i ? undefined : model.style, rimmed = !!style && !!(style.rim || WHEELWORK.some(k => style[k])), key = `${i} ${model.vehicle}${rimmed ? ' ' + [style.rims, style.size, !!style.edge, style.wall === 'wide' ? 2 : +!!style.wall].join() : ''}`, paint = this.materials[PAINT(i)] as THREE.MeshStandardMaterial;
       let wheels = this.wheels.get(key);
-      if (!wheels) this.wheels.set(key, wheels = model.car.wheels.map((_, k) => { const g = kit.makeWheel(k, rimmed ? { shape: style.rims ?? 'none', paint: this.materials.rimMine } : undefined); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; }));
+      if (!wheels) this.wheels.set(key, wheels = model.car.wheels.map((_, k) => { const g = kit.makeWheel(k, rimmed ? { shape: style.rims ?? 'none', paint: this.materials.rimMine, edge: style.edge ? this.materials.rimEdge : undefined, size: RIM_SIZE[style.size ?? 'none'], wall: style.wall === 'wide' ? 'broad' : style.wall ? 'line' : undefined, line: this.materials.tireLine } : undefined); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; }));
       this.repaint(paint, kit.maps, !!model.car.tank, !!style?.stripes); if (!i) this.finish(model.vehicle, style ?? {});
       const c = this.cars[i] = this.makeCar(model, paint, wheels, true);
       if (this.preset) c.skin.setObstacles(this.preset, this.park ? this.land : undefined);
@@ -558,7 +582,7 @@ export class Scene {
   /** Colors and gloss of the player's car. */
   private finish(vehicle: string, s: Style) {
     const [rough, metal] = { gloss: [0.6, 0.3], metal: [0.5, 0.6], matte: [1.15, 0.05], chrome: [0.12, 1] }[s.finish ?? 'gloss']!, both = (k: string, set: (m: THREE.MeshStandardMaterial) => void) => { const m = this.materials[k]; for (const q of [m, this.twins.get(m) as THREE.MeshStandardMaterial | undefined]) if (q) set(q); };
-    both('paint', m => { m.roughness = rough; m.metalness = metal; }); both('rimMine', m => m.color.set(s.rim ?? TINTS.rim.own));
+    both('paint', m => { m.roughness = rough; m.metalness = metal; }); both('rimMine', m => m.color.set(s.rim ?? TINTS.rim.own)); both('rimEdge', m => m.color.set(EDGE_COLORS[s.edge ?? ''] ?? '#ffffff')); both('tireLine', m => m.color.set(WALL_COLORS[s.wall ?? ''] ?? '#ffffff')); both('accent', m => m.color.set(s.second ?? (s.look === 'second' ? TINTS.second.own : '#b3261e')));
     if (this.view !== 'both') both('glassMine', m => { m.opacity = this.tinted(); });
     stripes.kind.value = ['none', 'twin', 'one', 'flank', 'roof'].indexOf(s.stripes ?? 'none'); stripes.color.value.set(s.second ?? TINTS.second.own);
     const f = FORMS[vehicle]; stripes.at.value = s.stripes === 'roof' ? (f ? formOf(vehicle).belt(0) + 0.025 : 2.86) : f ? f.sill + 0.24 : 1.75;
@@ -970,7 +994,7 @@ export class Scene {
   private lift = 0;
   private setFrame(w: number, h: number) {
     this.camera.zoom = this.lift ? 0.82 : 1;
-    if (this.lift && h) this.camera.setViewOffset(w, h, 0, this.lift * h, w, h); else this.camera.clearViewOffset();
+    if ((this.lift || this.aside) && h) this.camera.setViewOffset(w, h, -this.aside / 2, this.lift * h, w, h); else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
   }
   switchCamera() {
@@ -984,6 +1008,15 @@ export class Scene {
     }
     if (this.driving) this.setCamera(SEATS[(SEATS.indexOf(this.camera1) + 1) % SEATS.length]); else this.resetCamera();
   }
+  /** For the garage: the car from one side, in what the window leaves free. `aside`: how many pixels that window takes on the left. */
+  showSide(from: 'front' | 'side' | 'rear' | 'wheel', aside: number) {
+    if (!this.driving) return; this.setFlying(false); this.freeCamera(); this.sided = true; this.aside = aside; this.setFrame(this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight);
+    const [ahead, out, up] = { front: [6.6, 4.2, 1.7], side: [0, 8.6, 1.1], rear: [-6.6, 4.2, 1.9], wheel: [2.1, 3.1, 0.2] }[from], d = this.carDir, { clientWidth: w, clientHeight: h } = this.renderer.domElement, k = this.view1 * (from === 'wheel' ? 1 : Math.max(1, 1.25 * h / Math.max(1, w - aside)) ** 0.8);
+    if (from === 'wheel') { this.controls.target.addScaledVector(d, 1.35 * this.view1); this.controls.target.y -= 0.3; }
+    this.camera.position.copy(this.carAt).addScaledVector(d, ahead * k).add(new THREE.Vector3(d.z * out * k, up * k, -d.x * out * k));
+  }
+  endSide() { if (!this.sided) return; this.sided = false; this.aside = 0; this.setFrame(this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight); if (this.camera1 === 'free' && !this.flying) this.resetCamera(); }
+  private aside = 0; private sided = false;
   /** Where the camera is while driving. */
   get camera1(): Place { return this.seat ? 'seat' : this.hood ? 'hood' : this.chase ? 'chase' : 'free'; }
   setCamera(to: Place) {

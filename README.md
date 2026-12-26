@@ -163,12 +163,13 @@ G opens it, also while driving. Everything is remembered for each vehicle, and o
 | Engine | Four ready-made sets (street, track, drift, off-road), three stages of more power, quicker gear changes, gearing, differential, weight |
 | Tires | Sport, slicks, all-terrain, drift; brake balance |
 | Suspension | Ride height, springs, shock absorbers, both anti-roll bars |
-| Body parts | Rear wings, splitter, bull bar, lamps, hood scoop and vents, roof rack, light bar and box, skirts, wide arches, mud flaps, exhaust tips. The rally car and the truck take only some of them, and the electric limousine has no exhaust |
-| Paint | Colors, finish, stripes, window tint, wheels |
+| Body parts | Eight ready-made kits (street, track, wide body, drift, muscle, rally, off-road, expedition), or part by part: 6 rear wings, 6 fronts, 4 rear bumpers, 5 hoods, 6 roofs, louvres and visor, skirts, blades and steps, 3 kinds of arches, flaps, 5 exhausts. The rally car and the truck take only some of them, and the electric limousine has no exhaust or blower |
+| Wheels | 18 designs besides the standard one, four sizes of rim, color, color of the rim's edge, lines on the side of the tire. The truck's wheels only take a color |
+| Paint | Colors, finish, stripes, window tint, color of the added parts, also carbon |
 
-Tuning works with realistic handling only; looks work everywhere except in the crash test center, where each car keeps the color it is known by. Wings and splitters press the car down more the faster it goes, and slow it a little. The added parts bend and come off with the panel they sit on, but the structure does not know them: a bull bar does not protect, and a roof box weighs nothing. Extreme settings are allowed to be bad: high up, on soft springs and sticky tires, a car tips over in a fast bend, and the window says so.
+Tuning works with realistic handling only; looks work everywhere except in the crash test center, where each car keeps the color it is known by. Wings and splitters press the car down more the faster it goes, and slow it a little. The added parts bend and come off with the panel they sit on, but the structure does not know them: a bull bar does not protect, a roof box weighs nothing, and a blower adds no power. Wheels only change how the car looks, too; grip is under Tires. Front, Side, Rear and Wheel in the window walk the camera around the car. Extreme settings are allowed to be bad: high up, on soft springs and sticky tires, a car tips over in a fast bend, and the window says so.
 
-`web/src/upgrades.ts` holds the settings and what they do, `web/src/garage/extras.ts` the body parts and paint, `web/src/garageview.ts` the window.
+`web/src/upgrades.ts` holds the settings and what they do, `web/src/garage/extras.ts` the body parts, kits and paint, `web/src/garage/wheels.ts` the wheels, `web/src/garageview.ts` the window.
 
 ## The race track
 

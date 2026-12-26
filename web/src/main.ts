@@ -273,7 +273,7 @@ function start() {
     restart ||= anew(was, tuned[picks.vehicle]?.more ?? {}); sendTuning(); showTuning();
     if (done && restart && picks.handling === 'realistic') { restart = false; crash(); } // another weight or height: put together again
   };
-  const garage = new GarageView({ button, turned: () => showTuning(), tune: (u, done) => (u ? change({ more: cleaned(vehicleOf(picks.vehicle), u) }, done) : change()), style: s => {
+  const garage = new GarageView({ button, turned: () => showTuning(), side: s => { scene.showSide(s, innerWidth > 700 && tune.offsetWidth < innerWidth * 0.6 ? tune.offsetWidth : 0); sync(); }, tune: (u, done) => (u ? change({ more: cleaned(vehicleOf(picks.vehicle), u) }, done) : change()), style: s => {
     const v = picks.vehicle, next = styled(v, s ?? {}); styles[v] = Object.keys(next).length ? next : undefined;
     try { localStorage.setItem('style', JSON.stringify(styles)); } catch { /* private window */ }
     scene.setCars(models()); scene.setPreset(preset); sendTuning(); showTuning();
@@ -294,7 +294,7 @@ function start() {
   $('tuneReal').onclick = () => pick('handling', 'realistic');
   const openTune = () => { if (tune.open) return tune.close(); if (!preset.drive) choose(0); if (menu.open) menu.close(); showTuning(); tune.show(); (document.activeElement as HTMLElement)?.blur(); };
   tune.addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail) b.blur(); }); // else Space, the handbrake, would press it again
-  $('tuneClose').onclick = () => tune.close();
+  $('tuneClose').onclick = () => tune.close(); tune.addEventListener('close', () => { scene.endSide(); sync(); });
   for (const b of document.querySelectorAll<HTMLElement>('.tuneOpen')) b.onclick = openTune;
   // The forces on the car.
   const cells = new Map<string, HTMLElement>();

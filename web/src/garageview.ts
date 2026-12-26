@@ -1,12 +1,15 @@
 // The garage window: tuning, upgrades, body parts and paint. It only shows and reports; main.ts keeps and sends what was chosen.
-import { EXTRAS, extrasFor, PAINTWORK, TINTS, type Style } from './garage/extras.ts';
+import { EDGE_COLORS, EXTRAS, extrasFor, KITS, kitted, optionsFor, PAINTWORK, TINTS, wears, WHEELWORK, type Paintwork, type Style } from './garage/extras.ts';
+import { rimOf } from './garage/wheels.ts';
 import { cleaned, electric, MOTORS, ownOf, PARTS, power, SLIDERS, tippy, type Part, type Slider, type Upgrades } from './upgrades.ts';
 import type { Vehicle } from './vehicles.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const TABS = [['drive', 'Drive'], ['power', 'Engine'], ['grip', 'Tires'], ['ride', 'Suspension'], ['body', 'Body parts'], ['paint', 'Paint']] as const;
+const TABS = [['drive', 'Drive'], ['power', 'Engine'], ['grip', 'Tires'], ['ride', 'Suspension'], ['body', 'Body parts'], ['wheels', 'Wheels'], ['paint', 'Paint']] as const;
 type Tab = (typeof TABS)[number][0];
-const WHERE: Record<Exclude<Tab, 'drive' | 'body' | 'paint'>, (Part | Slider)[]> = { power: ['engine', 'gearbox', 'final', 'diff', 'weight'], grip: ['tires', 'brakeF'], ride: ['height', 'spring', 'damping', 'barF', 'barR'] };
+type Look = 'body' | 'wheels' | 'paint';
+const LOOKS: readonly Tab[] = ['body', 'wheels', 'paint'];
+const WHERE: Record<Exclude<Tab, 'drive' | Look>, (Part | Slider)[]> = { power: ['engine', 'gearbox', 'final', 'diff', 'weight'], grip: ['tires', 'brakeF'], ride: ['height', 'spring', 'damping', 'barF', 'barR'] };
 /** Ready-made sets, as a place to start from. */
 const SETS: [string, Upgrades][] = [
   ['Street', { engine: 'chip', gearbox: 'quick', tires: 'sport', height: -15, spring: 120, damping: 110 }],
@@ -18,7 +21,8 @@ const SWATCHES = ['#c8160f', '#1f5fa8', '#e9e8e2', '#1c1e21', '#8d9399', '#2f7a4
 
 const same = (a: Upgrades, b: Upgrades) => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, n]) => b[k as Part] === n);
 
-export interface Hooks { turned(): void; button(text: string, go: () => void, id: string, about?: string): HTMLButtonElement; tune(u: Upgrades | undefined, done: boolean): void; style(s: Style | undefined): void }
+export interface Hooks { turned(): void; button(text: string, go: () => void, id: string, about?: string): HTMLButtonElement; tune(u: Upgrades | undefined, done: boolean): void; style(s: Style | undefined): void; side(from: Side): void }
+export type Side = 'front' | 'side' | 'rear' | 'wheel';
 export class GarageView {
   private tab: Tab = 'drive'; private more: Upgrades = {}; private worn: Style = {}; private v?: Vehicle; private built = '';
   private hooks: Hooks;
@@ -28,8 +32,11 @@ export class GarageView {
     for (const [tab, keys] of Object.entries(WHERE)) $('tab-' + tab).append(...keys.flatMap(k => (k in PARTS ? this.choices(k as Part) : this.slider(k as Slider))));
     $('tab-power').prepend(this.title('Ready-made'), this.row('sets', SETS.map(([name, u]) => hooks.button(name, () => hooks.tune(u, true), name))), Object.assign(document.createElement('p'), { id: 'powerSays' }));
     $('tab-ride').append(Object.assign(document.createElement('p'), { id: 'tippy', className: 'warn', textContent: 'Set up like this, the car can tip over in a fast bend.' }));
-    $('tab-paint').append(...Object.entries(TINTS).flatMap(([k, t]) => this.colors(k as keyof typeof TINTS, t.name)), ...Object.entries(PAINTWORK).flatMap(([k, p]) => this.options(k, p.name, p.of)));
-    $('tuneReset').onclick = () => { if (this.tab === 'body' || this.tab === 'paint') hooks.style(undefined); else hooks.tune(undefined, true); };
+    const work = (wheels: boolean) => Object.entries(PAINTWORK).filter(([k]) => WHEELWORK.includes(k as Paintwork) === wheels).flatMap(([k, p]) => this.options(k, p.name, p.of)), paints = (wheels: boolean) => Object.entries(TINTS).filter(([k]) => (k === 'rim') === wheels).flatMap(([k, t]) => this.colors(k as keyof typeof TINTS, t.name));
+    $('tab-paint').append(...paints(false), ...work(false)); $('tab-wheels').append(...work(true), ...paints(true), Object.assign(document.createElement('p'), { className: 'about', textContent: 'These only change how the wheels look. How they grip is under Tires.' }));
+    const small = $('s-size'), title = small.previousElementSibling!; $('c-rim').after(title, small); // the color belongs right below the designs
+    $('sides').append(...(['front', 'side', 'rear', 'wheel'] as Side[]).map(s => hooks.button(s[0].toUpperCase() + s.slice(1), () => hooks.side(s), 'side-' + s)));
+    $('tuneReset').onclick = () => { if (this.looks) hooks.style(undefined); else hooks.tune(undefined, true); };
   }
   private title(text: string) { const h = document.createElement('h2'); h.textContent = text; return h; }
   private row(id: string, buttons: HTMLElement[]) { const d = document.createElement('div'); d.className = 'set'; d.id = id; d.append(...buttons); return d; }
@@ -56,13 +63,15 @@ export class GarageView {
       engine.previousElementSibling!.textContent = $('garageTabs').querySelector('[data-v=tab-power]')!.textContent = name;
       engine.replaceChildren(...(own ? MOTORS : PARTS.engine.of).map(([id, n, about]) => this.hooks.button(n, () => this.set('engine', id), id, about)));
     }
-    if (this.built !== v.id) { this.built = v.id; const own = extrasFor(v.id); $('tab-body').replaceChildren(...own.flatMap(k => this.options(k, EXTRAS[k].name, EXTRAS[k].of)), Object.assign(document.createElement('p'), { textContent: own.length ? 'Parts bend and come off with the panel they sit on. Wings and splitters press the car down at speed, with realistic handling.' : 'There is nothing to add to this one.' })); }
+    if (this.built !== v.id) { this.built = v.id; const own = extrasFor(v.id); $('tab-body').replaceChildren(...(own.length > 3 ? [this.title('Ready-made kits'), this.row('kits', KITS.map(([name, about, kit]) => this.hooks.button(name, () => this.hooks.style(kitted(v.id, this.worn, kit)), name, about)))] : []), ...own.flatMap(k => this.options(k, EXTRAS[k].name, optionsFor(v.id, k))), Object.assign(document.createElement('p'), { textContent: own.length ? 'Parts bend and come off with the panel they sit on. Wings and splitters press the car down at speed, with realistic handling.' : 'There is nothing to add to this one.' })); }
     this.paint();
   }
   private paint() {
     const v = this.v; if (!v) return; const u = this.more, s = this.worn, press = (box: string, on: string) => { for (const b of document.querySelectorAll<HTMLElement>(`#${box} button`)) b.setAttribute('aria-pressed', String(b.dataset.v === on)); };
     press('garageTabs', 'tab-' + this.tab); for (const [id] of TABS) $('tab-' + id).hidden = id !== this.tab;
-    document.getElementById('tune')!.classList.toggle('looks', this.tab === 'body' || this.tab === 'paint');
+    document.getElementById('tune')!.classList.toggle('looks', this.looks); $('sides').hidden = !this.looks; if (this.tab === 'wheels') this.drawn();
+    for (const id of ['rims', 'size', 'edge', 'wall']) $('s-' + id).hidden = ($('s-' + id).previousElementSibling as HTMLElement).hidden = v.id === 'truck'; // its wheels only take a color
+    for (const [name, , kit] of KITS) document.querySelector(`#kits [data-v="${name}"]`)?.setAttribute('aria-pressed', String(wears(v.id, s, kit)));
     for (const k of Object.keys(PARTS) as Part[]) press('t-' + k, u[k] ?? PARTS[k].of[0][0]);
     for (const k of Object.keys(SLIDERS) as Slider[]) { const i = $<HTMLInputElement>('t-' + k), n = u[k] ?? ownOf(v, k), unit = SLIDERS[k].unit; i.value = String(n); i.previousElementSibling!.querySelector('output')!.textContent = `${n > 0 && SLIDERS[k].own === 0 ? '+' : ''}${n}${unit}`; }
     for (const [name, set] of SETS) $('sets').querySelector(`[data-v="${name}"]`)!.setAttribute('aria-pressed', String(same(cleaned(v, set), u)));
@@ -73,5 +82,17 @@ export class GarageView {
     $('tippy').hidden = !tippy(v, u);
   }
   /** Whether the tab shown is about looks; the button at the bottom clears only that side. */
-  get looks() { return this.tab === 'body' || this.tab === 'paint'; }
+  get looks() { return LOOKS.includes(this.tab); }
+  private pictures = false;
+  /** A small picture of every wheel on its button, made from the wheel itself the first time they are shown. */
+  private drawn() {
+    if (this.pictures) return; this.pictures = true;
+    for (const b of document.querySelectorAll<HTMLElement>('#s-rims button')) {
+      const c = document.createElement('canvas'), n = c.width = c.height = 96, g = c.getContext('2d')!; g.translate(n / 2, n / 2); g.scale(n / 0.63, -n / 0.63); g.fillStyle = '#1b1c1e'; g.beginPath(); g.arc(0, 0, 0.31, 0, 7); g.fill(); g.fillStyle = '#3b3e42'; g.beginPath(); g.arc(0, 0, 0.205, 0, 7); g.fill();
+      const which = b.dataset.v === 'none' ? 'ten' : b.dataset.v!, { face, edge } = rimOf(which), all = [face, edge].flatMap(({ pos, idx }) => Array.from({ length: idx.length / 3 }, (_, i) => idx.slice(i * 3, i * 3 + 3).map(k => pos.slice(k * 3, k * 3 + 3)))).map(t => ({ t, y: (t[0][1] + t[1][1] + t[2][1]) / 3 })).filter(o => o.y > -0.02).sort((a, b) => a.y - b.y);
+      for (const { t: [p, q, r], y } of all) { const u = q.map((v, i) => v - p[i]), w = r.map((v, i) => v - p[i]), m = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...m) || 1, s = m[1] < 0 ? -1 : 1, lit = Math.min(1, 0.32 + 3.2 * Math.max(0, y) + 0.45 * Math.max(0, s * (m[1] * 0.8 + m[0] * -0.35 + m[2] * 0.5) / l)); g.fillStyle = g.strokeStyle = `rgb(${lit * 226},${lit * 230},${lit * 234})`; g.lineWidth = 0.001; g.beginPath(); for (const v of [p, q, r]) g.lineTo(v[0], v[2]); g.closePath(); g.fill(); g.stroke(); }
+      b.prepend(c);
+    }
+    for (const b of document.querySelectorAll<HTMLElement>('#s-edge button')) { const c = EDGE_COLORS[b.dataset.v!]; if (c) { const i = document.createElement('i'); i.style.background = c; b.prepend(i); } }
+  }
 }
