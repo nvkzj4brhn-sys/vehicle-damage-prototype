@@ -53,6 +53,10 @@ void World::addBall(int piece, Vec3 at, double radius, double flesh) {
   probes_.push_back(o); p.endProbe = int(probes_.size()); p.share = p.mass / (p.endProbe - p.firstProbe);
   p.skin = std::max({p.skin, std::fabs(at.x) + radius - p.half.x, std::fabs(at.y) + radius - p.half.y, std::fabs(at.z) + radius - p.half.z}); orient(p);
 }
+void World::standPiece(int piece, double tilt, double ground) {
+  Piece& p = pieces[piece]; p.ground = ground; const double c = std::cos(tilt / 2), s = std::sin(tilt / 2), z = p.turn[2], w = p.turn[3];
+  p.turn[0] = w * s; p.turn[1] = z * s; p.turn[2] = z * c; p.turn[3] = w * c; orient(p);
+}
 void World::setForm(int piece, int form, int ends) {
   Piece& p = pieces[piece]; p.form = form; p.ends = ends;
   if (form != 2) return;
@@ -67,7 +71,8 @@ void World::setForm(int piece, int form, int ends) {
 // ---- joints
 
 void World::jointForces(double dt) {
-  for (Joint& j : joints) {
+  for (const Run r : liveJoints_) for (int at = r.from; at < r.to; at++) {
+    Joint& j = joints[at];
     if (!j.held) continue;
     Piece *a = j.a < 0 ? nullptr : &pieces[j.a], &b = pieces[j.b];
     if (b.asleep && (!a || a->asleep)) continue;

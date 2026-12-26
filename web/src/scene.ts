@@ -48,6 +48,8 @@ import { drawCourse } from './courseview.ts';
 import { PAINTS, WHITE } from './traffic.ts';
 import { LightBars, livery } from './patrol.ts';
 import type { SlotState } from './worker.ts';
+import { roadside } from './roadside.ts';
+import { RoadsideView } from './roadsideview.ts';
 
 /** The beam of a guardrail from the side: its W, 8 cm deep and 31 cm high. And its post, a C with the block that keeps the beam away from it. */
 const W: number[][] = [[-0.03, 0.155], [-0.034, 0.145], [0.034, 0.108], [0.0415, 0.095], [0.0415, 0.06], [0.034, 0.047], [-0.03, 0.022], [-0.034, 0], [-0.03, -0.022], [0.034, -0.047], [0.0415, -0.06], [0.0415, -0.095], [0.034, -0.108], [-0.034, -0.145], [-0.03, -0.155]];
@@ -61,6 +63,8 @@ function outlined(points: number[][]) {
   const g = new THREE.ExtrudeGeometry(new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, z))), { depth: 2, bevelEnabled: false });
   return g.translate(0, 0, -1).rotateX(Math.PI / 2);
 }
+
+const beam = () => outlined([...W, ...W.map(([x, z]) => [x - 0.006, z]).reverse()]);
 
 export type View = 'body' | 'both' | 'beams';
 const RAMP = ['#4a5157', '#f2b705', '#e8590c', '#c2126b'].map(c => new THREE.Color(c)); // beam strain 0 → 40%+
@@ -774,7 +778,7 @@ export class Scene {
 
   /** Breakable obstacles: all pieces of one shape and stuff are drawn in one go. */
   private placePieces(p: Preset, swap: (m: THREE.Material) => THREE.Material) {
-    const looks = { rail: () => outlined([...W, ...W.map(([x, z]) => [x - 0.006, z]).reverse()]), post: () => outlined(C), concrete: () => outlined([...CONCRETE.profile.map(([x, z]) => [x, z - CONCRETE.foot]), ...CONCRETE.profile.map(([x, z]) => [-x, z - CONCRETE.foot]).reverse()]) };
+    const looks = { rail: beam, post: () => outlined(C), concrete: () => outlined([...CONCRETE.profile.map(([x, z]) => [x, z - CONCRETE.foot]), ...CONCRETE.profile.map(([x, z]) => [-x, z - CONCRETE.foot]).reverse()]) };
     const all = (p.breakables ?? []).flatMap(d => build(d).pieces), groups = new Map<string, PieceDef[]>(), hues: Record<Stuff, string> = { brick: '#a3543c', wood: '#a67c4e', steel: '#8f979b', plastic: '#d8641c', lamp: '#e6e2d4' };
     for (const d of all) { const k = d.stuff + (d.shape ?? (d.round ? 'o' : '')); (groups.get(k) ?? groups.set(k, []).get(k)!).push(d); }
     const meshes = new Map<PieceDef, [THREE.InstancedMesh, number]>(), color = new THREE.Color();
@@ -952,9 +956,15 @@ export class Scene {
     return near;
   }
 
+  private roadside?: RoadsideView; private stirred: [Float32Array | undefined, Float32Array | undefined, number] = [undefined, undefined, 1];
+  /** What has been hit beside the park's roads, see roadsideview.ts. */
+  setStirred(now?: Float32Array, was?: Float32Array, u = 1) { this.stirred = [now, was, u]; }
+
   setLand(land: Land) {
+    roadside(land); // while its list of trees is whole, as in the physics
     const k = +land.race, nature = this.natures[k] = new Nature(land, this.renderer); this.lands[k] = land;
     nature.setRich(!this.plain); this.world.add(nature.group);
+    if (!land.race) nature.group.add((this.roadside = new RoadsideView(land, ORDER.obstacles, { rail: beam(), post: outlined(C) })).group);
     if (k !== +!!this.preset?.race) { nature.group.visible = false; return; }
     this.land = land; this.nature = nature;
     this.setPark(this.park);
@@ -1485,6 +1495,7 @@ export class Scene {
       this.aimView();
       this.nature.update(at.x, -at.z, at.y, now / 1000, (x, y, z, r) => this.inView(x, y, z, r), this.warm > 0 || this.lookedFrom.distanceTo(at) > 60); // after a jump: everything at once
       this.lookedFrom.copy(at);
+      if (!this.land?.race) this.roadside?.update(at.x, -at.z, ...this.stirred);
       if (this.crowd) { const d = this.camera.getWorldDirection(new THREE.Vector3()), l = Math.hypot(d.x, d.z) || 1; this.crowd.draw(at.x, -at.z, d.x / l, -d.z / l); }
       this.hideUnseen();
     } else if (this.preset?.yard && !this.seat && !this.hood && !this.flight) {

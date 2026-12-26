@@ -4,7 +4,7 @@ export type BreakKind = 'bricks' | 'fence' | 'light' | 'barrel' | 'crates' | 'ra
 export interface BreakDef { kind: BreakKind; x: number; y: number; yaw: number; long: number; high: number; hold: number; mass: number }
 export type Stuff = 'brick' | 'wood' | 'steel' | 'plastic' | 'lamp';
 /** `half`: half its size along its own axes. Round pieces stand along z, with their radius in x. */
-export interface PieceDef { at: number[]; half: number[]; yaw: number; mass: number; stuff: Stuff; round?: boolean; shape?: 'rail' | 'post' | 'concrete'; ends?: number }
+export interface PieceDef { at: number[]; half: number[]; yaw: number; mass: number; stuff: Stuff; round?: boolean; shape?: 'rail' | 'post' | 'concrete'; ends?: number; tilt?: number; ground?: number }
 /** Between pieces `a` and `b`, or the ground if b = -1. Torn at four places at +-u +-v from its middle, each holding `strength` newtons. */
 export interface BondDef { a: number; b: number; at: number[]; u: number[]; v: number[]; strength: number }
 
@@ -83,5 +83,23 @@ export function build(d: BreakDef): { pieces: PieceDef[]; bonds: BondDef[]; link
   for (const p of pieces) p.at = turn(p.at, d.x, d.y);
   for (const b of bonds) { b.at = turn(b.at, d.x, d.y); b.u = turn(b.u); b.v = turn(b.v); }
   for (const l of links) if (l.a < 0) l.onA = turn(l.onA, d.x, d.y);
+  return { pieces, bonds, links };
+}
+
+/** A guardrail along a line on the ground: places of its joints about a metre apart, in the order in which its road side is on the right. Otherwise as the straight one above. */
+export function railAlong(line: number[][], ground: (x: number, y: number) => number): { pieces: PieceDef[]; bonds: BondDef[]; links: LinkDef[] } {
+  const pieces: PieceDef[] = [], bonds: BondDef[] = [], links: LinkDef[] = [], n = line.length - 1, z = RAIL.top - RAIL.high / 2, back = -RAIL.deep / 2 - RAIL.gap, tall = 0.36, wide: number[] = [];
+  for (let k = 0; k < n; k++) {
+    const a = line[k], b = line[k + 1], flat = Math.hypot(b[0] - a[0], b[1] - a[1]), long = Math.hypot(flat, b[2] - a[2]); wide.push(long);
+    pieces.push({ at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2 + z], half: [RAIL.deep / 2, long / 2, RAIL.high / 2], yaw: Math.atan2(a[0] - b[0], b[1] - a[1]), tilt: Math.atan2(b[2] - a[2], flat), ground: (a[2] + b[2]) / 2, mass: 11.2 * long, stuff: 'steel', shape: 'rail', ends: (k ? 0 : 1) + (k < n - 1 ? 0 : 2) });
+  }
+  for (let k = 0; k + 1 < n; k++) links.push({ a: k, b: k + 1, onA: [0, wide[k] / 2, 0], onB: [0, -wide[k + 1] / 2, 0], stiff: 2e5, yield: 8000, snap: 2, strength: 3.5e5, along: 1.2e7 });
+  for (const [b, s, p] of [[0, -1, line[0]], [n - 1, 1, line[n]]] as [number, number, number[]][]) links.push({ a: -1, b, onA: [p[0], p[1], p[2] + z], onB: [0, s * wide[b] / 2, 0], stiff: 500, yield: 1e9, snap: 9, strength: 2.2e5, along: 0 });
+  for (let on = 0; on < n; on += on + 2 >= n && on < n - 1 ? 1 : 2) {
+    const r = pieces[on], c = Math.cos(r.yaw), s = Math.sin(r.yaw), x = r.at[0] + c * (back - 0.05), y = r.at[1] + s * (back - 0.05), g = ground(x, y) + 0.03, h = Math.max(0.25, r.ground! + 2 * tall - g) / 2; // on falling ground it is longer
+    const i = pieces.push({ at: [x, y, g + h], half: [0.05, 0.03, h], yaw: r.yaw, ground: g, mass: 7.5 * h / tall, stuff: 'steel', shape: 'post' }) - 1;
+    links.push({ a: -1, b: i, onA: [x, y, g], onB: [0, 0, -h], stiff: 2.5e5, yield: 10000, snap: 1.5, strength: 6e4, along: 0 });
+    const b = back / 2 - RAIL.deep / 4; bonds.push({ a: on, b: i, at: [r.at[0] + c * b, r.at[1] + s * b, r.at[2]], u: [-s * 0.05, c * 0.05, 0], v: [0, 0, 0.06], strength: 14000 }); // four times the straight one's: in a bend the taut beam pulls at every post, and would tear from one after the other and snap across the road
+  }
   return { pieces, bonds, links };
 }

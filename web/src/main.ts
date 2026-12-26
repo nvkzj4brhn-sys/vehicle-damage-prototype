@@ -701,7 +701,7 @@ function start() {
       scene.setGauges(Math.hypot(was.vx + (t.vx - was.vx) * u, was.vy + (t.vy - was.vy) * u) * 3.6, was.rpm + (t.rpm - was.rpm) * u);
       scene.setTanks(tanksAt(a, b, u), was.time + (t.time - was.time) * u); scene.setFaults(t); sound.voice(vehicles[0]); sound.inside(scene.seated);
       scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy); scene.setSteam(t, pos); fireworks(a, b, was.time + (t.time - was.time) * u, b.rate);
-      if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u);
+      if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u); scene.setStirred(b.stirred, a?.stirred, u);
       if (b.dummies) { scene.setDummies(between(a?.dummies, b.dummies, u), cramped(b.vehicles, b.aboard)); scene.setPanes(b.panes); } else scene.setDummies(undefined);
       if (b.cars) scene.setHits(b.cars.flatMap((c, k) => (c.hitAt >= 0 ? [k] : [])));
       if (b.forces) scene.setForces(b.forces, a?.forces, u);
@@ -738,7 +738,7 @@ function start() {
     scene.setGauges(Math.hypot(t.vx, t.vy) * 3.6, t.rpm);
     if (s.cars) scene.setHits(s.cars.flatMap((c, k) => (c.hitAt >= 0 && c.hitAt <= t.time ? [k] : [])));
     scene.setTanks(s.tanks, t.time); scene.setFaults(t); scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy); scene.setSteam(t, s.pos); fireworks(m.a, m.b, t.time, r.speed, !r.playing || r.jumped);
-    if (m.b.pieces) scene.setPieces(m.b.pieces, m.a.pieces, m.u);
+    if (m.b.pieces) scene.setPieces(m.b.pieces, m.a.pieces, m.u); scene.setStirred(m.b.stirred, m.a.stirred, m.u);
     scene.setDummies(m.b.dummies && between(m.a.dummies, m.b.dummies, m.u), cramped(m.b.vehicles, m.b.aboard));
     if (m.b.forces) scene.setForces(m.b.forces, m.a.forces, m.u);
     scene.setImpact(m.a.impacts, t.time);

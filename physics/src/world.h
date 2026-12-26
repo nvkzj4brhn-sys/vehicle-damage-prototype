@@ -257,8 +257,10 @@ struct Piece {
   int form = 0, ends = 3;                    // 1: part of a rail, 2: of a concrete barrier, 3: of a dummy. ends: which ends along y are open, 1 the lower, 2 the upper
   int dummy = -1, inside = -1;               // whose body it is, and the car it sits in
   std::vector<int> bonds, joints, shell;     // shell: the car's surface close to someone inside
-  Box box{};
+  Box box{}; double ground = 0;              // the height it stood on
 };
+// What stands beside a road: skipped as a whole until a car is close or something has set it moving.
+struct Group { Box box{{1e9, 1e9, 1e9}, {-1e9, -1e9, -1e9}}; int piece = 0, endPiece = 0, bond = 0, endBond = 0, joint = 0, endJoint = 0; bool live = false, stirred = false; };
 // Holds two pieces together, or one to the ground (b = -1), at four places that tear one by one.
 struct Bond { int a, b; Vec3 onA[4], onB[4], across; double k = 0, c = 0, strength = 0; int whole = 15, held = 4; };
 
@@ -312,6 +314,7 @@ class World {
   void taped(Dummy& d, double dt);
   int addBody(Vec3 at, const double* turn, Vec3 half, double mass, int form);
   void addBall(int piece, Vec3 at, double radius, double flesh);
+  void standPiece(int piece, double tilt, double ground);
   void setForm(int piece, int form, int ends);
   std::vector<Joint> joints; std::vector<Carrier> carriers; std::vector<Plate> plates; std::vector<Dummy> dummies; std::vector<Pane> panes; std::vector<int> paneOf;  // by triangle, or -1
   void hold(int piece, Vec3 v) { pieces[piece].speed = v; pieces[piece].spin = {}; pieces[piece].asleep = false; }  // for tests
@@ -355,6 +358,7 @@ class World {
   std::vector<Part> parts;
   std::vector<Piece> pieces;
   std::vector<Bond> bonds;
+  std::vector<Group> groups;          // after all other pieces, one behind the other
   int torn = 0;                       // places of bonds
   std::vector<Shell> shells; std::vector<Shot> shots; int shotCount = 0;  // in the air; what they did, the last ones
   struct Met { double u = 2; int what = 0, index = 0; Vec3 n{}; };  // 1 ground, 2 solid, 3 pole, 4 piece, 5 triangle of a car, 6 tree
@@ -471,6 +475,7 @@ class World {
   Vec3 groundAt(Vec3 p, double& height) const;
   void rouse(Piece& p);
   void findPieces();
+  void wakeGroups();
   bool pieceNear(const Box& b, double margin) const;
   double press(double& held, double depth, double k, double vn, double dt);
   void pushPiece(Piece& p, Vec3 at, Vec3 f);
@@ -481,6 +486,8 @@ class World {
   void pieceEnergy(Energy& e) const;
   struct NearNode { int node; double reach, held = 0, k = 0; int side = 0; };  // a car's node close to a piece
   std::vector<Probe> probes_;
+  struct Run { int from, to; };
+  std::vector<Run> livePieces_, liveBonds_, liveJoints_;  // those of no group, and of the groups that are not skipped
   std::vector<NearNode> nearNodes_;
   std::vector<int> nearFaces_;
   std::vector<Vec3> middles_;                // of each part's car

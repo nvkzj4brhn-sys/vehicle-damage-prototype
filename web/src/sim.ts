@@ -5,7 +5,8 @@ import createPlain from './generated/physics-plain.mjs';
 import { FAST } from './generated/skin.ts';
 import { buildYard } from './yard.ts';
 import { buildLand, CELL, groundAt, HALF, SIDE, TREE_CELL, TREE_SIDE, WATER, type Land } from './land.ts';
-import { build } from './breakable.ts';
+import { build, type BondDef, type LinkDef, type PieceDef } from './breakable.ts';
+import { roadside } from './roadside.ts';
 import { board, EACH, stand as standAt, type Riders, type Window } from './dummies.ts';
 import type { Preset } from './presets.ts';
 import { adapt, stopOf, tuneOf, VEHICLES, vehicleOf, type Setup } from './vehicles.ts';
@@ -155,15 +156,12 @@ export class Sim {
     for (const r of preset.ramps ?? []) p._sim_ramp(r.x, r.y, r.length, r.halfWidth, r.height, r.yaw);
     for (const o of preset.poles) p._sim_pole(o.x, o.y, o.radius);
     for (const d of preset.breakables ?? []) {
-      const { pieces, bonds, links } = build(d), first = this.pieceCount;
-      pieces.forEach((q, i) => { p._sim_piece(...q.at, ...q.half, q.yaw, q.mass, +!!q.round); if (q.shape === 'rail') p._sim_form(first + i, 1, q.ends); if (q.shape === 'concrete') p._sim_form(first + i, 2, q.ends); });
-      for (const l of links) { p.HEAPF64.set([...l.onA, ...l.onB, l.stiff, l.yield, l.snap, l.strength, 0, 1, 0, l.along], p._sim_args() >> 3); p._sim_link(l.a < 0 ? -1 : first + l.a, first + l.b, 1); }
-      for (const b of bonds) p._sim_bond(first + b.a, b.b < 0 ? -1 : first + b.b, ...b.at, ...b.u, ...b.v, b.strength);
-      this.pieceCount += pieces.length;
+      const made = build(d); this.erect(p, made); this.pieceCount += made.pieces.length;
     }
     if (riders?.count) { let skin = 0; for (let k = 0; k < this.carCount; k++) { this.aboard.push(k >= free ? 0 : board(p, k, this.cars[k], skin, riders, this.windows)); skin += this.cars[k].surface.length; } }
     for (const q of preset.people ?? []) standAt(p, q.x, q.y, q.yaw);
     this.dummyCount = this.aboard.reduce((a, b) => a + b, 0) + (preset.people?.length ?? 0);
+    if (land && preset.park) for (const f of roadside(land).fixtures) { p._sim_group(); this.erect(p, f); this.fixed += f.pieces.length; } // after everything else that is made of pieces
     if (setup) { // the player's car comes first: its struts follow its beams
       const tops = car.wheels.map(w => w.top);
       this.stops = car.struts.flatMap((t, i) => (tops.includes(t.a) || i >= 4 ? [] : [car.beams.length + i]));
@@ -178,6 +176,15 @@ export class Sim {
     this.slots.forEach((_, i) => p._sim_away(this.carCount + i));
     this.meters = this.cars.map((c, k) => (this.cars.indexOf(c) === k ? dentMeter(c) : undefined)).map((m, k, all) => m ?? all[this.cars.indexOf(this.cars[k])]!);
   }
+
+  private fixed = 0;
+  private erect(p: any, { pieces, bonds, links }: { pieces: PieceDef[]; bonds: BondDef[]; links: LinkDef[] }) {
+    const ids = pieces.map(q => { const i = p._sim_piece(...q.at, ...q.half, q.yaw, q.mass, +!!q.round); if (q.ground !== undefined) p._sim_stand(i, q.tilt ?? 0, q.ground); if (q.shape === 'rail') p._sim_form(i, 1, q.ends); if (q.shape === 'concrete') p._sim_form(i, 2, q.ends); return i as number; });
+    for (const l of links) { p.HEAPF64.set([...l.onA, ...l.onB, l.stiff, l.yield, l.snap, l.strength, 0, 1, 0, l.along], p._sim_args() >> 3); p._sim_link(l.a < 0 ? -1 : ids[l.a], ids[l.b], 1); }
+    for (const b of bonds) p._sim_bond(ids[b.a], b.b < 0 ? -1 : ids[b.b], ...b.at, ...b.u, ...b.v, b.strength);
+  }
+  /** What stands beside the roads and has been hit: how many pieces, then number, place and turn of each. */
+  stirred(): Float32Array | undefined { if (!this.fixed) return; const at = this.p._sim_stirred(), n = this.p.HEAPF32[at >> 2]; return n ? this.copy(at + 4, n * 8) : undefined; }
 
   static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, slots?: SlotCar[], setup?: Setup, others?: CarFile[], riders?: Riders, tows?: Tow[]) {
     physics ??= createPhysics();
@@ -330,7 +337,7 @@ let physics: Promise<any> | undefined; const made: (Land | undefined)[] = []; le
 
 /** The park or the race track, built on first use and then handed to the physics. */
 function theLand(p: any, race: boolean): Land {
-  const k = +race, land = made[k] ??= buildLand(race);
+  const k = +race, land = made[k] ??= buildLand(race); roadside(land); // now, while its list of trees is whole
   if (laid === k) return land;
   laid = k; standing[k] ??= land.trees.slice(); // the picture takes its own list away
   p._land_size(SIDE, CELL, HALF, TREE_SIDE, TREE_CELL, WATER);

@@ -133,13 +133,28 @@ API void sim_bond(int a, int b, double x, double y, double z, double ux, double 
 static double args[64];
 static const Vec3 at3(int i) { return {args[i], args[i + 1], args[i + 2]}; }
 API double* sim_args() { return args; }
+// Everything added from here on, up to the next call, is one group that stands beside the road and sleeps until a car comes near.
+API void sim_group() { Group g; g.piece = g.endPiece = int(w->pieces.size()); g.bond = g.endBond = int(w->bonds.size()); g.joint = g.endJoint = int(w->joints.size()); w->groups.push_back(g); }
+// Tilts a piece about its own x axis, and says how high the ground is where it stands.
+API void sim_stand(int piece, double tilt, double ground) { w->standPiece(piece, tilt, ground); }
+// Of the pieces in groups that have ever moved: number, place, turn. The count comes first.
+API float* sim_stirred() {
+  static std::vector<float> out; out.assign(1, 0);
+  for (const Group& g : w->groups) if (g.stirred) for (int i = g.piece; i < g.endPiece; i++) { const Piece& p = w->pieces[i]; out[0]++; for (double v : {double(i - w->groups[0].piece), p.at.x, p.at.y, p.at.z, p.turn[0], p.turn[1], p.turn[2], p.turn[3]}) out.push_back(float(v)); }
+  return out.data();
+}
 API int sim_body(int form) { return w->addBody(at3(0), args + 3, at3(7), args[10], form); }           // place, turn, half, mass
 API void sim_ball(int piece, double x, double y, double z, double radius, double flesh) { w->addBall(piece, {x, y, z}, radius, flesh); }
 API void sim_form(int piece, int form, int ends) { w->setForm(piece, form, ends); }
+// How b is turned against a: rails that follow a bend are not bent by it.
+static void turnBetween(const double* a, const double* b, double* o) {
+  o[0] = a[3] * b[0] - a[0] * b[3] - a[1] * b[2] + a[2] * b[1]; o[1] = a[3] * b[1] - a[1] * b[3] - a[2] * b[0] + a[0] * b[2];
+  o[2] = a[3] * b[2] - a[2] * b[3] - a[0] * b[1] + a[1] * b[0]; o[3] = a[3] * b[3] + a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
 // Places on both, then for metal: stiffness, yield, snap, strength, direction and stiffness along; else 3 x (soft, lo, hi, set), stop, damp, rub, ribs, their damping and most.
 API int sim_link(int a, int b, int metal) {
   Joint j; j.a = a; j.b = b; j.metal = metal; j.onA = at3(0); j.onB = at3(3); const double* q = args + 6;
-  if (metal) { j.stiff = q[0]; j.yield = q[1]; j.snap = q[2]; j.strength = q[3]; j.along = at3(10); j.kAlong = q[7]; if (a < 0) for (int k = 0; k < 4; k++) j.rest[k] = w->pieces[b].turn[k]; }
+  if (metal) { j.stiff = q[0]; j.yield = q[1]; j.snap = q[2]; j.strength = q[3]; j.along = at3(10); j.kAlong = q[7]; if (a < 0) for (int k = 0; k < 4; k++) j.rest[k] = w->pieces[b].turn[k]; else if (!w->groups.empty()) turnBetween(w->pieces[a].turn, w->pieces[b].turn, j.rest); }
   else { for (int k = 0; k < 3; k++) { j.soft[k] = q[k * 4]; j.lo[k] = q[k * 4 + 1]; j.hi[k] = q[k * 4 + 2]; j.set[k] = q[k * 4 + 3]; } j.stop = q[12]; j.damp = q[13]; j.rub = q[14]; j.ribs = q[15]; j.ribsDamp = q[16]; j.ribsMost = q[17]; }
   w->joints.push_back(j); return int(w->joints.size()) - 1;
 }
