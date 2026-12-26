@@ -26,12 +26,19 @@ export const PARTS = {
     ['stock', 'Standard', 'As built'], ['sport', 'Sport', '8% more grip on asphalt'], ['slick', 'Slicks', '14% more on dry asphalt, bad in the wet and off the road'], ['rough', 'All-terrain', 'Best on gravel, mud and grass, less on asphalt'], ['drift', 'Drift', 'Less grip at the rear, so it slides early'],
   ] },
 } as const;
+/** What the engine's parts are called on an electric car. Its gears never change. */
+export const MOTORS: typeof PARTS.engine.of = [
+  ['stock', 'Standard', 'As built'], ['chip', 'Stage 1', '20% more: new software'], ['cams', 'Stage 2', '45% more: stronger inverters and cables'], ['turbo', 'Racing motors', 'Up to 85% more, most of it at speed'],
+] as unknown as typeof PARTS.engine.of;
+export const electric = (v: Vehicle) => !!v.electric;
 export type Part = keyof typeof PARTS;
 export type Upgrades = { [K in Slider]?: number } & { [K in Part]?: string };
 /** Wings and lips: how much they press the car down at the front and the rear, and hold it back, N per (m/s)². */
 export interface Air { front: number; rear: number; drag: number }
 
 const ENGINES: Record<string, number[]> = { chip: Array(8).fill(1.2), cams: [1, 1.1, 1.3, 1.45, 1.45, 1.47, 1.5, 1.5], turbo: [0.9, 0.95, 1.15, 1.6, 1.85, 1.85, 1.8, 1.7] };
+const DRIVES: typeof ENGINES = { chip: Array(8).fill(1.2), cams: [1.25, 1.25, 1.3, 1.45, 1.45, 1.45, 1.45, 1.45], turbo: [1.35, 1.35, 1.45, 1.8, 1.85, 1.85, 1.85, 1.85] };
+const engineOf = (v: Vehicle, u: Upgrades) => (electric(v) ? DRIVES : ENGINES)[u.engine ?? ''];
 /** Front, rear, off the road (0 to 1; none: as it was), and how badly they do in the wet. */
 const TIRES: Record<string, { front: number; rear: number; loose?: number; bald?: number }> = {
   sport: { front: 1.08, rear: 1.08, loose: 0 }, slick: { front: 1.14, rear: 1.14, loose: 0, bald: 1 }, rough: { front: 0.92, rear: 0.92, loose: 1 }, drift: { front: 1, rear: 0.88 },
@@ -42,7 +49,7 @@ const HP = 7120.9; // N m times rpm in one metric horsepower
 export function cleaned(v: Vehicle, u: unknown): Upgrades {
   const out: Record<string, number | string> = {}, from = (u ?? {}) as Record<string, unknown>;
   for (const [k, s] of Object.entries(SLIDERS)) { const x = from[k]; if (typeof x === 'number' && x >= s.from && x <= s.to && x !== ownOf(v, k as Slider)) out[k] = x; }
-  for (const [k, p] of Object.entries(PARTS)) { const x = from[k]; if (typeof x === 'string' && p.of.findIndex(o => o[0] === x) > 0) out[k] = x; }
+  for (const [k, p] of Object.entries(PARTS)) { const x = from[k]; if (typeof x === 'string' && !(k === 'gearbox' && electric(v)) && p.of.findIndex(o => o[0] === x) > 0) out[k] = x; }
   return out as Upgrades;
 }
 /** Where a slider stands on a car nobody has touched. */
@@ -55,7 +62,7 @@ export const anew = (a: Upgrades, b: Upgrades) => (Object.keys(SLIDERS) as Slide
 /** Changes the numbers made from the vehicle's file; see `tuneOf`. */
 export function upgrade(v: Vehicle, t: Record<string, number>, u: Upgrades, air?: Air) {
   const times = (by: number | undefined, ...keys: string[]) => { if (by !== undefined) for (const k of keys) t[k] *= by; }, share = (n?: number) => (n === undefined ? n : n / 100);
-  const engine = ENGINES[u.engine ?? ''];
+  const engine = engineOf(v, u);
   if (engine) { engine.forEach((by, i) => { t[`torque${i}`] *= by; }); t.clutch *= Math.max(...engine); }
   times(u.gearbox === 'quick' ? 0.5 : u.gearbox === 'race' ? 0.25 : undefined, 'shiftTime');
   if (u.diff && u.diff !== 'stock') {
@@ -81,7 +88,7 @@ export function rebuilt(v: Vehicle, u: Upgrades): Vehicle {
 }
 /** Most power, metric hp. */
 export function power(v: Vehicle, u: Upgrades) {
-  const curve = v.engine.torque.map((n, i) => n * (ENGINES[u.engine ?? '']?.[i] ?? 1)); let most = 0;
+  const curve = v.engine.torque.map((n, i) => n * (engineOf(v, u)?.[i] ?? 1)); let most = 0;
   for (let r = 0; r <= 1; r += 0.01) { const at = Math.min(r * 7, 6.999), i = Math.floor(at); most = Math.max(most, (curve[i] + (at - i) * (curve[i + 1] - curve[i])) * r * v.engine.redline / HP); }
   return Math.round(most / 5) * 5;
 }

@@ -8,7 +8,7 @@ export interface Faults { list: string[]; heat?: number; hot: boolean } // heat:
 /** Degrees a wheel must point away from straight ahead to count as bent: up to 2 is only the give of the suspension. */
 export const BENT = 4;
 
-export function faults(s: Stats, car: CarFile, parts: number[], on: boolean, tank?: Float32Array): Faults {
+export function faults(s: Stats, car: CarFile, parts: number[], on: boolean, tank?: Float32Array, electric = false): Faults {
   if (tank) { // whatever breaks on a tank comes from a shell, so it does not matter whether breakdowns are on
     const list = tank[T.dead] ? ['Ammunition hit: tank destroyed.'] : [0, 1].flatMap(k => (tank[T.broken + k] ? [`${k ? 'Right' : 'Left'} track broken.`] : []));
     if (!tank[T.dead] && s.engine < 0.05) list.push('Engine dead.');
@@ -16,8 +16,8 @@ export function faults(s: Stats, car: CarFile, parts: number[], on: boolean, tan
   }
   const list: string[] = [], air = [s.air0, s.air1, s.air2, s.air3], bent = [s.askew0, s.askew1, s.askew2, s.askew3].map((v, k) => (parts[car.parts.findIndex(p => p.id === `wheel${car.wheels[k].name}`)] === 2 ? Infinity : Math.abs(v))), name = (k: number) => WHERE[car.wheels[k].name] ?? car.wheels[k].name;
   if (!on) return { list: [], hot: false };
-  if (s.cooked >= 1) list.push('Engine ruined by the heat.');
-  else if (s.engine < 0.05) list.push(s.leak > 0 ? 'Engine dead, radiator leaks.' : 'Engine dead.');
+  if (s.cooked >= 1) list.push(electric ? 'Motors ruined by the heat.' : 'Engine ruined by the heat.');
+  else if (s.engine < 0.05) list.push(`${electric ? 'Motors' : 'Engine'} dead${s.leak > 0 ? ', radiator leaks' : ''}.`);
   else if (s.heat > 115) list.push('Overheating: ease off the gas.');
   else if (s.leak > 0) list.push(s.water > 0 ? 'Radiator leaks: drive gently.' : 'No cooling water: drive gently.');
   const flat = air.flatMap((a, k) => (a < 1 && bent[k] !== Infinity ? [name(k)] : [])), crooked = bent.flatMap((b, k) => (b > BENT && b !== Infinity ? [name(k)] : [])), gone = bent.flatMap((b, k) => (b === Infinity ? [name(k)] : []));

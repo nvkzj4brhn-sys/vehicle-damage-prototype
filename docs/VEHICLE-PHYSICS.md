@@ -102,14 +102,14 @@ The limits of the sliders come from trials: dampers above 175% together with the
 
 ### Measured
 
-| | Sedan | Sports car | Hatchback | Rally car | SUV | Truck |
-| --- | --- | --- | --- | --- | --- | --- |
-| Weight, on the front wheels | 1450 kg, 52% | 1380 kg, 47% | 1200 kg, 57% | 1350 kg, 52% | 2100 kg, 53% | 8100 kg, 63% |
-| Drive | Rear | Rear, limited slip | Front | All, limited slip | All, limited slip | Rear |
-| 0 to 100 km/h | 8.1 s | 4.0 s | 10.7 s | 3.6 s | 7.8 s | 14.8 s |
-| 100 to 0 km/h | 29 m | 23 m | 31 m | 29 m | 34 m | 44 m |
-| Most cornering | 1.2 g | 1.3 g | 1.05 g | 1.05 g | 1.0 g | 0.76 g |
-| Body roll there | 4.9° | 2.6° | 4.1° | 4.4° | 5.2° | 3.9° |
+| | Sedan | Sports car | Hatchback | Rally car | Electric limousine | SUV | Truck |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Weight, on the front wheels | 1450 kg, 52% | 1380 kg, 47% | 1200 kg, 57% | 1350 kg, 52% | 2450 kg, 51% | 2100 kg, 53% | 8100 kg, 63% |
+| Drive | Rear | Rear, limited slip | Front | All, limited slip | All, two motors | All, limited slip | Rear |
+| 0 to 100 km/h | 8.1 s | 4.0 s | 10.7 s | 3.6 s | 4.2 s | 7.8 s | 14.8 s |
+| 100 to 0 km/h | 29 m | 23 m | 31 m | 29 m | 30 m | 34 m | 44 m |
+| Most cornering | 1.2 g | 1.3 g | 1.05 g | 1.05 g | 1.15 g | 1.0 g | 0.76 g |
+| Body roll there | 4.9° | 2.6° | 4.1° | 4.4° | 4.6° | 5.2° | 3.9° |
 
 The first version was tuned to typical road cars (39 m, 0.9 g for the sedan). On request it now has the grip of very sticky tires, a centre of mass 6 to 13 cm lower than before, so that this grip does not tip them over, and some downforce. That is more than real cars of these kinds manage. The ranges in the tests are set from general knowledge, not from measurements of particular models.
 
@@ -124,6 +124,8 @@ The first version was tuned to typical road cars (39 m, 0.9 g for the sedan). On
 | Ice | 0.14 g | 0.19 g |
 
 Sedan, braking from 80 km/h, steady bend at 50 km/h. Computing time is the same as with easy handling, 12% of real time for one fine car on the test machine. In the park, wheels roll on a smooth surface through the corners of the ground's triangles, about a centimetre from what is drawn, and wild ground steeper than about 27° gives way.
+
+An electric vehicle (`"electric": true` in `cars/vehicles.json`) runs through the same drivetrain code: a torque curve that is flat and then falls as power stays constant, one gear, no idle speed, and drag of the motors as the only engine braking. `spare` in `forms.ts` is the share of the power that is left when the block in the front is torn off. Both motors share one shaft in the model, with a limited slip coupling between the axles; real ones are steered separately.
 
 ### Still missing
 

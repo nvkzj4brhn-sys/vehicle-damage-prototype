@@ -1,6 +1,6 @@
 // The garage window: tuning, upgrades, body parts and paint. It only shows and reports; main.ts keeps and sends what was chosen.
 import { EXTRAS, extrasFor, PAINTWORK, TINTS, type Style } from './garage/extras.ts';
-import { ownOf, PARTS, power, SLIDERS, tippy, type Part, type Slider, type Upgrades } from './upgrades.ts';
+import { cleaned, electric, MOTORS, ownOf, PARTS, power, SLIDERS, tippy, type Part, type Slider, type Upgrades } from './upgrades.ts';
 import type { Vehicle } from './vehicles.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -15,6 +15,8 @@ const SETS: [string, Upgrades][] = [
   ['Off-road', { engine: 'chip', diff: 'sport', tires: 'rough', height: 40, spring: 90, damping: 110, barF: 60, barR: 60 }],
 ];
 const SWATCHES = ['#c8160f', '#1f5fa8', '#e9e8e2', '#1c1e21', '#8d9399', '#2f7a45', '#e2700f', '#f0b90b', '#1f9d9a', '#6b3f94', '#d8568f', '#5a3a22'];
+
+const same = (a: Upgrades, b: Upgrades) => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, n]) => b[k as Part] === n);
 
 export interface Hooks { turned(): void; button(text: string, go: () => void, id: string, about?: string): HTMLButtonElement; tune(u: Upgrades | undefined, done: boolean): void; style(s: Style | undefined): void }
 export class GarageView {
@@ -49,6 +51,11 @@ export class GarageView {
   /** Shows what this car has. */
   show(v: Vehicle, more: Upgrades, worn: Style) {
     this.v = v; this.more = more; this.worn = worn;
+    if (this.built !== v.id) { // an electric car has motors, and no gears to change
+      const own = electric(v), gears = $('t-gearbox'), engine = $('t-engine'), name = own ? 'Motors' : 'Engine'; gears.hidden = (gears.previousElementSibling as HTMLElement).hidden = own;
+      engine.previousElementSibling!.textContent = $('garageTabs').querySelector('[data-v=tab-power]')!.textContent = name;
+      engine.replaceChildren(...(own ? MOTORS : PARTS.engine.of).map(([id, n, about]) => this.hooks.button(n, () => this.set('engine', id), id, about)));
+    }
     if (this.built !== v.id) { this.built = v.id; const own = extrasFor(v.id); $('tab-body').replaceChildren(...own.flatMap(k => this.options(k, EXTRAS[k].name, EXTRAS[k].of)), Object.assign(document.createElement('p'), { textContent: own.length ? 'Parts bend and come off with the panel they sit on. Wings and splitters press the car down at speed, with realistic handling.' : 'There is nothing to add to this one.' })); }
     this.paint();
   }
@@ -58,7 +65,7 @@ export class GarageView {
     document.getElementById('tune')!.classList.toggle('looks', this.tab === 'body' || this.tab === 'paint');
     for (const k of Object.keys(PARTS) as Part[]) press('t-' + k, u[k] ?? PARTS[k].of[0][0]);
     for (const k of Object.keys(SLIDERS) as Slider[]) { const i = $<HTMLInputElement>('t-' + k), n = u[k] ?? ownOf(v, k), unit = SLIDERS[k].unit; i.value = String(n); i.previousElementSibling!.querySelector('output')!.textContent = `${n > 0 && SLIDERS[k].own === 0 ? '+' : ''}${n}${unit}`; }
-    for (const [name, set] of SETS) $('sets').querySelector(`[data-v="${name}"]`)!.setAttribute('aria-pressed', String(Object.keys(set).length === Object.keys(u).length && Object.entries(set).every(([k, n]) => u[k as Part] === n)));
+    for (const [name, set] of SETS) $('sets').querySelector(`[data-v="${name}"]`)!.setAttribute('aria-pressed', String(same(cleaned(v, set), u)));
     for (const k of extrasFor(v.id)) press('s-' + k, s[k] ?? 'none');
     for (const [k, p] of Object.entries(PAINTWORK)) press('s-' + k, s[k as 'look'] ?? p.of[0][0]);
     for (const [k, t] of Object.entries(TINTS)) { const c = s[k as 'color'] ?? t.own; press('c-' + k, c); $('c-' + k).querySelector('input')!.value = c; }

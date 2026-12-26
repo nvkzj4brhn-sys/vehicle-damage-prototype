@@ -8,7 +8,7 @@ import { NO_INPUT, Sim, type CarFile, type Controls } from '../../web/src/sim.ts
 const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
 const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], yard: false };
 // What easy handling should reach: seconds to 100 km/h, metres back to 0, sideways g in fast bends, degrees by the handbrake, degrees of path in 3 s of bend.
-const WANT = ({ hatch: { up: [2.5, 4], stop: [20, 25], g: 1.2, swung: 65, path: [90, 75, 55] }, rally: { up: [2.5, 4], stop: [20, 25], g: 1.3, swung: 65, path: [90, 75, 55] }, suv: { up: [3.5, 5.5], stop: [24, 31], g: 1, swung: 55, path: [85, 65, 50] }, truck: { up: [7, 11], stop: [36, 47], g: 0.7, swung: 40, path: [90, 60, 40] } } as Record<string, { up: number[]; stop: number[]; g: number; swung: number; path: number[] }>)[KIND]
+const WANT = ({ hatch: { up: [2.5, 4], stop: [20, 25], g: 1.2, swung: 65, path: [90, 75, 55] }, rally: { up: [2.5, 4], stop: [20, 25], g: 1.3, swung: 65, path: [90, 75, 55] }, limo: { up: [3.5, 5.5], stop: [22, 29], g: 1, swung: 55, path: [90, 70, 50] }, suv: { up: [3.5, 5.5], stop: [24, 31], g: 1, swung: 55, path: [85, 65, 50] }, truck: { up: [7, 11], stop: [36, 47], g: 0.7, swung: 40, path: [90, 60, 40] } } as Record<string, { up: number[]; stop: number[]; g: number; swung: number; path: number[] }>)[KIND]
   ?? { up: [3, 4.5], stop: [19, 24], g: 1.45, swung: 70, path: [90, 75, 55] };
 const node = (id: string) => car.nodes.findIndex(n => n.id === id) * 3;
 const front = node(car.frame.front), back = node(car.frame.back);
@@ -148,9 +148,9 @@ test('rolls over when it skids broadside fast enough, and only then', async t =>
     ['thrown broadside', 50, [[4, {}]], 1.57, false], ['thrown broadside', 100, [[4, {}]], 1.57, true], ['thrown at 60 degrees', 120, [[4, {}]], 1.05, true],
     ['handbrake held', 70, held, 0, false], ['handbrake held', 150, held, 0, true], ['drift', 90, drift, 0, false], ['drift', 150, drift, 0, false],
   ] as [string, number, typeof held, number, boolean][]) {
-    const up = await least(kmh, moves, across);
+    const up = await least(kmh, moves, across); // with the battery in its floor, the limousine slides instead when only the handbrake throws it
     t.diagnostic(`${what} at ${kmh} km/h: least upright ${up.toFixed(2)}`);
-    assert.ok(over ? (KIND === 'sports' && kmh > 100) || (KIND === 'truck' && kmh === 120) || up < 0.2 : up > (TRUCK ? 0.85 : 0.95), `${what} at ${kmh}`);
+    assert.ok(over ? (KIND === 'sports' && kmh > 100) || (KIND === 'truck' && kmh === 120) || (KIND === 'limo' && what === 'handbrake held') || up < 0.2 : up > (TRUCK ? 0.85 : 0.95), `${what} at ${kmh}`);
   }
 });
 

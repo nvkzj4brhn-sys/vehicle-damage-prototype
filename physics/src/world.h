@@ -179,6 +179,7 @@ struct Car {
   Controls controls;
   Drivetrain drive;
   Tune tune;
+  double spare = 0;                                        // share of the power that comes from a second motor, far from the first: what is left once the block in the front is torn off
   double heft = 1, power = 1, grip = 1, tail = 1;           // how much stouter its tires, stops, steering and brakes are than a car's, and how much stronger the engine and the grip of the easy handling: tall vehicles would fall over in every quick bend with a sedan's. `tail`: the rear tires' share, for those that carry little weight there
   double gas = 0, brake = 0, held = 1;  // realistic driving: the pedals as they move, and what traction control leaves of the gas
   double brakePower = 1, extra = 0;     // how hard the foot brake slows the car, 1 is standard; and the force above that, N

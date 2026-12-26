@@ -213,6 +213,19 @@ def dials(name, speeds, step, turns, red, labels):
     for i in range(6): s.fill(s.rect(246, 140 - i * 12, 266, 148 - i * 12, 1.5), '#59c27a' if i < 4 else '#2c4a44')
     s.done()
 dials('dials', 260, 20, 8, 6.5, 1); dials('dials truck', 140, 20, 3, 2.3, 0.5)
+# The electric limousine: one wide screen in the middle, and the same dials painted smaller, for a motor that turns twice as fast.
+s = Region('screen', rgb('#0a0c10'), 0.02, 0.6, 0.01); s.fill(s.rect(3, 3, 285, 109, 6), '#111a24', 1, 0.6); s.fill(s.rect(3, 3, 285, 15), '#0b1119')
+s.text(20, 9, '10:24', 7, '#dfe7ec'); s.text(262, 9, '18°C', 7, '#dfe7ec'); s.fill(s.rect(8, 20, 186, 104, 4), '#16283a')
+for pts, col, w in (([(8, 84), (60, 62), (96, 70), (186, 30)], '#33526a', 5), ([(48, 20), (66, 60), (58, 104)], '#28425a', 4), ([(130, 20), (136, 54), (168, 104)], '#28425a', 4), ([(34, 104), (60, 62), (96, 70), (136, 52), (140, 26)], '#46b4ff', 4)): s.line(pts, col, w)
+s.fill(s.area([(136, 44), (143, 60), (136, 56), (129, 60)]), '#ffffff')
+s.text(236, 30, '82%', 15, '#f2f6f8'); s.fill(s.rect(198, 42, 274, 54, 3), '#22303c'); s.fill(s.rect(200, 44, 260, 52, 2), '#3fd08a'); s.text(236, 64, '468 km', 9, '#a9bac6')
+for i, col in enumerate(('#46b4ff', '#e36a2a', '#8c97a1', '#8c97a1')): s.fill(s.rect(198 + i * 20, 82, 213 + i * 20, 97, 4), col)
+s.done()
+def patch(name): x, y, w, h = (v * K for v in SHEET[name]); return np.s_[y:y + h, x:x + w]
+big, little = patch('dials'), patch('dials limo'); kept = color[big].copy(), height[big].copy()
+dials('dials', 260, 20, 16, 16, 2)                         # painted where there is room, made smaller, and the others put back
+to = (SHEET['dials limo'][2] * K, SHEET['dials limo'][3] * K); height[little] = np.asarray(Image.fromarray(height[big]).resize(to, Image.LANCZOS)) * 0.6
+color[little] = np.asarray(Image.fromarray(np.clip(color[big], 0, 255).astype(np.uint8)).resize(to, Image.LANCZOS)); color[big], height[big] = kept
 
 # ---- finish: smaller, and the slopes of the relief as colors
 small = lambda a: a.reshape(H, K, W, K, *a.shape[2:]).mean((1, 3))

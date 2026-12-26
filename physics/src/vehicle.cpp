@@ -192,7 +192,7 @@ void World::engineHealth(Car& car, double dt) {
   if (!car.engineBeams.empty() && ++car.healthTick % 40 == 1) {  // it runs worse with each torn mount, and not at all without any
     double strain = 0;
     for (int i : car.engineBeams) strain += beams[i].alive ? std::min(strainOf(i), 0.5) : 1;
-    drive.health = car.drowned || car.dead ? 0 : std::clamp(1 - (strain / car.engineBeams.size() - 0.03) / 0.9, 0.0, 1.0);
+    drive.health = car.drowned || car.dead ? 0 : car.spare + (1 - car.spare) * std::clamp(1 - (strain / car.engineBeams.size() - 0.03) / 0.9, 0.0, 1.0);
     if (car.suffers) { coolEngine(car, dt * 40); checkWheels(car, dt * 40); }
   }
 }

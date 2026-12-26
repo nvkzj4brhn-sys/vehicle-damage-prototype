@@ -29,7 +29,7 @@ export interface CarFile {
   heft?: number; power?: number;
   /** Grip in easy handling: less than 1 for tall vehicles, which would fall over in every quick bend. */
   settled?: number; // realistic handling: times the rear tires' grip, so that a coarser structure drives like the fine one
-  grip?: number; tail?: number; // tail: times that for the rear tires, of vehicles with little weight there
+  grip?: number; tail?: number; spare?: number; // tail: times that for the rear tires, of vehicles with little weight there; spare: see world.h
   struts: { a: string; b: string; k: number; damping: number; preload: number; travel: number; break: number }[];
   wheels: {
     name: string; right: string; left: string; top: string; bottom: string; torqueMounts: string[]; radius: number; width: number;
@@ -408,7 +408,7 @@ function load(p: any, car: CarFile, placed: number[][], dx: number, dy: number) 
     for (const l of w.links) p._sim_wheel_link(i, beams[l]);
   });
   car.parts.forEach((q, i) => { if (q.hull) p._sim_hull(i + 1); });
-  if (car.heft || car.grip || car.tail) p._sim_heft(car.heft ?? 1, car.power ?? 1, car.grip ?? 1, car.tail ?? 1);
+  if (car.heft || car.grip || car.tail || car.spare) p._sim_heft(car.heft ?? 1, car.power ?? 1, car.grip ?? 1, car.tail ?? 1, car.spare ?? 0);
   p._sim_frame(id(car.frame.front), id(car.frame.back));
   if (car.tank) {
     const at = new Map(car.nodes.map(n => [n.id, n.pos]));

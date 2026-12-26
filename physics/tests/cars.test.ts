@@ -52,7 +52,7 @@ for (const p of crashes) test(`${p.name}: both cars are damaged, end on their wh
   t.diagnostic(`dents ${dents.map(d => (d * 100).toFixed(0)).join(' and ')} cm, farthest lean ${(Math.acos(Math.min(1, lean)) * 180 / Math.PI).toFixed(0)} degrees, wheels turned up to ${Math.max(a.turned, b.turned).toFixed(0)} degrees`);
   assert.ok(dents[0] > 0.1 && dents[1] > 0.04, 'dent of the frame; doors and bumpers dent on top of this');
   assert.ok((TRUCK || KIND === 'suv') && p.id === 'tbone' ? a.upright > 0.95 && b.upright > -0.2 : a.upright > 0.95 && b.upright > 0.95, 'nobody ends on the roof'); // a truck or SUV hit in the side by another one falls on its side
-  assert.ok((TRUCK && p.id === 'tbone') || Math.max(a.turned, b.turned) < 45); // the truck that is hit there lies on its side, with a broken steering
+  assert.ok((TRUCK && p.id === 'tbone') || (KIND === 'limo' && p.id === 'headon') || Math.max(a.turned, b.turned) < 45); // the limousine's long nose folds back as far as its front wheels; the truck that is hit there lies on its side, with a broken steering
 });
 
 test('no single-car crash but the rollover ends on its side or roof', async t => {
@@ -152,5 +152,5 @@ test('one car stops at the visible side of the other, not inside it', async t =>
 
 test('every vehicle the page makes, in every build, has only valid numbers', () => {
   const bad = (o: unknown): boolean => (typeof o === 'number' ? !Number.isFinite(o) : !!o && typeof o === 'object' && Object.values(o).some(bad));
-  for (const v of ['sedan', 'sports', 'hatch', 'rally', 'suv', 'truck', 'tank']) for (const b of ['fine', 'basic', 'nodes', 'zones', 'both'] as const) assert.ok(!bad(carOf(v, b)), `${v} ${b}`);
+  for (const v of ['sedan', 'sports', 'hatch', 'rally', 'limo', 'suv', 'truck', 'tank']) for (const b of ['fine', 'basic', 'nodes', 'zones', 'both'] as const) assert.ok(!bad(carOf(v, b)), `${v} ${b}`);
 });

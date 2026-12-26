@@ -116,7 +116,7 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   <div id="sight" aria-hidden="true"><div id="reticle"><span></span><span></span><b></b><div id="ladder"></div></div><p id="sightZoom"></p></div>
   <p id="status" role="status">Loading</p>
   <p id="hint">Drive with W A S D or the arrow keys. Space is the handbrake.</p>
-  <section id="faults" hidden role="status" aria-label="What is broken"><div id="faultsHeat">Engine<i><b id="faultsBar"></b></i><output id="faultsDegrees"></output></div><p id="faultsText"></p><button id="faultsFix" type="button">Repair (R)</button></section>
+  <section id="faults" hidden role="status" aria-label="What is broken"><div id="faultsHeat"><span id="heatName">Engine</span><i><b id="faultsBar"></b></i><output id="faultsDegrees"></output></div><p id="faultsText"></p><button id="faultsFix" type="button">Repair (R)</button></section>
   <canvas id="plan" aria-hidden="true"></canvas>
   <p id="planHint">Drag cars and obstacles to move them, and the round handle to turn them. Drag the ground to move the plan, scroll to zoom. The crosses are 10 m apart.</p>
   <canvas id="map" role="img" aria-label="Map of the nature park, with your car as a red arrow, traffic as blue dots and police cars as larger ones"></canvas>
@@ -167,8 +167,8 @@ body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}bo
   </dl>
   <dl class="driving">
     <div><dt>Gear</dt><dd id="gear">1</dd></div>
-    <div><dt>Engine speed</dt><dd><span id="rpm">0</span><small>rpm</small></dd></div>
-    <div><dt>Engine power</dt><dd id="engine">100%</dd></div>
+    <div><dt id="turnsName">Engine speed</dt><dd><span id="rpm">0</span><small>rpm</small></dd></div>
+    <div><dt id="powerName">Engine power</dt><dd id="engine">100%</dd></div>
   </dl>
   <section class="planning"><p id="outlook" role="status"></p></section>
   <div id="cars" class="running">

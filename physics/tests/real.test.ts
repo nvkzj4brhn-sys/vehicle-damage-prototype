@@ -53,7 +53,7 @@ test('every vehicle has the weight, balance and ride height of its file, and par
 });
 
 test('acceleration and braking like the real thing', async t => {
-  const range: Record<string, number[]> = { sedan: [7, 9.5, 26, 31], sports: [3.6, 5, 22, 28], hatch: [9, 12, 27, 33], rally: [3.2, 5.2, 25, 31], suv: [7, 9.5, 27, 35], truck: [10, 18, 38, 55] }; // 0-100 in s, 100-0 in m: as such a car on very good tires
+  const range: Record<string, number[]> = { sedan: [7, 9.5, 26, 31], sports: [3.6, 5, 22, 28], hatch: [9, 12, 27, 33], rally: [3.2, 5.2, 25, 31], limo: [3.6, 5, 26, 33], suv: [7, 9.5, 27, 35], truck: [10, 18, 38, 55] }; // 0-100 in s, 100-0 in m: as such a car on very good tires
   for (const id of ALL) {
     const s = await make(id), start = look(s).pitch; let up = 0, squat = 0;
     while (look(s).v < 27.8 && up < 20) { go(s, { gas: 1 }, 0.02); up += 0.02; squat = Math.max(squat, look(s).pitch - start); }
@@ -66,7 +66,7 @@ test('acceleration and braking like the real thing', async t => {
 });
 
 test('cornering: real grip, body roll, and front tires that let go first and gradually', async t => {
-  const most: Record<string, number[]> = { sedan: [1, 1.3], sports: [1.1, 1.5], hatch: [0.95, 1.25], rally: [0.95, 1.3], suv: [0.88, 1.15], truck: [0.6, 0.8] };
+  const most: Record<string, number[]> = { sedan: [1, 1.3], sports: [1.1, 1.5], hatch: [0.95, 1.25], rally: [0.95, 1.3], limo: [1, 1.3], suv: [0.88, 1.15], truck: [0.6, 0.8] };
   for (const id of ALL) for (const kmh of [60, 120]) {
     const half = corner(await make(id, { speed: kmh, aids: 'none' }), kmh, 0.5), s = await make(id, { speed: kmh, aids: 'none' }), full = corner(s, kmh, 1);
     t.diagnostic(`${id} at ${kmh} km/h: ${half.g.toFixed(2)} and ${full.g.toFixed(2)} g with half and full steering, roll ${full.roll.toFixed(1)}, slip front ${full.front.toFixed(1)}, rear ${full.rear.toFixed(1)}`);

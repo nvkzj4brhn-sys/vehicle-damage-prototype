@@ -367,5 +367,5 @@ export function makeCar(id: string, KIND: Build): CarFile {
     });
   }
   const frame = { front: 'n' + find(0.45, 0.16, 0.2), back: 'n' + find(-0.75, 0.16, 0.2) };
-  return { name: CAR.id, ...(!FINE && CAR.id === 'sports' ? { settled: 1.15 } : {}), ...(CAR.grip ? { grip: CAR.grip } : {}), ...(CAR.tail ? { tail: CAR.tail } : {}), materials, nodes, beams, surface, struts, wheels, parts, frame, engine: engineIds } as unknown as CarFile;
+  return { name: CAR.id, ...(!FINE && CAR.id === 'sports' ? { settled: 1.15 } : {}), ...(CAR.grip ? { grip: CAR.grip } : {}), ...(CAR.tail ? { tail: CAR.tail } : {}), ...(CAR.spare ? { spare: CAR.spare } : {}), ...(CAR.power ? { power: CAR.power } : {}), materials, nodes, beams, surface, struts, wheels, parts, frame, engine: engineIds } as unknown as CarFile;
 }

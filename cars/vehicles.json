@@ -60,6 +60,18 @@
     "air": { "drag": 0.62, "liftF": -0.12, "liftR": -0.12 }
   },
   {
+    "id": "limo", "name": "Electric limousine", "about": "Two motors on all four wheels, 630 hp, 2.45 tonnes, the battery low in the floor", "electric": true,
+    "body": { "mass": 2450, "front": 0.49, "cog": 0.42, "lift": 0, "track": 0, "camberF": -0.5, "camberR": -1, "toeF": 0.2, "toeR": 0.6 },
+    "suspension": { "springF": 46000, "springR": 48000, "progressF": 800000, "progressR": 800000, "compressF": 3900, "compressR": 4000, "reboundF": 7000, "reboundR": 7200, "barF": 30000, "barR": 22000 },
+    "tires": { "gripF": 1.36, "gripR": 1.42, "slide": 0.87, "loadSense": 0.06, "loadRef": 6010, "treadF": 1.7, "treadR": 1.9, "loose": 0.1 },
+    "engine": { "torque": [800, 800, 780, 645, 480, 380, 310, 260], "idle": 0, "redline": 16000, "flywheel": 0.2, "clutch": 1600, "engineBrake": 60 },
+    "gearbox": { "gear": [1], "reverse": 1, "final": 8.7, "shiftTime": 0.05 },
+    "drive": { "driveF": 0.4, "preF": 0, "preR": 60, "preC": 120, "rampF": 0, "rampR": 0.2, "rampC": 0.3 },
+    "brakes": { "brakes": 19500, "brakeF": 0.62, "handbrake": 5400 },
+    "steering": { "steerMax": 0.64, "steerTime": 0.17, "ackermann": 0.6 },
+    "air": { "drag": 0.33, "liftF": -0.12, "liftR": -0.15 }
+  },
+  {
     "id": "truck", "name": "Truck", "about": "Tractor unit with the cab above the engine, 8.1 tonnes, 545 hp, no trailer",
     "body": { "mass": 8100, "front": 0.63, "cog": 1.0, "lift": 0, "track": 0, "camberF": 0, "camberR": 0, "toeF": 0.1, "toeR": 0.2 },
     "suspension": { "springF": 230000, "springR": 200000, "progressF": 2500000, "progressR": 2500000, "compressF": 17500, "compressR": 13000, "reboundF": 32000, "reboundR": 24000, "barF": 110000, "barR": 85000 },

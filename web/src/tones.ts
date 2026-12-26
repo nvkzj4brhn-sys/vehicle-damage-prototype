@@ -14,11 +14,13 @@ function strike(d: Float32Array, rate: number, at: number, f: number, loud: numb
 }
 
 /** How an engine sounds. `notes`: what its exhaust and body ring at, Hz, how loud, and for how long, s. */
-export interface Voice { cylinders: number; at: [number, number]; notes: [number, number, number][]; uneven: number; knock: number; loud: number; shake?: number[] }
+export interface Voice { cylinders: number; at: [number, number]; notes: [number, number, number][]; uneven: number; knock: number; loud: number; shake?: number[]; whine?: [number, number][] }
 export const VOICES: Record<string, Voice> = {
   sedan: { cylinders: 4, at: [1500, 4200], notes: [[105, 1, 0.016], [235, 0.6, 0.009], [520, 0.45, 0.005], [1250, 0.22, 0.0025]], uneven: 0.16, knock: 0.05, loud: 1 },
   hatch: { cylinders: 3, at: [1500, 4200], notes: [[125, 1, 0.013], [290, 0.65, 0.008], [640, 0.35, 0.0045], [1500, 0.12, 0.002]], uneven: 0.22, knock: 0.06, loud: 0.9 },
   suv: { cylinders: 6, at: [1400, 3800], notes: [[88, 1, 0.011], [165, 0.6, 0.007], [460, 0.55, 0.0045], [1150, 0.3, 0.002]], uneven: 0.14, knock: 0.04, loud: 1, shake: [1, 0.72, 0.9, 1, 0.62, 0.85] },
+  // Electric motors: `whine` are tones that rise with the motor, times per turn and how loud: the hum of the coils, their overtones, and the gears.
+  limo: { cylinders: 4, at: [2600, 9000], notes: [], uneven: 0, knock: 0, loud: 0.5, whine: [[4, 1], [8, 0.8], [11, 0.3], [16, 0.22], [23, 0.3], [24, 0.16], [48, 0.05]] },
   // Eight cylinders that breathe out left, left, right, left ...: the uneven bubbling.
   sports: { cylinders: 8, at: [1600, 4800], notes: [[82, 1, 0.017], [178, 0.8, 0.01], [410, 0.5, 0.006], [980, 0.24, 0.003]], uneven: 0.12, knock: 0.03, loud: 1.1, shake: [1, 0.55, 1, 0.8, 0.5, 1, 0.6, 0.9] },
   truck: { cylinders: 6, at: [700, 1700], notes: [[62, 1, 0.026], [135, 0.7, 0.014], [330, 0.4, 0.007], [900, 0.2, 0.003]], uneven: 0.14, knock: 0.4, loud: 1.15 }, // a diesel knocks
@@ -34,6 +36,7 @@ export function engineLoop(v: Voice, rpm: number, rate: number): Float32Array {
     for (const [f, loud, length] of v.notes) strike(d, rate, at, f * (0.985 + r() * 0.03), loud * hard, length, true);
     if (v.knock) for (let i = 0; i < 3; i++) strike(d, rate, at, 1700 + r() * 1900, v.knock * hard * 0.5, 0.002, true, r() * 6);
   }
+  for (const [often, loud] of v.whine ?? []) { const turns = Math.round(d.length * rpm / 60 / rate) * often, p = r() * 6, w = 2 * Math.PI / d.length, beat = 1 + Math.floor(r() * 3); for (let i = 0; i < d.length; i++) d[i] += loud * (1 + 0.12 * Math.sin(beat * w * i + p)) * Math.sin(turns * w * i + p); }
   let mean = 0, power = 0; for (const s of d) mean += s; mean /= d.length; for (let i = 0; i < d.length; i++) { d[i] -= mean; power += d[i] * d[i]; }
   const by = 0.28 / Math.sqrt(power / d.length); for (let i = 0; i < d.length; i++) d[i] *= by; // all engines equally loud, however sharp their beats are
   return d;

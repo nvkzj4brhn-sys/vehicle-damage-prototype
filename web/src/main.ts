@@ -5,7 +5,7 @@ import { ASPHALT, HALF, HIGHWAY, SIDE, SIZE, WATER, type Land } from './land.ts'
 import { COLORS } from './center.ts';
 import { airOf, styled, type Style } from './garage/extras.ts';
 import { GarageView } from './garageview.ts';
-import { anew, cleaned } from './upgrades.ts';
+import { anew, cleaned, electric } from './upgrades.ts';
 import { blendAngle } from './crowd.ts';
 import { DamageMap } from './damage.ts';
 import { PRESETS, type Preset } from './presets.ts';
@@ -767,6 +767,8 @@ function start() {
 
   /** Writes a text only when it has changed: every change makes the browser lay out the page again. */
   const say = (id: string, text: string) => { const e = $(id); if (e.textContent !== text) e.textContent = text; };
+  /** Whether the player's car is an electric one, and what sits at the front of any. */
+  const current = (which = 0) => electric(vehicleOf(vehicles[which])), blockOf = (which: number) => (current(which) ? 'Front motor' : 'Engine');
   function readout(s: Snapshot, [dent, other] = [maxDent, otherDent]) {
     const t = s.stats, e = t.startEnergy || 1, mine = s.cars?.[focus];
     say('v', ((mine ? mine.speed : Math.hypot(t.vx, t.vy)) * 3.6).toFixed(0));
@@ -776,7 +778,8 @@ function start() {
     const rows = $('results').querySelectorAll('tbody tr');
     s.cars?.forEach((c, k) => { const hit = c.hitAt >= 0; [hit ? (c.hitSpeed * 3.6).toFixed(0) : '–', hit ? (c.change * 3.6).toFixed(0) : '–', hit ? c.peakG.toFixed(0) : '–', dentCm(c.dent)].forEach((v, i) => { const d = rows[k]?.children[i + 1]; if (d && d.textContent !== v) d.textContent = v; }); });
     say('mine', `${mine ? COLORS[preset.cars![focus].paint][0] : dressed()?.color ? 'Your' : 'Red'} ${vehicles[mine ? focus : 0] === 'tank' ? 'tank' : 'car'}`); say('theirs', `Blue ${vehicles[1] === 'tank' ? 'tank' : 'car'}`);
-    say('gear', t.gear < 0 ? 'R' : t.gear === 0 ? 'N' : String(t.gear));
+    say('gear', t.gear < 0 ? 'R' : t.gear === 0 ? 'N' : current() ? 'D' : String(t.gear));
+    say('turnsName', current() ? 'Motor speed' : 'Engine speed'); say('powerName', current() ? 'Motor power' : 'Engine power'); say('heatName', current() ? 'Motors' : 'Engine');
     if (tune.open && s.forces) { const f = s.forces, a = [0, 1].map(k => Math.asin(Math.max(-1, Math.min(1, f[22 + k * 20] * f[12] + f[23 + k * 20] * f[13] + f[24 + k * 20] * f[14]))) * 57.3); say('turned', `${Math.abs((a[0] + a[1]) / 2).toFixed(0)}°`); }
     if (crew.seen) writeDummy(s);
     if (impact) writeImpact(s.impacts, focus * IMPACT, t.time, blows);
@@ -787,7 +790,7 @@ function start() {
       const car = cars[which];
       const named = (state: number) => car.parts.filter((p, i) => s.parts[which][i] === state && p.id !== 'engine').map(p => p.label).join(', ');
       const loose = named(1), off = named(2);
-      return [off && `Came off: ${off}.`, loose && `Hanging loose: ${loose}.`, ['', 'Engine partly torn from its mounts.', 'Engine torn from its mounts.'][s.parts[which][car.parts.findIndex(p => p.id === 'engine')]]].filter(Boolean).join(' ') || 'All parts attached.';
+      return [off && `Came off: ${off}.`, loose && `Hanging loose: ${loose}.`, ['', `${blockOf(which)} partly torn from its mounts.`, `${blockOf(which)} torn from its mounts.`][s.parts[which][car.parts.findIndex(p => p.id === 'engine')]]].filter(Boolean).join(' ') || 'All parts attached.';
     };
     say('parts', partsLine(mine ? focus : 0));
     const at = [0]; for (const c of cars) at.push(at.at(-1)! + c.beams.length + c.struts.length);
@@ -797,7 +800,7 @@ function start() {
     const hung = trailerOf(), on = s.hitched?.[hung - (vehicles.length - (preset.tows?.length ?? 0))]; $('towed').hidden = hung < 0; document.body.dataset.hitched = s.hitched?.map(Number).join('') ?? '';
     if (hung >= 0 && s.parts[hung]) { maps[2].update(s.strain.subarray(at[hung], at[hung + 1]), s.parts[hung]); say('towedSays', `${on === false ? 'Torn off the coupling.' : 'On the coupling.'} ${partsLine(hung)}`); }
     if (preset.other && !mine) say('otherCar', `Dent ${dentCm(other)} cm. ${partsLine(1)}`);
-    const bad = preset.drive && !planner.editing ? faults(t, car, s.parts[0], breakdowns, s.tanks?.[0]) : undefined, warn = !!bad && (bad.list.length > 0 || bad.heat !== undefined);
+    const bad = preset.drive && !planner.editing ? faults(t, car, s.parts[0], breakdowns, s.tanks?.[0], current()) : undefined, warn = !!bad && (bad.list.length > 0 || bad.heat !== undefined);
     $('faults').hidden = !warn; document.body.dataset.faults = bad?.list.join(' ') ?? '';
     if (bad && warn) {
       say('faultsText', bad.list.join('\n')); $('faults').classList.toggle('hot', bad.hot); $('faultsHeat').hidden = bad.heat === undefined;

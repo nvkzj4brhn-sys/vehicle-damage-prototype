@@ -3,6 +3,7 @@ import sedan from '../../cars/look.json';
 import sports from '../../cars/sports.look.json';
 import hatch from '../../cars/hatch.look.json';
 import rally from '../../cars/rally.look.json';
+import limo from '../../cars/limo.look.json';
 import suv from '../../cars/suv.look.json';
 import truck from '../../cars/truck.look.json';
 import sedanColor from './textures/body-color.webp';
@@ -17,6 +18,9 @@ import hatchSurface from './textures/hatch-surface.webp';
 import rallyColor from './textures/rally-color.webp';
 import rallyNormal from './textures/rally-normal.webp';
 import rallySurface from './textures/rally-surface.webp';
+import limoColor from './textures/limo-color.webp';
+import limoNormal from './textures/limo-normal.webp';
+import limoSurface from './textures/limo-surface.webp';
 import suvColor from './textures/suv-color.webp';
 import suvNormal from './textures/suv-normal.webp';
 import suvSurface from './textures/suv-surface.webp';
@@ -37,6 +41,7 @@ export const LOOKS: Record<string, Look> = {
   sports: { ...sports, color: sportsColor, normal: sportsNormal, surface: sportsSurface },
   hatch: { ...hatch, color: hatchColor, normal: hatchNormal, surface: hatchSurface },
   rally: { ...rally, color: rallyColor, normal: rallyNormal, surface: rallySurface }, // painted by tools/rally-textures.py
+  limo: { ...limo, color: limoColor, normal: limoNormal, surface: limoSurface },
   suv: { ...suv, color: suvColor, normal: suvNormal, surface: suvSurface },
   truck: { ...truck, color: truckColor, normal: truckNormal, surface: truckSurface },
   tank: { ao: [], color: tankColor, normal: tankNormal, surface: tankSurface, repeat: true },

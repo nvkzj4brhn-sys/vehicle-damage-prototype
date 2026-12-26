@@ -12,9 +12,9 @@ const kind = (id: string) => (id.startsWith('door') ? 'door' : id.startsWith('wh
 
 test('each kind of part comes off in at least one crash, up to the 120 km/h the page allows, and then lies clear of its place', async t => {
   const off = new Set<string>();
-  for (const p of PRESETS.filter(p => !p.drive && !p.center)) for (const speed of [p.speed, p.speed * 1.5, ...(['side', 'rear'].includes(p.id) ? [120] : [])]) {
+  for (const p of PRESETS.filter(p => !p.drive && !p.center)) for (const speed of [p.speed, p.speed * 1.5, ...(['side', 'rear', KIND === 'limo' ? 'overlap' : ''].includes(p.id) ? [120] : [])]) {
     const sim = await Sim.create(car, p, speed);
-    for (let i = 0; i < (KIND === 'suv' ? 7 : 6); i++) sim.step(1000); // 3 s, so parts have landed; the tall SUV is still touching down in a rollover then
+    for (let i = 0; i < (KIND === 'suv' || KIND === 'limo' ? 7 : 6); i++) sim.step(1000); // 3 s, so parts have landed; the tall SUV is still touching down in a rollover then
     const state = sim.parts(), pos = sim.positions();
     const names = (s: number) => car.parts.filter((_, i) => state[i] === s).map(q => q.id);
     names(2).forEach(id => off.add(kind(id)));
@@ -82,7 +82,7 @@ test('a hit door springs its latch and swings on its hinges', async t => {
     for (const j of torn) count[j.includes('hinge') ? 'hinge' : 'latch']++;
   }
   t.diagnostic(`latches sprung ${count.latch}, hinges torn ${count.hinge}`);
-  assert.ok(count.latch + count.hinge >= (KIND === 'sports' || process.env.CAR === 'sedan-zones' ? 1 : 2) && count.hinge <= count.latch + (TRUCK ? 2 : 1)); // with crumple zones the front takes more, and the doors one hit less
+  assert.ok(count.latch + count.hinge >= (KIND === 'sports' || process.env.CAR === 'sedan-zones' ? 1 : 2) && count.hinge <= count.latch + (TRUCK || KIND === 'limo' ? 2 : 1)); // with crumple zones the front takes more, and the doors one hit less
 });
 
 test('a loose part lands on the car instead of falling through it', { skip: TRUCK && 'has no hood' }, async t => {

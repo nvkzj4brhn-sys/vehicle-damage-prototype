@@ -10,7 +10,7 @@ H switches between two kinds of handling, F opens the window "Driving forces" an
 
 | Handling | What it is |
 | --- | --- |
-| Realistic (default) | Six vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 450 hp sports car, a front-wheel drive hatchback, a 335 hp rally car, an all-wheel drive SUV and a cab-over truck. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
+| Realistic (default) | Seven vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 450 hp sports car, a front-wheel drive hatchback, a 335 hp rally car, a 630 hp electric limousine, an all-wheel drive SUV and a cab-over truck. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
 | Easy | Any of the vehicles with extra grip and power, and help with drifting. The table below describes it |
 
 [How the vehicle physics works, and how close it comes](docs/VEHICLE-PHYSICS.md). The numbers for driving are in `cars/vehicles.json`; the shapes and structures are in `web/src/garage`.
@@ -25,6 +25,7 @@ Pick one in the menu under Vehicles, for driving, for the crash tests and, one b
 | Sports car | 1.4 t | 4.44 m | 814 nodes, 4,508 beams |
 | Hatchback | 1.2 t | 4.04 m | 890 nodes, 4,876 beams |
 | Rally car | 1.35 t | 4.04 m | 890 nodes, 4,868 beams |
+| Electric limousine | 2.45 t | 5.20 m | 864 nodes, 4,732 beams |
 | SUV | 2.05 t | 4.72 m | 890 nodes, 4,840 beams |
 | Truck | 8.1 t | 6.10 m | 648 nodes, 3,611 beams |
 | Tank | 45 t | 7.2 m, 9.6 with the gun | 255 nodes, 2,244 beams |
@@ -33,11 +34,13 @@ The truck is a two-axle tractor for semi-trailers: a ladder frame with cross-mem
 
 **Rally car.** A stripped hatchback with 335 hp on all four wheels, long soft suspension, a roll cage and gravel tires. The tires grip less than the sports car's on asphalt and far more than the others' on gravel, dirt and grass, and the soft springs take jumps and ruts. It never drives in the park's traffic.
 
+**Electric limousine.** 5.2 m long, with a motor on each axle: 630 hp together, full torque from standstill, one gear and no pause for shifting. It slows by itself when you let go of the gas. The battery lies in the floor, so the car is the heaviest of the passenger cars but its weight sits low: it leans little and is hard to tip over. If a crash tears off the front motor, the rear one still drives with up to 60% of the power. The battery itself is only weight: it does not run empty, get hot or burn. It never drives in the park's traffic.
+
 **Driver's seat.** Under Camera, or with C, you sit inside and drive from there; drag to look around. Every vehicle has its own seats, a bench or bunks, a dashboard with working speed and rev needles, a steering wheel that turns with the front wheels, sun visors, door panels and a lining. All of it hangs on the same structure as the body, so it bends along in a crash. The interiors share one picture sheet of 2048 x 1024 (about 260 KB with its relief) and one material. Only the cars you drive or crash have them; traffic keeps plain seats. The mirrors, the map and the fuel gauge are painted on and show nothing real, and nobody sits in the seats.
 
 **Doors.** A shut door hangs on its hinges and latch and is held against its frame all around by seals, so doors and windows stay within about 3 cm in hard corners (`physics/tests/drive.test.ts`); the truck's window tops can still move about 5 cm against the cab as a whole. The seals let go together with the latch in a crash.
 
-`web/src/garage/forms.ts` describes the five cars by their outline and measures; `car.ts` makes the points and beams from that and `body.ts` the metal. `truck.ts` is the truck. To make another car, copy an entry in `forms.ts`.
+`web/src/garage/forms.ts` describes the passenger cars by their outline and measures; `car.ts` makes the points and beams from that and `body.ts` the metal. `truck.ts` is the truck. To make another car, copy an entry in `forms.ts`.
 
 | Control | What it does |
 | --- | --- |
@@ -156,7 +159,7 @@ G opens it, also while driving. Everything is remembered for each vehicle, and o
 | Engine | Four ready-made sets (street, track, drift, off-road), three stages of more power, quicker gear changes, gearing, differential, weight |
 | Tires | Sport, slicks, all-terrain, drift; brake balance |
 | Suspension | Ride height, springs, shock absorbers, both anti-roll bars |
-| Body parts | Rear wings, splitter, bull bar, lamps, hood scoop and vents, roof rack, light bar and box, skirts, wide arches, mud flaps, exhaust tips. The rally car and the truck take only some of them |
+| Body parts | Rear wings, splitter, bull bar, lamps, hood scoop and vents, roof rack, light bar and box, skirts, wide arches, mud flaps, exhaust tips. The rally car and the truck take only some of them, and the electric limousine has no exhaust |
 | Paint | Colors, finish, stripes, window tint, wheels |
 
 Tuning works with realistic handling only; looks work everywhere except in the crash test center, where each car keeps the color it is known by. Wings and splitters press the car down more the faster it goes, and slow it a little. The added parts bend and come off with the panel they sit on, but the structure does not know them: a bull bar does not protect, and a roof box weighs nothing. Extreme settings are allowed to be bad: high up, on soft springs and sticky tires, a car tips over in a fast bend, and the window says so.

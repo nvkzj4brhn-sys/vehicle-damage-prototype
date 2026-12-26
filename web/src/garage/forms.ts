@@ -4,7 +4,7 @@ type XY = [number, number];
 export interface Door { id: 'doorF' | 'doorR'; label: string; front: number; back: number; glass: number[] } // glass: where along x its window is held
 export interface Pane { pane: string; from: number; to: number; part?: 'doorF' | 'doorR' }                    // share of the side window line, from the rear to the front
 export interface FormSpec {
-  id: string; mass: number; stout?: number; grip?: number; tail?: number;                          // how much stronger the front is than its weight asks for, and its grip in easy handling
+  id: string; mass: number; stout?: number; grip?: number; tail?: number; spare?: number; power?: number;                          // how much stronger the front is than its weight asks for, and its grip in easy handling
   halfLength: number; halfWidth: number; sill: number;
   belt: XY[];                                                        // height of the shoulder line along the car
   roof: { front: number; back: number; halfWidth: number; z: number };
@@ -88,6 +88,19 @@ export const FORMS: Record<string, FormSpec> = {
     hood: [1.0, 2.2], lid: { id: 'trunk', label: 'tailgate', kind: 'gate', range: [-2.33, -1.86], low: 0.78 },
     engine: { mass: 260, x: [1.34, 1.92], z: [0.44, 0.84] }, kg: { hood: 24, trunk: 34, door: 34, bumper: 13 }, spring: 62000, brakes: [3300, 2200],
     look: { bumper: 0.32, split: 0.56, lamp: { from: 2.18, y: 0.56, low: 0.72, high: 0.92 }, grille: { y: 0.5, low: 0.62, high: 0.92 }, intake: { y: 0.45, low: 0.2 }, tail: { y: 0.62, x: 2.14, low: 0.58, high: 0.95 }, cladding: 0.17, crown: 0.05 },
+  },
+  // Long, wide and smooth: no grille, a row of light across the tail, and the battery as a flat slab between the axles. What is called
+  // its engine is the front motor with its electronics, a small low block; the rear motor sits in the rear axle.
+  limo: {
+    id: 'limo', mass: 2450, stout: 1.4, grip: 0.8, spare: 0.6, power: 1.35, halfLength: 2.6, halfWidth: 0.95, sill: 0.18,
+    belt: [[-2.65, 0.92], [-2.35, 0.98], [-1.65, 1.0], [-0.3, 0.97], [1.0, 0.94], [1.65, 0.88], [2.25, 0.78], [2.65, 0.66]],
+    roof: { front: 0.14, back: -1.22, halfWidth: 0.6, z: 1.46 }, base: { front: 1.02, back: -1.92, halfWidth: 0.835 },
+    axles: [1.62, -1.6], wheel: { radius: 0.36, width: 0.245, arch: 0.425 }, levels: [0.2, 0.53], firewall: 0.92,
+    doors: [{ id: 'doorF', label: 'front', front: 1.06, back: -0.12, glass: [-0.04, -0.3] }, { id: 'doorR', label: 'rear', front: -0.12, back: -1.1, glass: [-0.42, -0.74] }],
+    panes: [{ pane: 'quarter', from: 0.04, to: 0.23 }, { pane: 'rear', from: 0.26, to: 0.585, part: 'doorR' }, { pane: 'front', from: 0.635, to: 0.97, part: 'doorF' }],
+    hood: [1.06, 2.44], lid: { id: 'trunk', label: 'trunk lid', kind: 'trunk', range: [-2.44, -1.95], low: 0 },
+    engine: { mass: 130, x: [1.5, 2.0], z: [0.3, 0.58] }, kg: { hood: 27, trunk: 23, door: 38, bumper: 13 }, spring: 74000, brakes: [3900, 2600],
+    look: { bumper: 0.44, split: 0.62, lamp: { from: 2.36, y: 0.46, low: 0.78, high: 0.93 }, intake: { y: 0.55, low: 0.2 }, tail: { y: 0.03, x: 2.42, low: 0.78, high: 0.88 }, cladding: 0.09, crown: 0.05 },
   },
 };
 

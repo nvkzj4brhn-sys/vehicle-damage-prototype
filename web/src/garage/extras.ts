@@ -35,6 +35,7 @@ export type Style = { [K in Extra | Paintwork | keyof typeof TINTS]?: string };
 export function extrasFor(id: string): Extra[] {
   if (id === 'truck') return ['front', 'roof'];
   if (!FORMS[id]) return [];
+  if (id === 'limo') return (Object.keys(EXTRAS) as Extra[]).filter(k => k !== 'exhaust');
   return id === 'rally' ? ['front', 'roof', 'sides'] : (Object.keys(EXTRAS) as Extra[]);
 }
 /** Only what exists, fits this vehicle and differs from the standard. */

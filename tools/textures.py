@@ -1,7 +1,7 @@
 """Paints the car in Blender: models the small details, then bakes them onto the simple body the game draws.
 
 Needs Blender's Python package (Python 3.13):  pip install bpy==5.3.1 pillow
-Run after `npm run build:car`:                 python tools/textures.py [sedan|sports|hatch|suv|truck] [quality 1-3]
+Run after `npm run build:car`:                 python tools/textures.py [sedan|sports|hatch|suv|limo|truck] [quality 1-3]
 Writes web/src/textures/<vehicle>-*.webp (body-*.webp for the sedan) and cars/<vehicle>.look.json: soft shadows for the inside.
 For the sedan also cars/look.json, with the wheels, and the pictures that all share: cloth, plastic and tires.
 """
@@ -20,9 +20,9 @@ QUALITY = int(next((a for a in ARGS if a.isdigit()), 2))
 SEDAN, TRUCK, PREFIX = WHO == 'sedan', WHO == 'truck', 'body' if WHO == 'sedan' else WHO
 # The numbers of its form, and the height of its shoulder line every 5 cm.
 FORM = {} if TRUCK else json.loads(subprocess.check_output(['node', '-e', '''
-  import(process.argv[1]).then(m => { const f = m.formOf(process.argv[2]); console.log(JSON.stringify({ ...f, line: Array.from({ length: 101 }, (_, i) => f.belt(-2.5 + i * 0.05)) })); })''',
+  import(process.argv[1]).then(m => { const f = m.formOf(process.argv[2]); console.log(JSON.stringify({ ...f, line: Array.from({ length: 121 }, (_, i) => f.belt(-3 + i * 0.05)) })); })''',
   os.path.join(ROOT, 'web/src/garage/forms.ts'), WHO]))
-belt = lambda x: FORM['line'][max(0, min(100, round((x + 2.5) / 0.05)))]
+belt = lambda x: FORM['line'][max(0, min(120, round((x + 3) / 0.05)))]
 SIZE = (2048, 1536)
 os.makedirs(OUT, exist_ok=True); os.makedirs(TMP, exist_ok=True)
 random.seed(4)
@@ -162,7 +162,7 @@ paint.link(paint.math('ADD', paint.math('MULTIPLY', dirt, 0.45), paint.ramp(pain
 side = paint.ramp(paint.math('ABSOLUTE', y), 0.6, 0.72)
 def crease(at, soft, amount):  # a pressed line in the metal: a step that fades out on one side
     return paint.math('MULTIPLY', paint.ramp(at, -soft, soft), amount)
-swage = paint.math('SUBTRACT', z, paint.math('ADD', {'sports': 0.66, 'suv': 0.92, 'hatch': 0.77, 'truck': 1.86}.get(WHO, 0.735), paint.math('MULTIPLY', x, -0.02)))
+swage = paint.math('SUBTRACT', z, paint.math('ADD', {'sports': 0.66, 'suv': 0.92, 'hatch': 0.77, 'limo': 0.8, 'truck': 1.86}.get(WHO, 0.735), paint.math('MULTIPLY', x, -0.02)))
 sill = paint.math('SUBTRACT', {'sports': 0.3, 'suv': 0.52, 'truck': 1.3}.get(WHO, 0.335), z)
 hoodline = paint.math('SUBTRACT', paint.math('ABSOLUTE', y), paint.math('SUBTRACT', 0.52, paint.math('MULTIPLY', x, 0.12)))
 onhood = paint.math('MULTIPLY', paint.ramp(x, *((9, 10) if TRUCK else (FORM['base']['front'] - 0.02, FORM['base']['front'] + 0.13))), paint.ramp(z, *((9, 10) if TRUCK else (belt(FORM['halfLength']) - 0.06, belt(FORM['halfLength']) + 0.02))))
@@ -282,7 +282,21 @@ if not SEDAN:
     else:
         LOOKS, side_top = FORM['look'], lambda x_: belt(x_)
         span = lambda lo, hi, at: (SILL + lo * (belt(at) - SILL), SILL + hi * (belt(at) - SILL))
-        for d in FORM['doors']: handle(d['back'] + (0.16 if len(FORM['doors']) == 1 else 0.12), belt(d['back']) - (0.13 if WHO == 'sports' else 0.16))
+        if WHO == 'limo':  # handles that lie flush in the doors, a bright line along the sill
+            for d in FORM['doors']:
+                hx, hz = d['back'] + 0.15, belt(d['back']) - 0.13; hy = sideY(hx, hz)
+                both(box('cup', (hx, hy - 0.002, hz), (0.2, 0.01, 0.034), gloss, 0.014)); both(box('handle', (hx, hy + 0.0, hz), (0.19, 0.01, 0.024), silver, 0.008))
+            for k in range(20):
+                a = FORM['axles'][1] + FORM['wheel']['arch'] + 0.05; b = FORM['axles'][0] - FORM['wheel']['arch'] - 0.05; m = a + (b - a) * (k + 0.5) / 20
+                both(box('line', (m, sideY(m, SILL + 0.105), SILL + 0.105), ((b - a) / 20 + 0.002, 0.012, 0.012), silver, 0.002))
+            r = FORM['roof']; top = lambda x_, y_: skin((x_, max(abs(y_), 0.001), 3), (0, 0, -1))[0].z  # a dark glass roof in two panes, follows the bend of the roof piece by piece
+            for a, b in ((r['back'] + 0.09, (r['front'] + r['back']) / 2 - 0.02), ((r['front'] + r['back']) / 2 + 0.02, r['front'] - 0.06)):
+                h_ = r['halfWidth'] - 0.08; xs, ys_ = np.linspace(a, b, 13), np.linspace(-h_, h_, 15)
+                grid_ = [(x_, y_, top(x_, y_) + 0.004) for x_ in xs for y_ in ys_]; o = mesh('pane', grid_, [(i * 15 + j, i * 15 + 15 + j, i * 15 + 16 + j, i * 15 + 1 + j) for i in range(12) for j in range(14)], gloss)
+                for q_ in o.data.polygons: q_.use_smooth = True
+                high.append(o)
+        else:
+            for d in FORM['doors']: handle(d['back'] + (0.16 if len(FORM['doors']) == 1 else 0.12), belt(d['back']) - (0.13 if WHO == 'sports' else 0.16))
         if WHO == 'hatch':
             for d in FORM['doors']:
                 m, l = (d['front'] + d['back']) / 2, d['front'] - d['back'] - 0.08 - (0.12 if d['id'] == 'doorR' else 0); m += 0.06 if d['id'] == 'doorR' else 0
@@ -325,16 +339,28 @@ else:
     def front(y_, zz):
         try: return noseX(y_, zz)
         except AssertionError: return x1
-    for f_, q_ in ((0.24, 1), (0.6, 0.92)): bowl(front(y0 + wide * f_, zc) - 0.014, y0 + wide * f_, zc, rr * q_, chrome, bulb)
+    if WHO == 'limo':  # three small lenses under a line of light
+        for f_ in (0.2, 0.42, 0.64): bowl(front(y0 + wide * f_, z0 + tall * 0.4) - 0.014, y0 + wide * f_, z0 + tall * 0.4, tall * 0.25, chrome, bulb)
+        for k in range(24): f_ = 0.06 + k * 0.038; lamp(box('line', (front(y0 + wide * f_, z1 - 0.016) - 0.012, y0 + wide * f_, z1 - 0.018), (0.012, wide * 0.04, 0.012), bulb, 0.001))
+    else:
+      for f_, q_ in ((0.24, 1), (0.6, 0.92)): bowl(front(y0 + wide * f_, zc) - 0.014, y0 + wide * f_, zc, rr * q_, chrome, bulb)
     ys = y0 + wide * 0.88
     lamp(box('signal', (front(ys, zc) - 0.02, ys, zc), (0.03, wide * 0.14, tall * 0.8), amber, 0.006))
-    lamp(box('brow', (front(y0 + wide * 0.4, z0 + 0.012) - 0.02, y0 + wide * 0.42, z0 + 0.012), (0.012, wide * 0.72, 0.007), bulb, 0.002))
+    if WHO != 'limo': lamp(box('brow', (front(y0 + wide * 0.4, z0 + 0.012) - 0.02, y0 + wide * 0.42, z0 + 0.012), (0.012, wide * 0.72, 0.007), bulb, 0.002))
     (x0, y0, z0), (x1, y1, z1) = bounds('tail'); wide, tall = y1 - y0, z1 - z0
     def back(y_, zz):
         try: return tailX(y_, zz)
         except AssertionError: return x0
     stop = Mat('stop', (1, 0.12, 0.06), 0.3, 0, 0.8)
-    if tall > wide * 0.9:  # upright: one above the other
+    if WHO == 'limo':  # one band of light from side to side, the turn signal at its end
+        for k in range(48):
+            f_ = 0.01 + k * 0.02
+            lamp(box('band', (back(y0 + wide * f_, z0 + tall * 0.62) + 0.012, y0 + wide * f_, z0 + tall * 0.62), (0.014, wide * 0.021, tall * 0.2), stop, 0.001))
+            lamp(box('low', (back(y0 + wide * f_, z0 + tall * 0.28) + 0.012, y0 + wide * f_, z0 + tall * 0.28), (0.014, wide * 0.012, tall * 0.24), amber if k > 40 else white if 30 < k < 36 else red, 0.001))
+        for k in range(-8, 9):  # and on across the middle, where the lamp itself ends
+            y_ = k * 0.0094
+            for f_, m_ in ((0.62, stop), (0.28, red)): high.append(box('band', (tailX(max(abs(y_), 0.001), z0 + tall * f_), y_, z0 + tall * f_), (0.008, 0.0096, tall * 0.2), m_, 0.0005))
+    elif tall > wide * 0.9:  # upright: one above the other
         rr = min(wide * 0.36, tall * 0.13)
         for f_, mats_ in ((0.8, red), (0.55, red)): bowl(back(y0 + wide * 0.45, z0 + tall * f_) + 0.012, y0 + wide * 0.45, z0 + tall * f_, rr, mats_, stop, -1)
         lamp(box('turn', (back(y0 + wide * 0.45, z0 + tall * 0.32) + 0.012, y0 + wide * 0.45, z0 + tall * 0.32), (0.02, wide * 0.7, tall * 0.12), amber, 0.008))

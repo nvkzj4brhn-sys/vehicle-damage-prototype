@@ -118,7 +118,7 @@ function build(R: Room, body: BodyMesh[]): Cabin {
   }
 
   // ---- seats
-  const cloth = 'seat ' + R.id, plain = 'plain ' + R.id, s = R.seat, tilt = (a: number): [P, P] => [[-Math.sin(a), 0, Math.cos(a)], [Math.cos(a), 0, Math.sin(a)]];
+  const LIMO = R.id === 'limo', cloth = 'seat ' + R.id, plain = 'plain ' + R.id, s = R.seat, tilt = (a: number): [P, P] => [[-Math.sin(a), 0, Math.cos(a)], [Math.cos(a), 0, Math.sin(a)]];
   const [backUp, backOut] = tilt(s.lean), [cushUp, cushOut]: [P, P] = [[0.995, 0, 0.1], [-0.1, 0, 0.995]], SPLIT = 288 / 512;
   for (const side of [1, -1]) {
     const y = s.y * side;
@@ -160,7 +160,14 @@ function build(R: Room, body: BodyMesh[]): Cabin {
   const hood = (x: number, h: number, r: number) => arch.map(a => [x, seatY + (gw + 0.022) * r * Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** 0.55, gz - gh + (gh * 2 + 0.02) * h * Math.sin(a) ** 0.55] as P);
   sheet([hood(gx + 0.17, 0.42, 0.9), hood(gx + 0.1, 0.8, 1), hood(gx + 0.03, 0.97, 1), hood(gx - 0.05, 1, 1), hood(gx - 0.055, 0.96, 0.97), hood(gx - 0.002, 0.95, 0.96)], 'soft', flat(6, 15), R.part, 1.05);
   const cut = [[0, 0.84], [0.1, 0.94], [0.25, 1], [1, 1]]; // its upper corners would stick out of the hood
-  sheet(cut.map(([t, wide]) => [1, -1].map(k => [gx + gh * (1 - 2 * t) * 0.2, seatY + gw * k * wide, gz + gh * (1 - 2 * t)] as P)), 'dials' + (R.truck ? ' truck' : ''), (i, j) => [0.5 + (j - 0.5) * cut[i][1], cut[i][0]], R.part, 1.5);
+  sheet(cut.map(([t, wide]) => [1, -1].map(k => [gx + gh * (1 - 2 * t) * 0.2, seatY + gw * k * wide, gz + gh * (1 - 2 * t)] as P)), 'dials' + (R.truck ? ' truck' : LIMO ? ' limo' : ''), (i, j) => [0.5 + (j - 0.5) * cut[i][1], cut[i][0]], R.part, 1.5);
+
+  if (LIMO) { // a wide screen that stands before the dashboard and leans toward the driver a little
+    const at = (y: number, z: number, x = 0): P => [dx - 0.085 + x - y * 0.12 + (z - dz) * 0.2, y, z], [y0, y1, z0, z1] = [0.175, -0.3, dz - 0.165, dz + 0.04];
+    sheet([z1, z0].map(z => [y0, y1].map(y => at(y, z))), 'screen', (i, j) => [j, i], R.part, 1.7);
+    const back = (e: number, x: number) => [[y0 + e, z1 + e], [y1 - e, z1 + e], [y1 - e, z0 - e], [y0 + e, z0 - e], [y0 + e, z1 + e]].map(([y, z]) => at(y, z, x));
+    sheet([back(0, 0), back(0.006, 0.001), back(0.006, 0.014)], 'metal', flat(3, 5), R.part, 1); sheet([[z1 + 0.006, z0 - 0.006].map(z => at(y1 - 0.006, z, 0.014)), [z1 + 0.006, z0 - 0.006].map(z => at(y0 + 0.006, z, 0.014))], 'plastic', flat(2, 2), R.part, 1);
+  }
 
   // ---- steering column with its two levers, pedals, what lies between the seats, mats
   const W = R.wheel, axis: P = [-Math.cos(W.tilt), 0, Math.sin(W.tilt)], col = (d: number, y = 0, z = 0): P => [W.x + axis[0] * d, seatY + y, W.z + axis[2] * d + z];
@@ -250,7 +257,7 @@ function build(R: Room, body: BodyMesh[]): Cabin {
   const pos = [anchor(R.eye, [1, 0, 0], [0, 0, 1]), anchor([W.x, seatY, W.z], [-axis[0], 0, -axis[2]], [Math.sin(W.tilt), 0, Math.cos(W.tilt)]), anchor([gx - 0.003, seatY, gz], [0.98, 0, -0.196], [0.196, 0, 0.98])].flat();
   meshes.set('anchor', { kind: 'anchor', part: R.part, pane: '', pos, idx: [0, 1, 2, 3, 4, 5, 6, 7, 8], uv: new Array(18).fill(0), shade: new Array(9).fill(1) });
   return {
-    meshes: [...meshes.values()], wheel: { radius: W.radius, tilt: W.tilt }, look: { down: R.down, view: R.view }, dials: { wide: gw * 2, high: gh * 2, speed: R.truck ? 140 : 260, rpm: R.truck ? 3000 : 8000 },
+    meshes: [...meshes.values()], wheel: { radius: W.radius, tilt: W.tilt }, look: { down: R.down, view: R.view }, dials: { wide: gw * 2, high: gh * 2, speed: R.truck ? 140 : 260, rpm: R.truck ? 3000 : LIMO ? 16000 : 8000 },
     bare(m) {
       if (m.kind !== 'interior') return m.idx;
       if (R.truck || m.part !== 'body') return []; // the door panels take their place

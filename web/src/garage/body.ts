@@ -205,6 +205,7 @@ export function makeBody(id: string): BodyMesh[] {
       const flip = s === 'L' ? 1 : -1, part = d.id + s;
       for (const [a, b, c, e, f, g] of [[x, x + 0.1, y - 0.03, y + 0.14, z + 0.045, z + 0.17], [x + 0.02, x + 0.08, y - 0.08, y, z + 0.02, z + 0.08]]) shell([a, b, c, e, f, g], flip, part);
     }
+    if (F.id === 'limo') box(F.axles[1] + ARCH + 0.04, F.axles[0] - ARCH - 0.06, 0, 0.68, SILL - 0.028, SILL + 0.004, 0, 'metal'); // tray of the battery
     if (F.id === 'suv') box(ROOF.back + 0.25, ROOF.front - 0.2, ROOF.halfWidth - 0.09, ROOF.halfWidth - 0.05, ROOF.z - 0.01, ROOF.z + 0.05, 0, 'plastic'); // roof rails
     if (GATE) grid([[[ROOF.back - 0.13, 0], [ROOF.back + 0.05, 0]], [[ROOF.back - 0.11, ROOF.halfWidth - 0.1], [ROOF.back + 0.05, ROOF.halfWidth - 0.08]]].map(r => [[r[0][0], r[0][1], ROOF.z - 0.055], [r[0][0], r[0][1], ROOF.z - 0.03], [r[1][0], r[1][1], ROOF.z + 0.012]] as P[]), () => ({ kind: 'paint', part: 'trunk' })); // spoiler above the rear window
   }
