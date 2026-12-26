@@ -1,5 +1,6 @@
 // The garage window: tuning, upgrades, body parts and paint. It only shows and reports; main.ts keeps and sends what was chosen.
-import { EDGE_COLORS, EXTRAS, extrasFor, KITS, kitted, optionsFor, PAINTWORK, TINTS, wears, WHEELWORK, type Paintwork, type Style } from './garage/extras.ts';
+import { EDGE_COLORS, EXTRAS, extrasFor, KITS, kitted, optionsFor, PAINTWORK, RIM, TINTS, wears, WHEELWORK, type Paintwork, type Style } from './garage/extras.ts';
+import { carOf } from './garage/index.ts';
 import { rimOf } from './garage/wheels.ts';
 import { cleaned, electric, MOTORS, ownOf, PARTS, power, SLIDERS, tippy, type Part, type Slider, type Upgrades } from './upgrades.ts';
 import type { Vehicle } from './vehicles.ts';
@@ -10,6 +11,7 @@ type Tab = (typeof TABS)[number][0];
 type Look = 'body' | 'wheels' | 'paint';
 const LOOKS: readonly Tab[] = ['body', 'wheels', 'paint'];
 const WHERE: Record<Exclude<Tab, 'drive' | Look>, (Part | Slider)[]> = { power: ['engine', 'gearbox', 'final', 'diff', 'weight'], grip: ['tires', 'brakeF'], ride: ['height', 'spring', 'damping', 'barF', 'barR'] };
+const SIZES: Slider[] = ['tireSize', 'tireWide'];
 /** Ready-made sets, as a place to start from. */
 const SETS: [string, Upgrades][] = [
   ['Street', { engine: 'chip', gearbox: 'quick', tires: 'sport', height: -15, spring: 120, damping: 110 }],
@@ -33,10 +35,9 @@ export class GarageView {
     $('tab-power').prepend(this.title('Ready-made'), this.row('sets', SETS.map(([name, u]) => hooks.button(name, () => hooks.tune(u, true), name))), Object.assign(document.createElement('p'), { id: 'powerSays' }));
     $('tab-ride').append(Object.assign(document.createElement('p'), { id: 'tippy', className: 'warn', textContent: 'Set up like this, the car can tip over in a fast bend.' }));
     const work = (wheels: boolean) => Object.entries(PAINTWORK).filter(([k]) => WHEELWORK.includes(k as Paintwork) === wheels).flatMap(([k, p]) => this.options(k, p.name, p.of)), paints = (wheels: boolean) => Object.entries(TINTS).filter(([k]) => (k === 'rim') === wheels).flatMap(([k, t]) => this.colors(k as keyof typeof TINTS, t.name));
-    $('tab-paint').append(...paints(false), ...work(false)); $('tab-wheels').append(...work(true), ...paints(true), Object.assign(document.createElement('p'), { className: 'about', textContent: 'These only change how the wheels look. How they grip is under Tires.' }));
-    const small = $('s-size'), title = small.previousElementSibling!; $('c-rim').after(title, small); // the color belongs right below the designs
+    $('tab-paint').append(...paints(false), ...work(false)); $('tab-wheels').append(...SIZES.flatMap(k => this.slider(k)), ...this.rimSlider(), ...work(true), ...paints(true), Object.assign(document.createElement('p'), { className: 'about', textContent: 'The size of the tires changes how the car drives; the rims, the colors and the lines are only for the looks. How the rubber grips is under Tires.' }));
     $('sides').append(...(['front', 'side', 'rear', 'wheel'] as Side[]).map(s => hooks.button(s[0].toUpperCase() + s.slice(1), () => hooks.side(s), 'side-' + s)));
-    $('tuneReset').onclick = () => { if (this.looks) hooks.style(undefined); else hooks.tune(undefined, true); };
+    $('tuneReset').onclick = () => { if (this.looks) { if (this.sized) hooks.tune({ ...this.more, tireSize: undefined, tireWide: undefined }, true); hooks.style(undefined); } else hooks.tune(undefined, true); };
   }
   private title(text: string) { const h = document.createElement('h2'); h.textContent = text; return h; }
   private row(id: string, buttons: HTMLElement[]) { const d = document.createElement('div'); d.className = 'set'; d.id = id; d.append(...buttons); return d; }
@@ -47,6 +48,18 @@ export class GarageView {
     input.oninput = () => this.set(k, Number(input.value), false); input.onchange = () => { this.set(k, Number(input.value)); input.blur(); };
     return [h, input, p];
   }
+  /** The rim is for the looks, so it is kept with the style and not with the tuning. */
+  private rimSlider() {
+    const label = document.createElement('label'), out = document.createElement('output'), input = document.createElement('input'), h = document.createElement('h2'), p = document.createElement('p');
+    Object.assign(input, { type: 'range', id: 's-size', min: String(RIM.from), max: String(RIM.to), step: String(RIM.step) }); label.htmlFor = input.id; label.append('Rim size', out); h.append(label);
+    p.textContent = 'A large rim leaves a flat tire around it, a small one a tall tire.'; p.className = 'about';
+    input.oninput = () => { out.textContent = this.inches(Number(input.value)); }; input.onchange = () => { this.wear('size', input.value); input.blur(); };
+    return [h, input, p];
+  }
+  private get wheel() { return carOf(this.v!.id, 'basic').wheels[0]; }
+  private inches(percent: number) { return `${(2 * this.wheel.radius * 0.212 / 0.31 / 0.0254 * percent / 100).toFixed(1)} inch`; }
+  /** Whether the tires have another size than the car's own. */
+  get sized() { return this.tab === 'wheels' && SIZES.some(k => this.more[k] !== undefined); }
   private options(k: string, name: string, of: readonly (readonly [string, string, unknown?])[]) { return [this.title(name), this.row('s-' + k, of.map(([v, n]) => this.hooks.button(n, () => this.wear(k, v), v)))]; }
   private colors(k: keyof typeof TINTS, name: string) {
     const input = document.createElement('input'), row = this.row('c-' + k, SWATCHES.map(c => { const b = this.hooks.button('', () => this.wear(k, c), c); b.style.background = c; b.setAttribute('aria-label', `${name} ${c}`); return b; }));
@@ -71,9 +84,10 @@ export class GarageView {
     press('garageTabs', 'tab-' + this.tab); for (const [id] of TABS) $('tab-' + id).hidden = id !== this.tab;
     document.getElementById('tune')!.classList.toggle('looks', this.looks); $('sides').hidden = !this.looks; if (this.tab === 'wheels') this.drawn();
     for (const id of ['rims', 'size', 'edge', 'wall']) $('s-' + id).hidden = ($('s-' + id).previousElementSibling as HTMLElement).hidden = v.id === 'truck'; // its wheels only take a color
+    const rim = $<HTMLInputElement>('s-size'), size = Number(s.size ?? 100); rim.value = String(size); rim.previousElementSibling!.querySelector('output')!.textContent = this.inches(size); (rim.nextElementSibling as HTMLElement).hidden = rim.hidden;
     for (const [name, , kit] of KITS) document.querySelector(`#kits [data-v="${name}"]`)?.setAttribute('aria-pressed', String(wears(v.id, s, kit)));
     for (const k of Object.keys(PARTS) as Part[]) press('t-' + k, u[k] ?? PARTS[k].of[0][0]);
-    for (const k of Object.keys(SLIDERS) as Slider[]) { const i = $<HTMLInputElement>('t-' + k), n = u[k] ?? ownOf(v, k), unit = SLIDERS[k].unit; i.value = String(n); i.previousElementSibling!.querySelector('output')!.textContent = `${n > 0 && SLIDERS[k].own === 0 ? '+' : ''}${n}${unit}`; }
+    for (const k of Object.keys(SLIDERS) as Slider[]) { const i = $<HTMLInputElement>('t-' + k), n = u[k] ?? ownOf(v, k), unit = SLIDERS[k].unit; i.value = String(n); i.previousElementSibling!.querySelector('output')!.textContent = k === 'tireSize' ? `${(this.wheel.radius * 2 * n).toFixed(0)} cm` : k === 'tireWide' ? `${Math.round(this.wheel.width * n / 100 * 200) * 5} mm` : `${n > 0 && SLIDERS[k].own === 0 ? '+' : ''}${n}${unit}`; }
     for (const [name, set] of SETS) $('sets').querySelector(`[data-v="${name}"]`)!.setAttribute('aria-pressed', String(same(cleaned(v, set), u)));
     for (const k of extrasFor(v.id)) press('s-' + k, s[k] ?? 'none');
     for (const [k, p] of Object.entries(PAINTWORK)) press('s-' + k, s[k as 'look'] ?? p.of[0][0]);

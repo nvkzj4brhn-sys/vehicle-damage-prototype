@@ -12,6 +12,8 @@ export const SLIDERS = {
   barF: { name: 'Anti-roll bar, front', from: 0, to: 250, step: 10, own: 100, unit: '%', about: 'More here makes the car run wide.' },
   barR: { name: 'Anti-roll bar, rear', from: 0, to: 250, step: 10, own: 100, unit: '%', about: 'More here makes the tail come round.' },
   weight: { name: 'Weight', from: -12, to: 20, step: 1, own: 0, unit: '%', anew: true, about: 'Light is quicker everywhere, but comes off worse against a heavier car.' },
+  tireSize: { name: 'Tire height', from: 88, to: 116, step: 2, own: 100, unit: '%', anew: true, about: 'Tall tires lift the car over rough ground and make every gear longer; low ones are quicker away.' },
+  tireWide: { name: 'Tire width', from: 75, to: 150, step: 5, own: 100, unit: '%', anew: true, about: 'Wide grips a little better on dry roads, and hangs on the air. In the wet it floats up sooner.' },
 } as const;
 export type Slider = keyof typeof SLIDERS;
 
@@ -55,7 +57,7 @@ export function cleaned(v: Vehicle, u: unknown): Upgrades {
 /** Where a slider stands on a car nobody has touched. */
 export const ownOf = (v: Vehicle, k: Slider) => (k === 'brakeF' ? Math.round(v.brakes.brakeF * 100) : SLIDERS[k].own);
 /** Set up like this it can tip over in a fast bend: high up, and soft or on tires that hold too well. */
-export const tippy = (v: Vehicle, u: Upgrades) => v.body.cog > 0.4 && (u.height ?? 0) / 10 + (100 - (u.spring ?? 100)) / 20 + (200 - (u.barF ?? 100) - (u.barR ?? 100)) / 100 + (u.tires === 'slick' ? 2 : u.tires === 'sport' ? 1 : 0) >= 5;
+export const tippy = (v: Vehicle, u: Upgrades) => v.body.cog > 0.4 && (u.height ?? 0) / 10 + ((u.tireSize ?? 100) - 100) / 3 + (100 - (u.spring ?? 100)) / 20 + (200 - (u.barF ?? 100) - (u.barR ?? 100)) / 100 + (u.tires === 'slick' ? 2 : u.tires === 'sport' ? 1 : 0) >= 5;
 /** Whether going from one to the other needs a car put together anew. */
 export const anew = (a: Upgrades, b: Upgrades) => (Object.keys(SLIDERS) as Slider[]).some(k => 'anew' in SLIDERS[k] && a[k] !== b[k]);
 
@@ -73,6 +75,9 @@ export function upgrade(v: Vehicle, t: Record<string, number>, u: Upgrades, air?
   }
   const tires = TIRES[u.tires ?? ''];
   if (tires) { t.gripF *= tires.front; t.gripR *= tires.rear; t.loose = tires.loose ?? t.loose; t.bald = tires.bald ?? 0; }
+  if (u.tireWide !== undefined) { // half as wide again: 6% more grip, and a bit more to push through the air
+    const wide = u.tireWide / 100, hold = wide ** 0.15; t.gripF *= hold; t.gripR *= hold; t.drag *= 1 + 0.12 * (wide - 1); t.bald = Math.max(0, Math.min(1, (t.bald ?? 0) + 0.35 * (wide - 1)));
+  }
   times(share(u.final), 'final'); times(share(u.barF), 'barF'); times(share(u.barR), 'barR');
   times(share(u.damping), 'compressF', 'compressR', 'reboundF', 'reboundR');
   if (u.spring !== undefined) times(share(u.spring), 'springF', 'springR', 'progressF', 'progressR');

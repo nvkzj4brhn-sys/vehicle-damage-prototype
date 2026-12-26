@@ -5,7 +5,8 @@ import { rebuilt, upgrade, type Air, type Upgrades } from './upgrades.ts';
 
 type Listed = (typeof list)[number];
 /** `lightest`: the share of its weight that a point of the body keeps at least, when weight is moved to where the centre of mass should be. */
-export type Vehicle = Omit<Listed, 'body'> & { body: Omit<Listed['body'], 'lightest'> & { lightest?: number } };
+/** `carriers`: how many times stiffer its wheel carriers are, as built and on stiffer springs. */
+export type Vehicle = Omit<Listed, 'body'> & { body: Omit<Listed['body'], 'lightest' | 'carriers'> & { lightest?: number; carriers?: number[] } };
 export const VEHICLES: Vehicle[] = list;
 /** Which driver aids are on. */
 export type Aids = 'all' | 'abs' | 'none';
@@ -49,6 +50,8 @@ export function tuneOf(v: Vehicle, { aids, manual, front, lock, more, air }: Omi
 export function adapt(car: CarFile, v: Vehicle, more?: Upgrades): CarFile {
   if (car.tank) return car; // it drives the same in both ways of handling
   if (more) v = rebuilt(v, more);
+  // Wheel carriers that flex let the rear wheels steer by themselves, and at high speed the car then weaves without end.
+  const carriers = v.body.carriers?.[(more?.spring ?? 100) > 100 ? 1 : 0] ?? 1;
   const G = 9.81, b = v.body, at = new Map(car.nodes.map((n, i) => [n.id, i]));
   const hung = car.nodes.map(n => n.zone === 'suspension');
   const pos = car.nodes.map((n, i) => (hung[i] ? [n.pos[0], n.pos[1] + Math.sign(n.pos[1]) * b.track / 2, n.pos[2] - b.lift] : [...n.pos]));
@@ -59,12 +62,14 @@ export function adapt(car: CarFile, v: Vehicle, more?: Upgrades): CarFile {
     const turn = (k < 2 ? b.toeF : b.toeR) * Math.PI / 180 * Math.abs(pos[left][1] - pos[right][1]) / 2; // toe-in: the fronts of the wheels point at each other
     pos[outer][0] += turn; pos[inner][0] -= turn;
   }
-  for (const p of pos) p[2] += b.lift; // the wheels stand on the ground again
+  // Taller tires: the axles, and the whole car with them, stand higher.
+  const tall = (more?.tireSize ?? 100) / 100, wide = (more?.tireWide ?? 100) / 100, taller = car.wheels[0].radius * (tall - 1), rims = new Set(taller ? car.wheels.flatMap(w => [w.left, w.right]) : []);
+  for (const p of pos) p[2] += b.lift + taller; // the wheels stand on the ground again
   const frontX = pos[at.get(car.wheels[0].left)!][0], rearX = pos[at.get(car.wheels[2].left)!][0];
   // Weights: the body's are scaled and tilted, linearly from front to rear and from low to high, until the centre of mass is where it should be.
   const wheels = car.nodes.reduce((s, n, i) => s + (hung[i] ? n.mass : 0), 0), body = b.mass - wheels;
   const moment = (k: number) => car.nodes.reduce((s, n, i) => s + (hung[i] ? n.mass * pos[i][k] : 0), 0);
-  const want = [(b.mass * (rearX + (frontX - rearX) * b.front) - moment(0)) / body, (b.mass * b.cog - moment(2)) / body];
+  const want = [(b.mass * (rearX + (frontX - rearX) * b.front) - moment(0)) / body, (b.mass * (b.cog + taller) - moment(2)) / body];
   const scale = body / (car.nodes.reduce((s, n) => s + n.mass, 0) - wheels), mass = car.nodes.map(n => n.mass);
   const held = new Set(car.beams.flatMap(q => (q.material === 'arm' || q.material === 'steering' ? [q.a, q.b] : []))); // where the suspension is bolted on
   const least = (i: number) => (held.has(car.nodes[i].id) ? 1 : b.lightest ?? LIGHTEST) * car.nodes[i].mass;
@@ -82,9 +87,10 @@ export function adapt(car: CarFile, v: Vehicle, more?: Upgrades): CarFile {
   mass.forEach((n, i) => { if (!hung[i]) { sum += n; sx += n * pos[i][0]; } });
   const share = (sx / sum - rearX) / (frontX - rearX), tops = car.wheels.map(w => w.top);
   return {
-    ...car, name: v.id, nodes: car.nodes.map((n, i) => ({ ...n, pos: pos[i], mass: mass[i] })),
+    ...car, name: v.id, nodes: car.nodes.map((n, i) => ({ ...n, pos: pos[i], mass: mass[i], ...(n.shell && rims.has(n.id) ? { shell: n.shell + taller } : {}) })),
+    ...(tall !== 1 || wide !== 1 ? { wheels: car.wheels.map(w => ({ ...w, radius: w.radius * tall, width: w.width * wide, inertia: w.inertia * tall ** 3 * (0.4 + 0.6 * wide) })) } : {}), // the rim stays, the tire grows
     // The full force of the tires needs stiffer links, and a heavier car stronger ones.
-    beams: car.beams.map(q => (q.material === 'arm' || q.material === 'upright' || q.material === 'steering' ? { ...q, k: LINKS * (q.k ?? 1), yield: 1.2 * Math.max(1, b.mass / 1400) * (q.yield ?? 1) } : q)),
+    beams: car.beams.map(q => (q.material === 'arm' || q.material === 'upright' || q.material === 'steering' ? { ...q, k: LINKS * (q.material === 'upright' ? carriers : 1) * (q.k ?? 1), yield: 1.2 * Math.max(1, b.mass / 1400) * (q.yield ?? 1) } : q)),
     struts: car.struts.map(t => {
       const w = tops.indexOf(t.a);
       if (w < 0) return t;

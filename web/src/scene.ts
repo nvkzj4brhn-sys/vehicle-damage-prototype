@@ -36,10 +36,10 @@ import { standing, type Window } from './dummies.ts';
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
-import { blendAngle, Crowd, type KindLook, type Piece, type WheelPiece } from './crowd.ts';
+import { blendAngle, mixed, Crowd, type KindLook, type Piece, type WheelPiece } from './crowd.ts';
 import { carOf } from './garage/index.ts';
 import { EDGE_COLORS, extrasOf, TINTS, WALL_COLORS, WHEELWORK, type Style } from './garage/extras.ts';
-import { RIM_SIZE, rimOf } from './garage/wheels.ts';
+import { rimOf } from './garage/wheels.ts';
 import { FORMS, formOf } from './garage/forms.ts';
 import { fleet, KINDS, SEDAN, SLOT_KINDS } from './fleet.ts';
 import { COATS, type Rival } from './race.ts';
@@ -84,10 +84,12 @@ const INSIDE = new Set(['cabin', 'lining', 'interior', 'liner', 'plastic', 'meta
 const SUN = new THREE.Vector3(-5, 11, 7);
 
 /** What one of the cars is. */
-export interface Model { vehicle: string; car: CarFile; style?: Style } // style: what the player put on it, see garage/extras.ts
+export interface Model { vehicle: string; car: CarFile; style?: Style; tires?: Tires } // style: what the player put on it, see garage/extras.ts
 /** Everything that all cars of one kind share. */
-interface Kit { rich: BodyMesh[]; cabin: Cabin; body: BodyMesh[]; ao: number[][]; maps: { map: THREE.Texture; aoMap: THREE.Texture; normalMap: THREE.Texture }; own: Record<string, string>; makeWheel(k: number, rims?: Rims): THREE.Group }
+interface Kit { rich: BodyMesh[]; cabin: Cabin; body: BodyMesh[]; ao: number[][]; maps: { map: THREE.Texture; aoMap: THREE.Texture; normalMap: THREE.Texture }; own: Record<string, string>; makeWheel(k: number, rims?: Rims, tires?: Tires): THREE.Group }
 /** Another shape of rim than the standard one, its paint and size, and a line around the side of the tire. */
+/** How much taller and wider the player's tires are than the car's own. */
+export interface Tires { tall: number; wide: number }
 interface Rims { shape: string; paint: THREE.Material; edge?: THREE.Material; size: number; wall?: 'line' | 'broad'; line: THREE.Material }
 const rimShapes = new Map<string, THREE.BufferGeometry>();
 /** Parts whose pictures are painted for one kind of car. */
@@ -170,14 +172,16 @@ function wheelMaker(vehicle: string, wheels: CarFile['wheels']) {
     else { const a = rim + 0.03, b = radius - 0.022, m = (a + b) / 2, w = line === 'broad' ? (b - a) * 0.36 : 0.0045, y = width / 2 * (1 - 0.01 * (m - a) / (b - a)) + 0.0025; g = new THREE.RingGeometry(m - w, m + w, 48).rotateX(-Math.PI / 2).translate(0, y, 0); }
     rimShapes.set(key, g); return g;
   };
-  return (k: number, mine?: Rims) => {
-    const g = new THREE.Group(), turned = new THREE.Group(), w = wheels[k];
+  return (k: number, mine?: Rims, tires: Tires = { tall: 1, wide: 1 }) => {
+    const g = new THREE.Group(), turned = new THREE.Group(), own = wheels[k], w = { name: own.name, radius: own.radius * tires.tall, width: own.width * tires.wide };
+    // All of a wheel is drawn as tall as its tire and then sized: a taller tire leaves the rim as it was, and some rubber always stays around it.
+    const chosen = mine?.size ?? 1, disc = Math.min(1, chosen) / tires.tall;
     if (w.name.endsWith('R')) turned.rotation.x = Math.PI;
-    const add = (geometry: THREE.BufferGeometry, material: THREE.Material, rubbery: boolean, size = 1) => { const m = new THREE.Mesh(geometry, material); if (rubbery) m.userData.tire = [w.radius, geometry]; m.scale.set(size, 1, size); m.castShadow = material === tire; m.receiveShadow = true; m.renderOrder = ORDER.wheels; turned.add(m); }, size = mine && !big ? mine.size : 1;
+    const add = (geometry: THREE.BufferGeometry, material: THREE.Material, rubbery: boolean, size = 1) => { const m = new THREE.Mesh(geometry, material); if (rubbery) m.userData.tire = [w.radius, geometry]; m.scale.set(size, 1, size); m.castShadow = material === tire; m.receiveShadow = true; m.renderOrder = ORDER.wheels; turned.add(m); }, size = big ? 1 : Math.min(chosen / tires.tall, (w.radius - 0.03) / (w.radius * 0.212 / 0.31));
     for (const p of parts(w)) {
       if (p.material === tire) { add(size === 1 ? p.geometry : fitted(w, size), tire, true); continue; }
       const alloy = !!mine && (p.material === paints.alloy || p.material === paints.white);
-      if (!alloy) add(p.geometry, p.material as THREE.Material, false, p.material === paints.steel && size > 1 ? 1 : size); // the brake disc grows with nothing
+      if (!alloy) add(p.geometry, p.material as THREE.Material, false, !big && p.material === paints.steel ? disc : size); // the brake disc grows with nothing
       else if (big || mine!.shape === 'none') add(p.geometry, mine!.paint, false, size);
       else { add(other(w, mine!.shape, 'face'), mine!.paint, false, size); add(other(w, mine!.shape, 'edge'), mine!.edge ?? mine!.paint, false, size); }
     }
@@ -203,6 +207,7 @@ interface CarView {
   wheels: { group: THREE.Group; right: number; left: number; top: number; bottom: number }[];
   beamGeo: THREE.BufferGeometry; beamLines: THREE.LineSegments;
   use?: string;   // which traffic car it shows
+  mixed?: Float32Array; // work space: its points between two states of the physics
   tracks?: Tracks; // of a tank
   still: boolean; fresh: boolean; unseen: number; drawn: boolean; // drawn since it fell asleep, so there is nothing to redo
 }
@@ -521,7 +526,7 @@ export class Scene {
   /** What the cars are from now on. Those that change are undamaged again. */
   setCars(models: Model[]) {
     this.models = models;
-    models.forEach((m, i) => { const c = this.cars[i]; if (c && (c.model.car !== m.car || c.model.style !== m.style)) this.drop(i); });
+    models.forEach((m, i) => { const c = this.cars[i]; if (c && (c.model.car !== m.car || c.model.style !== m.style || c.model.tires?.tall !== m.tires?.tall || c.model.tires?.wide !== m.tires?.wide)) this.drop(i); });
     this.needCars(models.length);
     this.setView(this.view);
   }
@@ -568,9 +573,9 @@ export class Scene {
     const swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
     for (let i = 0; i < n; i++) {
       if (this.cars[i]) continue;
-      const model = this.models[i] ?? this.models[0], kit = this.kit(model), style = i ? undefined : model.style, rimmed = !!style && !!(style.rim || WHEELWORK.some(k => style[k])), key = `${i} ${model.vehicle}${rimmed ? ' ' + [style.rims, style.size, !!style.edge, style.wall === 'wide' ? 2 : +!!style.wall].join() : ''}`, paint = this.materials[PAINT(i)] as THREE.MeshStandardMaterial;
+      const model = this.models[i] ?? this.models[0], kit = this.kit(model), style = i ? undefined : model.style, tires = i ? undefined : model.tires, rimmed = !!style && !!(style.rim || WHEELWORK.some(k => style[k])), key = `${i} ${model.vehicle}${rimmed ? ' ' + [style.rims, style.size, !!style.edge, style.wall === 'wide' ? 2 : +!!style.wall].join() : ''}${tires ? ` ${tires.tall} ${tires.wide}` : ''}`, paint = this.materials[PAINT(i)] as THREE.MeshStandardMaterial;
       let wheels = this.wheels.get(key);
-      if (!wheels) this.wheels.set(key, wheels = model.car.wheels.map((_, k) => { const g = kit.makeWheel(k, rimmed ? { shape: style.rims ?? 'none', paint: this.materials.rimMine, edge: style.edge ? this.materials.rimEdge : undefined, size: RIM_SIZE[style.size ?? 'none'], wall: style.wall === 'wide' ? 'broad' : style.wall ? 'line' : undefined, line: this.materials.tireLine } : undefined); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; }));
+      if (!wheels) this.wheels.set(key, wheels = model.car.wheels.map((_, k) => { const g = kit.makeWheel(k, rimmed ? { shape: style.rims ?? 'none', paint: this.materials.rimMine, edge: style.edge ? this.materials.rimEdge : undefined, size: Number(style.size ?? 100) / 100, wall: style.wall === 'wide' ? 'broad' : style.wall ? 'line' : undefined, line: this.materials.tireLine } : undefined, tires); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; }));
       this.repaint(paint, kit.maps, !!model.car.tank, !!style?.stripes); if (!i) this.finish(model.vehicle, style ?? {});
       const c = this.cars[i] = this.makeCar(model, paint, wheels, true);
       if (this.preset) c.skin.setObstacles(this.preset, this.park ? this.land : undefined);
@@ -804,7 +809,7 @@ export class Scene {
     this.labMarks.visible = !p.drive && !p.center; this.driveMarks.visible = (!!p.drive && !p.park) || this.center; this.laneMarks.visible = !!p.drive && !p.park;
     if (p.yard && !this.yard) { this.yard = drawYard(buildYard(), ORDER.obstacles, ORDER.marks); this.world.add(this.yard.group); this.warm = Math.max(this.warm, 1); }
     if (this.yard) this.yard.group.visible = !!p.yard;
-    this.resetCamera();
+    if (!this.driving || !this.sided || this.camera1 !== 'free' || this.flying) this.resetCamera(); // in the garage one keeps looking at what one changes
   }
 
   /** The park has been built; from now on it can be shown. */
@@ -891,7 +896,7 @@ export class Scene {
       // Behind the camera, where not even its shadow can be seen, every fourth picture will do. More seldom could lose track of how it has turned.
       const seen = c.fresh || this.inView(s.pos[0], s.pos[1], s.pos[2], 10); c.fresh = false;
       if (!seen && ++c.unseen < 4) { c.still = false; return; } c.unseen = 0;
-      const was = a?.slots.find(o => o.slot === i && o.use === s.use), pos = was && u < 1 ? was.pos.map((v, k) => v + (s.pos[k] - v) * u) : s.pos;
+      const was = a?.slots.find(o => o.slot === i && o.use === s.use), pos = was && u < 1 ? mixed(was.pos, s.pos, u, c.mixed ??= new Float32Array(s.pos.length)) : s.pos;
       this.draw(c, pos, s.strain, s.spin.map((v, k) => (was ? blendAngle(was.spin[k], v, u) : v)));
       this.roofs[i] = pos;
     });
@@ -1122,7 +1127,7 @@ export class Scene {
     const cars = this.cars.slice(0, this.count), starts = [0], strains = [0];
     for (const c of cars) { starts.push(starts.at(-1)! + c.model.car.nodes.length * 3); strains.push(strains.at(-1)! + c.beams.length); }
     if (starts.at(-1) !== pos.length) return; // of other cars
-    const frame = cars.map((c, k) => c.frame.map(v => v + starts[k])), [f, b] = frame[Math.min(this.focus, this.count - 1)], before = this.carAt.clone();
+    const frame = cars.map((c, k) => c.frame.map(v => v + starts[k])), [f, b] = frame[Math.min(this.focus, this.count - 1)], before = this.carAt.clone(), faced = this.carDir.clone();
     this.view1 = sizeOf(cars[Math.min(this.focus, this.count - 1)].model.vehicle).view;
     this.carAt.set((pos[f] + pos[b]) / 2, 0.6 + Math.max(0, (pos[f + 2] + pos[b + 2]) / 2 - 0.2), -(pos[f + 1] + pos[b + 1]) / 2);
     this.carDir.set(pos[f] - pos[b], 0, -(pos[f + 1] - pos[b + 1]));
@@ -1165,6 +1170,10 @@ export class Scene {
     if (this.follow) {
       const moved = this.carAt.clone().sub(before);
       this.camera.position.add(moved); this.controls.target.add(moved);
+      if (this.sided && faced.dot(this.carDir) < 0.95) { // set down anew, facing another way: seen from the same side as before
+        const turn = Math.atan2(faced.z, faced.x) - Math.atan2(this.carDir.z, this.carDir.x), up = new THREE.Vector3(0, 1, 0);
+        for (const v of [this.camera.position, this.controls.target]) v.sub(this.carAt).applyAxisAngle(up, turn).add(this.carAt);
+      }
       if (this.trails) {
         const spread = Math.max(1, apart / 7);
         this.camera.position.sub(this.controls.target).multiplyScalar(spread / this.spread).add(this.controls.target);

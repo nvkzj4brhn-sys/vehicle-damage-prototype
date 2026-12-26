@@ -28,30 +28,29 @@ export const PAINTWORK = {
   stripes: { name: 'Stripes', of: [['none', 'None'], ['twin', 'Two over the top'], ['one', 'One at the side'], ['flank', 'Along the doors'], ['roof', 'Roof in this color']] as Choice },
   tint: { name: 'Windows', of: [['none', 'Standard'], ['clear', 'Clear'], ['dark', 'Dark'], ['black', 'Black']] as Choice },
   rims: { name: 'Wheels', of: WHEELS as Choice },
-  size: { name: 'Size of the rim', of: [['none', 'Standard'], ['small', 'Small, tall tire'], ['large', 'Large'], ['huge', 'Huge, flat tire']] as Choice },
   edge: { name: 'Edge of the rim', of: [['none', 'As the wheel'], ['polished', 'Polished'], ['black', 'Black'], ['gold', 'Gold'], ['red', 'Red'], ['blue', 'Blue'], ['yellow', 'Yellow']] as Choice },
   wall: { name: 'Side of the tire', of: [['none', 'Plain'], ['white', 'White ring'], ['wide', 'Broad white'], ['red', 'Red line'], ['yellow', 'Yellow line']] as Choice },
 } as const;
 export type Paintwork = keyof typeof PAINTWORK;
 /** Colors as #rrggbb; one left out is the car's own. */
 export const TINTS = { color: { name: 'Car color', own: '#c8160f' }, second: { name: 'Stripe color', own: '#f2f2ee' }, rim: { name: 'Wheel color', own: '#c3c7cb' } } as const;
-export type Style = { [K in Extra | Paintwork | keyof typeof TINTS]?: string };
+export type Style = { [K in Extra | Paintwork | 'size' | keyof typeof TINTS]?: string };
 
 /** Which of the paintwork is about wheels: a tab of its own. */
-export const WHEELWORK: Paintwork[] = ['rims', 'size', 'edge', 'wall'];
+export const WHEELWORK: (Paintwork | 'size')[] = ['rims', 'size', 'edge', 'wall'];
 export const EDGE_COLORS: Record<string, string> = { polished: '#e3e6e8', black: '#17181a', gold: '#b98a3a', red: '#c8160f', blue: '#1f5fa8', yellow: '#f0b90b' };
 export const WALL_COLORS: Record<string, string> = { white: '#e6e5df', wide: '#e6e5df', red: '#c4231b', yellow: '#e2b213' };
 
 /** Ready-made: everything that belongs together, on whatever of it fits the vehicle. The colors stay as they are. */
 export const KITS: readonly (readonly [string, string, Style])[] = [
-  ['Street', 'Low lips, skirts, a diffuser', { wing: 'lip', front: 'lip', sides: 'skirts', rear: 'diffuser', exhaust: 'two', look: 'body', rims: 'split', size: 'large' }],
-  ['Track', 'Swan neck wing, splitter, carbon', { wing: 'swan', front: 'race', hood: 'duct', sides: 'blades', rear: 'race', exhaust: 'middle', look: 'carbon', rims: 'multi', size: 'large' }],
-  ['Wide body', 'Box flares and a double wing', { wing: 'double', front: 'race', hood: 'duct', arches: 'box', sides: 'blades', rear: 'race', roof: 'fin', exhaust: 'big', look: 'body', rims: 'deepmesh', size: 'huge', edge: 'polished' }],
-  ['Drift', 'Bolted arches, ducktail, crash bar', { wing: 'duck', front: 'lip', arches: 'bolt', sides: 'skirts', rear: 'bar', hood: 'vents', exhaust: 'big', rims: 'dish', size: 'large', edge: 'polished' }],
+  ['Street', 'Low lips, skirts, a diffuser', { wing: 'lip', front: 'lip', sides: 'skirts', rear: 'diffuser', exhaust: 'two', look: 'body', rims: 'split', size: '112' }],
+  ['Track', 'Swan neck wing, splitter, carbon', { wing: 'swan', front: 'race', hood: 'duct', sides: 'blades', rear: 'race', exhaust: 'middle', look: 'carbon', rims: 'multi', size: '112' }],
+  ['Wide body', 'Box flares and a double wing', { wing: 'double', front: 'race', hood: 'duct', arches: 'box', sides: 'blades', rear: 'race', roof: 'fin', exhaust: 'big', look: 'body', rims: 'deepmesh', size: '118', edge: 'polished' }],
+  ['Drift', 'Bolted arches, ducktail, crash bar', { wing: 'duck', front: 'lip', arches: 'bolt', sides: 'skirts', rear: 'bar', hood: 'vents', exhaust: 'big', rims: 'dish', size: '112', edge: 'polished' }],
   ['Muscle', 'Blower, louvres, side pipes', { wing: 'whale', front: 'lip', hood: 'blower', back: 'louvres', exhaust: 'side', rims: 'five', edge: 'polished', wall: 'white' }],
-  ['Rally', 'Lamps, roof scoop, flaps', { wing: 'gt', front: 'lamps', hood: 'vents', roof: 'scoop', arches: 'wide', flaps: 'big', rear: 'guard', exhaust: 'big', rims: 'rally', size: 'small' }],
-  ['Off-road', 'Skid plate, winch, steps', { front: 'skid', hood: 'scoop', roof: 'bar', arches: 'bolt', sides: 'steps', flaps: 'flaps', rear: 'guard', rims: 'bead', size: 'small' }],
-  ['Expedition', 'Bull bar and a loaded roof', { front: 'bull', roof: 'camp', arches: 'wide', sides: 'steps', flaps: 'flaps', rear: 'guard', rims: 'steel', size: 'small' }],
+  ['Rally', 'Lamps, roof scoop, flaps', { wing: 'gt', front: 'lamps', hood: 'vents', roof: 'scoop', arches: 'wide', flaps: 'big', rear: 'guard', exhaust: 'big', rims: 'rally', size: '88' }],
+  ['Off-road', 'Skid plate, winch, steps', { front: 'skid', hood: 'scoop', roof: 'bar', arches: 'bolt', sides: 'steps', flaps: 'flaps', rear: 'guard', rims: 'bead', size: '88' }],
+  ['Expedition', 'Bull bar and a loaded roof', { front: 'bull', roof: 'camp', arches: 'wide', sides: 'steps', flaps: 'flaps', rear: 'guard', rims: 'steel', size: '88' }],
 ];
 /** Everything a kit decides about. */
 const KITTED = [...Object.keys(EXTRAS), 'look', ...WHEELWORK] as (keyof Style)[];
@@ -72,10 +71,14 @@ export function optionsFor(id: string, k: Extra): Choice {
   return of;
 }
 /** Only what exists, fits this vehicle and differs from the standard. */
+/** The rim's size in percent of the car's own. The tire stays as tall as it is, so a larger rim leaves less rubber around it. */
+export const RIM = { from: 76, to: 130, step: 3 };
+const OLD_SIZE: Record<string, string> = { small: '88', large: '112', huge: '118' }; // as saved before there was a slider
 export function styled(id: string, from: unknown): Style {
   const out: Style = {}, f = (from ?? {}) as Record<string, unknown>, fits = extrasFor(id) as string[];
   for (const [k, of] of [...fits.map(k => [k, optionsFor(id, k as Extra)] as const), ...Object.entries(PAINTWORK).map(([k, p]) => [k, p.of] as const)]) if (of.findIndex(o => o[0] === f[k]) > 0) out[k as Extra] = f[k] as string;
   for (const [k, c] of Object.entries(TINTS)) if (typeof f[k] === 'string' && /^#[0-9a-f]{6}$/.test(f[k]) && f[k] !== c.own) out[k as Extra] = f[k];
+  const size = OLD_SIZE[f.size as string] ?? f.size, n = Number(size); if (typeof size === 'string' && n >= RIM.from && n <= RIM.to && n !== 100) out.size = size;
   return out;
 }
 /** What the chosen parts do in the wind; nothing if they do nothing. */

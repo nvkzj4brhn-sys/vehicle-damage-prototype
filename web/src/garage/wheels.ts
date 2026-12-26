@@ -65,8 +65,6 @@ export const WHEELS = [
   ['none', 'Standard'], ['five', 'Five spokes'], ['ten', 'Ten spokes'], ['turbine', 'Turbine'], ['steel', 'Plain steel'], ['three', 'Three spokes'], ['six', 'Six spokes'], ['twin', 'Twin spokes'], ['split', 'Split spokes'], ['multi', 'Fine spokes'],
   ['blade', 'Blades'], ['mesh', 'Mesh'], ['dish', 'Deep dish'], ['deepmesh', 'Deep mesh'], ['aero', 'Aero disc'], ['moon', 'Full disc'], ['rally', 'Rally'], ['wire', 'Wire'], ['bead', 'Off-road'],
 ] as const;
-/** How large the rim is beside the standard one. The tire stays as large as it is, so that a larger rim leaves it a thinner side. */
-export const RIM_SIZE: Record<string, number> = { small: 0.87, none: 1, large: 1.11, huge: 1.19 };
 
 /** A design in two parts, as its edge can have a color of its own. `none`: only the edge, to lay over the standard wheel. */
 export function rimOf(which: string): { face: Shape; edge: Shape } {

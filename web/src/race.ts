@@ -30,7 +30,7 @@ export interface RaceSetup { course: string; laps: number; rivals: Rival[]; aggr
 export function rivalsOf(count: number, vehicles: string[], tuning: string, mine: { vehicle: string; more?: Upgrades }): Rival[] {
   const cars = vehicles.length ? vehicles : [RACERS.includes(mine.vehicle) ? mine.vehicle : 'sedan'];
   return Array.from({ length: Math.min(MOST_RIVALS, count) }, (_, i) => {
-    const vehicle = cars[i % cars.length], id = tuning === 'mixed' ? CLASSES[(i * 2 + 1) % 4].id : tuning, more = tuning === 'mine' ? mine.more ?? {} : (CLASSES.find(c => c.id === id) ?? CLASSES[0]).more;
+    const vehicle = cars[i % cars.length], id = tuning === 'mixed' ? CLASSES[(i * 2 + 1) % 4].id : tuning, more = tuning === 'mine' ? { ...mine.more, tireSize: undefined, tireWide: undefined } : (CLASSES.find(c => c.id === id) ?? CLASSES[0]).more;
     return { name: NAMES[i], vehicle, more: cleaned(vehicleOf(vehicle), more), coat: i };
   });
 }

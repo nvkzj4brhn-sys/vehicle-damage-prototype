@@ -45,6 +45,8 @@ Contacts, tires and brakes were tuned for 1.4 tonnes. Each vehicle file can carr
 
 The rally car showed two faults when braked hard in a bend. The pull of the brake acts beside the pivot of the front wheel and bent the loaded outer wheel straight, so the car stopped turning or even turned the other way; and that wheel fluttered about 20 times a second and hopped. Its file therefore carries `steerTrue` (how much of that pull goes past the steering) and `steerDamp` (a steering damper), plus a softer rear roll bar and slightly weaker brakes, further forward. In easy handling `steady` eases the brakes of one side to keep the turn even; full braking at full lock from 120 km/h then takes about 8 m longer. At 0 all three do nothing, and the other vehicles do not have them.
 
+**Weaving at high speed.** After a tap of the steering wheel at more than about 200 km/h the sports car never came to rest: it swung 3.4° a second to and fro, 4.3 times a second, and so did opponents and tuned cars. The wheel carriers flexed, so the rear wheels turned and leaned by almost a degree each way and steered the car in time with its own swing. `carriers` in the vehicle's file says how many times stiffer they are, as built and on springs above 100%: 1.5 for the sports car always, and for hatchback, limousine and SUV on stiffer springs. Firmer shock absorbers, a steering damper or less downforce did not help. The sedan, the rally car and the truck did not weave and are unchanged. The test "at high speed it calms down" in `physics/tests/tuning.test.ts` watches over it.
+
 It also pushed wide at speed: only 1.03 g at 140 km/h, less on full gas, with the front tires sliding first and most of the downforce on the rear. It now has more grip (1.5 instead of 1.36 at both ends), as much downforce in front as behind, stiffer roll bars, and wheels 12 cm further apart (6 cm on each side), which gives about 14% more cornering at every speed from 80 to 170 km/h. More grip alone tipped it over on slicks. Its centre of mass was also 4 cm higher than its file asks, because no point of a body may lose more than 30% of its weight; `lightest` in `body` lets the rally car go to 35%. At 38% the panels already shook themselves out of shape at this time step, so it must not go lower.
 
 A drift begun with the handbrake gets help in realistic handling as well, with every driver aid setting. With its rear wheels locked, every car was right round within about a second, faster than anyone can react. While the lever is pulled the clutch is open and the axles are parted, so that the front wheels keep rolling. Past the wanted angle (about 32 degrees with the steering held in, 17 with countersteering, plus what the car overshoots) the lever eases off, the front wheels turn to where the car is going, the gas closes and the outer front brake holds the nose. While the steering is held in, a tenth of that help is missing: a long pull at high speed swings far out, and who never countersteers can lose the car. Traction and stability control wait until the car runs straight. The help starts only with lever and steering together; driving, braking and power slides without the lever are as before.
@@ -144,3 +146,21 @@ An electric vehicle (`"electric": true` in `cars/vehicles.json`) runs through th
 - The engine has no temperature, and a crushed radiator does not stop it.
 - Rain and snow change grip and color only: nothing falls from the sky, no puddles, no tracks.
 - Crash tests and the crash test center use dry asphalt. Only the sedan's front is matched to a real crash test.
+
+## Speed
+
+Measured on the same machine, old and new in turn, lowest of several runs; share of one processor core that real time takes.
+
+| Scene | Before | After |
+| --- | --- | --- |
+| Race with five opponents | 56% | 29% |
+| Free drive, one fine car | 14.7% | 10.4% |
+| Rock park | 13.7% | 12.1% |
+| Car with the finest structure | 24.8% | 18.1% |
+| Two cars crashing | 23.2% | 20.6% |
+| Crash into a wall | 10.9% | 10.3% |
+| Tank | 5.5% | 5.6% |
+
+What was changed in the physics: beams far below their yield force skip the arithmetic of bending, and what a beam needs every step lies together in memory; walls and poles near a car are listed once every ten steps, for its wheels too, instead of walking through all of a race track's for every wheel in every step; the table of which side a beam met a pole from exists only for poles a car has come near. Driving gives the same numbers to the last bit. In a crash the order of additions differs, so the last digits do: dents by less than 0.1%, though a loose scrap can come to lie somewhere else.
+
+In the picture, each part of a car's skin is compared only with obstacles whose outline it can reach. The skin is the same to the last bit; a picture of the race takes 8.7 ms of script instead of 13.5. The graphics card's own share could not be measured here.

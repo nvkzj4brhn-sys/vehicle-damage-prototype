@@ -177,8 +177,10 @@ G opens it, also while driving. Everything is remembered for each vehicle, and o
 | Tires | Sport, slicks, all-terrain, drift; brake balance |
 | Suspension | Ride height, springs, shock absorbers, both anti-roll bars |
 | Body parts | Eight ready-made kits (street, track, wide body, drift, muscle, rally, off-road, expedition), or part by part: 6 rear wings, 6 fronts, 4 rear bumpers, 5 hoods, 6 roofs, louvres and visor, skirts, blades and steps, 3 kinds of arches, flaps, 5 exhausts. The rally car and the truck take only some of them, and the electric limousine has no exhaust or blower |
-| Wheels | 18 designs besides the standard one, four sizes of rim, color, color of the rim's edge, lines on the side of the tire. The truck's wheels only take a color |
+| Wheels | 18 designs besides the standard one, rim size, tire height and tire width by slider, color, color of the rim's edge, lines on the side of the tire. The truck's wheels take a color and the tire sizes |
 | Paint | Colors, finish, stripes, window tint, color of the added parts, also carbon |
+
+Tire height and width change how the car drives, so they count as tuning: a tall tire lifts the whole car, clears rougher ground and makes every gear longer, a low one is quicker away; half as wide again grips about 6% better in a bend, but costs some speed and floats sooner in the wet. The size of the rim is for the looks only. Not included: tires rubbing in the arches, and extra weight.
 
 Tuning works with realistic handling only; looks work everywhere except in the crash test center, where each car keeps the color it is known by. Wings and splitters press the car down more the faster it goes, and slow it a little. The added parts bend and come off with the panel they sit on, but the structure does not know them: a bull bar does not protect, a roof box weighs nothing, and a blower adds no power. Wheels only change how the car looks, too; grip is under Tires. Front, Side, Rear and Wheel in the window walk the camera around the car. Extreme settings are allowed to be bad: high up, on soft springs and sticky tires, a car tips over in a fast bend, and the window says so.
 

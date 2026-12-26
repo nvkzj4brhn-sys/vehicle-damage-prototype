@@ -6,7 +6,7 @@ import { COLORS } from './center.ts';
 import { airOf, styled, type Style } from './garage/extras.ts';
 import { GarageView } from './garageview.ts';
 import { anew, cleaned, electric } from './upgrades.ts';
-import { blendAngle } from './crowd.ts';
+import { blendAngle, mixed } from './crowd.ts';
 import { DamageMap } from './damage.ts';
 import { PRESETS, type Preset } from './presets.ts';
 import { Planner } from './planner.ts';
@@ -37,7 +37,11 @@ function start() {
   let scene: Scene, preset = PRESETS[0];
   /** What the player put on each kind of car; undefined: nothing. */
   const styles: Record<string, Style | undefined> = {}, dressed = () => (preset.center ? undefined : styles[vehicles[0]]);
-  const models = () => vehicles.map((vehicle, i) => ({ vehicle, car: cars[i], style: i ? undefined : dressed() }));
+  const picks = { handling: 'realistic', vehicle: 'sedan', other: 'sedan', aids: 'all', gears: 'automatic', ground: '0', weather: '0', spot: 'start' };
+  let tuned: Record<string, Tuning> = {}; // what the player changed, for each car
+  /** The sizes of the player's tires, wherever the physics has them too: driving, with realistic handling. */
+  const tires = () => { const m = preset.drive && picks.handling === 'realistic' ? tuned[picks.vehicle]?.more : undefined; return m?.tireSize || m?.tireWide ? { tall: (m.tireSize ?? 100) / 100, wide: (m.tireWide ?? 100) / 100 } : undefined; };
+  const models = () => vehicles.map((vehicle, i) => ({ vehicle, car: cars[i], style: i ? undefined : dressed(), tires: i ? undefined : tires() }));
   let quality: Quality = 'auto', detail: Detail = 'auto', structure: Structure = 'current', build: Build = 'fine';
   let vehicles = ['sedan', 'sedan'], cars = vehicles.map(v => carOf(v, build)), car = cars[0]; // what is on the screen; the player's comes first
   try { const d = localStorage.getItem('detail'); if (d === 'fine' || d === 'basic') detail = d; const s = localStorage.getItem('structure'); if (s && s in STRUCTURES) structure = s as Structure; } catch { /* private window */ }
@@ -83,9 +87,7 @@ function start() {
   const withTrailer = (p: Preset): Preset => (p.center ? p : { ...p, tows: towed() && !p.tumble && !race ? [{ behind: 0, trailer: towed() }] : [] });
   let focus = 0; // the car whose values are shown
   learn();
-  const picks = { handling: 'realistic', vehicle: 'sedan', other: 'sedan', aids: 'all', gears: 'automatic', ground: '0', weather: '0', spot: 'start' };
   const setup = (): Setup => ({ vehicle: picks.vehicle, aids: picks.aids as Aids, manual: picks.gears === 'manual', ...tuned[picks.vehicle], air: airOf(styles[picks.vehicle] ?? {}) });
-  let tuned: Record<string, Tuning> = {}; // what the player changed, for each car
   const ground = () => Number(preset.park ? picks.weather : picks.ground), showGround = () => scene.setGround(Number(picks.ground), Number(picks.weather));
   let forces = false, impact = false, felt: { f: Float64Array; time: number } | undefined;
   const planner = new Planner(scene, PRESETS.find(p => p.center)!, v => carOf(v, build));
@@ -281,11 +283,11 @@ function start() {
   const showTuning = () => {
     garage.show(vehicleOf(picks.vehicle), tuned[picks.vehicle]?.more ?? {}, styles[picks.vehicle] ?? {});
     const { front, lock: angle } = now(), all = front > 0 && front < 1, v = vehicleOf(picks.vehicle);
-    $('tuneCar').textContent = `${v.name}. Most changes work at once, also while driving; for height, springs and weight the car is set down anew.`;
+    $('tuneCar').textContent = `${v.name}. Most changes work at once, also while driving; for height, springs, weight and tire size the car is set down anew.`;
     for (const b of $('driven').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === (front === 1 ? 'fwd' : front === 0 ? 'rwd' : 'awd')));
     $('sharing').hidden = !all; if (all) share.value = String(Math.round(front * 100));
     $('shareOut').textContent = `${Math.round(front * 100)}%`; lock.value = String(angle); $('lockOut').textContent = `${angle}°`;
-    $<HTMLButtonElement>('tuneReset').disabled = garage.looks ? !styles[v.id] : JSON.stringify(now()) === JSON.stringify(standard(v)) && !Object.keys(tuned[v.id]?.more ?? {}).length;
+    $<HTMLButtonElement>('tuneReset').disabled = garage.looks ? !styles[v.id] && !garage.sized : JSON.stringify(now()) === JSON.stringify(standard(v)) && !Object.keys(tuned[v.id]?.more ?? {}).length;
   };
   lock.min = String(LOCK.least); lock.max = String(LOCK.most);
   $('driven').append(...DRIVES.map(([v, n, about]) => button(n, () => { const own = standard(vehicleOf(picks.vehicle)).front; change({ front: v === 'fwd' ? 1 : v === 'rwd' ? 0 : own > 0 && own < 1 ? own : 0.4 }); }, v, about)));
@@ -692,7 +694,7 @@ function start() {
       let pos = b.pos;
       if (a && at > a.at && at < b.at) {
         const u = (at - a.at) / (b.at - a.at);
-        pos = a.pos.map((v, i) => v + (b.pos[i] - v) * u);
+        pos = mixed(a.pos, b.pos, u);
       }
       scene.setClock(b.stats.time, false);
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
