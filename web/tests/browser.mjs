@@ -53,7 +53,7 @@ async function driveTest() {
   await page.keyboard.up('a');
   await page.keyboard.down('Space'); await page.keyboard.up('w');
   await page.waitForFunction(() => Number(document.getElementById('v').textContent) < 3, null, { timeout: 40000 });
-  await page.keyboard.up('Space');
+  await page.keyboard.up('Space'); assert.ok(await page.evaluate(() => Number(document.body.dataset.marks)) > 10, 'the locked tires leave marks');
   await page.keyboard.press('Escape'); // the menu holds the car still, and the sound switch is remembered
   // A slow machine first draws what was already on its way, so wait until the clock has stood still for a second.
   await page.waitForFunction(() => {
@@ -324,6 +324,21 @@ async function trailerTest() {
 }
 
 // The garage: every tab, upgrades that need the car put together again, parts and paint, all of it remembered, and a crash with parts on.
+async function savedTest() {
+  const page = await open({ width: 1000, height: 760 }), says = () => page.locator('#savedSays').textContent(), kept = k => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}'), k), rows = page.locator('#savedList li'); await settle(page, 0.3);
+  await page.click('#menu .tuneOpen'); await page.click('[data-v="tab-power"]'); await page.click('#t-engine [data-v=turbo]'); await page.click('[data-v="tab-paint"]'); await page.evaluate(() => document.querySelector('#tab-paint [data-v="#6b3f94"]').click()); const built = [(await kept('tuning')).sedan, (await kept('style')).sedan]; assert.equal(built[0].more.engine, 'turbo'); assert.equal(built[1].color, '#6b3f94');
+  await page.click('#tune .savedOpen'); assert.ok(await page.locator('#savedNone').isVisible()); await page.fill('#saveName', 'Purple <b>one</b>'); await page.click('#saveNow'); assert.match(await says(), /Saved as Purple <b>one/); assert.equal(await rows.count(), 1);
+  await page.click('#savedClose'); await page.evaluate(() => { const e = document.querySelector('[data-pick=vehicle]'); e.value = 'hatch'; e.dispatchEvent(new Event('change')); }); await page.click('#tune .savedOpen'); await page.click('#saveNow'); assert.equal(await rows.count(), 2); assert.match(await rows.first().locator('p').textContent(), /Hatchback, 1\d\d hp, standard/);
+  // The code of the first one, in somebody else's browser.
+  await page.evaluate(() => { navigator.clipboard.writeText = async t => { window.copied = t; }; }); await rows.nth(1).locator('[data-v=copy]').click(); await page.waitForFunction(() => window.copied); const code = await page.evaluate(() => window.copied); assert.match(code, /^CTLCAR1\.[\w-]+$/); await page.screenshot({ path: `${out}/saved.png` });
+  const other = await (await browser.newContext({ viewport: { width: 1000, height: 760 } })).newPage(); await other.goto(page.url()); await settle(other, 0.3); await other.click('#menu .savedOpen'); await other.fill('#saveCode', 'CTLCAR1.nonsense-nonsense'); await other.click('#saveTake'); await other.waitForFunction(() => /not the code/.test(document.getElementById('savedSays').textContent));
+  await other.fill('#saveCode', `Look at this: ${code.slice(0, 40)}\n${code.slice(40)}`); await other.click('#saveTake'); await other.waitForFunction(() => document.querySelectorAll('#savedList li').length === 1); await other.click('#savedList [data-v=drive]'); await settle(other, 0.3);
+  assert.deepEqual(await other.evaluate(() => [JSON.parse(localStorage.getItem('tuning')).sedan, JSON.parse(localStorage.getItem('style')).sedan]), built); assert.equal(await other.evaluate(() => document.body.dataset.vehicle.split(' ')[0]), 'sedan'); await other.close();
+  // Kept over a reload, taken out again, replaced and deleted only when asked twice.
+  await page.reload(); await settle(page, 0.3); await page.click('#menu .savedOpen'); assert.equal(await rows.count(), 2); assert.equal(await rows.nth(1).locator('input').inputValue(), 'Purple <b>one</b>'); await rows.nth(1).locator('[data-v=drive]').click(); await page.waitForFunction(() => document.body.dataset.vehicle.startsWith('sedan')); assert.match(await page.locator('#note').textContent(), /is ready/);
+  await page.keyboard.press('Escape'); await page.click('#menu .savedOpen'); await rows.first().locator('[data-v=over]').click(); assert.match(await rows.first().locator('p').textContent(), /Hatchback/); await rows.first().locator('[data-v=over]').click(); assert.match(await rows.first().locator('p').textContent(), /Sedan/);
+  await rows.first().locator('[data-v=gone]').click(); assert.equal(await rows.count(), 2); await rows.first().locator('[data-v=gone]').click(); assert.equal(await rows.count(), 1); console.log('saved: kept, renamed, sent by code, driven, replaced and deleted'); await page.close();
+}
 async function garageTest() {
   const page = await open({ width: 1100, height: 760 }); await settle(page, 0.3); page.on('console', m => { if (/useProgram|Shader Error/.test(m.text())) errors.push(m.text()); });
   const kept = k => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}').sedan, k), run = () => page.evaluate(() => document.body.dataset.run), pick = (box, v) => page.click(`#${box} [data-v="${v}"]`);
@@ -601,7 +616,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('duo') ? [duoTest] : []), ...(wanted('drag') ? [dragTest] : []), ...(wanted('race') ? [raceTest] : []), ...(wanted('works') ? [worksTest] : []), ...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('trailer') ? [trailerTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('garage') ? [garageTest] : []), ...(wanted('track') ? [trackTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('saved') ? [savedTest] : []), ...(wanted('duo') ? [duoTest] : []), ...(wanted('drag') ? [dragTest] : []), ...(wanted('race') ? [raceTest] : []), ...(wanted('works') ? [worksTest] : []), ...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('trailer') ? [trailerTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('garage') ? [garageTest] : []), ...(wanted('track') ? [trackTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });

@@ -294,6 +294,8 @@ export class Sim {
   }
   private dentOf(k: number, pos: Float32Array, strain: Float32Array) { return this.meters[k](pos.subarray(this.nodeAt[k] * 3, this.nodeAt[k + 1] * 3), strain.subarray(this.beamAt[k], this.beamAt[k + 1])); }
   /** Four wheel angles per car. */
+  /** How fast each tire slides, m/s, four per car; the traffic's cars come after the player's. */
+  skids(from = 0, cars = this.carCount): Float32Array { const out = new Float32Array(cars * 4); for (let i = 0; i < cars; i++) { const a = this.p._sim_skids(from + i) >> 2; out.set(this.p.HEAPF32.subarray(a, a + 4), i * 4); } return out; }
   spins(): number[] { return Array.from({ length: this.carCount }, (_, i) => { const a = this.p._sim_angles(i) >> 2; return [...this.p.HEAPF32.slice(a, a + 4)] as number[]; }).flat(); }
   /** Place xyz and turn xyzw of every piece. */
   pieces(): Float32Array { return this.copy(this.p._sim_pieces(), this.pieceCount * 7); }
@@ -310,7 +312,7 @@ export class Sim {
     const all = this.carCount, n = this.slotAt[i], b = this.slotBeamAt[i];
     const pos = this.places(this.nodeAt[all] + n, this.nodeAt[all] + this.slotAt[i + 1]), strain = this.bent(this.beamAt[all] + b, this.beamAt[all] + this.slotBeamAt[i + 1]);
     const a = this.p._sim_angles(all + i) >> 2;
-    return { pos, strain, spin: [...this.p.HEAPF32.slice(a, a + 4)] as number[], asleep: this.asleep(all + i) };
+    return { pos, strain, spin: [...this.p.HEAPF32.slice(a, a + 4)] as number[], asleep: this.asleep(all + i), skids: this.skids(all + i, 1) };
   }
   positions(): Float32Array { return this.places(0, this.nodeAt[this.carCount]); }
   /** Permanent strain per beam; -1 means broken. */

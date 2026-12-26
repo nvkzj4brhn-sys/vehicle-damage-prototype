@@ -13,6 +13,7 @@ import tireNormal from './textures/tire-normal.webp';
 import { LOOKS } from './looks.ts';
 import { truckRim } from './rims.ts';
 import { Steam } from './steam.ts';
+import { TireMarks } from './marks.ts';
 import { Gunfire } from './gunfire.ts';
 import { Tracks, tankWheel } from './tracks.ts';
 import { T, type Flying, type Shot } from './shells.ts';
@@ -526,7 +527,7 @@ export class Scene {
     this.scene.environmentIntensity = 0.38;
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world); this.world.add(this.crew.group);
-    this.world.add(this.obstacles, this.steam.points, this.gunfire.group);
+    this.world.add(this.obstacles, this.tireMarks.mesh, this.steam.points, this.gunfire.group);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
@@ -870,6 +871,7 @@ export class Scene {
   }
 
   setPreset(p: Preset) {
+    if (this.preset?.id !== p.id || p.center) this.tireMarks.clear();
     this.center = !!p.center; this.focus = 0;
     this.place(p);
     this.setPark(!!p.park);
@@ -939,7 +941,7 @@ export class Scene {
   private skipped = false; // the replay has jumped: the view goes along at once instead of gliding
   private windows = new Map<string, Float64Array<ArrayBuffer>>(); // when those of each traffic car broke, for the replay
   /** The time of the next picture, in s of the run, and whether it is a replay. */
-  setClock(time: number, replay: boolean) { for (const c of [...this.cars, ...this.real]) { c.skin.clock = time; c.skin.replay = replay; } }
+  setClock(time: number, replay: boolean) { this.tireMarks.time = time; for (const c of [...this.cars, ...this.real]) { c.skin.clock = time; c.skin.replay = replay; } }
   /** The next picture shows quite another moment. */
   rewind() {
     this.steam.clear();
@@ -1187,6 +1189,7 @@ export class Scene {
 
   /** A fresh car: forget cracks and dents. */
   repair() {
+    this.tireMarks.again();
     this.steam.clear(); this.air = [1, 1, 1, 1]; this.tanks = undefined;
     this.windows.clear(); this.last = undefined; this.hits = [];
     if (this.center && !this.look3) this.pan(this.aim[0] - this.seen[0], this.aim[1] - this.seen[1]);
@@ -1381,6 +1384,22 @@ export class Scene {
   /** A place on the turret, given in the tank's own axes as it was built. */
   private onTurret([x, y, z]: readonly number[]) { const g = this.gun, right = new THREE.Vector3(-g.flat.z, 0, g.flat.x); return g.at.clone().addScaledVector(g.flat, x - g.middle[0]).addScaledVector(right, -y).add(new THREE.Vector3(0, z - g.middle[1], 0)); }
   private steam = new Steam();
+  readonly tireMarks = new TireMarks(ORDER.marks + 0.5);
+  /** What the tires leave on the road. `dark`: how well this ground takes it. From every state of the physics, not only those that are drawn. */
+  layMarks(s: { stats: { time: number }; pos: Float32Array; skids?: Float32Array; slots: SlotState[] }, dark: number) {
+    const m = this.tireMarks, one = (c: CarView, pos: Float32Array, at: number, skids: Float32Array, o: number, id: string, key: string) => {
+      const size = c.model.tires;
+      c.wheels.forEach((w, i) => {
+        const r = w.right + at, l = w.left + at, x = (pos[r] + pos[l]) / 2, y = (pos[r + 1] + pos[l + 1]) / 2, slides = (skids[o + i] ?? 0) * dark; let ax = pos[l] - pos[r], ay = pos[l + 1] - pos[r + 1]; const n = Math.hypot(ax, ay) || 1; ax /= n; ay /= n;
+        const own = c.model.car.wheels[i], low = (pos[r + 2] + pos[l + 2]) / 2 - own.radius, ground = this.groundHeight(x, y);
+        m.lay(id + i, key, s.stats.time, x, y, (low - ground > 0.12 ? low : ground) + 0.012, 0.1 * (size?.wide ?? 1), ax, ay, slides);
+      });
+    };
+    let at = 0; const total = this.cars.slice(0, this.count).reduce((n, c) => n + c.model.car.nodes.length * 3, 0);
+    if (s.skids && total === s.pos.length) this.cars.slice(0, this.count).forEach((c, k) => { if (!c.tracks) one(c, s.pos, at, s.skids!, k * 4, `c${k}-`, ''); at += c.model.car.nodes.length * 3; });
+    if (this.crowd) for (const q of s.slots) { const c = this.real[q.slot]; if (c && q.skids && q.pos.length === c.model.car.nodes.length * 3) one(c, q.pos, 0, q.skids, 0, `s${q.slot}-`, q.use); }
+    m.flush();
+  }
   private air = [1, 1, 1, 1];
   private cooler: { car?: CarFile; nodes: number[] } = { nodes: [] };
   /** What has broken down on the player's car, before `update`. */

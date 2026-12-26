@@ -34,12 +34,12 @@ export type ToWorker =
 /** What the driver of the second car can do; the same as the player. */
 export type MateMove = Extract<ToWorker, { type: 'controls' | 'smooth' | 'brakes' | 'breakdowns' | 'aids' | 'shift' | 'gun' }>;
 /** A traffic car that is real at the moment. `use` changes when the slot gets another car. */
-export interface SlotState { slot: number; use: string; paint: number; pos: Float32Array; strain: Float32Array; spin: number[]; asleep: boolean }
+export interface SlotState { slot: number; use: string; paint: number; pos: Float32Array; strain: Float32Array; spin: number[]; asleep: boolean; skids?: Float32Array }
 /** The fine car or the lighter basic one; `auto` picks the fine one when this device can keep up with it. */
 export type Detail = 'auto' | 'fine' | 'basic';
 export interface Snapshot {
   type: 'snapshot'; run: number; at: number; // wall-clock ms the positions belong to
-  pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[][]; asleep: boolean[]; spin: number[]; cars?: CarReport[]; pieces?: Float32Array; stirred?: Float32Array; rate: number; load: number; behind: boolean; build: Build; vehicles: string[]; // what the cars are
+  pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[][]; asleep: boolean[]; spin: number[]; skids?: Float32Array; cars?: CarReport[]; pieces?: Float32Array; stirred?: Float32Array; rate: number; load: number; behind: boolean; build: Build; vehicles: string[]; // what the cars are
  
   dummies?: Float32Array; aboard?: number[]; panes?: Window[]; // see dummies.ts: all their numbers, how many sit in each car, and the windows they broke
   hitched?: boolean[]; // whether each trailer still hangs on its car
@@ -97,7 +97,7 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   const slots: SlotState[] = [], moving: ArrayBufferLike[] = [], cars = race ? race.pack() : busy() ? traffic?.pack() : undefined, all: { slotOf(k: number): { id: number; replaced: number; real: number; paint: number } | undefined } = race ?? traffic!;
   if (cars) moving.push(cars.buffer);
   if (cars) for (let i = 0; i < (race ? race.racers.length : SLOT_KINDS.length); i++) { const c = all.slotOf(i); if (!c) continue; const s = sim!.slot(i); moving.push(s.pos.buffer, s.strain.buffer); slots.push({ slot: i, use: `${race ? 'race' : ''}${c.id}-${c.replaced}-${c.real}`, paint: c.paint, ...s }); }
-  const msg: Snapshot = { ...tanks(at), vehicles, mate: duo ? { stats: sim!.stats(pos, strain, false, 1), forces: sim!.forces(1) } : undefined, race: race?.state, drag: drag?.state, police: cars && police && !race ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred: sim!.stirred(), dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
+  const msg: Snapshot = { ...tanks(at), vehicles, mate: duo ? { stats: sim!.stats(pos, strain, false, 1), forces: sim!.forces(1) } : undefined, race: race?.state, drag: drag?.state, police: cars && police && !race ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred: sim!.stirred(), dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), skids: sim!.skids(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 

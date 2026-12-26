@@ -8,7 +8,7 @@ import { cleaned } from './upgrades.ts';
 import { LOCK, VEHICLES, vehicleOf, type Setup } from './vehicles.ts';
 import type { MateMove, Snapshot, ToWorker } from './worker.ts';
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, RULES = 1; // RULES: goes up when the two sides would no longer understand each other
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, RULES = 2; // RULES: goes up when the two sides would no longer understand each other
 /** Where two can play. */
 export const FOR_TWO = ['drive', 'park', 'track'];
 /** One player's car. `setup`: none with the easy handling. */

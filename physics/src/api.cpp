@@ -224,6 +224,8 @@ API double* sim_where(int car) {
   return out;
 }
 API float* sim_angles(int car) { static float a[4]; for (int k = 0; k < 4; k++) a[k] = float(w->cars[car].wheels[k % w->cars[car].wheels.size()].angle); return a; }
+// How fast each tire slides over hard ground, m/s: what leaves marks.
+API float* sim_skids(int car) { static float a[4]; const Car& c = w->cars[car]; for (int k = 0; k < 4; k++) a[k] = c.tracked ? 0 : float(c.wheels[k % c.wheels.size()].skid); return a; }
 // The forces at work on a car, for display: centre of mass, velocity, turning speed (all three xyz, along the car's own axes for the
 // turning: roll, pitch, yaw), acceleration without gravity is left to the page, clutch, brake temperatures and 20 numbers per wheel.
 API double* sim_forces(int car) {

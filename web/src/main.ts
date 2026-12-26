@@ -22,6 +22,7 @@ import { buildCourse, COURSES, spot as onCourse, type Course } from './courses.t
 import { COATS, RACERS, type RaceSetup } from './race.ts';
 import { DragView } from './dragview.ts';
 import { Duo, FOR_TWO } from './duo.ts';
+import { SavedCars } from './saved.ts';
 import type { MateMove } from './worker.ts';
 import type { DragSetup } from './drag.ts';
 import type { Upgrades } from './upgrades.ts';
@@ -120,6 +121,7 @@ function start() {
   const arrived = (data: Snapshot) => {
     wear(data.vehicles, data.build);
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
+    scene.layMarks(data, [1, 0.4][ground()] ?? 0);
     shots.add(data.shots); pierced.add(data.holes, data.asleep.length, data.slots); snaps.push(data);
     if (snaps.length > 40) snaps.shift();
     maxDent = Math.max(maxDent, data.stats.dent); otherDent = Math.max(otherDent, data.stats.otherDent);
@@ -161,7 +163,7 @@ function start() {
     sync();
   };
   /** How fast the physics should run. */
-  const tell = () => send({ type: 'rate', rate: duo?.role ? 1 : paused || replay || planner.editing || menu.open || raceView.dialog.open || dragView.dialog.open || workshop?.open || document.hidden ? 0 : rate });
+  const tell = () => send({ type: 'rate', rate: duo?.role ? 1 : paused || replay || planner.editing || menu.open || raceView.dialog.open || dragView.dialog.open || document.querySelector<HTMLDialogElement>('#savedCars')!.open || workshop?.open || document.hidden ? 0 : rate });
   document.addEventListener('visibilitychange', tell); // nobody watches: the car waits, and the processor rests
   /** The setup screen of the crash test center. */
   const edit = () => {
@@ -353,6 +355,16 @@ function start() {
   tune.addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail) b.blur(); }); // else Space, the handbrake, would press it again
   $('tuneClose').onclick = () => tune.close(); tune.addEventListener('close', () => { scene.endSide(); sync(); });
   for (const b of document.querySelectorAll<HTMLElement>('.tuneOpen')) b.onclick = openTune;
+  // Cars the player keeps.
+  const saved = new SavedCars({
+    button, ready: () => tell(), now: () => { const { more, ...rest } = tuned[picks.vehicle] ?? {}; return { vehicle: picks.vehicle, tuning: { ...rest, more }, style: styles[picks.vehicle] ?? {} }; },
+    load: c => {
+      const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private window */ } }, v = c.vehicle; if (Object.keys(c.tuning).length) tuned[v] = structuredClone(c.tuning); else delete tuned[v]; styles[v] = Object.keys(c.style).length ? { ...c.style } : undefined;
+      picks.vehicle = v; if (Object.keys(c.tuning).length) picks.handling = 'realistic'; keep('tuning', JSON.stringify(tuned)); keep('style', JSON.stringify(styles)); keep('vehicle', v); keep('handling', picks.handling); restart = false;
+      if (tune.open) showTuning(); if ((!preset.drive || race || drag) && !duo?.role) choose(0); else changed(); sendTuning(); sync(); note(`${c.name} is ready.`);
+    },
+  });
+  for (const b of document.querySelectorAll<HTMLElement>('.savedOpen')) b.onclick = () => { if (replay) leave(); if (menu.open) menu.close(); release(); sound.hush(); saved.open(); };
   // The forces on the car.
   const cells = new Map<string, HTMLElement>();
   for (const [id, name] of [['load', 'Load, kN'], ['grip', 'Grip force, kN'], ['slip', 'Slip, %'], ['angle', 'Slip angle, °'], ['speed', 'Wheel speed, km/h'], ['travel', 'Spring pressed in, mm'], ['heat', 'Brake disc, °C']]) {
@@ -923,7 +935,7 @@ function start() {
     document.body.dataset.traffic = String(civil); showChase(s);
     $<HTMLButtonElement>('replay').disabled = !replay && tape.length < 0.3;
     document.body.dataset.tape = `${tape.frames.length} moments, ${(tape.size / 1e6).toFixed(0)} MB`;
-    document.body.dataset.time = t.time.toFixed(3);
+    document.body.dataset.marks = String(scene.tireMarks.quads); document.body.dataset.time = t.time.toFixed(3);
     document.body.dataset.run = `${preset.id}-${s.run}`; // lets the browser test tell runs apart
   }
 

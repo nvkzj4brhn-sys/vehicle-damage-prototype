@@ -141,6 +141,10 @@ Slow is right: 8 to 10 km/h, and look where the wheels go. `web/src/crawl.ts` la
 
 `web/src/yard.ts` holds the shape as plain formulas over a grid of 20 cm, `web/src/yardview.ts` draws it. On this ground a wheel is a round disc as wide as its tire that touches wherever it is nearest to its hub (`tireForces` in `physics/src/vehicle.cpp`), so it meets the face of a stone before it is on top of it. `physics/tests/yard.test.ts` drives all of it. The stones do not move or break.
 
+## Tire marks
+
+A tire that slides on a paved road leaves a black line, darker and longer the faster it slides; on a wet road it is fainter, on ice there is none. The marks stay after a repair and go when you change the place or when 7000 newer pieces have been laid. In a replay they appear when they were made (`web/src/marks.ts`).
+
 ## Breakdowns
 
 What breaks stays broken until you repair the car (R). A panel at the lower left says what it is. It can be switched off in the menu.
@@ -199,6 +203,10 @@ Tuning works with realistic handling only; looks work everywhere except in the c
 **Le Mans hybrid.** The electric motor can be set to Balanced, Attack, Save, Unlimited (all of it all the time, from a battery that never runs empty) or Off.
 
 **Nitrous.** Hold Shift or L with the gas down. The bottle is full again after a restart (R). Electric cars and the tank take none.
+
+### My cars
+
+"My cars", in the menu and in the garage, keeps up to 60 cars under a name of your own: tuning, body parts, paint and the engine from the workshop. They stay in this browser. "Copy code" gives a text that starts with `CTLCAR1.`; whoever pastes it into their "My cars" has the same car. What comes in is checked like anything else from outside, so a changed code can't bring in a car that the garage wouldn't allow (`web/src/saved.ts`).
 
 ## The engine workshop
 
