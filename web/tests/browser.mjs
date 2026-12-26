@@ -10,7 +10,7 @@ const out = process.env.SHOTS ?? 'build/shots';
 mkdirSync(out, { recursive: true });
 const html = readFileSync(new URL('../../dist/index.html', import.meta.url));
 const server = createServer((_, r) => { r.setHeader('content-type', 'text/html'); r.end(html); }).listen(0);
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] }); // so that two pages here find each other without a network
 const errors = [];
 async function open(viewport, more = {}) {
   const page = await browser.newPage({ viewport, ...more });
@@ -396,6 +396,46 @@ async function dragTest() {
   await page.setViewportSize({ width: 390, height: 780 }); await page.waitForTimeout(1500); await page.screenshot({ path: `${out}/drag-phone.png` });
   console.log('drag: engines compared, red light, won by hand, back to free drive'); await page.close();
 }
+/** A meeting point of our own: as much of a Nostr relay as is needed. */
+async function relay() {
+  const { createHash } = await import('node:crypto'), all = new Set(), kept = [];
+  const s = createServer().on('upgrade', (q, socket) => {
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${createHash('sha1').update(q.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')}\r\n\r\n`);
+    const me = { subs: new Map(), say: o => { const b = Buffer.from(JSON.stringify(o)), h = b.length < 126 ? Buffer.from([129, b.length]) : b.length < 65536 ? Buffer.from([129, 126, b.length >> 8, b.length & 255]) : undefined; if (h && !socket.destroyed) socket.write(Buffer.concat([h, b])); } }; all.add(me); let left = Buffer.alloc(0), text = '';
+    const fits = (f, e) => (!f.kinds || f.kinds.includes(e.kind)) && (!f.since || e.created_at >= f.since) && Object.entries(f).every(([k, v]) => k[0] !== '#' || e.tags.some(t => t[0] === k.slice(1) && v.includes(t[1])));
+    socket.on('data', d => { left = Buffer.concat([left, d]); for (;;) {
+      if (left.length < 2) return; let n = left[1] & 127, at = 2; if (n === 126) { if (left.length < 4) return; n = left.readUInt16BE(2); at = 4; } else if (n === 127) { if (left.length < 10) return; n = Number(left.readBigUInt64BE(2)); at = 10; } if (left.length < at + 4 + n) return;
+      const mask = left.subarray(at, at + 4), body = Buffer.from(left.subarray(at + 4, at + 4 + n)).map((x, i) => x ^ mask[i % 4]), op = left[0] & 15, end = left[0] & 128; left = left.subarray(at + 4 + n); if (op === 8) { socket.end(); return; } if (op > 2) continue; text += Buffer.from(body).toString(); if (!end) continue; const m = JSON.parse(text); text = '';
+      if (m[0] === 'EVENT') { me.say(['OK', m[1].id, true, '']); kept.push(m[1]); for (const o of all) for (const [id, fs] of o.subs) if (fs.some(f => fits(f, m[1]))) o.say(['EVENT', id, m[1]]); } else if (m[0] === 'REQ') { me.subs.set(m[1], m.slice(2)); for (const e of kept) if (e.kind < 20000 && m.slice(2).some(f => fits(f, e))) me.say(['EVENT', m[1], e]); me.say(['EOSE', m[1]]); } else if (m[0] === 'CLOSE') me.subs.delete(m[1]);
+    } }); socket.on('close', () => all.delete(me)); socket.on('error', () => {});
+  }).listen(0); return s;
+}
+async function duoTest() {
+  const r = await relay(), size = { width: 900, height: 620 }, [host, guest] = await Promise.all([open(size), open(size)]), v = page => num(page, 'v'), role = (page, w) => page.waitForFunction(w => document.body.dataset.duo === w, w, { timeout: 60000 }), run = page => page.evaluate(() => document.body.dataset.run);
+  for (const p of [host, guest]) { p.on('console', m => { if (/useProgram|Shader Error/.test(m.text())) errors.push(m.text()); }); await p.waitForFunction(() => document.body.dataset.time); await p.evaluate(u => { window.duoRelays = [u]; }, `ws://localhost:${r.address().port}`); }
+  await guest.evaluate(() => { const e = document.querySelector('[data-pick=vehicle]'); e.value = 'sports'; e.dispatchEvent(new Event('change')); });
+  // By code. The guest gets the code wrong first.
+  await host.locator('#menu .duoOpen').click(); await host.screenshot({ path: `${out}/duo-first.png` }); await host.click('#duoHost'); const code = await host.locator('#duoCode').textContent(); assert.match(code, /^[0-9A-Z]{4}-[0-9A-Z]{4}$/); await host.screenshot({ path: `${out}/duo-code.png` });
+  await guest.locator('#menu .duoOpen').click(); await guest.fill('#duoEnter', 'nonsense!'); await guest.click('#duoJoin'); assert.match(await guest.locator('#duoSays').textContent(), /eight/); await guest.fill('#duoEnter', code.toLowerCase()); await guest.click('#duoJoin');
+  await Promise.all([role(host, 'host'), role(guest, 'guest')]); await guest.waitForFunction(() => document.body.dataset.vehicle === 'sports sedan' && document.getElementById('duoSetup').open === false && Number(document.body.dataset.time) > 0.5, null, { timeout: 60000 }); assert.equal(await host.evaluate(() => document.body.dataset.vehicle), 'sedan sports');
+  // Each drives the own car.
+  await guest.keyboard.down('w'); await guest.waitForFunction(() => Number(document.getElementById('v').textContent) > 20, null, { timeout: 40000 }); assert.ok(await v(host) < 2, 'the host stands still'); await host.screenshot({ path: `${out}/duo-host.png` }); await guest.screenshot({ path: `${out}/duo-guest.png` });
+  await guest.waitForFunction(() => Number(document.getElementById('dent').textContent) > 5, null, { timeout: 60000 }); await guest.keyboard.up('w'); await guest.waitForTimeout(800); assert.equal(await host.locator('#dent').textContent(), '0'); await guest.waitForFunction(() => Number(document.getElementById('v').textContent) < 1, null, { timeout: 40000 }); let mine, theirs; for (let i = 0; i < 40; i++) { [mine, theirs] = [await guest.locator('#dent').textContent(), await host.locator('#otherCar').textContent()]; if (theirs.includes(`Dent ${mine} cm`)) break; await guest.waitForTimeout(250); } assert.ok(theirs.includes(`Dent ${mine} cm`), `${mine} / ${theirs}`); await guest.screenshot({ path: `${out}/duo-crashed.png` });
+  await host.keyboard.press('p'); assert.match(await host.locator('#note').textContent(), /cannot be paused/); await host.keyboard.down('w'); await host.waitForFunction(() => Number(document.getElementById('v').textContent) > 15, null, { timeout: 40000 }); await host.keyboard.up('w');
+  // Repairing starts both again; another car, too.
+  let was = await run(host); await guest.keyboard.press('r'); await host.waitForFunction(w => document.body.dataset.run !== w, was); await guest.waitForFunction(() => document.getElementById('dent').textContent === '0', null, { timeout: 40000 });
+  await guest.evaluate(() => { const e = document.querySelector('[data-pick=vehicle]'); e.value = 'tank'; e.dispatchEvent(new Event('change')); }); await Promise.all([[host, 'sedan tank'], [guest, 'tank sedan']].map(([p, w]) => p.waitForFunction(w => document.body.dataset.vehicle === w, w, { timeout: 60000 }))); await guest.waitForFunction(() => Number(document.body.dataset.time) > 0.5); await guest.screenshot({ path: `${out}/duo-tank.png` });
+  // The guest's page builds the nature park for itself.
+  await guest.keyboard.press('n'); assert.match(await guest.locator('#note').textContent(), /host chooses/); await host.keyboard.press('n'); await Promise.all([host, guest].map(p => p.waitForFunction(() => /^park-/.test(document.body.dataset.run) && Number(document.body.dataset.time) > 1, null, { timeout: 90000 }))); await guest.waitForTimeout(1500); await guest.screenshot({ path: `${out}/duo-park.png` }); await host.screenshot({ path: `${out}/duo-park-host.png` });
+  await guest.click('.inDuo .duoLeave'); await host.waitForFunction(() => !document.body.dataset.duo); await guest.waitForFunction(() => /^drive-/.test(document.body.dataset.run) && !document.body.dataset.duo && Number(document.body.dataset.time) > 0.3); assert.match(await host.locator('#note').textContent(), /left/);
+  // By hand, without a meeting point.
+  for (const p of [host, guest]) { await p.keyboard.press('Escape'); await p.locator('#menu .duoOpen').click(); await p.click('#duoHand'); } await host.click('#duoInvite'); await host.waitForFunction(() => document.getElementById('duoMine').value.length > 50); await host.screenshot({ path: `${out}/duo-hand.png` });
+  await guest.click('#duoAnswer'); await guest.fill('#duoTheirs', await host.inputValue('#duoMine')); await guest.click('#duoPaste'); await guest.waitForFunction(() => document.getElementById('duoMine').value.length > 50); await host.fill('#duoTheirs', await guest.inputValue('#duoMine')); await host.click('#duoPaste'); await Promise.all([role(host, 'host'), role(guest, 'guest')]);
+  await guest.waitForFunction(() => Number(document.body.dataset.time) > 0.5); await host.close(); await guest.waitForFunction(() => !document.body.dataset.duo, null, { timeout: 40000 });
+  // A link with a code in it.
+  await guest.goto(guest.url().split('#')[0] + '#join=K7PM3QXD'); await guest.reload(); await guest.waitForFunction(() => document.getElementById('duoEnter').value === 'K7PM-3QXD' && document.getElementById('duoSetup').open);
+  console.log('duo: by code and by hand, driven, crashed, repaired, in the park, and left'); await guest.close(); r.close(); r.closeAllConnections();
+}
 async function raceTest() {
   const page = await open({ width: 1200, height: 760 }); await page.waitForFunction(() => document.body.dataset.time);
   page.on('console', m => { if (/useProgram|Shader Error/.test(m.text())) errors.push(m.text()); });
@@ -561,7 +601,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('drag') ? [dragTest] : []), ...(wanted('race') ? [raceTest] : []), ...(wanted('works') ? [worksTest] : []), ...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('trailer') ? [trailerTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('garage') ? [garageTest] : []), ...(wanted('track') ? [trackTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('duo') ? [duoTest] : []), ...(wanted('drag') ? [dragTest] : []), ...(wanted('race') ? [raceTest] : []), ...(wanted('works') ? [worksTest] : []), ...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('trailer') ? [trailerTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('garage') ? [garageTest] : []), ...(wanted('track') ? [trackTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });

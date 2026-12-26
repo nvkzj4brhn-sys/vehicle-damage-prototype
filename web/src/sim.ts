@@ -44,7 +44,7 @@ export interface CarFile {
   tank?: { tracks: string[]; front: string; back: string; motors: { part: string; at: number[]; axis: number[]; low: number; high: number; beams: number[] }[] };
 }
 
-const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 'startEnergy', 'kinetic', 'stored',
+export const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 'startEnergy', 'kinetic', 'stored',
   'plastic', 'damping', 'fracture', 'friction', 'error',
   'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'skid', 'wheel', 'heat', 'water', 'leak', 'cooked', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7', 'air0', 'air1', 'air2', 'air3', 'askew0', 'askew1', 'askew2', 'askew3', 'boost', 'charge', 'motor', 'nitro'] as const;
 export type Stats = Record<(typeof STATS)[number], number> & { dent: number; otherDent: number };
@@ -88,13 +88,13 @@ export class Sim {
   private dents: number[] = [];
   private turnOf = 0;
   /** Realistic driving with one of the vehicles; without it the player drives the sedan with the easy handling. */
-  private setup?: Setup;
+  private setups: (Setup | undefined)[] = []; // of the player's car, and of the second one if somebody drives that too
   /** End stops of the front wheels' steering. */
-  private stops: number[] = [];
+  private stops: number[][] = [];
 
-  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, slots: SlotCar[] = [], setup?: Setup, others: CarFile[] = [], riders?: Riders, tows: Tow[] = [], rival?: Setup) {
+  private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, slots: SlotCar[] = [], setup?: Setup, others: CarFile[] = [], riders?: Riders, tows: Tow[] = [], rival?: Setup | 'easy') {
     if (car.tank) setup = undefined; // it drives the same in both ways of handling
-    this.p = p; this.setup = setup;
+    this.p = p; this.setups = [setup];
     const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle), setup.more);
     const made = new Map<string, CarFile>(); this.slots = slots.map(({ vehicle, car, setup: s }) => { const key = vehicle + (s?.more ? JSON.stringify(s.more) : ''); return { vehicle, setup: s, car: made.get(key) ?? made.set(key, adapt(car, vehicleOf(vehicle), s?.more)).get(key)! }; });
     this.slots.forEach(({ car: c }, i) => { this.slotAt.push(this.slotAt[i] + c.nodes.length); this.slotBeamAt.push(this.slotBeamAt[i] + c.beams.length + c.struts.length); });
@@ -103,10 +103,10 @@ export class Sim {
     this.partCount = car.parts.length;
     const free = preset.cars?.length ?? (preset.other ? 2 : 1); this.carCount = free + tows.length; // trailers come last
     for (let k = 0; k < this.carCount; k++) {
-      const c = k >= free ? tows[k - free].car : k ? (k === 1 && rival ? adapt(others[0] ?? plain, vehicleOf(rival.vehicle), rival.more) : others[k - 1] ?? plain) : car; this.cars.push(c);
+      const c = k >= free ? tows[k - free].car : k ? (k === 1 && rival && rival !== 'easy' ? adapt(others[0] ?? plain, vehicleOf(rival.vehicle), rival.more) : others[k - 1] ?? plain) : car; this.cars.push(c);
       this.nodeAt.push(this.nodeAt[k] + c.nodes.length); this.beamAt.push(this.beamAt[k] + c.beams.length + c.struts.length); this.partAt.push(this.partAt[k] + c.parts.length + 1); // each car's list of parts starts with its body
     }
-    const [, second] = this.cars; if (rival && this.carCount < 2) rival = undefined;
+    const [, second] = this.cars; if (this.carCount < 2) rival = undefined; else if (rival && second.tank) rival = 'easy'; const mate = rival === 'easy' ? undefined : rival; // the second car's own setup
     p._sim_create();
     const v = speedKmh / 3.6;
     const own = turn(car, preset.heading, preset.tumble);
@@ -115,7 +115,7 @@ export class Sim {
     if (land) {
       p._sim_land();
       const at = place ?? land.start;
-      const mine = stand(car, land, at); load(p, car, mine, 0, 0); if (free > 1) load(p, second, stand(second, land, land.parked), 0, 0);
+      const mine = stand(car, land, at); load(p, car, mine, 0, 0); if (free > 1) load(p, second, stand(second, land, preset.other?.put ? preset.other : land.parked), 0, 0);
       const ground = groundAt(land.height, at.x, at.y), cos = Math.cos(at.heading), sin = Math.sin(at.heading);
       p._sim_velocity(0, v * cos, v * sin, v * (ground[1] * cos + ground[2] * sin)); // along the slope, or a fast car would start in the air
       if (free > 1) p._sim_controls(1, 0, 0, 0, 1);
@@ -164,16 +164,20 @@ export class Sim {
     for (const q of preset.people ?? []) standAt(p, q.x, q.y, q.yaw);
     this.dummyCount = this.aboard.reduce((a, b) => a + b, 0) + (preset.people?.length ?? 0);
     if (land && preset.park) for (const f of roadside(land).fixtures) { p._sim_group(); this.erect(p, f); this.fixed += f.pieces.length; } // after everything else that is made of pieces
-    if (setup) { // the player's car comes first: its struts follow its beams
-      const tops = car.wheels.map(w => w.top);
-      this.stops = car.struts.flatMap((t, i) => (tops.includes(t.a) || i >= 4 ? [] : [car.beams.length + i]));
-      this.aids(setup); if (rival) this.tune(1, rival);
-    } else this.cars.forEach((c, k) => { // the easy handling takes nothing else from there
-      const s = VEHICLES.find(v => v.id === c.name)?.steering as Record<string, number> | undefined; names ??= text(p, p._sim_tune_names()).trim().split(' ');
-      for (const n of ['steerDamp', 'steady', 'aimCalm']) if (s?.[n]) p._sim_tune(k, names.indexOf(n), s[n]);
+    this.setups[1] = mate;
+    this.cars.forEach((c, k) => {
+      const mine = this.setups[k];
+      if (mine) {
+        const tops = c.wheels.map(w => w.top);
+        this.stops[k] = c.struts.flatMap((t, i) => (tops.includes(t.a) || i >= 4 ? [] : [this.beamAt[k] + c.beams.length + i])); // struts follow the beams
+        this.aids(mine, k);
+      } else if (!setup || (k === 1 && rival)) { // the easy handling takes nothing else from there
+        const s = VEHICLES.find(v => v.id === c.name)?.steering as Record<string, number> | undefined; names ??= text(p, p._sim_tune_names()).trim().split(' ');
+        for (const n of ['steerDamp', 'steady', 'aimCalm']) if (s?.[n]) p._sim_tune(k, names.indexOf(n), s[n]);
+      }
     });
     this.slots.forEach(({ vehicle, setup: s }, i) => { this.tune(this.carCount + i, s ?? trafficSetup(vehicle)); p._sim_by_angle(this.carCount + i); });
-    if (preset.drive) for (const i of radiator(car)) p._sim_cooler(0, i);
+    if (preset.drive) { for (const i of radiator(car)) p._sim_cooler(0, i); if (rival) for (const i of radiator(second)) p._sim_cooler(1, this.beamAt[1] + i); }
     if (preset.drag) p._sim_by_angle(1);
     p._sim_start();
     this.slots.forEach((_, i) => p._sim_away(this.carCount + i));
@@ -189,17 +193,17 @@ export class Sim {
   /** What stands beside the roads and has been hit: how many pieces, then number, place and turn of each. */
   stirred(): Float32Array | undefined { if (!this.fixed) return; const at = this.p._sim_stirred(), n = this.p.HEAPF32[at >> 2]; return n ? this.copy(at + 4, n * 8) : undefined; }
 
-  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, slots?: SlotCar[], setup?: Setup, others?: CarFile[], riders?: Riders, tows?: Tow[], rival?: Setup) {
+  static async create(car: CarFile, preset: Preset, speedKmh: number, dt = DT, ice = false, place?: Place, slots?: SlotCar[], setup?: Setup, others?: CarFile[], riders?: Riders, tows?: Tow[], rival?: Setup | 'easy') {
     physics ??= createPhysics();
     const p = await physics;
     return new Sim(p, car, preset, speedKmh, dt, ice, preset.park ? theLand(p, !!preset.race) : undefined, place, slots, setup, others, riders, tows, rival);
   }
   /** Driver aids, manual shifting, driven wheels and the lock of the steering can change while driving. */
-  aids(s: Omit<Setup, 'vehicle'>) {
-    if (!this.setup) return;
-    this.setup = { ...s, vehicle: this.setup.vehicle };
-    for (const i of this.stops) this.p._sim_travel(i, stopOf(vehicleOf(this.setup.vehicle), s.lock, wheelbase(this.cars[0])));
-    this.tune(0, this.setup);
+  aids(s: Omit<Setup, 'vehicle'>, car = 0) {
+    const old = this.setups[car]; if (!old) return;
+    const now = this.setups[car] = { ...s, vehicle: old.vehicle };
+    for (const i of this.stops[car]) this.p._sim_travel(i, stopOf(vehicleOf(now.vehicle), s.lock, wheelbase(this.cars[car])));
+    this.tune(car, now);
   }
   private tune(car: number, s: Setup, more = (t: Record<string, number>) => t) {
     names ??= text(this.p, this.p._sim_tune_names()).trim().split(' ');
@@ -220,17 +224,17 @@ export class Sim {
   /** Whether this car is pushing another one's tail round; its stability control stays out of it then. */
   pushing(car: number, on: boolean) { this.p._sim_push(car, on ? 1 : 0); }
   /** How hard the player's foot brake slows the car: 1 is standard. */
-  brakes(power: number) { this.p._sim_brakes(0, power); }
+  brakes(power: number, car = 0) { this.p._sim_brakes(car, power); }
   /** Whether the player's car can overheat and get flat tires. Off unless asked for: crash tests, traffic and police do without. */
-  suffers(on: boolean) { this.p._sim_suffers(0, +on); }
+  suffers(on: boolean, car = 0) { this.p._sim_suffers(car, +on); }
   /** Lets the air out of one of the player's tires. For tests. */
   puncture(wheel: number) { this.p._sim_puncture(0, wheel); }
   /** One gear up (1) or down (-1), with manual shifting. */
-  shift(up: number) { this.p._sim_shift(0, up); }
+  shift(up: number, car = 0) { this.p._sim_shift(car, up); }
   /** What hits do to each car, `IMPACT` numbers a car: see `sim_impact` in physics/src/api.cpp. */
   impacts(): Float64Array { const all = new Float64Array(this.carCount * IMPACT); for (let c = 0; c < this.carCount; c++) { const o = this.p._sim_impact(c) >> 3; all.set(this.p.HEAPF64.subarray(o, o + IMPACT), c * IMPACT); } return all; }
-  /** Forces on the player's car. */
-  forces(): Forces { const o = this.p._sim_forces(0) >> 3; return this.p.HEAPF64.slice(o, o + 96) as Forces; }
+  /** Forces on the player's car, or another one. */
+  forces(car = 0): Forces { const o = this.p._sim_forces(car) >> 3; return this.p.HEAPF64.slice(o, o + 96) as Forces; }
 
   /** Throws the player's car: all of it moves at this velocity, m/s. For tests. */
   push(vx: number, vy: number) { this.p._sim_velocity(0, vx, vy, 0); }
@@ -238,7 +242,7 @@ export class Sim {
   tossEngine(by: number[], v: number[]) { (this.p as any)._sim_toss_engine(0, ...by, ...v); }
   /** Steer through a steering wheel that takes time to turn, instead of at once. */
   /** Off: the keys turn the front wheels. On: they turn a steering wheel. 'mouse': the steering is where that wheel stands. */
-  smooth(how: boolean | 'mouse') { this.p._sim_smooth(0, how === 'mouse' ? 2 : +how); }
+  smooth(how: boolean | 'mouse', car = 0) { this.p._sim_smooth(car, how === 'mouse' ? 2 : +how); }
   /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
   controls(c: Controls) { this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(0, +!!c.boost); }
   /** The same for any car; one that steers `byAngle` is told the angle of its front wheels, rad. */
@@ -322,10 +326,10 @@ export class Sim {
   }
   /** True while the car stands still and is not being calculated. */
   asleep(car: number): boolean { return !!this.p._sim_asleep(car); }
-  /** `all`: false leaves out kinetic and stored energy, the error and px, py. Adding those up over all cars of the park takes longer than two steps of the physics. */
-  stats(pos = this.positions(), strain = this.strain(), all = true): Stats {
-    const at = this.p._sim_stats(+all) >> 3, out: any = { dent: this.dentOf(0, pos, strain) };
-    out.otherDent = this.carCount > 1 ? this.dentOf(1, pos, strain) : 0;
+  /** `car`: seen from this one. `all`: false leaves out kinetic and stored energy, the error and px, py. Adding those up over all cars of the park takes longer than two steps of the physics. */
+  stats(pos = this.positions(), strain = this.strain(), all = true, car = 0): Stats {
+    const at = this.p._sim_stats(+all, car) >> 3, out: any = { dent: this.dentOf(car, pos, strain) };
+    out.otherDent = this.carCount > 1 ? this.dentOf(car ? 0 : 1, pos, strain) : 0;
     STATS.forEach((k, i) => { out[k] = this.p.HEAPF64[at + i]; });
     return out;
   }

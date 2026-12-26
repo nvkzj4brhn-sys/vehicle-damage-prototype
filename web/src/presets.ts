@@ -14,7 +14,7 @@ export interface Preset {
   camera: [number, number, number];         // viewpoint in physics axes, facing the impact
   boxes: BoxDef[]; poles: PoleDef[]; ramps?: RampDef[];
   /** A second car. In a crash test it stands just past the gap (x is ignored) and, if `moving`, comes the other way at the same speed. */
-  other?: { x: number; y: number; heading: number; moving?: boolean };
+  other?: { x: number; y: number; heading: number; moving?: boolean; put?: boolean }; // put: just there in the park too
   /** Starts in the air and turning over: roll angle now, height above the ground, and roll speed per second (radians, metres). */
   tumble?: { angle: number; height: number; spin: number };
   /** One line for the menu. */
@@ -25,6 +25,8 @@ export interface Preset {
   race?: boolean;
   /** With the bumps and rocks of yard.ts beside it. */
   yard?: boolean;
+  /** Somebody else drives the second car, over a direct line: see duo.ts. */
+  duo?: boolean;
   /** The drag strip: a second car beside the player's, both at the start line. Always with realistic handling; see drag.ts. */
   drag?: boolean;
   /** The crash test center: these cars and nothing else, each with its own place, direction (radians) and speed (km/h). */

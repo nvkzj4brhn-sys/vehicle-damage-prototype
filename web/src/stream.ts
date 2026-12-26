@@ -1,0 +1,111 @@
+// What travels between two computers in a game for two. The host calculates both cars and sends what the guest needs for the picture; the guest sends what its driver does.
+// Many small pictures a second go the quick way, where one may get lost: each stands for itself. What must arrive goes the sure way: dents, torn parts, shots.
+import { IMPACT, STATS, TANK, type Controls, type Stats } from './sim.ts';
+import type { MateMove, Snapshot } from './worker.ts';
+
+/** Numbers of nodes and beams of both cars, the host's first. */
+export interface Sizes { nodes: [number, number]; beams: [number, number] }
+const KEYS = [...STATS, 'dent', 'otherDent'] as (keyof Stats)[], FINE = 4000, FAR = -32768, HEAD = 20; // FINE: places in quarter millimetres, up to 8 m around the car
+
+/** One picture: about 11 kB for two cars. */
+export function packFast(s: Snapshot, run: number, z: Sizes): ArrayBuffer {
+  const stats = s.mate!.stats, far: number[] = [], cars = 2, nodes = z.nodes[0] + z.nodes[1], tanks = (s.tanks ?? []).map((t, c) => (t ? c : -1)).filter(c => c >= 0), fire = s.fire?.length ?? 0;
+  for (let i = 0, c = 0; i < nodes; i++) { if (i === z.nodes[0]) c = 1; const o = c ? z.nodes[0] * 3 : 0; for (let k = 0; k < 3; k++) if (Math.abs(s.pos[i * 3 + k] - s.pos[o + k]) > 8.19) { far.push(i); break; } }
+  const forces = s.mate!.forces, size = HEAD + 16 + KEYS.length * 4 + 32 + 2 + (forces?.length ?? 0) * 4 + cars * 12 + nodes * 6 + 2 + far.length * 12 + tanks.length * TANK * 4 + 2 + fire * 4;
+  const v = new DataView(new ArrayBuffer(size)); let o = 0; const f = (n: number) => { v.setFloat32(o, Number.isFinite(n) ? n : 0, true); o += 4; };
+  v.setUint8(0, 1); v.setUint8(1, +!!s.asleep[0] | +!!s.asleep[1] << 1 | +s.behind << 2 | tanks.reduce((n, c) => n | 8 << c, 0)); v.setUint16(2, run & 65535, true); v.setFloat64(4, s.at, true); v.setFloat32(12, s.rate, true); v.setFloat32(16, s.load, true); o = HEAD;
+  v.setFloat64(o, stats.time, true); v.setFloat64(o + 8, stats.impactTime, true); o += 16; for (const k of KEYS) f(stats[k]); for (let i = 0; i < 8; i++) f(s.spin[i] ?? 0);
+  v.setUint16(o, forces?.length ?? 0, true); o += 2; for (const n of forces ?? []) f(n);
+  let next = 0;
+  for (let c = 0, i = 0; c < cars; c++) {
+    const base = i * 3, at = [s.pos[base], s.pos[base + 1], s.pos[base + 2]]; at.forEach(f);
+    for (const end = i + z.nodes[c]; i < end; i++, o += 6) { if (far[next] === i) { next++; v.setInt16(o, FAR, true); continue; } for (let k = 0; k < 3; k++) v.setInt16(o + k * 2, Math.round((s.pos[i * 3 + k] - at[k]) * FINE), true); }
+  }
+  v.setUint16(o, far.length, true); o += 2; for (const i of far) for (let k = 0; k < 3; k++) f(s.pos[i * 3 + k]);
+  for (const c of tanks) for (let k = 0; k < TANK; k++) f(s.tanks![c]![k]);
+  v.setUint16(o, fire, true); o += 2; for (let i = 0; i < fire; i++) f(s.fire![i]);
+  return v.buffer;
+}
+export interface Quick { run: number; at: number; rate: number; load: number; behind: boolean; asleep: boolean[]; stats: Stats; spin: number[]; forces?: Float64Array; pos: Float32Array; tanks?: (Float32Array | undefined)[]; fire?: Float32Array }
+/** Undefined if it is not what `packFast` makes for these cars. */
+export function unpackFast(b: ArrayBuffer, z: Sizes): Quick | undefined {
+  try {
+    const v = new DataView(b); if (v.getUint8(0) !== 1) return; const bits = v.getUint8(1), nodes = z.nodes[0] + z.nodes[1]; let o = HEAD, wrong = false; const f = () => { const n = v.getFloat32(o, true); o += 4; if (!Number.isFinite(n)) wrong = true; return n; };
+    const time = v.getFloat64(o, true), impactTime = v.getFloat64(o + 8, true); o += 16; const stats = Object.fromEntries(KEYS.map(k => [k, f()])) as Stats; stats.time = time; stats.impactTime = impactTime; const spin = Array.from({ length: 8 }, f);
+    const nf = v.getUint16(o, true); o += 2; if (nf > 200) return; const forces = nf ? Float64Array.from({ length: nf }, f) : undefined, pos = new Float32Array(nodes * 3), far: number[] = [];
+    for (let c = 0, i = 0; c < 2; c++) { const at = [f(), f(), f()]; for (const end = i + z.nodes[c]; i < end; i++, o += 6) { const x = v.getInt16(o, true); if (x === FAR) { far.push(i); continue; } pos[i * 3] = at[0] + x / FINE; pos[i * 3 + 1] = at[1] + v.getInt16(o + 2, true) / FINE; pos[i * 3 + 2] = at[2] + v.getInt16(o + 4, true) / FINE; } }
+    if (v.getUint16(o, true) !== far.length) return; o += 2; for (const i of far) for (let k = 0; k < 3; k++) pos[i * 3 + k] = f();
+    const tanks = bits & 24 ? [0, 1].map(c => (bits & 8 << c ? Float32Array.from({ length: TANK }, f) : undefined)) : undefined, n = v.getUint16(o, true); o += 2; if (n % 7 || n > 700) return; const fire = n ? Float32Array.from({ length: n }, f) : undefined;
+    const at = v.getFloat64(4, true); if (wrong || !Number.isFinite(at + time + impactTime) || o !== b.byteLength) return;
+    return { run: v.getUint16(2, true), at, rate: v.getFloat32(12, true), load: v.getFloat32(16, true), behind: !!(bits & 4), asleep: [!!(bits & 1), !!(bits & 2)], stats, spin, forces, pos, tanks, fire };
+  } catch { return; }
+}
+
+// ---- the sure way: an object with lists of numbers in it
+const KINDS = { f: Float32Array, d: Float64Array, i: Uint16Array } as const; type List = Float32Array | Float64Array | Uint16Array;
+export function bundle(o: object): ArrayBuffer {
+  const lists: List[] = [], text = new TextEncoder().encode(JSON.stringify(o, (_, v) => (v instanceof Float32Array || v instanceof Float64Array || v instanceof Uint16Array ? { $: `${v instanceof Float32Array ? 'f' : v instanceof Float64Array ? 'd' : 'i'}${lists.push(v) - 1},${v.length}` } : v)));
+  const start = 8 + Math.ceil(text.length / 8) * 8, out = new Uint8Array(start + lists.reduce((n, l) => n + Math.ceil(l.byteLength / 8) * 8, 0)); out[0] = 2; new DataView(out.buffer).setUint32(4, text.length, true); out.set(text, 8);
+  let at = start; for (const l of lists) { out.set(new Uint8Array(l.buffer, l.byteOffset, l.byteLength), at); at += Math.ceil(l.byteLength / 8) * 8; } return out.buffer;
+}
+export function unbundle(b: ArrayBuffer): any {
+  try {
+    if (b.byteLength < 8 || b.byteLength > 4e6 || new Uint8Array(b)[0] !== 2) return; const n = new DataView(b).getUint32(4, true); let at = 8 + Math.ceil(n / 8) * 8;
+    const places: [string, number][] = [], text = new TextDecoder().decode(new Uint8Array(b, 8, n)), o = JSON.parse(text, (_, v) => { if (v && typeof v === 'object' && typeof v.$ === 'string') { const m = /^([fdi])(\d+),(\d+)$/.exec(v.$); if (!m) throw new Error('list'); places[+m[2]] = [m[1], +m[3]]; return { list: +m[2] }; } return v; });
+    const lists = places.map(([k, len]) => { const T = KINDS[k as keyof typeof KINDS], l = new T(b.slice(at, at + len * T.BYTES_PER_ELEMENT)); if (l.length !== len) throw new Error('short'); at += Math.ceil(l.byteLength / 8) * 8; return l; });
+    const fill = (v: any): any => { if (v && typeof v === 'object') { if (typeof v.list === 'number' && Object.keys(v).length === 1) return lists[v.list]; for (const k of Object.keys(v)) v[k] = fill(v[k]); } return v; }; return fill(o);
+  } catch { return; }
+}
+
+/** What has changed in the metal since it was last sent, collected from every snapshot. */
+export interface Change { type: 'change'; run: number; beams?: Uint16Array; strain?: Float32Array; parts?: number[][]; impacts?: Float64Array; stirred?: Float32Array; shots?: Float64Array; holes?: Float64Array }
+export class Sender {
+  private strain?: Float32Array; private parts = ''; private impacts = ''; private stirred = ''; private shots: Float64Array[] = []; private holes: Float64Array[] = []; private worst = [0, 0]; private fast = -1e9; private slow = -1e9;
+  private z: Sizes; readonly run: number; private every: number;
+  constructor(run: number, z: Sizes, every = 32) { this.run = run; this.z = z; this.every = every; }
+  /** `now`: ms. What to send, and which way. */
+  take(s: Snapshot, now: number): { quick?: ArrayBuffer; sure?: ArrayBuffer } {
+    const w = this.worst; w[0] = Math.max(w[0], s.stats.dent); w[1] = Math.max(w[1], s.stats.otherDent); // also what happens between two pictures that are sent
+    if (s.shots?.length) this.shots.push(s.shots); if (s.holes?.length) this.holes.push(s.holes); const out: { quick?: ArrayBuffer; sure?: ArrayBuffer } = {};
+    if (now - this.slow > 90 || !this.strain) {
+      this.slow = now; const c: Change = { type: 'change', run: this.run }, was = this.strain, list: number[] = []; let some = false; for (let i = 0; i < s.strain.length; i++) if (!was || Math.abs(was[i] - s.strain[i]) > 2e-4 || (was[i] < 0) !== (s.strain[i] < 0)) list.push(i);
+      if (list.length) { c.beams = Uint16Array.from(list); c.strain = Float32Array.from(list, i => s.strain[i]); if (was) list.forEach(i => { was[i] = s.strain[i]; }); else this.strain = s.strain.slice(); some = true; } else this.strain ??= s.strain.slice();
+      const p = JSON.stringify(s.parts), im = s.impacts.join(), st = s.stirred?.join() ?? ''; if (p !== this.parts) { this.parts = p; c.parts = s.parts; some = true; } if (im !== this.impacts) { this.impacts = im; c.impacts = s.impacts; some = true; } if (st !== this.stirred) { this.stirred = st; c.stirred = s.stirred; some = true; }
+      if (this.shots.length) { c.shots = joined(this.shots); this.shots = []; some = true; } if (this.holes.length) { c.holes = joined(this.holes); this.holes = []; some = true; }
+      if (some) out.sure = bundle(c);
+    }
+    if (now - this.fast >= this.every) { this.fast = Math.max(this.fast + this.every, now - this.every); out.quick = packFast({ ...s, stats: { ...s.stats, dent: w[0], otherDent: w[1] }, mate: s.mate && { ...s.mate, stats: { ...s.mate.stats, dent: w[1], otherDent: w[0] } } }, this.run, this.z); }
+    return out;
+  }
+}
+const joined = (l: Float64Array[]) => { const out = new Float64Array(l.reduce((n, x) => n + x.length, 0)); let at = 0; for (const x of l) { out.set(x, at); at += x.length; } return out; };
+
+/** The guest's end: puts whole snapshots together again, with the guest's own car first, so that everything else works as if it were calculated here. */
+export class Receiver {
+  private strain: Float32Array; private parts: number[][] = [[], []]; private impacts = new Float64Array(2 * IMPACT); private stirred?: Float32Array; private shots: Float64Array[] = []; private holes: Float64Array[] = []; private ready = false; private last = -Infinity;
+  private run: number; private z: Sizes;
+  constructor(run: number, z: Sizes) { this.run = run & 65535; this.z = z; this.strain = new Float32Array(z.beams[0] + z.beams[1]); }
+  change(c: Change) {
+    if ((c.run & 65535) !== this.run) return; const list = (v: unknown): v is List => v instanceof Float64Array || v instanceof Float32Array;
+    if (c.beams instanceof Uint16Array && c.strain instanceof Float32Array && c.beams.length === c.strain.length) c.beams.forEach((i, k) => { if (i < this.strain.length) this.strain[i] = c.strain![k]; });
+    if (Array.isArray(c.parts) && c.parts.length === 2 && c.parts.every(p => Array.isArray(p) && p.length < 100 && p.every(n => typeof n === 'number'))) this.parts = c.parts;
+    if (list(c.impacts) && c.impacts.length === 2 * IMPACT) this.impacts = Float64Array.from(c.impacts); if (list(c.stirred) && c.stirred.length % 8 === 0) this.stirred = Float32Array.from(c.stirred);
+    if (list(c.shots) && c.shots.length % 8 === 0) this.shots.push(Float64Array.from(c.shots)); if (list(c.holes) && c.holes.length % 18 === 0) this.holes.push(Float64Array.from(c.holes)); this.ready = true;
+  }
+  /** The next snapshot, or nothing for a picture that is broken, too late or of another run. */
+  picture(b: ArrayBuffer, more: Pick<Snapshot, 'run' | 'vehicles' | 'build'>): Snapshot | undefined {
+    const q = unpackFast(b, this.z); if (!q || !this.ready || q.run !== this.run || q.stats.time <= this.last) return; this.last = q.stats.time;
+    const { nodes: [n0], beams: [b0] } = this.z, swap = <T extends Float32Array | Float64Array>(a: T, at: number): T => { const out = a.slice() as T; out.set(a.subarray(at) as never, 0); out.set(a.subarray(0, at) as never, a.length - at); return out; };
+    const shots = this.shots.length ? joined(this.shots) : undefined, holes = this.holes.length ? joined(this.holes) : undefined; this.shots = []; this.holes = []; if (holes) for (let o = 1; o < holes.length; o += 18) holes[o] = holes[o] === 0 ? 1 : 0;
+    return { type: 'snapshot', ...more, at: q.at, rate: q.rate, load: q.load, behind: q.behind, stats: q.stats, forces: q.forces, fire: q.fire, tanks: q.tanks && [q.tanks[1], q.tanks[0]], asleep: [q.asleep[1], q.asleep[0]], spin: [...q.spin.slice(4), ...q.spin.slice(0, 4)], pos: swap(q.pos, n0 * 3), strain: swap(this.strain, b0), parts: [this.parts[1], this.parts[0]], impacts: swap(this.impacts, IMPACT), stirred: this.stirred, shots, holes, aboard: [], slots: [] } as Snapshot;
+  }
+}
+
+const num = (v: unknown, a: number, b: number, or = 0) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : or);
+/** What the guest's driver does, as far as it makes sense. Setups are looked at elsewhere. */
+export function moveOf(m: any): Exclude<MateMove, { type: 'aids' }> | undefined {
+  if (!m || typeof m !== 'object') return; const c = m.controls ?? {};
+  if (m.type === 'controls') return { type: 'controls', controls: { gas: num(c.gas, 0, 1), brake: num(c.brake, 0, 1), steer: num(c.steer, -1, 1), handbrake: num(c.handbrake, 0, 1), boost: num(c.boost, 0, 1) } as Controls };
+  if (m.type === 'smooth') return { type: 'smooth', how: m.how === 'mouse' ? 'mouse' : !!m.how }; if (m.type === 'brakes') return { type: 'brakes', power: num(m.power, 0.25, 2, 1) }; if (m.type === 'breakdowns') return { type: 'breakdowns', on: !!m.on }; if (m.type === 'shift') return { type: 'shift', up: m.up > 0 ? 1 : -1 };
+  if (m.type === 'gun') return { type: 'gun', turn: num(m.turn, -1, 1), lift: num(m.lift, -1, 1), fire: !!m.fire, kind: m.kind ? 1 : 0, stable: !!m.stable, hold: !!m.hold, ...(m.at ? { at: { way: num(m.at.way, -1e3, 1e3), up: num(m.at.up, -2, 2) } } : {}) };
+}

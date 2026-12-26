@@ -294,14 +294,15 @@ API int* sim_parts() {
 API int sim_asleep(int car) { return w->cars[car].asleep; }
 // order must match STATS in web/src/sim.ts. `all`: also what has to be summed up over everything there is, which takes a while: kinetic and stored energy, the
 // error and the total momentum. Otherwise these stay 0.
-API double* sim_stats(int all) {
+// Seen from one car: the numbers that are about a single car are this one's.
+API double* sim_stats(int all, int mine_) {
   Energy e = all ? w->energy() : w->spent();
   auto momentum = [](const Car& c) {
     Vec3 p{};
     for (int i = c.firstNode; i < c.endNode; i++) p = p + w->vel[i] * w->nodes[i].mass;
     return p;
   };
-  const Car& car = w->cars[0];
+  const Car& car = w->cars[mine_]; auto pair = [&](int k) -> const Car& { return w->cars[k == 0 ? mine_ : k == mine_ ? 0 : k]; };
   Vec3 total{}, mine = momentum(car) * (1 / car.mass);
   if (all) for (const Car& c : w->cars) total = total + momentum(c);
   double skid = 0;  // how hard the worst tire slides, m/s
@@ -312,7 +313,7 @@ API double* sim_stats(int all) {
                 all ? e.error() : 0, car.forwardSpeed, car.drive.rpm, double(car.drive.gear), car.drive.health, total.x, total.y, skid, car.wheel, car.heat, car.water, car.leak, car.cooked};
   int n = 0;
   for (double v : s) stats[n++] = v;
-  for (int k = 0; k < 8; k++) stats[n++] = k / 4 < int(w->cars.size()) && k % 4 < int(w->cars[k / 4].wheels.size()) ? w->cars[k / 4].wheels[k % 4].angle : 0;
+  for (int k = 0; k < 8; k++) stats[n++] = k / 4 < int(w->cars.size()) && k % 4 < int(pair(k / 4).wheels.size()) ? pair(k / 4).wheels[k % 4].angle : 0;
   for (int k = 0; k < 4; k++) stats[n++] = k < int(car.wheels.size()) ? car.wheels[k].air : 1;
   for (int k = 0; k < 4; k++) stats[n++] = k < int(car.wheels.size()) ? car.wheels[k].askew * 57.3 : 0;
   stats[n++] = car.drive.boost;

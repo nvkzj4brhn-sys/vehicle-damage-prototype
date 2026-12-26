@@ -91,7 +91,7 @@ const INSIDE = new Set(['cabin', 'lining', 'interior', 'liner', 'plastic', 'meta
 const SUN = new THREE.Vector3(-5, 11, 7);
 
 /** What one of the cars is. */
-export interface Model { vehicle: string; car: CarFile; style?: Style; tires?: Tires } // style: what the player put on it, see garage/extras.ts
+export interface Model { vehicle: string; car: CarFile; style?: Style; tires?: Tires; tone?: string } // style: what the player put on it, see garage/extras.ts
 /** Everything that all cars of one kind share. */
 interface Kit { rich: BodyMesh[]; cabin: Cabin; body: BodyMesh[]; ao: number[][]; maps: { map: THREE.Texture; aoMap: THREE.Texture; normalMap: THREE.Texture }; own: Record<string, string>; makeWheel(k: number, rims?: Rims, tires?: Tires): THREE.Group }
 /** Another shape of rim than the standard one, its paint and size, and a line around the side of the tire. */
@@ -836,7 +836,7 @@ export class Scene {
     this.needCars(this.count);
     for (const c of [...this.cars, ...this.real]) c?.skin.setObstacles(p, this.park ? this.land : undefined);
     for (let i = 0; i < this.count; i++) {
-      const m = this.materials[PAINT(i)], color = i < free ? (i ? undefined : this.models[0].style?.color) ?? COLORS[p.cars?.[i].paint ?? i][1] : '#efefec';
+      const m = this.materials[PAINT(i)], color = i < free ? (i ? this.models[i]?.tone : this.models[0].style?.color) ?? COLORS[p.cars?.[i].paint ?? i][1] : '#efefec';
       m.color.set(color); (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(color);
     }
     this.setView(this.view);
@@ -977,7 +977,7 @@ export class Scene {
   private town?: { real: CarView[]; crowd: Crowd }; private field?: { real: CarView[]; crowd: Crowd; course: THREE.Group };
   /** Shows the traffic of the park, or the field of a race, or neither. */
   private showCrowd() {
-    const town = this.park && !this.field && !this.preset?.race;
+    const town = this.park && !this.field && !this.preset?.race && !this.preset?.duo;
     if (this.town) this.town.crowd.group.visible = town; if (this.bars) this.bars.group.visible = town; if (this.field) this.field.crowd.group.visible = this.field.course.visible = this.park;
     this.crowd = this.field?.crowd ?? this.town?.crowd; this.real = this.field?.real ?? this.town?.real ?? []; if (this.crowd) this.crowd.reach = this.plain ? 28 : 48;
     for (const c of [...(this.town?.real ?? []), ...(this.field?.real ?? [])]) if (!this.park || !this.real.includes(c) || (!this.field && !town)) { c.use = undefined; this.showReal(c, false); }

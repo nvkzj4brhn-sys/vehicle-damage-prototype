@@ -250,6 +250,25 @@ Race opponents on the race track or on the closed roads of the nature park: in t
 
 `web/src/courses.ts` holds the courses, racing lines and speeds, `web/src/race.ts` the drivers, `web/src/raceview.ts` the windows, `web/src/courseview.ts` the gates and arrow boards.
 
+## Two players
+
+In the menu under **Play with a friend**, each on their own computer.
+
+1. One of the two presses **Host a game** and sends the other one the code or the link.
+2. The other one enters the code, or opens the link and presses **Join**.
+
+The host's computer calculates both cars, the guest's only draws them. Both can drive any car, realistic or easy, with their own tuning, and crash into each other. The host chooses the place: free drive, the nature park or the race track. **R** repairs both cars and puts them next to whoever pressed it.
+
+Things to know:
+
+- **The two computers connect directly.** There is no game server. Each can see the other's internet address, so play only with people you know. To find each other they use public Nostr relays, which only see an encrypted greeting, and a public STUN server that tells each its own address.
+- **It does not work in every network.** Some company, school and mobile networks forbid direct connections, and there is no relay server that would help out. The same Wi-Fi is the safest. If the code does not work, **Connect by hand** does without the relays: the two of you exchange two long codes yourselves.
+- **The host needs about 3 Mbit/s of upload** and the faster computer. The host feels no delay. The guest does: the time over the line and back, and about 80 ms for smooth pictures.
+- No traffic, police, opponents, trailers, dummies, pause or slow motion for two. The friend sees your color and tire size, but not your body kit or stickers.
+- Both need the same version of the game: reload the page if it says so.
+
+How it works: `web/src/net.ts` (the line), `web/src/stream.ts` (pictures: places as quarter millimetres, 30 times a second and allowed to get lost; damage: only what has changed, never lost), `web/src/duo.ts` (who tells whom what). `physics/tests/duo.test.ts` compares both drivers' cars and the guest's picture with the real one; `node web/tests/browser.mjs duo` plays with two browsers.
+
 ## The drag strip
 
 Two cars side by side in a straight line: in the menu under **Drag strip**.
