@@ -1,5 +1,6 @@
 // Body parts and paint the player can choose. They sit on a part of the car and bend and come off with it.
 // They only add to the picture and to the air pressing on the car (`airOf`): the structure stays the same.
+import { isHeavy } from './heavy.ts';
 import type { BodyMesh } from '../skin.ts';
 import type { Air } from '../upgrades.ts';
 import { FORMS, formOf } from './forms.ts';
@@ -55,7 +56,7 @@ export const TINTS = { color: { name: 'Car color', own: '#c8160f' }, second: { n
 /** Where each color is chosen, and what a color without a value of its own means. */
 export const PANELS = ['hoodColor', 'trunkColor', 'doorColor', 'bumperColor'] as const, INNER: (keyof typeof TINTS)[] = ['seatColor', 'dashColor', 'cageColor'], ROUND: (keyof typeof TINTS)[] = ['rim', 'rim2', 'caliper'];
 /** What can have a color of its own on this vehicle. */
-export const colored = (id: string, k: keyof typeof TINTS) => id === 'tank' ? k === 'color' : k === 'cageColor' ? id === 'rally' || id === 'buggy' : id === 'truck' ? !['rim2', 'caliper', 'hoodColor', 'trunkColor', 'doorColor', 'bumperColor', 'roofColor'].includes(k) : id === 'buggy' ? k !== 'doorColor' && k !== 'roofColor' && k !== 'bumperColor' && k !== 'dashColor' : true;
+export const colored = (id: string, k: keyof typeof TINTS) => id === 'tank' ? k === 'color' : k === 'cageColor' ? id === 'rally' || id === 'buggy' : isHeavy(id) ? !['rim2', 'caliper', 'hoodColor', 'trunkColor', 'doorColor', 'bumperColor', 'roofColor'].includes(k) : id === 'buggy' ? k !== 'doorColor' && k !== 'roofColor' && k !== 'bumperColor' && k !== 'dashColor' : true;
 export type Style = { [K in Extra | Paintwork | 'size' | 'number' | 'plate' | keyof typeof TINTS]?: string };
 
 /** Which of the paintwork is about wheels: a tab of its own. */
@@ -115,7 +116,7 @@ export function styled(id: string, from: unknown): Style {
   for (const [k, of] of [...fits.map(k => [k, optionsFor(id, k as Extra)] as const), ...Object.entries(PAINTWORK).map(([k, p]) => [k, p.of] as const)]) if (of.findIndex(o => o[0] === f[k]) > 0) out[k as Extra] = f[k] as string;
   for (const [k, c] of Object.entries(TINTS)) if (typeof f[k] === 'string' && /^#[0-9a-f]{6}$/.test(f[k]) && f[k] !== c.own && (id === 'tank' || colored(id, k as 'rim'))) out[k as Extra] = f[k];
   const size = OLD_SIZE[f.size as string] ?? f.size, n = Number(size); if (typeof size === 'string' && n >= RIM.from && n <= RIM.to && n !== 100) out.size = size; if (typeof f.number === 'string' && /^[1-9]\d?$/.test(f.number)) out.number = f.number; // the race number on the doors
-  if (typeof f.plate === 'string') { const text = f.plate.toUpperCase().replace(/[^A-Z0-9 -]/g, '').trim().slice(0, 8); if (text) out.plate = text; } if (id === 'truck' || id === 'tank') { delete out.rims2; delete out.decals; }
+  if (typeof f.plate === 'string') { const text = f.plate.toUpperCase().replace(/[^A-Z0-9 -]/g, '').trim().slice(0, 8); if (text) out.plate = text; } if (isHeavy(id) || id === 'tank') { delete out.rims2; delete out.decals; }
   return out;
 }
 /** What the chosen parts do in the wind; nothing if they do nothing. */

@@ -154,5 +154,5 @@ test('one car stops at the visible side of the other, not inside it', async t =>
 
 test('every vehicle the page makes, in every build, has only valid numbers', () => {
   const bad = (o: unknown): boolean => (typeof o === 'number' ? !Number.isFinite(o) : !!o && typeof o === 'object' && Object.values(o).some(bad));
-  for (const v of ['sedan', 'sports', 'hatch', 'rally', 'limo', 'suv', 'pickup', 'buggy', 'proto', 'truck', 'tank']) for (const b of ['fine', 'basic', 'nodes', 'zones', 'both'] as const) assert.ok(!bad(carOf(v, b)), `${v} ${b}`);
+  for (const v of ['sedan', 'sports', 'hatch', 'rally', 'limo', 'suv', 'pickup', 'buggy', 'proto', 'truck', 'bus', 'firetruck', 'tank']) for (const b of ['fine', 'basic', 'nodes', 'zones', 'both'] as const) assert.ok(!bad(carOf(v, b)), `${v} ${b}`);
 });

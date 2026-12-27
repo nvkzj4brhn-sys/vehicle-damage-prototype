@@ -1,5 +1,6 @@
 // What the player can change on a car, and what that does to its numbers. Only for realistic handling.
 // Everything is counted from the car's own standard, so that a value left out changes nothing at all.
+import { isHeavy } from './garage/heavy.ts';
 import type { Vehicle } from './vehicles.ts';
 import { cleanDesign, isDesign, OWN, type EngineDesign } from './engine/design.ts';
 import { engineFor, fits } from './engine/fit.ts';
@@ -73,7 +74,7 @@ export function cleaned(v: Vehicle, u: unknown): Upgrades {
 /** Where a slider stands on a car nobody has touched. */
 export const ownOf = (v: Vehicle, k: Slider) => (k === 'brakeF' ? Math.round(v.brakes.brakeF * 100) : k === 'camberF' || k === 'camberR' || k === 'toeR' ? v.body[k] : SLIDERS[k].own);
 /** Whether there is anything to change on this vehicle: an electric car has one gear, a truck other axles, and the rally car, the buggy and the prototype their own cage. */
-export const offered = (v: Vehicle, k: Part | Slider) => !(((k === 'nitro' && (electric(v) || v.id === 'tank')) || (k === 'hybrid' && !v.hybrid) || (k === 'cage' && FORMS[v.id]?.special)) || (electric(v) && (k === 'gearbox' || k === 'spread')) || (v.id === 'truck' && ['camberF', 'camberR', 'toeR', 'spacers', 'springR', 'cage'].includes(k)) || (v.id === 'rally' && k === 'cage'));
+export const offered = (v: Vehicle, k: Part | Slider) => !(((k === 'nitro' && (electric(v) || v.id === 'tank')) || (k === 'hybrid' && !v.hybrid) || (k === 'cage' && FORMS[v.id]?.special)) || (electric(v) && (k === 'gearbox' || k === 'spread')) || (isHeavy(v.id) && ['camberF', 'camberR', 'toeR', 'spacers', 'springR', 'cage'].includes(k)) || (v.id === 'rally' && k === 'cage'));
 /** Set up like this it can tip over in a fast bend: high up, and soft or on tires that hold too well. */
 export const tippy = (v: Vehicle, u: Upgrades) => v.body.cog > 0.4 && (u.height ?? 0) / 10 + ((u.tireSize ?? 100) - 100) / 3 + (100 - (u.spring ?? 100)) / 20 + (200 - (u.barF ?? 100) - (u.barR ?? 100)) / 100 + (u.tires === 'slick' ? 2 : u.tires === 'sport' ? 1 : 0) >= 5;
 /** Whether going from one to the other needs a car put together anew. */

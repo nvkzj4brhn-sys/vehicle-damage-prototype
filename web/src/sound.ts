@@ -6,6 +6,8 @@ import { bellLoop, blast, cannon, clatterLoop, LINKS, burst, clank, crunch, engi
 export class Sound {
   /** How loud fires are where one looks from, 0 to 1. */
   flames = 0;
+  /** The same for the water of a fire truck. */
+  water = 0;
   on: boolean;
   private ctx?: AudioContext;
   private nodes?: ReturnType<typeof build>;
@@ -62,10 +64,10 @@ export class Sound {
   inside(on: boolean) { if (this.nodes) this.nodes.ear.frequency.setTargetAtTime(on ? 2600 : 18000, this.ctx!.currentTime, 0.08); }
 
   /** How close the nearest siren is: 0 out of hearing, 1 right here. */
-  siren(near: number, rate: number) {
+  siren(near: number, rate: number, own = false) {
     const n = this.nodes; if (!n || !this.on) return;
-    const t = this.ctx!.currentTime, s = Math.max(0.4, rate ** 0.4), f = 760 + 330 * Math.sin(t * 2.2) + (near > 0.75 ? 90 * Math.sin(t * 19) : 0); // up and down, trembling when close
-    n.siren.gain.setTargetAtTime(near * near * 0.075, t, 0.08); n.wail.setTargetAtTime(f * s, t, 0.03); n.wail2.setTargetAtTime(f * 1.006 * s, t, 0.03);
+    const t = this.ctx!.currentTime, s = Math.max(0.4, rate ** 0.4), f = own ? ((t * s * 0.95) % 1 < 0.5 ? 560 : 745) : 760 + 330 * Math.sin(t * 2.2) + (near > 0.75 ? 90 * Math.sin(t * 19) : 0); // up and down, trembling when close; the fire truck's has two tones
+    n.siren.gain.setTargetAtTime(own ? 0.045 : near * near * 0.075, t, 0.08); n.wail.setTargetAtTime(f * s, t, 0.03); n.wail2.setTargetAtTime(f * 1.006 * s, t, 0.03);
   }
 
   /** The railway: how near the next ringing crossing, a train blowing its horn and a rolling train are, 0 to 1, and how fast that one goes in m/s. */
@@ -118,7 +120,7 @@ export class Sound {
     if (air.some((a, k) => a < 1 && (before[k] ?? 1) === 1)) n.play(n.burst, 0.7, slow);
     to(n.flap.gain, flat * Math.min(0.5, speed / 22)); to(n.flapRate, Math.max(0.05, speed / 1.7 / FLAPS) * slow);
     to(n.fire.gain, this.flames * 0.5, 0.15); to(n.crackle.gain, this.flames * (Math.random() < 0.3 ? 0.5 + 0.9 * Math.random() : 0.08), 0.012);
-    to(n.steam.gain, driving && s.water > 0 && s.heat > 60 ? Math.min(0.05, 0.012 + s.leak * 0.045) * +(s.leak > 0) : 0, 0.2);
+    to(n.steam.gain, driving && s.water > 0 && s.heat > 60 ? Math.max(this.water * 0.09, Math.min(0.05, 0.012 + s.leak * 0.045) * +(s.leak > 0)) : this.water * 0.09, 0.2);
 
     // Bending and tearing metal is as loud as the power it swallows.
     const power = Math.max(0, s.plastic + s.fracture - was.plastic - was.fracture) / dt;

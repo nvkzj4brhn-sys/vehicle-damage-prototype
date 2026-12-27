@@ -48,6 +48,11 @@ export class Fire {
     for (const s of this.cars.values()) if (s.lit >= 0 && Math.hypot(this.at(s)[0] - x, this.at(s)[1] - y) < reach + 1.6) { hit = true; s.heat -= dt * 0.25 * strong; s.soaked = 3; if (s.heat <= 0) this.out(s); }
     return hit;
   }
+  /** The nearest thing that burns, at least `from` and at most `to` meters away. `was`: the one of last time, which it stays with as long as nothing else is much closer. */
+  nearest(x: number, y: number, z: number, from: number, to: number, was?: number[]): number[] | undefined {
+    let best: number[] | undefined, near = Infinity; const look = (p: number[], big: number) => { const d = Math.hypot(p[0] - x, p[1] - y); if (d < from || d > to || Math.abs(p[2] - z) > 12) return; const far = d - big - (was && Math.hypot(p[0] - was[0], p[1] - was[1]) < 3 ? 6 : 0); if (far < near) { near = far; best = p; } };
+    for (const s of this.cars.values()) if (s.lit >= 0) look([this.at(s)[0], this.at(s)[1], this.at(s)[2] + 0.3], 2); for (const p of this.pools) if (p.lit >= 0 && p.litres > 0) look([p.x, p.y, p.z], 0); return best;
+  }
   private places = new Map<State, number[]>(); private at(s: State) { return this.places.get(s) ?? [1e9, 1e9, 0]; }
   private out(s: State) { s.lit = -1; s.heat = 0; s.warm = 0; s.due = -1; s.torn = Math.max(s.torn, 0); }
 

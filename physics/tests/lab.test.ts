@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { KIND, TRUCK } from './which.ts';
+import { KIND, TRUCK, WORK } from './which.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { DT, Sim, type CarFile } from '../../web/src/sim.ts';
 
@@ -36,6 +36,7 @@ async function lab(speed: number) {
 test('a 56 km/h wall crash follows the measured one', async t => {
   const r = await lab(56);
   t.diagnostic(`crush ${(r.crush * 100).toFixed(0)} cm (real 65), stopped after ${r.stopped.toFixed(0)} ms (71), at most ${r.peak.toFixed(0)} g (40), engine ${r.jolt.toFixed(0)} g (175), rebound ${(r.rebound * 100).toFixed(0)}% (11), nose ${r.nose.toFixed(0)} kN (200), engine against the wall ${r.block.toFixed(0)} kN (530)`);
+  if (WORK) return assert.ok(r.crush > 0.5 && r.crush < 1 && r.peak > 18 && r.peak < 50 && r.rebound < 0.35); // the heavier, the more slowly it comes to a stop
   if (KIND !== 'sedan') return assert.ok(r.crush > 0.5 && r.crush < 0.95 && r.peak > 25 && r.peak < 50 && r.rebound < 0.35);
   assert.ok(Math.abs(r.crush - 0.65) < 0.06 && Math.abs(r.stopped - 71) < 10);
   assert.ok(r.peak > 33 && r.peak < 47 && r.rebound < 0.24);
@@ -57,13 +58,13 @@ test('crush grows with speed', async t => {
 });
 
 test('the engine is pushed back and tears off its mounts in a very hard crash, not in a light one', async t => {
-  const engineState = async (v: number) => { const s = await Sim.create(car, PRESETS.find(p => p.id === 'wall')!, v); s.step(4000); return [s.parts()[car.parts.findIndex(p => p.id === 'engine')], s.stats().engine]; };
+  const engineState = async (v: number) => { const s = await Sim.create(car, PRESETS.find(p => p.id === (KIND === 'bus' ? 'rear' /* that is where its engine is */ : 'wall'))!, v); s.step(4000); return [s.parts()[car.parts.findIndex(p => p.id === 'engine')], s.stats().engine]; };
   const [light, hard] = [await engineState(20), await engineState(120)];
   t.diagnostic(`20 km/h: state ${light[0]}, power ${(light[1] * 100).toFixed(0)}%; 120 km/h: state ${hard[0]}, power ${(hard[1] * 100).toFixed(0)}%`);
-  assert.ok(light[0] === 0 && light[1] > 0.6 && hard[0] > 0 && hard[1] < 0.1);
+  assert.ok(light[0] === 0 && light[1] > 0.6 && hard[0] > 0 && hard[1] < (KIND === 'bus' ? 0.6 : 0.1));
 });
 
-test('the engine never passes through the car, however fast it hits', { skip: (KIND === 'proto' || KIND === 'buggy') && 'its engine is behind the seats' }, async t => {
+test('the engine never passes through the car, however fast it hits', { skip: ['proto', 'buggy', 'bus'].includes(KIND) && 'its engine is behind the seats' }, async t => {
   const engine = car.engine.map(e => car.nodes.findIndex(n => n.id === e)), seat = pick(p => p[2] < 0.6 && rail(p) && p[0] < -0.8 && p[0] > -1.7), tail = pick(p => p[2] < 0.6 && rail(p) && p[0] < -1.7);
   const mean = (p: Float32Array, l: number[]) => [0, 1, 2].map(k => l.reduce((s, i) => s + p[i * 3 + k], 0) / l.length);
   for (const [id, speed] of [['wall', 90], ['wall', 120], ['wall', 160], ['wall', 200], ['pole', 120], ['offset', 120], ['overlap', 120], ['angled', 120], ['headon', 120]] as const) {
@@ -81,7 +82,7 @@ test('the engine never passes through the car, however fast it hits', { skip: (K
 });
 
 test('the impact forces fit the crash', async t => {
-  const hit = async (id: string, kmh: number) => { const s = await Sim.create(car, PRESETS.find(p => p.id === id)!, kmh); s.step(3000); return { f: s.impacts(), s: s.stats() }; };
+  const hit = async (id: string, kmh: number) => { const s = await Sim.create(car, PRESETS.find(p => p.id === id)!, kmh); s.step(KIND === 'firetruck' && id === 'rear' ? 1000 /* later it rolls against the wall a second time */ : 3000); return { f: s.impacts(), s: s.stats() }; };
   const { f, s } = await hit('wall', 56), g = f[13] / f[17] / 9.81;
   t.diagnostic(`wall: ${(f[13] / 1000).toFixed(0)} kN, ${g.toFixed(1)} g, ${(f[16] * 3.6).toFixed(0)} km/h in ${((f[15] - f[14]) * 1000).toFixed(0)} ms; sides ${[...f.slice(6, 12)].map(v => (v / 1000).toFixed(0)).join(' ')}`);
   assert.equal(f[30], 1); assert.ok(Math.abs(g - s.peakG) < 1.5, `${s.peakG}`); assert.ok(f[16] * 3.6 > 54 && f[16] * 3.6 < 85 && (KIND === 'pickup' /* its torn off engine stays between the car and the wall */ || f[15] - f[14] < 0.3));
@@ -90,7 +91,7 @@ test('the impact forces fit the crash', async t => {
   const still = await Sim.create(car, { ...PRESETS.find(p => p.drive && !p.park)!, boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 50); still.step(4000); assert.equal(still.impacts()[30], 0, 'driving is no impact');
 });
 
-test('everything behind the cab of the truck gives way', { skip: !TRUCK && 'only the truck' }, async t => {
+test('everything behind the cab of the truck gives way', { skip: KIND !== 'truck' && 'only the truck' }, async t => {
   // How much the distances between nearby points of the same area change at most, in cm.
   const areas = { tail: (p: number[]) => p[0] < -2.3, guards: (p: number[]) => p[0] < -1.2 && p[0] > -2.5 && Math.abs(p[1]) > 0.6, tanks: (p: number[]) => p[0] > -1 && p[0] < 0.8 && p[1] < -0.55 };
   const bent = (p: Float32Array, at: number) => Object.fromEntries(Object.entries(areas).map(([k, f]) => {

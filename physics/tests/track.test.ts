@@ -9,7 +9,7 @@ import { PRESETS } from '../../web/src/presets.ts';
 import { DT, NO_INPUT, parkLand, Sim, type Place } from '../../web/src/sim.ts';
 import type { Setup } from '../../web/src/vehicles.ts';
 
-const car = carOf(KIND, BUILD), track = PRESETS.find(p => p.race)!, setup: Setup = { vehicle: KIND, aids: 'all', manual: false }, HEAVY = KIND === 'truck' || KIND === 'tank', at = (id: string) => car.nodes.findIndex(n => n.id === id) * 3, front = at(car.frame.front), back = at(car.frame.back);
+const car = carOf(KIND, BUILD), track = PRESETS.find(p => p.race)!, setup: Setup = { vehicle: KIND, aids: 'all', manual: false }, HEAVY = ['truck', 'tank', 'bus', 'firetruck'].includes(KIND), at = (id: string) => car.nodes.findIndex(n => n.id === id) * 3, front = at(car.frame.front), back = at(car.frame.back);
 const start = (place?: Place, speed = 0) => Sim.create(car, track, speed, DT, false, place, undefined, setup);
 await start(); const land = parkLand(true)!, p = land.roads[0].points, n = p.length / 3 - 1, wrap = (i: number) => ((i % n) + n) % n;
 const spot = (i: number, off = 0): Place => { const a = wrap(i - 1) * 3, b = wrap(i + 1) * 3, way = Math.atan2(p[b + 1] - p[a + 1], p[b] - p[a]); return { x: p[wrap(i) * 3] - off * Math.sin(way), y: p[wrap(i) * 3 + 1] + off * Math.cos(way), heading: way }; };

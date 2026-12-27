@@ -1,3 +1,4 @@
+import { isHeavy } from './garage/heavy.ts';
 import { HoleLog } from './holes.ts';
 import { carOf, STRUCTURES, trailersFor, type Build, type Structure } from './structures.ts';
 import { Laps, lapTime } from './circuit.ts';
@@ -7,6 +8,7 @@ import { airOf, styled, type Style } from './garage/extras.ts';
 import { GarageView } from './garageview.ts';
 import { anew, cleaned, electric } from './upgrades.ts';
 import { blendAngle, mixed } from './crowd.ts';
+import { hasCannon, TANKFUL, FLOW } from './water.ts';
 import { DamageMap } from './damage.ts';
 import { lead } from './city.ts';
 import { crowded, mapOf, PRESETS, type Preset } from './presets.ts';
@@ -21,7 +23,7 @@ import { faults } from './faults.ts';
 import { FuelPanel, isDry } from './fuelpanel.ts';
 import { tankOf } from './fuel.ts';
 import { Stations } from './stations.ts';
-import { between, cramped, EACH, LIMITS, MOST_RIDERS, R, READ, SEAT_NAMES, valueOf, type Riders } from './dummies.ts';
+import { between, cramped, EACH, LIMITS, MOST_RIDERS, R, READ, seatName, valueOf, type Riders } from './dummies.ts';
 import { Tape, type Moment } from './tape.ts';
 import { KINDS } from './fleet.ts';
 import { buildCourse, COURSES, spot as onCourse, type Course } from './courses.ts';
@@ -419,7 +421,7 @@ function start() {
   seats.onchange = () => { crew.which = Number(seats.value); seats.blur(); if (snaps.length) writeDummy(replay?.shown?.m.s ?? snaps.at(-1)!); };
   let listed = '';
   const writeDummy = (s: Snapshot) => {
-    const d = s.dummies, n = (d?.length ?? 0) / EACH, inCars = (s.aboard ?? []).flatMap((c, k) => Array.from({ length: c }, (_, i) => `${s.aboard!.length > 1 ? `${preset.cars ? COLORS[preset.cars[k].paint][0] : k ? 'Blue' : dressed()?.color ? 'Your' : 'Red'} car: ` : ''}${SEAT_NAMES[i]}`)).map(t => t[0].toUpperCase() + t.slice(1)), names = [...inCars, ...Array.from({ length: n - inCars.length }, (_, i) => `Standing${n - inCars.length > 1 ? ` ${i + 1}` : ''}`)], key = names.join();
+    const d = s.dummies, n = (d?.length ?? 0) / EACH, inCars = (s.aboard ?? []).flatMap((c, k) => Array.from({ length: c }, (_, i) => `${s.aboard!.length > 1 ? `${preset.cars ? COLORS[preset.cars[k].paint][0] : k ? 'Blue' : dressed()?.color ? 'Your' : 'Red'} car: ` : ''}${seatName(vehicles[k] ?? '', i)}`)).map(t => t[0].toUpperCase() + t.slice(1)), names = [...inCars, ...Array.from({ length: n - inCars.length }, (_, i) => `Standing${n - inCars.length > 1 ? ` ${i + 1}` : ''}`)], key = names.join();
     if (key !== listed) { listed = key; crew.which = inCars.length < n ? inCars.length : Math.min(crew.which, Math.max(0, n - 1)); seats.replaceChildren(...names.map((t, i) => new Option(t, String(i)))); seats.value = String(crew.which); }
     $('dummies').querySelector('table')!.hidden = seats.hidden = !n;
     if (!n) return say('dummySays', vehicles.every(v => v === 'tank') ? 'Nobody sits in the tank.' : 'No dummies here. Turn them on in the panel.');
@@ -475,7 +477,7 @@ function start() {
   const builds = document.querySelectorAll<HTMLElement>('.structure');
   const showStructure = () => {
     for (const b of document.querySelectorAll('.structure button')) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === structure));
-    for (const p of document.querySelectorAll('.structureAbout')) p.textContent = STRUCTURES[structure].about + (picks.vehicle === 'truck' || picks.vehicle === 'tank' ? ` The ${picks.vehicle} has only one structure, so this changes the other cars only.` : '');
+    for (const p of document.querySelectorAll('.structureAbout')) p.textContent = STRUCTURES[structure].about + (isHeavy(picks.vehicle) || picks.vehicle === 'tank' ? ` The ${vehicleOf(picks.vehicle).name.toLowerCase()} has only one structure, so this changes the other cars only.` : '');
   };
   const setStructure = (s: Structure) => { structure = s; showStructure(); try { localStorage.setItem('structure', s); } catch { /* private window */ } if (planner.editing) sync(); else crash(); };
   for (const g of builds) g.append(...(Object.keys(STRUCTURES) as Structure[]).map(s => button(STRUCTURES[s].name, () => setStructure(s), s)));
@@ -549,6 +551,7 @@ function start() {
     else if ((k === '+' || k === '=' || k === '-') && armed() && !scene.flying && !replay) zoom(k === '-' ? -1 : 1);
     else if (k === 'l' && armed() && !replay) stabilize(!stable);
     else if (k === 'o' && armed() && !replay) setMousing(!mousing);
+    else if (k === 'o' && hosing() && !replay) flash();
     else if (k === 'escape' && aim.on && !menu.open) { e.preventDefault(); letAim(); }
     else if ((k === 'e' || k === 'q') && preset.drive && !scene.flying && !replay) send({ type: 'shift', up: k === 'e' ? 1 : -1 });
     else if (k === 'escape' && !document.querySelector('dialog[open]') && !e.repeat) { e.preventDefault(); openMenu(); }
@@ -658,11 +661,19 @@ function start() {
   };
   /** What the boost key works on: nitrous, or a hybrid's motor. */
   const extraPower = () => { const v = vehicleOf(vehicles[0]), on = !!preset.drive && real(), more = moreNow(); return { nitro: on && !!more?.nitro, motor: on && !!v.hybrid && more?.hybrid !== 'off' }; }, boosts = () => { const p = extraPower(); return p.nitro || p.motor; };
+  // The fire truck: the boost key opens the water, O goes from the siren to the blue lights alone and to none.
+  let blue = 0; const LIGHTS = ['Siren (O)', 'Blue lights on (O)', 'Siren on (O)'], hosing = () => !!preset.drive && hasCannon(vehicles[0]);
+  const flash = () => { blue = blue ? blue - 1 : 2; $('lights').blur(); steerCar(); }; $('lights').onclick = flash;
+  const showWater = (s: Snapshot) => {
+    const w = s.water?.[0], box = $('tender'); box.hidden = !w || !!replay; document.body.dataset.water = w ? w.left.toFixed(0) : ''; if (!w) return; const l = $('lights'), runs = w.on > w.off;
+    say('waterLeft', `${Math.round(w.left / 10) * 10} L`); $('waterBar').style.width = `${(w.left / TANKFUL * 100).toFixed(1)}%`; box.classList.toggle('low', w.left < TANKFUL * 0.15 && !w.hydrant); say('waterSays', w.hydrant ? (w.left < TANKFUL - 1 ? 'The hydrant fills it up' : 'Full') : w.left <= 0 ? 'Empty: stop by a hydrant' : runs && w.hot ? 'It hits the fire' : runs ? `Lasts ${Math.ceil(w.left / FLOW)} s` : '');
+    say('lights', LIGHTS[blue]); l.setAttribute('aria-pressed', String(blue > 0));
+  };
   let sent = JSON.stringify(NO_INPUT);
   const taps = new GasPedal(), gasAims = () => gasWay === 'limit' && crowded(preset) && !race && !!preset.drive; // where nothing is posted, W is what it always was
   const steerCar = (at = performance.now()) => { // at: when the key was really pressed, however late the page gets to it
     taps.press(held.gas, at);
-    const c: Controls = { gas: +held.gas, brake: +held.brake, steer: byMouse() && !aim.on ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand, ...(held.boost && boosts() ? { boost: 1 } : {}), ...(gasAims() && !taps.full ? { limit: 1 } : {}) };
+    const c: Controls = { gas: +held.gas, brake: +held.brake, steer: byMouse() && !aim.on ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand, ...(held.boost && (boosts() || hosing()) ? { boost: 1 } : {}), ...(hosing() ? { ...(blue ? { lights: blue } : {}), ...(held.boost ? { look: Math.round(scene.bearing * 20) / 20 } : {}) } : {}), ...(gasAims() && !taps.full ? { limit: 1 } : {}) };
     if (JSON.stringify(c) !== sent) { sent = JSON.stringify(c); send({ type: 'controls', controls: c }); }
   };
   // Steering with the mouse: grab the wheel on the screen and turn it around its middle. Let go, it springs back.
@@ -778,7 +789,7 @@ function start() {
     document.body.classList.toggle('smooth', steering !== 'direct'); document.body.classList.toggle('mouse', steering === 'mouse'); document.body.classList.toggle('slide', steering === 'slide');
     scene.setLift(replay ? 0.1 : steering === 'mouse' && preset.drive && !matchMedia('(pointer:coarse)').matches ? 0.1 : 0);
     $('replay').textContent = replay ? 'Close the replay' : 'Replay'; $('replay').setAttribute('aria-pressed', String(!!replay)); if (replay) { $('tapePlay').textContent = replay.playing ? 'Pause' : 'Play'; speeds.value = String(replay.speed); }
-    $('hint').textContent = replay ? (scene.flying ? 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around. Z goes back.' : 'Replay: drag to look around, C changes the camera, Z flies freely. Space plays, left and right step.') : armed() && !scene.flying ? aim.on ? 'The mouse aims, click fires, right click opens the sight, the wheel zooms. W A S D drive, E changes the shell. Esc lets the mouse go.' : canAim() && !matchMedia('(pointer:coarse)').matches ? 'Click the picture to aim with the mouse. W A S D drive, the arrow keys aim too, Space fires, E changes the shell, Q sight, C the view.' : 'W A S D drive, the arrow keys aim, Space fires, E changes the shell, Q sight and zoom, C the view.' : scene.seated && steering !== 'mouse' ? 'Drive with W A S D or the arrow keys. Drag to look around, C changes the camera.' + (boosts() ? ' Shift or L gives extra power.' : '') : scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' + (boosts() ? ' Shift or L gives extra power.' : '') : 'Drive with W A S D or the arrow keys. Space is the handbrake.' + (boosts() ? ' Shift or L gives extra power.' : ''); document.body.classList.toggle('boosts', boosts()); document.body.classList.toggle('realistic', picks.handling === 'realistic');
+    $('hint').textContent = replay ? (scene.flying ? 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around. Z goes back.' : 'Replay: drag to look around, C changes the camera, Z flies freely. Space plays, left and right step.') : armed() && !scene.flying ? aim.on ? 'The mouse aims, click fires, right click opens the sight, the wheel zooms. W A S D drive, E changes the shell. Esc lets the mouse go.' : canAim() && !matchMedia('(pointer:coarse)').matches ? 'Click the picture to aim with the mouse. W A S D drive, the arrow keys aim too, Space fires, E changes the shell, Q sight, C the view.' : 'W A S D drive, the arrow keys aim, Space fires, E changes the shell, Q sight and zoom, C the view.' : scene.seated && steering !== 'mouse' ? 'Drive with W A S D or the arrow keys. Drag to look around, C changes the camera.' + (boosts() ? ' Shift or L gives extra power.' : hosing() ? ' Hold Shift or L for water, O switches the siren.' : '') : scene.flying ? matchMedia('(pointer:coarse)').matches ? 'Free camera: drag to look around, two fingers to fly.' : 'Free camera: W A S D fly, E up, Q down, Shift fast, drag to look around, scroll for speed. The arrow keys drive the car. Z goes back.' : steering === 'mouse' ? 'Turn the wheel with the mouse. W is gas, S brakes, Space is the handbrake.' + (boosts() ? ' Shift or L gives extra power.' : hosing() ? ' Hold Shift or L for water, O switches the siren.' : '') : 'Drive with W A S D or the arrow keys. Space is the handbrake.' + (boosts() ? ' Shift or L gives extra power.' : hosing() ? ' Hold Shift or L for water, O switches the siren.' : ''); document.body.classList.toggle('boosts', boosts() || hosing()); $('boostPedal').textContent = hosing() ? 'Water' : 'Boost'; document.body.classList.toggle('realistic', picks.handling === 'realistic');
     for (const s of document.querySelectorAll<HTMLSelectElement>('[data-pick]')) s.value = picks[s.dataset.pick as keyof typeof picks];
     press('handlingMenu', picks.handling); press('vehicleMenu', picks.vehicle); $('otherPick').hidden = !preset.other || !!drag || !!derby || !!duo?.role; showTrailers(); showStructure();
     if (!preset.drive) tune.close(); showTuning();
@@ -839,11 +850,12 @@ function start() {
       if (drag) { dragView.update(b.drag); scene.strip?.show(b.drag); }
       if (preset.park && !!race === fielded && !race?.mate) scene.updateTraffic(a, b, u);
       scene.setFire(b.flames, was.time + (t.time - was.time) * u, pos, t.vx, t.vy); sound.flames = scene.flames;
+      scene.setWater(a ?? b, b, u, was.time + (t.time - was.time) * u, pos); sound.water = scene.spraying; if (held.boost && hosing()) steerCar();
       scene.setHoles(pierced, was.time + (t.time - was.time) * u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
       if (paused || menu.open) safely(() => sound.hush());
-      else safely(() => { sound.update(stats, !!preset.drive, pedal(snaps.at(-1)!), rate, scene.glassDamage); sound.siren(preset.park ? scene.siren(pos) : 0, rate); sound.rails(preset.city ? scene.rails(pos) : undefined, rate); });
+      else safely(() => { sound.update(stats, !!preset.drive, pedal(snaps.at(-1)!), rate, scene.glassDamage); const own = stats && snaps.at(-1)!.water?.some(w => w?.lights === 2); sound.siren(own ? 1 : preset.park ? scene.siren(pos) : 0, rate, own); sound.rails(preset.city ? scene.rails(pos) : undefined, rate); });
       if (byMouse() && preset.drive) turnHand(now);
       else if (steering === 'smooth' && preset.drive) $('rim').style.transform = `rotate(${(-120 * (was.wheel + (t.wheel - was.wheel) * u)).toFixed(1)}deg)`;
       if (charts[here()] && preset.park && now - placed > 45) { placed = now; safely(() => place(pos)); if (preset.race) safely(showLaps); }
@@ -880,8 +892,9 @@ function start() {
     if (drag) { dragView.update(s.drag, true); scene.strip?.show(s.drag); }
     if (preset.park && !!race === fielded && !race?.mate) scene.updateTraffic({ traffic: m.far.a.traffic, slots: [] }, { traffic: m.far.b.traffic, slots: s.slots }, m.far.u);
     scene.setFire(m.b.flames, t.time, s.pos, t.vx, t.vy); sound.flames = scene.flames;
+    scene.setWater(m.a, m.b, m.u, t.time, s.pos); sound.water = scene.spraying;
     scene.setHoles(pierced, t.time);
-    safely(() => { if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); sound.siren(preset.park ? scene.siren(s.pos) : 0, r.speed); sound.rails(preset.city ? scene.rails(s.pos) : undefined, r.speed); } });
+    safely(() => { if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); const own = m.b.water?.some(w => w?.lights === 2); sound.siren(own ? 1 : preset.park ? scene.siren(s.pos) : 0, r.speed, own); sound.rails(preset.city ? scene.rails(s.pos) : undefined, r.speed); } });
     r.jumped = false;
     if (charts[here()] && preset.park && now - placed > 45) { placed = now; safely(() => place(s.pos)); }
     if (document.activeElement !== slide || r.playing) slide.value = String((r.t - tape.start) / (tape.length || 1));
@@ -980,7 +993,7 @@ function start() {
     const hung = trailerOf(), on = s.hitched?.[hung - (vehicles.length - (preset.tows?.length ?? 0))]; $('towed').hidden = hung < 0; document.body.dataset.hitched = s.hitched?.map(Number).join('') ?? '';
     if (hung >= 0 && s.parts[hung]) { maps[2].update(s.strain.subarray(at[hung], at[hung + 1]), s.parts[hung]); say('towedSays', `${on === false ? 'Torn off the coupling.' : 'On the coupling.'} ${partsLine(hung)}`); }
     if (preset.other && !mine) say('otherCar', `Dent ${dentCm(other)} cm. ${partsLine(1)}`);
-    const wants = gauge.update(s, preset.drive && !planner.editing && !drag && !derby ? tankOf(vehicles[0], real() ? moreNow()?.own : undefined) : undefined, !replay, s.pos[nose], s.pos[nose + 1], stations()), dry = isDry(t, current());
+    showWater(s); const wants = gauge.update(s, preset.drive && !planner.editing && !drag && !derby ? tankOf(vehicles[0], real() ? moreNow()?.own : undefined) : undefined, !replay, s.pos[nose], s.pos[nose + 1], stations()), dry = isDry(t, current());
     const bad = preset.drive && !planner.editing ? faults(t, car, s.parts[0], breakdowns, s.tanks?.[0], current(), wants, dry) : undefined, warn = !!bad && (bad.list.length > 0 || bad.heat !== undefined);
     $('faults').hidden = !warn; document.body.dataset.faults = bad?.list.join(' ') ?? '';
     if (bad && warn) {

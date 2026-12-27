@@ -27,6 +27,8 @@ export const VOICES: Record<string, Voice> = {
   buggy: { cylinders: 4, at: [1600, 4300], notes: [[96, 1, 0.017], [205, 0.75, 0.01], [470, 0.6, 0.006], [1300, 0.34, 0.003]], uneven: 0.22, knock: 0.08, loud: 1.15, shake: [1, 0.6, 0.95, 0.55] }, // a boxer without much of a silencer
   proto: { cylinders: 8, at: [2000, 5600], notes: [], uneven: 0, knock: 0, loud: 0.6, whine: [[12, 1], [13, 0.6], [24, 0.18], [25, 0.1]] }, // only the high song of its straight racing gears and its motor, none of the engine's rumble
   truck: { cylinders: 6, at: [700, 1700], notes: [[62, 1, 0.026], [135, 0.7, 0.014], [330, 0.4, 0.007], [900, 0.2, 0.003]], uneven: 0.14, knock: 0.4, loud: 1.15 }, // a diesel knocks
+  bus: { cylinders: 6, at: [750, 1850], notes: [[78, 1, 0.022], [165, 0.6, 0.012], [380, 0.35, 0.007], [1000, 0.14, 0.003]], uneven: 0.1, knock: 0.28, loud: 0.95 },
+  firetruck: { cylinders: 6, at: [750, 1950], notes: [[70, 1, 0.024], [150, 0.7, 0.013], [350, 0.42, 0.007], [950, 0.2, 0.003]], uneven: 0.13, knock: 0.36, loud: 1.1 },
   tank: { cylinders: 12, at: [900, 2200], notes: [[48, 1, 0.03], [96, 0.8, 0.016], [240, 0.45, 0.008], [700, 0.2, 0.003]], uneven: 0.12, knock: 0.3, loud: 1.3 },
 };
 const CYCLES = 6; // of two turns each: no two sound quite alike

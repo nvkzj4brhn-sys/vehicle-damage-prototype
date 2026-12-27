@@ -29,7 +29,8 @@ export const valueOf = (d: ArrayLike<number>, o: number, l: typeof LIMITS[number
 /** The worst value as a share of its strictest limit. */
 export const worstOf = (d: ArrayLike<number>, o: number) => Math.max(...LIMITS.map(l => valueOf(d, o, l) / Math.min(l.us ?? Infinity, l.un ?? Infinity)));
 
-export const SEAT_NAMES = ['driver', 'front passenger', 'rear right', 'rear left', 'rear middle'];
+const SEAT_NAMES = ['driver', 'front passenger', 'rear right', 'rear left', 'rear middle'], BUS_SEATS = ['driver', 'passenger on the right', 'passenger on the left'];
+export const seatName = (vehicle: string, i: number) => (vehicle === 'bus' ? BUS_SEATS : SEAT_NAMES)[i];
 /** Between two states, `u` of the way from `a` to `b`. */
 export function between(a: Float32Array | undefined, b: Float32Array, u: number): Float32Array {
   if (!a || a.length !== b.length || u >= 1) return b;
@@ -173,7 +174,8 @@ function arrange(id: string): Seat[] {
     const o = side, half2 = room.half(x) - 0.03, ring: V = [x - 0.24, o > 0 ? Math.max(half2 - 0.1, y + 0.2) : Math.min(-half2 + 0.1, y - 0.2), Math.min(room.roof - 0.13, z + 0.6)];
     return { hip, lean: c.lean, y, front, pose: pose(hip, t), plates, bag, side: o, anchors: { ring, lap: [x - 0.13, y + o * 0.24, z - 0.16], buckle: [x - 0.1, y - o * 0.2, z - 0.1] } };
   };
-  all.push(sit(s.y, s.wide, s, true, true, 1), sit(-s.y, s.wide, s, true, false, -1));
+  all.push(sit(s.y, s.wide, s, true, true, 1)); if (!room.alone) all.push(sit(-s.y, s.wide, s, true, false, -1));
+  if (room.riders) { const { y, wide, seat } = room.riders; all.push(sit(-y, wide, seat, false, false, -1), sit(y, wide, seat, false, false, 1)); }
   if (b) { const gap = b.half * 2 / 3; all.push(sit(-gap, gap, b, false, false, -1), sit(gap, gap, b, false, false, 1), sit(0, gap, b, false, false, 1)); }
   return all;
 }
@@ -208,17 +210,18 @@ export interface Window { car: number; at: number[]; cracked?: number; open?: nu
 /** Seats them in a car that has been loaded already. Its first triangle is number `skin` of all. */
 export function board(p: any, car: number, file: CarFile, skin: number, riders: Riders, windows: Window[]): number {
   const id = file.name, all = seatsOf(id).slice(0, riders.count); if (!all.length) return 0;
-  const room = roomOf(id), hull = id === 'truck' ? 'cab' : 'body', args = () => p.HEAPF64.subarray(p._sim_args() >> 3);
-  const own = file.nodes.map((n, i) => ({ i, p: n.pos, ok: n.part === hull && (hull === 'cab' || n.zone === 'cabin') })).filter(n => n.ok), low = Math.min(...own.map(n => n.p[2]));
+  const room = roomOf(id), hull = file.parts.find(q => q.hull)?.id ?? 'body', args = () => p.HEAPF64.subarray(p._sim_args() >> 3);
+  const own = file.nodes.map((n, i) => ({ i, p: n.pos, ok: n.part === hull && (hull === 'cab' || (room.holds ? room.holds(n.pos) : n.zone === 'cabin')) })).filter(n => n.ok), low = Math.min(...own.map(n => n.p[2]));
   const carry = (list: typeof own, tall: boolean) => { const c = p._sim_carrier(car, +tall); for (const n of list) p._sim_carrier_node(c, n.i, ...n.p); return c; };
   const far = Math.max(...own.filter(n => n.p[2] < room.dash.top + 0.05).map(n => n.p[0]));
   const carriers = [carry(own.filter(n => n.p[2] < low + 0.06), false), carry(own.filter(n => n.p[0] > far - 0.2 && n.p[2] < room.dash.top + 0.05), true)];
   // Which triangles are windows. A windscreen is glued in and tough; the others burst.
   const at = new Map(file.nodes.map(n => [n.id, n])), panes = new Map<string, number>();
+  const bus = id === 'bus'; // its points lie far apart: what opens are the upper halves of the windows, each for itself, so that nobody's legs get out through the wall below
   file.surface.forEach((t, k) => {
     const [a, b, c] = t.map(n => at.get(n)!.pos), part = at.get(t[0])!.part, n = unit(cross(add(b, a, -1), add(c, a, -1))), mid = a.map((v, i) => (v + b[i] + c[i]) / 3);
-    if (mid[2] < room.belt(mid[0]) + 0.05 || mid[2] > room.roof - 0.04 || (n[2] > 0.9 && Math.abs(n[0]) < 0.3) || !(part === hull || /^door|^trunk/.test(part))) return;
-    const which = n[0] > 0.35 ? 'wind' : n[0] < -0.35 ? 'rear' : part + (n[1] > 0 ? 'L' : 'R'); if (which === 'rear' && hull === 'cab') return;
+    if (mid[2] < (bus ? 1.72 : room.belt(mid[0]) + 0.05) || mid[2] > room.roof - 0.04 || (n[2] > 0.9 && Math.abs(n[0]) < 0.3) || !(part === hull || /^door|^trunk/.test(part))) return;
+    const which = n[0] > 0.35 ? 'wind' : n[0] < -0.35 ? 'rear' : part + (n[1] > 0 ? 'L' : 'R') + (bus ? Math.min(a[0], b[0], c[0]).toFixed(1) : ''); if (which === 'rear' && hull === 'cab') return;
     if (!panes.has(which)) { panes.set(which, p._sim_pane(car, +(which === 'wind'))); windows.push({ car, at: mid }); }
     p._sim_pane_triangle(panes.get(which), skin + k);
   });

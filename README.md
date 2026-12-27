@@ -2,15 +2,15 @@
 
 A browser-based car crash simulator. Damage comes from a node-beam (soft-body) physics simulation written in C++ and compiled to WebAssembly.
 
-**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a sedan, a sports car, a hatchback, an SUV, a pickup, a dune buggy, a Le Mans hybrid, a large European cab-over truck or a tank with a working gun, each with its own body and its own structure of points and beams, that dent, crumple and crack their windows around walls, poles, a ramp and a parked second vehicle, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
+**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a sedan, a sports car, a hatchback, an SUV, a pickup, a dune buggy, a Le Mans hybrid, a city bus, a fire truck with a water cannon, a large European cab-over truck or a tank with a working gun, each with its own body and its own structure of points and beams, that dent, crumple and crack their windows around walls, poles, a ramp and a parked second vehicle, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
 
-Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park (and, pressed again, the city), X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
+Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park (and, pressed again, the city), X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound. In the fire truck Shift or L opens the water cannon and O switches siren and blue lights.
 
 H switches between two kinds of handling, F opens the window "Driving forces" (beside a gas pump it fills the tank) and I the window "Impact forces", G opens the garage, where there is also the way into the engine workshop: driven wheels (FWD, RWD, AWD with adjustable share), the largest steering angle (15 to 55 degrees), tuning, upgrades, body parts and paint. It is remembered for each car and works with realistic handling. The "Braking power" slider in the side panel and the menu goes from 25 to 200% and works with both kinds of handling, also while driving.
 
 | Handling | What it is |
 | --- | --- |
-| Realistic (default) | Ten vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 450 hp sports car, a front-wheel drive hatchback, a 335 hp rally car, a 630 hp electric limousine, an all-wheel drive SUV, a 285 hp rear-wheel drive pickup, a 140 hp dune buggy, a Le Mans car with a 595 hp V8 and an electric motor, and a cab-over truck. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
+| Realistic (default) | Twelve vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 450 hp sports car, a front-wheel drive hatchback, a 335 hp rally car, a 630 hp electric limousine, an all-wheel drive SUV, a 285 hp rear-wheel drive pickup, a 140 hp dune buggy, a Le Mans car with a 595 hp V8 and an electric motor, a city bus, a fire truck, and a cab-over truck. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
 | Easy | Any of the vehicles with extra grip and power, and help with drifting. The table below describes it |
 
 [How the vehicle physics works, and how close it comes](docs/VEHICLE-PHYSICS.md). The numbers for driving are in `cars/vehicles.json`; the shapes and structures are in `web/src/garage`.
@@ -30,6 +30,8 @@ Pick one in the menu under Vehicles, for driving, for the crash tests and, one b
 | Pickup | 2.15 t | 5.36 m | 786 nodes, 4,139 beams |
 | Dune buggy | 0.82 t | 3.80 m | 692 nodes, 3,954 beams |
 | Le Mans hybrid | 1.08 t | 4.90 m | 778 nodes, 4,334 beams |
+| City bus | 11.2 t | 10.7 m | 682 nodes, 3,680 beams |
+| Fire truck | 13.6 t | 7.7 m | 785 nodes, 4,257 beams |
 | Truck | 8.1 t | 6.10 m | 648 nodes, 3,611 beams |
 | Tank | 45 t | 7.2 m, 9.6 with the gun | 255 nodes, 2,244 beams |
 
@@ -41,6 +43,10 @@ The truck is a two-axle tractor for semi-trailers: a ladder frame with cross-mem
 
 **Pickup.** Four doors, an open load bed and a 5.0-litre V8 that drives the rear wheels. The bed is hollow: its walls, its floor over the frame and its tailgate have points of their own, so a hit from behind folds the bed and leaves the cab alone. The tailgate hangs on two hinges at the bottom and falls open when its latches give. With little weight over the driven wheels the tail steps out easily in the wet; crates, a spare wheel, fuel cans, a toolbox, a cover or a roll bar for the bed are in the garage and weigh nothing. It never drives in the park's traffic.
 
+**City bus.** A low-floor bus with two double doors and a 330 hp diesel at the back. The floor, the posts between the windows, the roof and the walls are one structure and bend together. There is no hood in front to crumple, so in a frontal crash the front wall comes in toward the driver, who sits right behind the glass; a hit from behind folds the engine bay. It weighs as much as eight cars, so it needs room to stop and pushes other cars far more than they push it.
+
+**Fire truck.** A crew cab for five, lockers with roller shutters, a ladder on the roof and 2,150 L of water in a tank of its own, high up in the middle: 13.6 t with 450 hp. Hold **Shift** or **L** (Water on a touch screen) for the water cannon on the roof. It aims at the nearest fire between 4 and 52 m away by itself, or straight ahead when there is none, but it does not shoot through walls. A full tank lasts 65 s. Stop beside a hydrant and it fills up again in half a minute. **O** switches the siren on, then to the blue lights alone, then off. With the siren on, drivers ahead move over to the right and slow down, and the police do not chase you for speeding. All of it works for the second player too. The rules for the water are in `web/src/water.ts`, not a simulation of flowing water; the picture is made by `web/src/waterview.ts`.
+
 **Dune buggy.** An open tub with a cage of tubes, 140 hp behind the seats, big rear wheels and long, soft springs. No doors and no windows. The cage is strong: a rollover hardly bends it. The wheels stand free, so they are the first thing a crash tears off. It never drives in the park's traffic.
 
 **Le Mans hybrid.** A closed racing car with a 595 hp V8 at the rear and a 270 hp electric motor on the front wheels, which joins in above 120 km/h. The battery holds 4 MJ. Full gas empties it, braking fills it again. By itself the car uses three quarters of the motor; hold Shift or L (Boost on a touch screen) for all of it. At top speed the air presses it down with more than its own weight. It comes on slicks, so it is weak in the wet and off the road, it is too low to roll over in a skid, and its wheels stay on in the crash tests, as with the tethers of a real one. It never drives in the park's traffic.
@@ -49,7 +55,7 @@ The truck is a two-axle tractor for semi-trailers: a ladder frame with cross-mem
 
 **Doors.** A shut door hangs on its hinges and latch and is held against its frame all around by seals, so doors and windows stay within about 3 cm in hard corners (`physics/tests/drive.test.ts`); the truck's window tops can still move about 5 cm against the cab as a whole. The seals let go together with the latch in a crash.
 
-`web/src/garage/forms.ts` describes the passenger cars by their outline and measures; `car.ts` makes the points and beams from that and `body.ts` the metal. `truck.ts` is the truck. To make another car, copy an entry in `forms.ts`. The buggy and the Le Mans car have bodies of their own in `special.ts` and share a picture sheet made by `tools/special-textures.py`.
+`web/src/garage/forms.ts` describes the passenger cars by their outline and measures; `car.ts` makes the points and beams from that and `body.ts` the metal. `truck.ts` is the truck; `bus.ts` and `firetruck.ts` share its workshop (`heavy.ts`) and a picture sheet made by `tools/service-textures.py`. To make another car, copy an entry in `forms.ts`. The buggy and the Le Mans car have bodies of their own in `special.ts` and share a picture sheet made by `tools/special-textures.py`.
 
 | Control | What it does |
 | --- | --- |
@@ -193,7 +199,7 @@ Fuel that runs out of a torn tank can be lit: by sparks from the crash or from s
 
 **Leaks catch fire** under the fuel switch says how often: never, rarely as in reality (about one torn tank in thirty), sometimes (about two in five, as it is set), or nearly always. For two players the choice of the one who invited counts.
 
-These are simple rules (`web/src/fire.ts`), not a simulation of heat and gas: there is no explosion, metal does not get weaker as it heats, houses and trees do not burn, and the people in a car are not affected. The physics only learns that engine and tires fail and that the hole in the tank grows (`sim_burn`); without a leak nothing changes. `web/src/fireview.ts` draws flames, smoke and scorched ground from the time alone, so slow motion and the replay show the same. There is no fire where there is no fuel: crash tests, races, the drag strip and the derby.
+These are simple rules (`web/src/fire.ts`), not a simulation of heat and gas: there is no explosion, metal does not get weaker as it heats, houses and trees do not burn, and the people in a car are not affected. The physics only learns that engine and tires fail and that the hole in the tank grows (`sim_burn`); without a leak nothing changes. `web/src/fireview.ts` draws flames, smoke and scorched ground from the time alone, so slow motion and the replay show the same. There is no fire where there is no fuel: crash tests, races, the drag strip and the derby. The [fire truck](#the-vehicles) puts fires out.
 
 The physics of the fuel is `useFuel` in `physics/src/vehicle.cpp`: the work the engine does, divided by what a liter gives, and an outflow after Torricelli through a hole that grows with the bent metal. `web/src/fuel.ts` holds the tanks, `web/src/stations.ts` the pumps, `web/src/fuelpanel.ts` the gauge and the box at the pump, `web/src/fuelview.ts` trail, drops and hose. `physics/tests/fuel.test.ts` and `physics/tests/stations.test.ts` check it.
 
@@ -486,6 +492,8 @@ pip install bpy==5.3.1 pillow
 ```bash
 npm run build:car && python tools/textures.py truck
 ```
+
+Bus and fire truck share one small sheet for lettering, stripes and equipment, drawn without Blender by `python tools/service-textures.py`.
 
 Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 

@@ -1,13 +1,13 @@
 // Tuning and upgrades: each does what it says, extremes do no harm, and a car nobody has touched drives exactly as before.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { carFor, KIND } from './which.ts';
+import { carFor, KIND, TRUCK as isTruck } from './which.ts';
 import { PRESETS, type Preset } from '../../web/src/presets.ts';
 import { DT, NO_INPUT, Sim } from '../../web/src/sim.ts';
 import { adapt, tuneOf, vehicleOf, type Tuning } from '../../web/src/vehicles.ts';
 import { anew, cleaned, PARTS, power, SLIDERS, type Upgrades } from '../../web/src/upgrades.ts';
 
-const TANK = KIND === 'tank', V = vehicleOf(KIND), TRUCK = KIND === 'truck';
+const TANK = KIND === 'tank', V = vehicleOf(KIND), TRUCK = isTruck;
 const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], breakables: [], yard: false, other: undefined };
 async function make(more?: Upgrades, speed = 0, tuning: Tuning = {}, ground = 0, aids: 'all' | 'none' = 'all') {
   const s = await Sim.create(carFor(KIND), flat, speed, DT, false, undefined, undefined, { vehicle: KIND, aids, manual: false, ...tuning, more });

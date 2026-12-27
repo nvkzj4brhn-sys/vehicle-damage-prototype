@@ -1,4 +1,5 @@
 // The garage window: tuning, upgrades, body parts and paint. It only shows and reports; main.ts keeps and sends what was chosen.
+import { isHeavy } from './garage/heavy.ts';
 import { colored, EDGE_COLORS, EXTRAS, extrasFor, INNER, KITS, kitted, optionsFor, PAINTWORK, RIM, ROUND, TINTS, wears, WHEELWORK, type Paintwork, type Style } from './garage/extras.ts';
 import { carOf } from './garage/index.ts';
 import { rimOf } from './garage/wheels.ts';
@@ -94,7 +95,7 @@ export class GarageView {
     const v = this.v; if (!v) return; const u = this.more, s = this.worn, press = (box: string, on: string) => { for (const b of document.querySelectorAll<HTMLElement>(`#${box} button`)) b.setAttribute('aria-pressed', String(b.dataset.v === on)); };
     press('garageTabs', 'tab-' + this.tab); for (const [id] of TABS) $('tab-' + id).hidden = id !== this.tab;
     document.getElementById('tune')!.classList.toggle('looks', this.looks); $('sides').hidden = !this.looks; if (this.tab === 'wheels') this.drawn();
-    for (const id of ['rims', 'rims2', 'size', 'edge', 'wall']) $('s-' + id).hidden = ($('s-' + id).previousElementSibling as HTMLElement).hidden = v.id === 'truck'; // its wheels only take a color
+    for (const id of ['rims', 'rims2', 'size', 'edge', 'wall']) $('s-' + id).hidden = ($('s-' + id).previousElementSibling as HTMLElement).hidden = isHeavy(v.id); // their wheels only take a color
     const rim = $<HTMLInputElement>('s-size'), size = Number(s.size ?? 100); rim.value = String(size); rim.previousElementSibling!.querySelector('output')!.textContent = this.inches(size); (rim.nextElementSibling as HTMLElement).hidden = rim.hidden;
     for (const [name, , kit] of KITS) document.querySelector(`#kits [data-v="${name}"]`)?.setAttribute('aria-pressed', String(wears(v.id, s, kit)));
     for (const k of Object.keys(PARTS) as Part[]) press('t-' + k, u[k] ?? PARTS[k].of[0][0]);
@@ -108,7 +109,7 @@ export class GarageView {
     for (const [k, p] of Object.entries(PAINTWORK)) press('s-' + k, s[k as 'look'] ?? p.of[0][0]);
     for (const [k, t] of Object.entries(TINTS)) { const c = s[k as 'color'] ?? t.own; press('c-' + k, c); $('c-' + k).querySelector('input')!.value = c || s.color || TINTS.color.own; $('c-' + k).hidden = ($('c-' + k).previousElementSibling as HTMLElement).hidden = !colored(v.id, k as Color); }
     $<HTMLInputElement>('s-plate').value = s.plate ?? ''; $('plateRow').querySelector('button')!.setAttribute('aria-pressed', String(!s.plate)); const war = v.id === 'tank'; for (const t of ['tab-inside', 'tab-marks']) $('garageTabs').querySelector<HTMLElement>(`[data-v=${t}]`)!.hidden = war;
-    for (const [id, gone] of [['decals', v.id === 'truck'], ['tint', v.id === 'buggy'], ['glassy', v.id === 'buggy']] as const) $('s-' + id).hidden = ($('s-' + id).previousElementSibling as HTMLElement).hidden = gone;
+    for (const [id, gone] of [['decals', isHeavy(v.id)], ['tint', v.id === 'buggy'], ['glassy', v.id === 'buggy']] as const) $('s-' + id).hidden = ($('s-' + id).previousElementSibling as HTMLElement).hidden = gone;
     const hp = power(v, u), kg = Math.round(rebuilt(v, u).body.mass / 10) * 10; $('powerSays').textContent = `${hp} hp, ${kg.toLocaleString('en')} kg: ${Math.round(hp / kg * 1000)} hp per tonne`;
     $('tippy').hidden = !tippy(v, u);
   }

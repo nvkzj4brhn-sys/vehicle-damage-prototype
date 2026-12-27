@@ -1,4 +1,5 @@
 // Gas stations: where the pumps of a map stand, and which of them the hose reaches a car from.
+import { isHeavy } from './garage/heavy.ts';
 import { placeOfTank } from './fuel.ts';
 import { propsOf } from './cityprops.ts';
 import type { Land } from './land.ts';
@@ -15,6 +16,8 @@ export class Stations {
   readonly pumps: Pump[] = [];
   /** The middle of each station. */
   readonly places: [number, number][] = [];
+  /** Fire hydrants. */
+  readonly hydrants: number[][] = [];
   constructor(land: Land) {
     let piece = 0; const sums: number[][] = [];
     if (land.city) for (const f of propsOf(land)) {
@@ -22,6 +25,7 @@ export class Stations {
         const [x, y, z] = f.pieces[0].at; let k = sums.findIndex(s => Math.hypot(s[0] / s[2] - x, s[1] / s[2] - y) < NEAR); if (k < 0) k = sums.push([0, 0, 0]) - 1;
         sums[k][0] += x; sums[k][1] += y; sums[k][2]++; this.pumps.push({ x, y, z, yaw: f.pieces[0].yaw, piece, station: k });
       }
+      if (f.thing.kind === 'hydrant') this.hydrants.push(f.pieces[0].at);
       piece += f.pieces.length;
     }
     for (const [x, y, n] of sums) this.places.push([x / n, y / n]);
@@ -51,7 +55,7 @@ const caps = new WeakMap<CarFile, number[]>();
 /** The two nodes on the outside of the car that are nearest to where its filler cap would be: on the left and on the right. */
 export function inlets(car: CarFile): number[] {
   let l = caps.get(car); if (l) return l;
-  const { at, half } = placeOfTank(car), high = car.name === 'truck' ? at[2] + half[2] : Math.max(0.65, at[2] + 0.35), hull = car.parts.find(p => p.hull)?.id ?? 'body', back = car.name === 'truck' ? 0 : 0.35;
+  const { at, half } = placeOfTank(car), high = isHeavy(car.name) ? at[2] + half[2] : Math.max(0.65, at[2] + 0.35), hull = car.parts.find(p => p.hull)?.id ?? 'body', back = isHeavy(car.name) ? 0 : 0.35;
   l = [1, -1].map(side => {
     let best = 0, near = Infinity; const wide = Math.max(...car.nodes.filter(n => n.part === 'body' || n.part === hull).map(n => n.pos[1] * side));
     car.nodes.forEach((n, i) => { if (n.part !== 'body' && n.part !== hull) return; const d = Math.hypot(n.pos[0] - (at[0] - back), (n.pos[1] - wide * side) * 1.5, n.pos[2] - high); if (d < near) { near = d; best = i; } });

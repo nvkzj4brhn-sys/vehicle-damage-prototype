@@ -1,6 +1,7 @@
 // Trailers: a box on a frame with wheels at the back and a coupling in front. A semi-trailer for the truck; a cargo trailer and a caravan for
 // the cars. Metres and kilograms; x points forward, z up, and x = 0 is the middle of the box.
 // Simplified: real ones have solid axles. These hang on arms like the cars' wheels, so that they share their tires, brakes and damage.
+import { isHeavy } from './heavy.ts';
 import type { CarFile } from '../sim.ts';
 import type { BodyMesh } from '../skin.ts';
 import { collect, lerp, range, withKeys, type P } from './mesh.ts';
@@ -31,7 +32,7 @@ export const TRAILERS: Record<string, TrailerShape> = {
 };
 export const isTrailer = (id: string) => id in TRAILERS;
 /** The trailers this vehicle can pull. */
-export const trailersFor = (id: string) => Object.values(TRAILERS).filter(t => (id === 'truck' ? t.for === 'truck' : id !== 'tank' && t.for === 'car'));
+export const trailersFor = (id: string) => Object.values(TRAILERS).filter(t => (id === 'truck' ? t.for === 'truck' : id !== 'tank' && !isHeavy(id) && t.for === 'car'));
 /** The rounded front and back of a caravan: how far the end of the box lies back at height z. */
 export function nose(t: TrailerShape, z: number, end: number) {
   if (t.id !== 'caravan') return 0;

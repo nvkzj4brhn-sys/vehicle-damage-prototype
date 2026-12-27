@@ -10,7 +10,7 @@ import { KIND } from './which.ts';
 
 const mine: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8')), tank = tankOf(KIND)!, of = (id: string) => PRESETS.find(p => p.id === id)!;
 const everyone = (sim: Sim) => () => Array.from({ length: sim.carCount }, (_, k): Fuelled => ({ car: k, key: `c${k}`, vehicle: sim.fileOf(k).name, file: sim.fileOf(k) }));
-const TEARS = KIND === 'truck' ? ['side', 90] as const : KIND === 'buggy' || KIND === 'proto' ? ['rear', 120] as const : KIND === 'limo' ? ['wall', 110] as const : ['rear', 80] as const;
+const TEARS = ['truck', 'bus', 'firetruck'].includes(KIND) ? ['side', 90] as const : KIND === 'buggy' || KIND === 'proto' ? ['rear', 120] as const : KIND === 'limo' ? ['wall', 110] as const : ['rear', 80] as const;
 async function crash(ease: Ease, seconds: number, seed = 1, each?: (t: number, sim: Sim, f: Fire) => void | boolean) {
   const sim = await Sim.create(mine, of(TEARS[0]), TEARS[1]); sim.fuel(true); const f = new Fire(seed); f.ease = ease; for (let t = 0; t < seconds; t += 0.01) { sim.step(20); f.step(0.01, sim, everyone(sim)); if (each?.(t, sim, f)) break; } return { sim, f };
 }

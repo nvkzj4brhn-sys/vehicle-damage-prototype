@@ -3,20 +3,19 @@
 // Simplified: a real truck has rigid axles on air springs. This one hangs on arms like the cars, so that it shares their wheels and steering.
 import type { CarFile } from '../sim.ts';
 import type { BodyMesh } from '../skin.ts';
+import { G, r3, workshop, type V } from './heavy.ts';
 import { collect, lerp, range, withKeys, type P, type XY } from './mesh.ts';
 
 const FRONT = 1.85, REAR = -1.85, RADIUS = 0.5, RAIL = 0.42;       // axles, wheels, half the width of the frame
 const NOSE = 3.25, BACK = 1, HALF = 1.24, FLOOR = 1.12, TAIL = -2.8; // the cab's front, back, half width and floor; the end of the frame
 const DOOR = { front: 2.82, back: 1.72, low: 1.24, high: 2.78 };
-const G = 9.81, MASS = 8100, HEFT = MASS / 1400;
+const MASS = 8100, HEFT = MASS / 1400;
 
-const r3 = (v: number) => Math.round(v * 1000) / 1000;
 /** How far the front leans back at height z, and the height of the roof at x. */
 const rake = (z: number) => (z < 1.8 ? 0 : 0.17 * (z - 1.8) ** 1.25 * 0.75), roofAt = (x: number) => 3.32 + 0.36 * Math.min(1, Math.max(0, (NOSE - 0.45 - x) / 1.2)) ** 0.8;
 
 export function makeTruck(): CarFile {
-  type V = number[];
-  const nodes: CarFile['nodes'] = [], beams: CarFile['beams'] = [], surface: string[][] = [], parts: CarFile['parts'] = [], struts: CarFile['struts'] = [], wheels: CarFile['wheels'] = [];
+  const { nodes, beams, surface, parts, struts, wheels, node, dist, join, near, weight, square, ladder, tower, guard, sheet, shell, panel, lump, wheel } = workshop();
   const materials: CarFile['materials'] = {
     frame: { k: 3e7, damping: 2500, yield: 210000, break: 0.35 },       // two steel beams, 8 mm thick
     frameRoot: { k: 1.6e7, damping: 2500, yield: 140000, break: 0.45 },   // in front of the axle: holds, so that
@@ -48,64 +47,18 @@ export function makeTruck(): CarFile {
     seal: { k: 4e5, damping: 120, yield: 300, break: 2 },               // holds a shut door against its frame, as in car.ts
     mount: { k: 7e5, damping: 90, yield: 11000, break: 0.12 },
   };
-  const node = (pos: V, mass: number, part: string, zone: string) => nodes.push({ id: 'n' + nodes.length, pos: pos.map(r3), mass, part, zone, radius: 0.02 }) - 1;
-  const dist = (a: number, b: number) => Math.hypot(...nodes[a].pos.map((v, k) => v - nodes[b].pos[k]));
-  const join = (a: number, b: number, material: string, more: object = {}) => { beams.push({ a: 'n' + a, b: 'n' + b, material, ...more }); };
-  const near = (n: number, from: number[], count: number) => [...from].sort((a, b) => dist(a, n) - dist(b, n)).slice(0, count);
-  /** Two triangles facing along `out`. */
-  const square = (q: number[], out: V) => {
-    const [a, b, , d] = q.map(i => nodes[i].pos), u = b.map((v, k) => v - a[k]), w = d.map((v, k) => v - a[k]);
-    const turned = (u[1] * w[2] - u[2] * w[1]) * out[0] + (u[2] * w[0] - u[0] * w[2]) * out[1] + (u[0] * w[1] - u[1] * w[0]) * out[2] < 0;
-    const n = (turned ? [...q].reverse() : q).map(i => 'n' + i); surface.push([n[0], n[1], n[2]], [n[0], n[2], n[3]]);
-  };
-  /** The outside of a box of points: `at(i, j, k)` counts along x, y and z. */
-  const hull = (size: V, at: (i: number, j: number, k: number) => number) => {
-    for (const axis of [0, 1, 2]) for (const end of [0, 1]) {
-      const [p, q] = [0, 1, 2].filter(k => k !== axis);
-      for (let s = 0; s + 1 < size[p]; s++) for (let t = 0; t + 1 < size[q]; t++) {
-        const c = (ds: number, dt: number) => { const v = [0, 0, 0]; v[axis] = end * (size[axis] - 1); v[p] = s + ds; v[q] = t + dt; return at(v[0], v[1], v[2]); };
-        square([c(0, 0), c(1, 0), c(1, 1), c(0, 1)], [0, 1, 2].map(k => (k === axis ? 2 * end - 1 : 0)));
-      }
-    }
-  };
-
   // The frame: two rails, joined up, with towers for the springs. Where the arms of the suspension are bolted on it reaches lower.
   const X = [-2.72, -2.51, REAR - 0.45, REAR, REAR + 0.45, -0.95, -0.45, 0.05, 0.5, 0.95, FRONT - 0.45, FRONT, FRONT + 0.45, 2.68, 2.98];
   const arm = (x: number) => [FRONT, REAR].some(a => Math.abs(Math.abs(x - a) - 0.45) < 0.01), axle = (x: number) => x === FRONT || x === REAR;
-  const frame = X.map(x => [-RAIL, RAIL].map(y => [arm(x) || axle(x) ? 0.38 : 0.62, arm(x) ? 0.78 : 0.96].map(z => node([x, y, z], x < -2.4 ? 12 : (axle(x) ? 30 : 24) - (x < -1.3 ? 4 : 0) /* for the mudguards */, 'body', x > 1 ? 'front' : x < -1.2 ? 'rear' : 'cabin'))));
-  const rails = frame.flat(2);
-  frame.forEach((s, i) => {
-    const own = s.flat(), next = frame[i + 1]?.flat() ?? [], material = X[i] > 2.6 ? 'frameEnd' : X[i] > FRONT + 0.4 ? 'frameRoot' : X[i] < REAR - 0.5 ? 'frameTail' : 'frame';
-    own.forEach((a, k) => { for (const b of own.slice(k + 1)) join(a, b, X[i] < REAR - 0.5 ? 'frameTail' : 'frame'); for (const b of next) if (nodes[a].pos[1] === nodes[b].pos[1] || nodes[a].pos[2] === nodes[b].pos[2] || Math.abs(nodes[a].pos[2] - nodes[b].pos[2]) < 0.3) join(a, b, material); });
-  });
-  // Cross-members between the rails, corner to corner, and long flanges over every second section: against twisting and bending.
-  frame.forEach((s, i) => { const next = frame[i + 1], after = frame[i + 2], end = X[i + 2] > 2.5 || X[i] < REAR - 0.5; if (next) for (const j of [0, 1]) for (const k of [0, 1]) join(s[j][k], next[1 - j][1 - k], X[i + 1] > 2.6 ? 'frameEnd' : 'cross'); if (after && !end) for (const j of [0, 1]) for (const k of [0, 1]) join(s[j][k], after[j][k], 'flange'); });
-  hull([X.length, 2, 2], (i, j, k) => frame[i][j][k]);
-  const towers = [FRONT, REAR].map(x => [-1, 1].map(s => {
-    const n = node([x, s * 0.62, 1.08], 22, 'body', x > 0 ? 'front' : 'rear'), i = X.indexOf(x);
-    for (const m of [frame[i - 1], frame[i], frame[i + 1]].flat(2)) if (nodes[m].pos[1] * s > 0 || nodes[m].pos[2] > 0.9) join(n, m, 'frame');
-    return n;
-  }));
-  /** A cross bar with two rows of points, held by the end of the frame. */
-  const guard = (x: number, low: number, high: number, ys: number[], kg: number, zone: string, end: number[], material: string) => {
-    const bar = ys.map(y => [low, high].map(z => node([x - (Math.abs(y) > 1 ? 0.06 * Math.sign(x) : 0), y, z], kg / ys.length / 2, 'body', zone))), all = bar.flat();
-    all.forEach((a, i) => { for (const b of all.slice(i + 1)) if (dist(a, b) < 0.95) join(a, b, material); for (const b of near(a, end, 4)) join(a, b, material); });
-    for (let j = 0; j + 1 < ys.length; j++) for (const s of [-1, 1]) square([bar[j][0], bar[j + 1][0], bar[j + 1][1], bar[j][1]], [s, 0, 0]);
-    return all;
-  };
+  const tail = (i: number) => X[i] < REAR - 0.5, frame = ladder(X, RAIL, {
+    z: x => [arm(x) || axle(x) ? 0.38 : 0.62, arm(x) ? 0.78 : 0.96], mass: x => (x < -2.4 ? 12 : (axle(x) ? 30 : 24) - (x < -1.3 ? 4 : 0) /* for the mudguards */), zone: x => (x > 1 ? 'front' : x < -1.2 ? 'rear' : 'cabin'),
+    own: i => (tail(i) ? 'frameTail' : 'frame'), next: i => (X[i] > 2.6 ? 'frameEnd' : X[i] > FRONT + 0.4 ? 'frameRoot' : tail(i) ? 'frameTail' : 'frame'), cross: i => (X[i + 1] > 2.6 ? 'frameEnd' : 'cross'), flange: i => (X[i + 2] > 2.5 || tail(i) ? '' : 'flange'),
+  }), rails = frame.flat(2);
+  const towers = [FRONT, REAR].map(x => [-1, 1].map(s => tower(frame, X.indexOf(x), [x, s * 0.62, 1.08], 22, x > 0 ? 'front' : 'rear')));
   const rearBar = guard(TAIL + 0.03, 0.44, 0.78, [-1.12, -0.78, -RAIL, 0, RAIL, 0.78, 1.12], 60, 'rear', frame.slice(0, 2).flat(2), 'tailGuard'), frontBar = guard(3.08, 0.46, 0.78, [-1.02, -RAIL, RAIL, 1.02], 80, 'front', frame.slice(-2).flat(2), 'guard');
   const plate = [-2.2, -1.85, -1.5].flatMap(x => [-0.4, 0, 0.4].map(y => node([x, y, 1.17], 168 / 9, 'body', 'rear')));
   plate.forEach((a, i) => { for (const b of plate.slice(i + 1)) join(a, b, 'plate'); for (const b of near(a, rails.filter(r => nodes[r].pos[2] > 0.7), 6)) join(a, b, 'plateMount'); });
   for (const i of [0, 3]) for (const j of [0, 1]) square([plate[i + j], plate[i + j + 3], plate[i + j + 4], plate[i + j + 1]], [0, 0, 1]);
-  /** A thin panel: rows of points, each also held by the points behind it, so that it cannot flap. */
-  const sheet = (rows: V[][], kg: number, zone: string, behind: (n: number) => number[], out: (i: number, j: number) => V) => {
-    const at = rows.map(r => r.map(p => node(p, kg / (rows.length * r.length), 'body', zone)));
-    at.forEach((r, i) => r.forEach((n, j) => {
-      for (const o of [at[i][j + 1], at[i + 1]?.[j], at[i + 1]?.[j + 1], at[i + 1]?.[j - 1]]) if (o !== undefined) join(n, o, 'skirt');
-      for (const b of behind(n)) join(n, b, 'skirt');
-      if (i && j) square([at[i - 1][j - 1], at[i][j - 1], n, at[i - 1][j]], out(i, j));
-    }));
-  };
   const upper = rails.filter(r => nodes[r].pos[2] > 0.7);
   for (const s of [-1, 1]) { // tanks, or on the right the batteries and the air tanks: tubes of eight points around, with nothing but air and diesel inside
     const ring: XY[] = [[0.6, 0.42], [0.88, 0.4], [1.13, 0.42], [1.15, 0.7], [1.13, 0.96], [0.88, 0.99], [0.6, 0.98], [0.6, 0.7]], tube = [-0.8, -0.45, -0.1, 0.26, 0.62].map(x => ring.map(([y, z]) => node([x, s * y, z], 130 / 40, 'body', 'cabin'))), all = tube.flat();
@@ -123,38 +76,17 @@ export function makeTruck(): CarFile {
   }
 
   // The engine between the rails: a solid block.
-  const block = [1.5, 2.55].flatMap(x => [-0.34, 0.34].flatMap(y => [0.5, 1.02].map(z => node([x, y, z], 1150 / 8, 'engine', 'engine'))));
   parts.push({ id: 'engine', label: 'engine' });
-  block.forEach((a, i) => { for (const b of block.slice(i + 1)) join(a, b, 'engine'); for (const b of near(a, rails, 5)) join(a, b, 'engineMount'); });
+  const block = lump([1.5, 2.55], [-0.34, 0.34], [0.5, 1.02], 1150, 'engine', 'engine', rails, 5, 'engine', 'engineMount');
 
   // The cab: a box of sheet metal and frames, hollow inside.
   const CX = [1.04, 1.48, 1.92, 2.36, 2.78, 3.12], CY = [-1.14, -0.6, 0, 0.6, 1.14], CZ = [1.2, 1.6, 2, 2.42, 2.86, 3.28];
-  const cab = new Map<string, number>(), cell = new Map<number, V>();
   parts.push({ id: 'cab', label: 'cab', hull: true });
-  CX.forEach((x, i) => CY.forEach((y, j) => CZ.forEach((z, k) => {
-    if (i > 0 && i < 5 && j > 0 && j < 4 && k > 0 && k < 5) return;
-    const front = x - 1.04, up = k === 5 ? roofAt(x) - 0.06 - (j === 0 || j === 4 ? 0.1 : 0) : z, back = (rake(up) * front) / 2.08 + (i === 5 && (j === 0 || j === 4) ? 0.14 : 0);
-    const n = node([x - back, y * (k === 5 ? 0.95 : 1), up], (k === 0 ? 2.6 : k === 5 ? 0.7 : 1), 'cab', 'cab');
-    cab.set([i, j, k].join(), n); cell.set(n, [i, j, k]);
-  })));
-  const ribs = new Map<string, number>(), DEEP = 0.14, INNER = 5; // kg each
-  const walls = [...cab.values()], CAB = 1650 - 130 * INNER, sum = walls.reduce((s, n) => s + nodes[n].mass, 0);
-  for (const n of walls) nodes[n].mass = r3(nodes[n].mass * CAB / sum);
-  walls.forEach((a, q) => { for (const b of walls.slice(q + 1)) {
-    const A = cell.get(a)!, B = cell.get(b)!, d = A.map((v, k) => Math.abs(v - B[k])), total = d[0] + d[1] + d[2];
-    if (Math.max(...d) === 1 && total < 3) join(a, b, A[2] + B[2] === 0 ? 'cabFloor' : d[2] === 1 && total === 1 && (A[1] % 4 === 0) ? 'pillar' : 'cab');
-  } });
-  for (const axis of [0, 1, 2]) for (const end of [0, 1]) {
-    const size = [6, 5, 6], [p, q] = [0, 1, 2].filter(k => k !== axis);
-    for (let s = 0; s + 1 < size[p]; s++) for (let t = 0; t + 1 < size[q]; t++) {
-      const c = (ds: number, dt: number) => { const v = [0, 0, 0]; v[axis] = end * (size[axis] - 1); v[p] = s + ds; v[q] = t + dt; return cab.get(v.join())!; };
-      const four = [c(0, 0), c(1, 0), c(1, 1), c(0, 1)]; square(four, [0, 1, 2].map(k => (k === axis ? 2 * end - 1 : 0)));
-      // An inner wall: one layer of points has nothing that keeps it flat, and the cab would sway and flap.
-      const n = node([0, 1, 2].map(k => four.reduce((z, i) => z + nodes[i].pos[k], 0) / 4 + (k === axis ? (1 - 2 * end) * DEEP : 0)), INNER, 'cab', 'cab'); ribs.set([axis, end, s, t].join(), n);
-      for (const i of four) join(n, i, 'cabRib');
-      for (const o of [ribs.get([axis, end, s - 1, t].join()), ribs.get([axis, end, s, t - 1].join())]) if (o !== undefined) join(n, o, 'cabRib');
-    }
-  }
+  const DEEP = 0.14, INNER = 5; // kg for each point of the inner wall
+  const { points: cab, walls, ribs } = shell([6, 5, 6], (i, j, k) => {
+    const x = CX[i], front = x - 1.04, up = k === 5 ? roofAt(x) - 0.06 - (j === 0 || j === 4 ? 0.1 : 0) : CZ[k], back = (rake(up) * front) / 2.08 + (i === 5 && (j === 0 || j === 4) ? 0.14 : 0);
+    return { pos: [x - back, CY[j] * (k === 5 ? 0.95 : 1), up], mass: k === 0 ? 2.6 : k === 5 ? 0.7 : 1 };
+  }, { part: 'cab', zone: 'cab', kg: 1650 - 130 * INNER, deep: DEEP, inner: INNER, how: (A, B, d) => (A[2] + B[2] === 0 ? 'cabFloor' : d[2] === 1 && d[0] + d[1] === 0 && A[1] % 4 === 0 ? 'pillar' : 'cab'), rib: () => 'cabRib' });
   // The wind panels behind it: a light edge held by the rear posts of the cab.
   for (const j of [0, 4]) {
     const s = j ? 1 : -1, edge = [1.2, 1.9, 2.6, 3.2].map(z => node([0.5, s * 1.13, z], 6, 'cab', 'cab')), post = [0, 2, 4, 5].map(k => cab.get([0, j, k].join())!), inner = [0, 2, 4, 5].map(k => cab.get([0, j ? 3 : 1, k].join())!);
@@ -166,30 +98,11 @@ export function makeTruck(): CarFile {
     for (const c of [cab.get([i, j, 0].join())!, cab.get([i ? i - 1 : 1, j, 0].join())!]) for (const b of below) join(c, b, 'cabMount', { joint: `cab ${name} ${side} mount` });
   }
 
-  // Doors and the bumper: thin trusses with an inner point behind every square.
-  const panel = (id: string, label: string, rows: V[][], inward: V, kg: number, material: string) => {
-    parts.push({ id, label });
-    const first = nodes.length, w = rows[0].length, outer = rows.map(r => r.map(p => node(p, 0, id, 'panel'))), inner: number[][] = [];
-    rows.forEach((_, i) => { for (let j = 0; j < w; j++) {
-      if (j + 1 < w) join(outer[i][j], outer[i][j + 1], material);
-      if (i + 1 < rows.length) join(outer[i][j], outer[i + 1][j], material);
-      if (i + 1 < rows.length && j + 1 < w) { join(outer[i][j], outer[i + 1][j + 1], material); join(outer[i][j + 1], outer[i + 1][j], material); }
-    } });
-    for (let i = 0; i + 1 < rows.length; i++) { inner.push([]); for (let j = 0; j + 1 < w; j++) {
-      const q = [outer[i][j], outer[i + 1][j], outer[i][j + 1], outer[i + 1][j + 1]], n = node([0, 1, 2].map(k => q.reduce((s, c) => s + nodes[c].pos[k], 0) / 4 + inward[k]), 0, id, 'panel');
-      for (const c of q) join(n, c, material);
-      if (j) join(n, inner[i][j - 1], material);
-      if (i) join(n, inner[i - 1][j], material);
-      inner[i].push(n); square([q[0], q[1], q[3], q[2]], inward.map(v => -v));
-    } }
-    for (let i = first; i < nodes.length; i++) nodes[i].mass = r3(kg / (nodes.length - first));
-    const pin = (n: number, name: string, how: string, to: number[]) => { for (const b of near(n, to, 6)) join(n, b, how, { joint: `${id} ${name}` }); };
-    return { outer, pin };
-  };
+  // Doors and the bumper.
   for (const [side, s] of [['L', 1], ['R', -1]] as const) {
     const d = panel('doorF' + side, side === 'L' ? 'left door' : 'right door', range(DOOR.front - 0.04, DOOR.back + 0.04, 3).map(x => range(DOOR.low + 0.04, DOOR.high - 0.06, 4).map(z => [x - rake(z) * 0.3, s * (HALF - 0.075), z])), [0, -s * 0.06, 0], 60, 'panel');
     d.pin(d.outer[0][0], 'lower hinge', 'hinge', walls); d.pin(d.outer[0][3], 'upper hinge', 'hinge', walls); d.pin(d.outer[3][1], 'latch', 'doorLatch', walls); d.pin(d.outer[3][2], 'latch', 'doorLatch', walls);
-    d.outer.forEach((row, i) => row.forEach((n, j) => { if (i % 3 === 0 ? (i ? j % 3 === 0 : j % 3) : j % 3 === 0) { const p = nodes[n].pos, deep = (c: number) => (p[1] - nodes[c].pos[1]) * s, slant = (c: number) => (deep(c) > 0.08 && dist(c, n) < 1 ? dist(c, n) / deep(c) : 99); for (const c of [...walls, ...ribs.values()].sort((a, c) => slant(a) - slant(c)).slice(0, 2)) join(n, c, 'seal', { joint: `doorF${side} latch` }); } })); // the rest of its edge
+    d.seal([...walls, ...ribs.values()], s, (i, j) => (i === 0 ? j % 3 > 0 : j % 3 === 0)); // the rest of its edge
   }
   {
     const b = panel('frontBumper', 'front bumper', [-1.165, -0.9, -0.45, 0, 0.45, 0.9, 1.165].map(y => [0.4, 0.72, 1.04].map(z => [bumperX(Math.abs(y)) - 0.03, y, z])), [-0.07, 0, 0], 65, 'bumper');
@@ -197,28 +110,15 @@ export function makeTruck(): CarFile {
   }
 
   // Suspension and steering, as in car.ts.
-  const HUB = [48, 68], /* each of 5 points of a front and of a rear wheel, with its share of the axle: twin tires and the drive weigh more */ sprung = nodes.reduce((s, n) => s + n.mass, 0);
+  const HUB = [48, 68], /* each of 5 points of a front and of a rear wheel, with its share of the axle: twin tires and the drive weigh more */ sprung = weight();
   { // what is still missing up to the full weight sits on the frame
     const rest = (MASS - 10 * (HUB[0] + HUB[1]) - sprung) / (rails.length - 4), end = (i: number) => nodes[i].pos[0] < -2.4; // two sections share the end
     for (const i of rails) nodes[i].mass = r3(nodes[i].mass + rest * (end(i) ? 0.5 : 1));
   }
-  const body = nodes.reduce((s, n) => s + n.mass, 0), cg = nodes.reduce((s, n) => s + n.mass * n.pos[0], 0) / body, onFront = (cg - REAR) / (FRONT - REAR);
+  const body = weight(), cg = nodes.reduce((s, n) => s + n.mass * n.pos[0], 0) / body, onFront = (cg - REAR) / (FRONT - REAR);
   for (const [name, ax, s] of [['FL', FRONT, 1], ['FR', FRONT, -1], ['RL', REAR, 1], ['RR', REAR, -1]] as [string, number, number][]) {
-    const part = 'wheel' + name, first = nodes.length, i = X.indexOf(ax), k = s > 0 ? 1 : 0, front = ax > 0;
-    parts.push({ id: part, label: `${front ? 'front' : 'rear'} ${s > 0 ? 'left' : 'right'} wheel` });
-    const hub = (x: number, y: number, z: number) => node([x, s * y, z], HUB[front ? 0 : 1], part, 'suspension');
-    const inner = hub(ax, 0.88, RADIUS), outer = hub(ax, 1.16, RADIUS), top = hub(ax, 0.84, 0.76), bottom = hub(ax, 0.84, 0.36), steerArm = hub(ax - 0.3, 0.84, 0.38);
-    for (let a = first; a < nodes.length; a++) for (let b = a + 1; b < nodes.length; b++) join(a, b, 'upright');
-    const links: number[] = [], link = (a: number, b: number, arm: string) => { links.push(beams.length); join(a, b, arm === 'steering rod' ? 'steering' : 'arm', { joint: `${part} ${arm}` }); };
-    for (const d of [-1, 1]) { link(bottom, frame[i + d][k][0], 'lower arm'); link(top, frame[i + d][k][1], 'upper arm'); }
-    link(steerArm, frame[i - 1][k][0], 'steering rod');
-    const load = body * G * (front ? onFront : 1 - onFront) / 2, SPRING = 230000;
-    struts.push({ a: 'n' + top, b: 'n' + towers[front ? 0 : 1][k], k: SPRING, damping: 36000, preload: Math.round(load * 1.1), travel: 0.1, break: 0.6 });
-    struts.push({ a: 'n' + steerArm, b: 'n' + frame[i][k][0], k: 5000, damping: 0, preload: 0, travel: 0.17, break: 0.6 });
-    wheels.push({
-      name, right: 'n' + (s > 0 ? inner : outer), left: 'n' + (s > 0 ? outer : inner), top: 'n' + top, bottom: 'n' + bottom, torqueMounts: ['n' + frame[i - 1][k][0], 'n' + frame[i + 1][k][0]],
-      radius: RADIUS, width: front ? 0.32 : 0.6, inertia: front ? 11 : 20, brake: front ? 21000 : 6000, driven: !front, handbrake: !front, steerRod: front ? links[4] : -1, steerSign: -s, links,
-    });
+    const front = ax > 0;
+    wheel(name, `${front ? 'front' : 'rear'} ${s > 0 ? 'left' : 'right'} wheel`, s, frame, X.indexOf(ax), towers[front ? 0 : 1][s > 0 ? 1 : 0], { x: ax, hub: HUB[front ? 0 : 1], radius: RADIUS, load: body * G * (front ? onFront : 1 - onFront) / 2, spring: 230000, damping: 36000, front, brake: front ? 21000 : 6000 });
   }
   return { name: 'truck', heft: r3(HEFT), power: 2.6, grip: 0.64, tail: 1.5, materials, nodes, beams, surface, struts, wheels, parts, frame: { front: 'n' + frame[X.indexOf(0.95)][1][0], back: 'n' + frame[X.indexOf(-0.95)][1][0] }, engine: block.map(i => 'n' + i) };
 }

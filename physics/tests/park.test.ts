@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { TRUCK } from './which.ts';
+import { KIND, TRUCK, WORK } from './which.ts';
 import { BODY } from './which.ts';
 import { CELL, groundAt, HALF, HALF_WIDTH, nearestRoad, ROCK, SIDE, WATER, type Land } from '../../web/src/land.ts';
 import { PRESETS } from '../../web/src/presets.ts';
@@ -28,7 +28,7 @@ function target(kind: (k: number, r: number) => boolean, run = 14): Place {
   for (const q of list) if (kind(land.treeKind[q], land.trees[q * 3 + 2])) for (let a = 0; a < 6.2; a += 0.4) {
     const [x, y] = [land.trees[q * 3], land.trees[q * 3 + 1]], c = Math.cos(a), s = Math.sin(a), base = h(x, y);
     if (Math.hypot(x, y) > 1450 || [4, 8, run].some(d => Math.abs(h(x - c * d, y - s * d) - base) > 0.5)) continue;
-    if (list.some(o => { const dx = land.trees[o * 3] - x, dy = land.trees[o * 3 + 1] - y, on = dx * c + dy * s; return o !== q && on > -run - 4 && on < 6 && Math.abs(dy * c - dx * s) < 2.5; })) continue;
+    if (list.some(o => { const dx = land.trees[o * 3] - x, dy = land.trees[o * 3 + 1] - y, on = dx * c + dy * s; return o !== q && on > -run - (KIND === 'bus' ? 7 : 4) && on < 6 && Math.abs(dy * c - dx * s) < 2.5; })) continue;
     return { x: x - c * run, y: y - s * run, heading: a };
   }
   throw new Error('no such tree');
@@ -75,7 +75,7 @@ test('gravel and grass grip less than asphalt', async t => {
   assert.ok(median > tar * (TRUCK ? 1.1 : 1.15));
   const dirt = await stop(spot('North valley road', 700));
   t.diagnostic(`${dirt.toFixed(1)} m on dirt`);
-  assert.ok(dirt > tar * 1.08);
+  assert.ok(dirt > tar * (WORK ? 1.05 : 1.08));
 });
 
 for (const [what, kind] of [['tree', (k: number, r: number) => k !== ROCK && r > 0.25], ['thin tree', (k: number, r: number) => k !== ROCK && r < 0.17], ['rock', (k: number) => k === ROCK]] as const)
@@ -96,7 +96,7 @@ for (const [what, kind] of [['tree', (k: number, r: number) => k !== ROCK && r >
       const q = s.stats(), p = s.positions(), rear = car.nodes.flatMap((n, k) => n.zone === 'rear' ? [(p[k * 3] - place.x) * Math.cos(place.heading) + (p[k * 3 + 1] - place.y) * Math.sin(place.heading)] : []);
       const along = rear.reduce((a, b) => a + b) / rear.length, left = Math.hypot(q.vx, q.vy) * 3.6;
       t.diagnostic(`${kmh} km/h: dent ${(q.dent * 100).toFixed(0)} cm, ${g.toFixed(0)} g, energy error ${(100 * q.error / q.startEnergy).toFixed(2)}%`);
-      assert.ok(q.impactTime > 0 && q.dent > 0.15 && g > 8);
+      assert.ok(q.impactTime > 0 && q.dent > 0.15 && g > 8, `${what}: ${q.impactTime} ${q.dent} ${g}`);
       assert.ok(along < 14 && left < 20, 'went through');
       assert.ok(Math.abs(q.error) < (kmh > 120 ? 0.035 : 0.01) * q.startEnergy); // beyond the 120 km/h of the crash tests it is less exact, there as here
       assert.ok(below < 0.005, `skin ${below} m under the ground`);

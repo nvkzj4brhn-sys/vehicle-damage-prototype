@@ -130,5 +130,29 @@
     "brakes": { "brakes": 53000, "brakeF": 0.7, "handbrake": 13000 },
     "steering": { "steerMax": 0.72, "steerTime": 0.3, "ackermann": 0.7 },
     "air": { "drag": 3.2, "liftF": 0, "liftR": 0 }
+  },
+  {
+    "id": "bus", "name": "City bus", "about": "Low floor, two doors, the engine at the back, 11.2 tonnes, 330 hp",
+    "body": { "mass": 11200, "front": 0.37, "cog": 1.02, "lift": 0, "track": 0, "camberF": 0, "camberR": 0, "toeF": 0.1, "toeR": 0.2 },
+    "suspension": { "springF": 190000, "springR": 290000, "progressF": 2500000, "progressR": 3000000, "compressF": 16000, "compressR": 22000, "reboundF": 30000, "reboundR": 42000, "barF": 150000, "barR": 170000 },
+    "tires": { "gripF": 0.82, "gripR": 0.86, "slide": 0.86, "loadSense": 0.05, "loadRef": 27500, "treadF": 5.5, "treadR": 7, "loose": 0.4 },
+    "engine": { "torque": [430, 820, 1230, 1440, 1440, 1390, 1210, 930], "idle": 600, "redline": 2300, "flywheel": 2.2, "clutch": 2800, "engineBrake": 480 },
+    "gearbox": { "gear": [3.6, 2.2, 1.5, 1.08, 0.8], "reverse": 4.2, "final": 5, "shiftTime": 0.25 },
+    "drive": { "driveF": 0, "preF": 0, "preR": 300, "preC": 0, "rampF": 0, "rampR": 0, "rampC": 0 },
+    "brakes": { "brakes": 76000, "brakeF": 0.52, "handbrake": 22000 },
+    "steering": { "steerMax": 0.82, "steerTime": 0.34, "ackermann": 0.7, "aimCalm": 40 },
+    "air": { "drag": 4.2, "liftF": 0, "liftR": 0 }
+  },
+  {
+    "id": "firetruck", "name": "Fire truck", "about": "2,150 litres of water and a cannon on the roof, blue lamps and siren, 13.6 tonnes, 450 hp",
+    "body": { "mass": 13600, "front": 0.45, "cog": 1.02, "lift": 0, "track": 0, "camberF": 0, "camberR": 0, "toeF": 0.1, "toeR": 0.2 },
+    "suspension": { "springF": 290000, "springR": 340000, "progressF": 3000000, "progressR": 3500000, "compressF": 23000, "compressR": 27000, "reboundF": 42000, "reboundR": 50000, "barF": 330000, "barR": 340000 },
+    "tires": { "gripF": 0.74, "gripR": 0.8, "slide": 0.86, "loadSense": 0.05, "loadRef": 33400, "treadF": 7, "treadR": 8, "loose": 0.5 },
+    "engine": { "torque": [540, 1030, 1570, 1890, 1890, 1810, 1530, 1190], "idle": 600, "redline": 2400, "flywheel": 2.6, "clutch": 3400, "engineBrake": 600 },
+    "gearbox": { "gear": [3.9, 2.4, 1.65, 1.2, 0.9, 0.7], "reverse": 4.4, "final": 5.6, "shiftTime": 0.25 },
+    "drive": { "driveF": 0, "preF": 0, "preR": 400, "preC": 0, "rampF": 0, "rampR": 0, "rampC": 0 },
+    "brakes": { "brakes": 92000, "brakeF": 0.58, "handbrake": 24000 },
+    "steering": { "steerMax": 0.76, "steerTime": 0.32, "ackermann": 0.7, "aimCalm": 40 },
+    "air": { "drag": 4.4, "liftF": 0, "liftR": 0 }
   }
 ]

@@ -74,7 +74,7 @@ test('a slower or standing player is overtaken without stopping behind', async t
   }
 });
 
-test('when the player cuts in, drivers take a different time to react, and brake no harder than people do', async t => {
+test('when the player cuts in, drivers take a different time to react, and brake no harder than people do', { skip: KIND === 'bus' && 'ten metres do not fit into such a gap' }, async t => {
   const times: number[] = []; let hits = 0;
   for (let k = 0; k < 8; k++) {
     const { t: traffic, c } = single(HIGHWAY), v = c.v, way = wayOf(c); (traffic as any).seed = 7919 * (k + 1);
@@ -86,7 +86,7 @@ test('when the player cuts in, drivers take a different time to react, and brake
   assert.ok(Math.max(...times) - Math.min(...times) > 0.5 && Math.min(...times) > (TRUCK ? -1 : 0.1) && /* a truck is seen coming */ hits < 5);
 });
 
-test('pushed at the tail, a car spins around, and its driver does nothing at first', async t => {
+test('pushed at the tail, a car spins around, and its driver does nothing at first', { skip: KIND === 'bus' && 'too long to get beside the tail like that' }, async t => {
   let spun = 0; const waits: number[] = [];
   for (let k = 0; k < 6; k++) {
     const { t: traffic, c } = single(HIGHWAY), kmh = [80, 90, 100][k % 3]; c.pace = kmh / 3.6 / 31; c.v = kmh / 3.6; for (let q = 0; q < 80; q++) traffic.step(0.01);

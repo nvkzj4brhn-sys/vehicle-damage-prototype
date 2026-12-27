@@ -11,7 +11,7 @@ import { LENGTHS } from './drag.ts';
 import { COURSES } from './courses.ts';
 import { MOST_DERBY } from './derby.ts';
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, RULES = 10; // RULES: goes up when the two sides would no longer understand each other
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, RULES = 11; // RULES: goes up when the two sides would no longer understand each other
 /** Where two can play. */
 export const FOR_TWO = ['drive', 'park', 'city', 'track', 'drag', 'derby'];
 /** One player's car. `easy`: they want the easy handling. On the drag strip that does not count. */

@@ -55,7 +55,7 @@ export const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 
   'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'skid', 'wheel', 'heat', 'water', 'leak', 'cooked', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7', 'air0', 'air1', 'air2', 'air3', 'askew0', 'askew1', 'askew2', 'askew3', 'boost', 'charge', 'motor', 'nitro', 'fuel', 'drips', 'sips'] as const;
 export type Stats = Record<(typeof STATS)[number], number> & { dent: number; otherDent: number };
 
-export interface Controls { gas: number; brake: number; steer: number; handbrake: number; /** Nitrous, or all of a hybrid's motor. */ boost?: number; /** 1: only as fast as is posted, see limiter.ts. */ limit?: number }
+export interface Controls { gas: number; brake: number; steer: number; handbrake: number; /** Nitrous, or all of a hybrid's motor. */ boost?: number; /** 1: only as fast as is posted, see limiter.ts. */ limit?: number; /** In the fire truck, where `boost` opens the water: blue lights (1) with the siren (2), and where on the map the driver looks, rad. */ lights?: number; look?: number }
 export const NO_INPUT: Controls = { gas: 0, brake: 0, steer: 0, handbrake: 0 };
 
 /** Speeds in m/s; `hitAt` is the time of the first hit in s, -1 before; `change` the most that hits have changed its velocity within 0.15 s. */
@@ -571,7 +571,7 @@ function dentMeter(car: CarFile) {
   const floor = Math.min(...car.nodes.filter(n => n.zone === 'cabin').map(n => n.pos[2])) + 0.42; // the floor and the rails above it
   const hulls = car.tank ? [] : car.parts.filter(p => p.hull).map(p => p.id);
   // A cab sways on its mounts and the frame below it twists, which is no dent: each is measured by itself.
-  const meters = [meter(of(n => n.part === 'body'), of(n => n.zone === 'cabin' && n.part === 'body' && n.pos[2] < floor && (!hulls.length || Math.abs(n.pos[1]) < 0.5)), hulls.length ? 0.25 : 0)];
+  const meters = [meter(of(n => n.part === 'body'), of(n => n.zone === 'cabin' && n.part === 'body' && n.pos[2] < floor && (!hulls.length || Math.abs(n.pos[1]) < 0.5)), hulls.length ? 0.25 : car.name === 'bus' ? 0.04 /* ten metres of it sag a little */ : 0)];
   for (const h of hulls) {
     const all = of(n => n.part === h), low = Math.min(...all.map(i => car.nodes[i].pos[2])) + 0.3, back = Math.min(...all.map(i => car.nodes[i].pos[0])), front = Math.max(...all.map(i => car.nodes[i].pos[0]));
     meters.push(meter(all, all.filter(i => car.nodes[i].pos[2] < low && car.nodes[i].pos[0] < (front + back) / 2 + 0.1), 0.25));

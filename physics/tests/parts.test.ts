@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { KIND, TRUCK } from './which.ts';
+import { KIND, TRUCK, WORK } from './which.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { NO_INPUT, Sim, type CarFile } from '../../web/src/sim.ts';
 
@@ -108,6 +108,6 @@ test('an engine that has come off lands with a thud and stays, instead of bounci
     const s = await Sim.create(car, { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0); s.step(200); s.tossEngine([0, 5, drop], [kmh / 3.6, 0, 0]);
     let low = 9, hop = 0, z = 0;
     for (let k = 0; k < 300; k++) { s.step(20); const p = s.positions(); z = ids.reduce((a, i) => a + p[i * 3 + 2] / ids.length, 0); low = Math.min(low, z); hop = Math.max(hop, z - low); }
-    t.diagnostic(`dropped ${drop} m at ${kmh} km/h: comes up again by ${(hop * 100).toFixed(0)} cm`); assert.ok(hop < (KIND === 'buggy' ? 0.5 : ['hatch', 'rally', 'suv', 'pickup'].includes(KIND) ? 0.35 : 0.15) && z < 0.4); // theirs lies across, long and flat: rolling over its end lifts the middle
+    t.diagnostic(`dropped ${drop} m at ${kmh} km/h: comes up again by ${(hop * 100).toFixed(0)} cm`); assert.ok(hop < (KIND === 'buggy' ? 0.5 : ['hatch', 'rally', 'suv', 'pickup'].includes(KIND) ? 0.35 : WORK ? 0.2 : 0.15) && z < 0.4); // theirs lies across, long and flat: rolling over its end lifts the middle
   }
 });

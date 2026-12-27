@@ -8,7 +8,7 @@ import { PRESETS, type Preset } from '../../web/src/presets.ts';
 import { DT, NO_INPUT, Sim } from '../../web/src/sim.ts';
 import { cleaned, type Upgrades } from '../../web/src/upgrades.ts';
 import { adapt, tuneOf, vehicleOf } from '../../web/src/vehicles.ts';
-import { carFor, KIND } from './which.ts';
+import { carFor, KIND, TRUCK as isTruck } from './which.ts';
 
 const once = { skip: (process.env.CAR ?? 'sedan') !== 'sedan' && 'not about the car' }, driven = { skip: !OWN[KIND] && 'no engine to replace' };
 const make = (d: Partial<EngineDesign>, own = OWN.sedan) => analyse(cleanDesign({ ...own, ...d }, own), { cool: 1000 });
@@ -22,7 +22,7 @@ test('engines known from the road: power and torque', once, t => {
     ['turbo four, 2.0', { bore: 82.5, stroke: 93, squeeze: 9.6, blower: 'turbo', boost: 1.2, turboSize: 80, injection: 'direct', timing: 'both', duration: 226, pipe: 70, throttle: 60, runner: 380, fuel: 'p98' }, 245, 370],
     ['two turbos, inline six, 3.0', { cylinders: '6', block: 'iron', bore: 86, stroke: 86, squeeze: 8.5, blower: 'twin', boost: 0.75, limit: 7000, duration: 236, timing: 'fixed', pipe: 76, throttle: 75, fuel: 'p98', runner: 400 }, 320, 440],
     ['small four, 1.8', { bore: 81, stroke: 87.3, squeeze: 10.6, duration: 232, limit: 6700, pipe: 52, throttle: 55 }, 140, 174],
-    ['diesel six, 3.0', { ...IDEAS[11][2], blower: 'vgt', boost: 1.7 }, 258, 560], ['truck diesel, 12.7', { ...OWN.truck }, 510, 2550],
+    ['diesel six, 3.0', { ...IDEAS[11][2], blower: 'vgt', boost: 1.7 }, 258, 560], ['truck diesel, 12.7', { ...OWN[KIND] }, 510, 2550],
   ];
   for (const [name, d, hp, torque] of real) { const r = make(d); t.diagnostic(`${name}: ${r.hp.toFixed(0)} hp (real ${hp}), ${r.torque.toFixed(0)} N m (real ${torque})`); assert.ok(Math.abs(r.hp / hp - 1) < 0.16 && Math.abs(r.torque / torque - 1) < 0.16, name); }
   for (const id of CHASSIS) { const r = engineFor(id, OWN[id]), v = vehicleOf(id), curve = v.engine.torque, most = Math.max(...curve); t.diagnostic(`${id}: ${r.hp.toFixed(0)} hp, ${r.torque.toFixed(0)} N m (the car has ${most}), ${r.mass.toFixed(0)} kg, ${r.size.join(' x ')} mm`); assert.ok(fits(id, OWN[id]) && r.worst < 1 && r.frail === 0 && Math.abs(r.torque / most - 1) < (id === 'proto' ? 0.25 : 0.2), id); }
@@ -59,11 +59,11 @@ test('any engine there can be: finite, never negative, and the eight points matc
   assert.deepEqual(cleanDesign({ bore: 'x', layout: 'y', cylinders: 5 }), cleanDesign({})); assert.equal(cleanDesign({ layout: 'boxer', cylinders: '5' }).cylinders, '4');
 });
 
-const V = vehicleOf(KIND), flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], yard: false, other: undefined }, TRUCK = KIND === 'truck';
+const V = vehicleOf(KIND), flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], yard: false, other: undefined }, TRUCK = isTruck;
 const start = async (own: EngineDesign | undefined, more: Upgrades = {}, speed = 0) => { const s = await Sim.create(carFor(KIND), flat, speed, DT, false, undefined, undefined, { vehicle: KIND, aids: 'all', manual: false, more: { ...more, own } }); s.step(speed ? 600 : 2000); return s; };
 const quick = (s: Sim) => Math.hypot(s.forces()[3], s.forces()[4]) * 3.6;
 function sprint(s: Sim, to: number) { s.controls({ ...NO_INPUT, gas: 1 }); for (let t = 0; t < 40; t += 0.05) { if (quick(s) >= to) return t; s.step(100); } return Infinity; }
-const strong = () => cleanDesign(TRUCK ? { ...OWN.truck, boost: 3, turboSize: 110, radiator: 'race', block: 'billet' } : KIND === 'hatch' ? IDEAS[1][2] : KIND === 'rally' ? { ...OWN.rally, boost: 1.9 } : KIND === 'sports' ? IDEAS[9][2] : KIND === 'proto' ? { ...OWN.proto, bore: Math.min(110, (OWN.proto.bore ?? 90) + 6) } : IDEAS[3][2]);
+const strong = () => cleanDesign(TRUCK ? { ...OWN[KIND], boost: 3, turboSize: 110, radiator: 'race', block: 'billet' } : KIND === 'hatch' ? IDEAS[1][2] : KIND === 'rally' ? { ...OWN.rally, boost: 1.9 } : KIND === 'sports' ? IDEAS[9][2] : KIND === 'proto' ? { ...OWN.proto, bore: Math.min(110, (OWN.proto.bore ?? 90) + 6) } : IDEAS[3][2]);
 
 test('in the car: it pulls as calculated, weighs what it weighs, and nothing comes loose', driven, async t => {
   const to = TRUCK ? 60 : KIND === 'sports' ? 180 : KIND === 'proto' ? 250 : 100, d = strong(), a = sprint(await start(undefined), to), b = sprint(await start(OWN[KIND]), to), s = await start(d), c = sprint(s, to), e = engineFor(KIND, d);
@@ -75,7 +75,7 @@ test('in the car: it pulls as calculated, weighs what it weighs, and nothing com
 });
 
 test('the heaviest and the lightest engine stand still and survive a drive', driven, async t => {
-  const light = cleanDesign({ ...IDEAS[0][2], block: 'mag', cylinders: '2' }), heavy = cleanDesign(TRUCK ? { ...OWN.truck, block: 'iron' } : KIND === 'hatch' ? { ...OWN.hatch, cylinders: '4', block: 'iron', headMetal: 'iron', bore: 90, stroke: 88, blower: 'roots', boost: 0.4 } : KIND === 'rally' ? { ...OWN.suv, headMetal: 'iron', bore: 90 } : { ...OWN.suv, layout: 'v', angle: 60, cylinders: '8', headMetal: 'iron', bore: 100, stroke: 90 });
+  const light = cleanDesign({ ...IDEAS[0][2], block: 'mag', cylinders: '2' }), heavy = cleanDesign(TRUCK ? { ...OWN[KIND], block: 'iron' } : KIND === 'hatch' ? { ...OWN.hatch, cylinders: '4', block: 'iron', headMetal: 'iron', bore: 90, stroke: 88, blower: 'roots', boost: 0.4 } : KIND === 'rally' ? { ...OWN.suv, headMetal: 'iron', bore: 90 } : { ...OWN.suv, layout: 'v', angle: 60, cylinders: '8', headMetal: 'iron', bore: 100, stroke: 90 });
   for (const d of [light, heavy]) {
     assert.ok(fits(KIND, d), `${engineFor(KIND, d).size}`); const s = await start(d), p = s.forces(); assert.ok(s.stats().plastic < 50); s.step(4000); const f = s.forces(); assert.ok(Math.hypot(f[0] - p[0], f[1] - p[1]) < 0.04 && Math.hypot(f[3], f[4], f[5]) < 0.03);
     sprint(s, TRUCK ? 40 : 90); s.controls({ ...NO_INPUT, brake: 1, steer: 0.4 }); s.step(6000); t.diagnostic(`${engineFor(KIND, d).mass.toFixed(0)} kg: bent ${s.stats().plastic.toFixed(0)} J`); assert.equal(s.stats().brokenBeams, 0); assert.ok(s.stats().dent < 0.06);

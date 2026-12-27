@@ -1,4 +1,5 @@
 // Turns the sedan into the vehicles of cars/vehicles.json: same body, other weight, suspension, tires, drivetrain and air.
+import { isHeavy } from './garage/heavy.ts';
 import list from '../../cars/vehicles.json' with { type: 'json' };
 import type { CarFile } from './sim.ts';
 import { OWN } from './engine/design.ts';
@@ -42,7 +43,7 @@ export function tuneOf(v: Vehicle, { aids, manual, front, lock, more, air }: Omi
   const { torque, ...engine } = v.engine, { gear, ...gearbox } = v.gearbox;
   const t = {
     real: 1, abs: +(aids !== 'none'), tc: +(aids === 'all'), esc: +(aids === 'all'), manual: +manual,
-    ...v.suspension, ...v.tires, ...engine, ...gearbox, ...driveOf(v, front), ...v.brakes, ...(v.steering as { steerMax: number; steerTime: number; ackermann: number }), ...(lock ? { steerMax: lock * Math.PI / 180 } : {}), ...v.air, ...(v.hybrid as Record<string, number> | undefined),
+    ...(v.suspension as Record<string, number>), ...(v.tires as Record<string, number>), ...engine, ...gearbox, ...driveOf(v, front), ...(v.brakes as Record<string, number>), ...(v.steering as { steerMax: number; steerTime: number; ackermann: number }), ...(lock ? { steerMax: lock * Math.PI / 180 } : {}), ...(v.air as Record<string, number>), ...(v.hybrid as Record<string, number> | undefined),
     ...Object.fromEntries(torque.map((n, i) => [`torque${i}`, n])), gears: gear.length, ...Object.fromEntries(gear.map((n, i) => [`gear${i + 1}`, n])),
   } as unknown as Record<string, number>;
   return more || air ? upgrade(v, t, more ?? {}, air) : t;
@@ -51,7 +52,7 @@ export function tuneOf(v: Vehicle, { aids, manual, front, lock, more, air }: Omi
 /** The same structure with the block of another engine, and with a cage: what is heavier hangs in stronger mounts, so that it does not bounce. */
 function rebuiltFrame(car: CarFile, id: string, more: Upgrades): CarFile {
   if (!more.own && !more.cage) return car;
-  const box = id === 'truck' ? 200 : 55, by = more.own ? Math.min(2.4, Math.max(0.6, (engineFor(id, more.own).mass + box) / (engineFor(id, OWN[id]).mass + box))) : 1, cage = more.cage === 'full' ? 2 : more.cage === 'half' ? 1.5 : 1;
+  const box = isHeavy(id) ? 200 : 55, by = more.own ? Math.min(2.4, Math.max(0.6, (engineFor(id, more.own).mass + box) / (engineFor(id, OWN[id]).mass + box))) : 1, cage = more.cage === 'full' ? 2 : more.cage === 'half' ? 1.5 : 1;
   return {
     ...car, nodes: by === 1 ? car.nodes : car.nodes.map(n => (n.part === 'engine' ? { ...n, mass: n.mass * by } : n)),
     beams: car.beams.map(q => (by !== 1 && (q.material === 'engine' || q.material === 'engineMount') ? { ...q, k: by * (q.k ?? 1), yield: by * (q.yield ?? 1), damping: by * (q.damping ?? 1) } : cage !== 1 && (q.material === 'roof' || q.material === 'pillar') ? { ...q, yield: cage * (q.yield ?? 1) } : q)),

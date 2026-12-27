@@ -16,7 +16,7 @@ import { KIND, TRUCK } from './which.ts';
 const mine: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8')), preset = PRESETS.find(p => p.city)!;
 const settled = await settle((c, vehicle) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0, DT, false, undefined, undefined, trafficSetup(vehicle)));
 await Sim.create(mine, preset, 0);
-const land = parkLand(2)!, city = land.city!, tall = KIND === 'truck' || KIND === 'limo';
+const land = parkLand(2)!, city = land.city!, tall = TRUCK || KIND === 'limo';
 const start = (place: Place, kmh = 0, slots = false) => Sim.create(mine, preset, kmh, DT, false, place, slots ? slotCars() : undefined);
 const go = (sim: Sim, seconds: number, controls: Partial<Controls> = {}, each = () => {}) => { sim.controls({ ...NO_INPUT, ...controls }); for (let k = 0; k < seconds * 100; k++) { sim.step(20); each(); } };
 /** Traffic, lights and trains, as the game runs them. */

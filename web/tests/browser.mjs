@@ -250,7 +250,7 @@ async function vehicleTest() {
   await settle(page, 0.3);
   await page.click('#menuClose');
   const run = () => page.evaluate(() => document.body.dataset.run), fresh = was => page.waitForFunction(r => document.body.dataset.run !== r, was);
-  for (const id of ['sports', 'hatch', 'rally', 'limo', 'suv', 'pickup', 'buggy', 'proto', 'truck']) {
+  for (const id of ['sports', 'hatch', 'rally', 'limo', 'suv', 'pickup', 'buggy', 'proto', 'bus', 'firetruck', 'truck']) {
     const was = await run(); await page.locator('[data-pick=vehicle]').selectOption(id); await fresh(was); await settle(page, 0.2);
     await page.screenshot({ path: `${out}/vehicle-${id}.png` });
   }
@@ -264,6 +264,18 @@ async function vehicleTest() {
   await page.keyboard.press('p'); await page.waitForTimeout(300); await page.screenshot({ path: `${out}/vehicle-all.png` }); assert.equal(await page.locator('#results tbody tr').count(), 4);
   console.log('vehicles: every kind drives and crashes');
   await page.close();
+}
+// The fire truck's water, siren and hydrant, and the bus, which has none of that.
+async function serviceTest() {
+  const page = await open({ width: 1000, height: 660 }), root = page.url(), says = id => page.locator(id).textContent(), water = () => page.evaluate(() => Number(document.body.dataset.water));
+  const start = async (id, at) => { await page.evaluate(v => localStorage.setItem('vehicle', v), id); await page.goto(`${root}#at=${at}`); await page.reload(); await page.waitForFunction(() => document.body.dataset.time); await page.locator('#go [data-v=city]').click(); await page.waitForFunction(() => document.body.dataset.run.startsWith('city-') && Number(document.body.dataset.time) > 0.5, null, { timeout: 60000 }); };
+  await start('firetruck', '62,-6,0'); assert.ok(await page.locator('#tender').isVisible()); assert.equal(await water(), 2150); assert.equal(await says('#lights'), 'Siren (O)');
+  await page.keyboard.press('o'); assert.equal(await says('#lights'), 'Siren on (O)'); assert.equal(await page.locator('#lights').getAttribute('aria-pressed'), 'true'); await page.keyboard.press('o'); assert.equal(await says('#lights'), 'Blue lights on (O)');
+  await page.keyboard.down('l'); await page.waitForFunction(() => Number(document.body.dataset.water) < 2080, null, { timeout: 60000 }); assert.match(await says('#waterSays'), /^Lasts \d+ s$/); await page.screenshot({ path: `${out}/service-water.png` }); await page.keyboard.up('l');
+  await page.waitForTimeout(600); const left = await water(); await page.waitForTimeout(1200); assert.equal(await water(), left, 'the tap is shut'); assert.equal(await page.locator('#boostPedal').isVisible(), false); await page.click('#lights'); assert.equal(await says('#lights'), 'Siren (O)');
+  await start('firetruck', '31,-6,0'); await page.waitForFunction(() => document.getElementById('waterSays').textContent === 'Full', null, { timeout: 20000 }); // a hydrant is at the curb
+  await start('bus', '62,-6,0'); assert.equal(await page.locator('#tender').isVisible(), false); await page.keyboard.press('o'); await page.keyboard.down('w'); await page.waitForFunction(() => Number(document.getElementById('v').textContent) > 15, null, { timeout: 60000 }); await page.keyboard.up('w'); await page.screenshot({ path: `${out}/service-bus.png` });
+  console.log('service: bus and fire truck'); await page.close();
 }
 // The tank: its own keys, the gun, what the shell does, and the replay of it.
 async function tankTest() {
@@ -753,7 +765,7 @@ const crashTest = async ([key, id, t]) => {
 };
 // `npm run test:browser -- wall side` runs only those, so that parts can run side by side.
 const only = process.argv.slice(2), wanted = id => !only.length || only.includes(id);
-const jobs = [...(wanted('cityrace') ? [cityRaceTest] : []), ...(wanted('fuel') ? [fuelTest] : []), ...(wanted('fire') ? [fireTest] : []), ...(wanted('pedal') ? [pedalTest] : []), ...(wanted('city') ? [cityTest] : []), ...(wanted('duocity') ? [duoCityTest] : []), ...(wanted('duocable') ? [duoCableTest] : []), ...(wanted('parkcable') ? [parkCableTest] : []), ...(wanted('cable') ? [cableTest] : []), ...(wanted('duoderby') ? [duoDerbyTest] : []), ...(wanted('derby') ? [derbyTest] : []), ...(wanted('duorace') ? [duoRaceTest] : []), ...(wanted('saved') ? [savedTest] : []), ...(wanted('duo') ? [duoTest] : []), ...(wanted('drag') ? [dragTest] : []), ...(wanted('race') ? [raceTest] : []), ...(wanted('works') ? [worksTest] : []), ...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('trailer') ? [trailerTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('garage') ? [garageTest] : []), ...(wanted('track') ? [trackTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+const jobs = [...(wanted('cityrace') ? [cityRaceTest] : []), ...(wanted('fuel') ? [fuelTest] : []), ...(wanted('fire') ? [fireTest] : []), ...(wanted('pedal') ? [pedalTest] : []), ...(wanted('city') ? [cityTest] : []), ...(wanted('duocity') ? [duoCityTest] : []), ...(wanted('duocable') ? [duoCableTest] : []), ...(wanted('parkcable') ? [parkCableTest] : []), ...(wanted('cable') ? [cableTest] : []), ...(wanted('duoderby') ? [duoDerbyTest] : []), ...(wanted('derby') ? [derbyTest] : []), ...(wanted('duorace') ? [duoRaceTest] : []), ...(wanted('saved') ? [savedTest] : []), ...(wanted('duo') ? [duoTest] : []), ...(wanted('drag') ? [dragTest] : []), ...(wanted('race') ? [raceTest] : []), ...(wanted('works') ? [worksTest] : []), ...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('trailer') ? [trailerTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('service') ? [serviceTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('garage') ? [garageTest] : []), ...(wanted('track') ? [trackTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });

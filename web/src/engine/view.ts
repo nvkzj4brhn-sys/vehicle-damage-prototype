@@ -1,4 +1,5 @@
 // The engine workshop: a window of its own in which an engine is designed, looked at and tried on the test bench. main.ts puts the finished one into the car.
+import { isHeavy } from '../garage/heavy.ts';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -160,7 +161,7 @@ class Stage {
   look(view: View, chassis: string, move = true) {
     this.view = view; this.engine?.through(view === 'through'); const inside = view === 'car'; this.car.visible = this.bay.visible = inside; if (inside && this.ghost !== chassis) this.body(chassis);
     const F = FORMS[chassis], at = F ? [(F.engine.x[0] + F.engine.x[1]) / 2, F.engine.z[0] + 0.1] : [2.03, 0.72]; this.car.position.set(-at[0], 0, -at[1]); const low = this.engine ? Math.min(-0.24, new THREE.Box3().setFromObject(this.engine.group).min.z - 0.04) : -0.3; for (const n of ['floor', 'grid']) this.scene.getObjectByName(n)!.position.z = (inside ? -at[1] : view === 'apart' ? low - 0.4 : low) + (n === 'grid' ? 0.002 : 0);
-    if (move || !this.goal) { if (!move) return; const long = this.engine ? Math.max(this.engine.size.x * 0.62, this.engine.size.z, this.engine.size.y) : 0.9, far = (inside ? (chassis === 'truck' ? 6.4 : 4.4) : view === 'apart' ? long * 3.3 : long * 2.05) * Math.max(1, 1.25 / Math.max(0.5, this.camera.aspect)); this.goal = { at: new THREE.Vector3(...(inside ? [0.66, 0.6, 0.42] : view === 'through' ? [0.32, 0.86, 0.3] : [0.5, 0.74, 0.42]) as [number, number, number]).normalize().multiplyScalar(far), to: new THREE.Vector3(inside ? -0.5 : view === 'apart' ? 0.16 : -0.05, 0, inside ? 0.1 : view === 'apart' ? 0.02 : 0.08) }; if (this.calm || !this.camera.position.lengthSq()) { this.camera.position.copy(this.goal.at); this.controls.target.copy(this.goal.to); this.goal = undefined; } }
+    if (move || !this.goal) { if (!move) return; const long = this.engine ? Math.max(this.engine.size.x * 0.62, this.engine.size.z, this.engine.size.y) : 0.9, far = (inside ? (isHeavy(chassis) ? 6.4 : 4.4) : view === 'apart' ? long * 3.3 : long * 2.05) * Math.max(1, 1.25 / Math.max(0.5, this.camera.aspect)); this.goal = { at: new THREE.Vector3(...(inside ? [0.66, 0.6, 0.42] : view === 'through' ? [0.32, 0.86, 0.3] : [0.5, 0.74, 0.42]) as [number, number, number]).normalize().multiplyScalar(far), to: new THREE.Vector3(inside ? -0.5 : view === 'apart' ? 0.16 : -0.05, 0, inside ? 0.1 : view === 'apart' ? 0.02 : 0.08) }; if (this.calm || !this.camera.position.lengthSq()) { this.camera.position.copy(this.goal.at); this.controls.target.copy(this.goal.to); this.goal = undefined; } }
   }
   private body(chassis: string) {
     this.ghost = chassis; for (const o of [...this.car.children]) { ((o as THREE.Mesh).geometry).dispose(); ((o as THREE.Mesh).material as THREE.Material).dispose(); o.removeFromParent(); }

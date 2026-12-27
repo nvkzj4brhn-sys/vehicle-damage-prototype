@@ -7,7 +7,7 @@ import { PRESETS } from '../../web/src/presets.ts';
 import { roadside } from '../../web/src/roadside.ts';
 import { DT, NO_INPUT, parkLand, Sim, type Place } from '../../web/src/sim.ts';
 
-const CAR = process.env.CAR ?? 'sedan', id = CAR.split('-')[0], only = { skip: CAR !== 'sedan' && 'one car is enough' }, cars = { skip: (id === 'tank' || id === 'truck') && 'made for cars' };
+const CAR = process.env.CAR ?? 'sedan', id = CAR.split('-')[0], only = { skip: CAR !== 'sedan' && 'one car is enough' }, cars = { skip: ['tank', 'truck', 'bus', 'firetruck'].includes(id) && 'made for cars' };
 const park = { ...PRESETS.find(p => p.id === 'park')!, other: undefined };
 const make = (kmh: number, at?: Place, vehicle = id) => Sim.create(carOf(vehicle, 'fine'), park, kmh, DT, false, at, undefined, { vehicle, aids: 'all', manual: false });
 const first = await make(0), land = parkLand()!, side = roadside(land), height = (x: number, y: number) => groundAt(land.height, x, y)[0];

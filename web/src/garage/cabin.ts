@@ -2,6 +2,8 @@
 // Traffic keeps the plain blocks of body.ts and truck.ts instead: nobody sits in there. Everything here hangs on the same structure
 // as the body, so it bends along in a crash. All of it is one material with one picture (sheet.ts), so it costs one draw call per part.
 import { isTrailer } from './trailer.ts';
+import { BUS } from './bus.ts';
+import { FIRE } from './firetruck.ts';
 import type { BodyMesh } from '../skin.ts';
 import { formOf, FORMS } from './forms.ts';
 import { lerp, range, type P } from './mesh.ts';
@@ -21,9 +23,9 @@ export interface Cabin {
 }
 
 interface Room {
-  id: string; part: string; truck: boolean; floor: number;
+  id: string; part: string; truck: boolean; floor: number;   // truck: any of the heavy ones
   half(x: number): number; belt(x: number): number;           // half the width between the doors, and the lower edge of the windows
-  dash: { x: number; top: number; low: number; reach?(y: number): number }; // its edge toward the driver; reach: how far ahead its top goes, if the body has none
+  dash: { x: number; top: number; low: number; reach?(y: number): number; right?: number }; // its edge toward the driver; reach: how far ahead its top goes, if the body has none; right: where it ends, if not at the other door
   seat: { y: number; wide: number; back: number; front: number; top: number; tall: number; lean: number; low: number };
   bench?: { back: number; front: number; top: number; tall: number; lean: number; half: number; places: number };
   wheel: { x: number; z: number; radius: number; tilt: number };
@@ -31,19 +33,23 @@ interface Room {
   visor: { at: P; slope: number; long: number; wide: number };
   doors: { id: string; back: number; front: number; low: number; high: number; y(x: number): number }[];
   lining: string; mirror?: P;
+  alone?: number;                                             // only the driver sits in front; what lies behind this place stays as it is
+  lined?(x: number, z: number): boolean; mid?: P;             // which of the walls are lined, seen from this middle
+  tunnel?: [number, number, number];                          // above the engine: x and z of its rear edge, and its length
+  riders?: { y: number; wide: number; seat: { back: number; front: number; top: number; tall: number; lean: number } }; holds?(p: number[]): boolean; // for dummies: two more places, and the points of the structure around them
 }
 
 /** Nobody can look into a tank, or sits in a trailer. `look`: through the gunner's sight. */
 const NONE: Cabin = { meshes: [], bare: m => m.idx, wheel: { radius: 0, tilt: 0 }, look: { down: 0, view: 24 }, dials: { wide: 1, high: 1, speed: 1, rpm: 1 } };
 const cabins = new Map<string, Cabin>();
 export function cabinOf(id: string, body: BodyMesh[]): Cabin {
-  let c = cabins.get(id); if (!c) cabins.set(id, c = id === 'tank' || isTrailer(id) ? NONE : build(id === 'truck' ? truckRoom() : carRoom(id), body));
+  let c = cabins.get(id); if (!c) cabins.set(id, c = id === 'tank' || isTrailer(id) ? NONE : build(HEAVY[id]?.() ?? carRoom(id), body));
   return c;
 }
 
 /** The measures of a car's inside, for those who sit in it. `toes`: where the floor rises ahead of the front seats; `back`: the end of the cabin. */
 export function roomOf(id: string) {
-  if (id === 'truck') { const r = truckRoom(); return { ...r, roof: 3.5, toes: 3.02, back: 1.0 }; }
+  const big = HEAVY[id]?.(); if (big) return { ...big, ...{ truck: { roof: 3.5, toes: 3.02, back: 1.0 }, bus: { roof: 2.94, toes: 4.84, back: -5.4 }, firetruck: { roof: 2.76, toes: 3.18, back: 0.78 } }[id as 'bus'] }; 
   const r = carRoom(id), F = formOf(id); return { ...r, roof: F.roof.z - 0.03, toes: F.firewall + 0.1, back: F.bed ? F.behind : Math.min(F.behind, F.base.back + 0.3) - 0.25 };
 }
 function carRoom(id: string): Room {
@@ -70,8 +76,31 @@ function truckRoom(): Room {
     wheel: { x: 2.5, z: 1.895, radius: 0.225, tilt: 0.75 }, eye: [2.08, 0.62, 2.44], down: 0.24, view: 64,
     visor: { at: [2.93, 0.62, 2.87], slope: 1.25, long: 0.17, wide: 0.62 },
     doors: [{ id: 'doorF', back: 1.75, front: 2.8, low: 1.2, high: 0.022, y: () => HALF - 0.085 }], lining: '#a9a79f',
+    lined: (x, z) => z > 1.115 && x > 0.995, mid: [2, 0, 2.2], tunnel: [1.9, 1.14, 0.84],
   };
 }
+/** The rounded inside of the front: as far ahead as at `x`, less toward the corners, which begin at `from` and are `wide` and `deep`. */
+const corner = (x: number, from: number, wide: number, deep: number) => (y: number) => { const c = Math.abs(y) - from; return c <= 0 ? x : x - deep + deep * Math.sqrt(Math.max(0, 1 - (c / wide) ** 2)); };
+/** The driver's place in the bus, on a platform behind the windscreen, open to the door. */
+function busRoom(): Room {
+  return {
+    id: 'bus', part: 'body', truck: true, floor: 0.7, half: () => BUS.half - 0.085, belt: () => 1.2, dash: { x: 4.56, top: 1.49, low: 1.0, reach: corner(BUS.nose - 0.08, 0.7, 0.55, 0.4), right: -0.12 },
+    seat: { y: 0.62, wide: 0.52, back: 3.7, front: 4.18, top: 1.2, tall: 0.7, lean: 0.12, low: 0.77 }, wheel: { x: 4.34, z: 1.455, radius: 0.225, tilt: 0.8 }, eye: [3.92, 0.62, 2.0], down: 0.2, view: 66,
+    visor: { at: [4.84, 0.62, 2.42], slope: 1.35, long: 0.17, wide: 0.62 }, doors: [], lining: '#c3c5c2', alone: 3.42, lined: (x, z) => z > 0.42 && z < 2.99 && x > -5.52, mid: [0, 0, 1.6],
+    riders: { y: 0.92, wide: 0.5, seat: { back: 2.36, front: 2.82, top: 1.16, tall: 0.56, lean: 0.14 } }, holds: p => p[0] > 1.9 && p[2] > 0.35,
+  };
+}
+/** The crew cab: two seats and behind them a bench for three. */
+function fireRoom(): Room {
+  const y = () => FIRE.half - 0.085;
+  return {
+    id: 'firetruck', part: 'cab', truck: true, floor: 1.09, half: y, belt: () => 1.84, dash: { x: 2.89, top: 1.76, low: 1.3, reach: corner(FIRE.nose - 0.06, FIRE.half - 0.42, 0.42, 0.36) },
+    seat: { y: 0.62, wide: 0.54, back: 2.03, front: 2.51, top: 1.5, tall: 0.68, lean: 0.12, low: 1.15 }, bench: { back: 0.9, front: 1.36, top: 1.46, tall: 0.62, lean: 0.1, half: 1.08, places: 3 },
+    wheel: { x: 2.67, z: 1.745, radius: 0.225, tilt: 0.75 }, eye: [2.25, 0.62, 2.28], down: 0.22, view: 66, visor: { at: [3.02, 0.62, 2.54], slope: 1.25, long: 0.15, wide: 0.6 },
+    doors: [{ id: 'doorF', back: 1.81, front: 2.92, low: 1.18, high: 0.022, y }, { id: 'doorR', back: 0.87, front: 1.67, low: 1.18, high: 0.022, y }], lining: '#b4b2ab', lined: (x, z) => z > 1.1 && x > FIRE.cab - 0.005, mid: [2, 0, 1.9], tunnel: [2.08, 1.1, 0.78],
+  };
+}
+const HEAVY: Record<string, (() => Room) | undefined> = { truck: truckRoom, bus: busRoom, firetruck: fireRoom };
 
 function build(R: Room, body: BodyMesh[]): Cabin {
   const meshes = new Map<string, CabinMesh>(), top = R.eye[2];
@@ -120,7 +149,7 @@ function build(R: Room, body: BodyMesh[]): Cabin {
   // ---- seats
   const LIMO = R.id === 'limo', cloth = 'seat ' + R.id, plain = 'plain ' + R.id, s = R.seat, tilt = (a: number): [P, P] => [[-Math.sin(a), 0, Math.cos(a)], [Math.cos(a), 0, Math.sin(a)]];
   const [backUp, backOut] = tilt(s.lean), [cushUp, cushOut]: [P, P] = [[0.995, 0, 0.1], [-0.1, 0, 0.995]], SPLIT = 288 / 512;
-  for (const side of [1, -1]) {
+  for (const side of R.alone ? [1] : [1, -1]) {
     const y = s.y * side;
     pad([s.back, y, s.top - 0.07], cushUp, cushOut, s.wide, s.front - s.back, 0.13, cloth, plain, { from: SPLIT, to: 1, bolster: 0.45 });
     pad([s.back + 0.03, y, s.top - 0.03], backUp, backOut, s.wide, s.tall, 0.13, cloth, plain, { from: 0, to: SPLIT, bolster: 0.55 });
@@ -146,11 +175,11 @@ function build(R: Room, body: BodyMesh[]): Cabin {
     for (const y of [-1, 0, 1]) pad([x, y * b.half * 0.66, z], up, out, 0.24, 0.1, 0.08, plain, plain, { hard: 3, n: 6, m: 6, corner: 0.24 });
     pad([b.back + 0.02, 0, R.floor + 0.01], [1, 0, 0], [0, 0, 1], b.half * 1.9, b.front - b.back - 0.06, (b.top - 0.1 - R.floor) * 1.5, 'plastic', 'plastic', { n: 4, m: 3, hard: 12, light: 0.7 });
   }
-  if (R.truck) for (const [x1, z0, thick] of [[1.62, 1.42, 0.24], [1.54, 2.7, 0.12]]) // two bunks
+  if (R.id === 'truck') for (const [x1, z0, thick] of [[1.62, 1.42, 0.24], [1.54, 2.7, 0.12]]) // two bunks
     pad([1.06, 0, z0], [1, 0, 0], [0, 0, 1], 2.24, x1 - 1.06, thick, 'bunk', plain, { places: 3, hard: 8, n: 5, m: 5 });
 
   // ---- dashboard: one profile drawn from door to door
-  const { x: dx, top: dz, low } = R.dash, w = R.half(dx) - 0.004, ys = range(-1, 1, 24).map(v => v * w), tall = dz - low;
+  const { x: dx, top: dz, low } = R.dash, w = R.half(dx) - 0.004, ys = R.dash.right === undefined ? range(-1, 1, 24).map(v => v * w) : range(R.dash.right, w, 24), tall = dz - low;
   const crown = (y: number) => (R.truck ? 0 : 0.015 * (1 - (y / w) ** 2) - 0.012), face: [number, number, number][] = [[0.004, 0.004, 0], [-0.03, 0.0, 0.03], [-0.052, -0.016, 0.07], [-0.058, -0.04, 0.12], [-0.05, -tall * 0.38, 0.42], [-0.03, -tall * 0.46, 0.5], [-0.012, -tall * 0.8, 0.85], [0.05, -tall, 1]];
   sheet(face.map(([x, z]) => ys.map(y => [dx + x, y, dz + z + crown(y)] as P)), 'dash', (i, j) => [1 - j / 24, face[i][2]], R.part, 1.05);
   if (R.dash.reach) { const reach = R.dash.reach, deck = range(0, 1, 5); sheet(deck.map(t => ys.map(y => [lerp(dx + 0.004, reach(y), t), y, dz + 0.004 - 0.02 * t] as P)), 'soft', flat(6, 25)); }
@@ -174,17 +203,17 @@ function build(R: Room, body: BodyMesh[]): Cabin {
   rod(col(-0.24), col(-0.045), 0.036, 'plastic', 10);
   for (const k of [1, -1]) { rod(col(-0.075, 0.03 * k), col(-0.06, 0.155 * k, 0.03), 0.007, 'plastic', 6); rod(col(-0.06, 0.13 * k, 0.025), col(-0.058, 0.172 * k, 0.034), 0.011, 'soft', 6); }
   for (const [y, wide] of [[-0.12, 0.05], [0.0, 0.08]]) pad([dx + 0.12, seatY + y, R.floor + 0.08], [0.35, 0, 0.94], [-0.94, 0, 0.35], wide, 0.11, 0.02, 'pedal', 'metal', { n: 3, m: 3, light: 1.2 });
-  if (R.truck) pad([1.9, 0, 1.14], [1, 0, 0], [0, 0, 1], 0.5, 0.84, 0.42, 'console', 'plastic', { hard: 9, n: 6, m: 6 }); // the engine lies below
-  else {
+  if (R.tunnel) pad([R.tunnel[0], 0, R.tunnel[1]], [1, 0, 0], [0, 0, 1], 0.5, R.tunnel[2], 0.42, 'console', 'plastic', { hard: 9, n: 6, m: 6 }); // the engine lies below
+  else if (!R.truck) {
     const x0 = s.back + 0.1, x1 = dx + 0.03, z = R.floor + 0.5 * (s.top - R.floor) + 0.02;
     pad([x0, 0, R.floor], [1, 0, 0], [0, 0, 1], Math.min(0.2, (s.y - s.wide / 2) * 2 + 0.02), x1 - x0, (z + 0.05 - R.floor) / 0.62, 'console', 'plastic', { hard: 9, n: 6, m: 6 });
     rod([dx - 0.13, 0, z + 0.03], [dx - 0.155, 0, z + 0.15], 0.011, 'metal', 6); pad([dx - 0.157, 0, z + 0.13], [0, 0, 1], [-1, 0, 0], 0.045, 0.065, 0.05, 'soft', 'soft', { hard: 2.5, n: 5, m: 5 });
   }
-  for (const side of [1, -1]) sheet([dx + 0.05, s.front - 0.05].map(x => [1, -1].map(k => [x, s.y * side + 0.21 * k, R.floor + 0.012] as P)), 'mat', (i, j) => [j, i], R.part, 1.3);
+  for (const side of R.alone ? [1] : [1, -1]) sheet([dx + 0.05, s.front - 0.05].map(x => [1, -1].map(k => [x, s.y * side + 0.21 * k, R.floor + 0.012] as P)), 'mat', (i, j) => [j, i], R.part, 1.3);
 
   // ---- sun visors, folded down a little, and the mirror's back
   const OWN = R.truck ? undefined : formOf(R.id).special, v = R.visor, down: P = [Math.cos(v.slope), 0, -Math.sin(v.slope)], facing: P = [-Math.sin(v.slope), 0, -Math.cos(v.slope)];
-  if (!OWN) for (const side of [1, -1]) {
+  if (!OWN) for (const side of R.alone ? [1] : [1, -1]) {
     pad([v.at[0] + down[0] * v.long, v.at[1] * side, v.at[2] + down[2] * v.long], [-down[0], 0, -down[2]], facing, v.wide, v.long, 0.02, 'visor', 'visor', { hard: 7, n: 8, m: 5, light: 1.05 });
     rod([v.at[0], v.at[1] * side - v.wide / 2 - 0.015, v.at[2] - 0.002], [v.at[0], v.at[1] * side + v.wide / 2 + 0.015, v.at[2] - 0.002], 0.006, 'plastic', 5);
   }
@@ -212,7 +241,7 @@ function build(R: Room, body: BodyMesh[]): Cabin {
   const c = [1, 3, 5].map(k => parseInt(R.lining.slice(k, k + 2), 16) / 255), tone = (0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2]);
   for (const m of body) {
     if (OWN?.open || !['paint', 'trim', 'seam'].includes(m.kind) || /Bumper|hood/.test(m.part)) continue;
-    const F = FORMS[R.id], above = (v: number) => { const [x, y, z] = m.pos.slice(v * 3, v * 3 + 3); return R.truck ? z > 1.115 && x > 0.995 : z > R.belt(x) + 0.004 && x < F.base.front + 0.02 && x > F.base.back - 0.01 && Math.abs(y) < F.base.halfWidth + 0.02 && !(m.part === 'trunk' && z > F.roof.z - 0.075); };
+    const F = FORMS[R.id], above = (v: number) => { const [x, y, z] = m.pos.slice(v * 3, v * 3 + 3); return R.lined ? R.lined(x, z) : z > R.belt(x) + 0.004 && x < F.base.front + 0.02 && x > F.base.back - 0.01 && Math.abs(y) < F.base.halfWidth + 0.02 && !(m.part === 'trunk' && z > F.roof.z - 0.075); };
     const pick = new Map<number, number>(), g = new Float64Array(m.pos.length), use: number[] = [];
     for (let t = 0; t < m.idx.length; t += 3) {
       const q = m.idx.slice(t, t + 3), [a, b, e] = q.map(i => m.pos.slice(i * 3, i * 3 + 3)), u = b.map((x, i) => x - a[i]), n = e.map((x, i) => x - a[i]), r = [u[1] * n[2] - u[2] * n[1], u[2] * n[0] - u[0] * n[2], u[0] * n[1] - u[1] * n[0]];
@@ -222,7 +251,7 @@ function build(R: Room, body: BodyMesh[]): Cabin {
     if (!use.length) continue;
     // The same place has several points where pictures meet: move them all the same way, or gaps open.
     const same = new Map<string, number[]>(); for (const i of new Set(use)) { const k = m.pos.slice(i * 3, i * 3 + 3).join(); const o = same.get(k) ?? same.set(k, [0, 0, 0]).get(k)!; for (let a = 0; a < 3; a++) o[a] += g[i * 3 + a]; }
-    const to = mesh('lining', m.part), mid = R.truck ? [2, 0, 2.2] : [(F.roof.front + F.roof.back) / 2, 0, R.belt(0)];
+    const to = mesh('lining', m.part), mid = R.mid ?? [(F.roof.front + F.roof.back) / 2, 0, R.belt(0)];
     to.idx.push(...use.map(i => {
       if (!pick.has(i)) {
         const p = m.pos.slice(i * 3, i * 3 + 3), o = same.get(p.join())!, l = Math.hypot(...o) || 1, sign = o.reduce((s, q, k) => s + q * (p[k] - mid[k]), 0) < 0 ? -1 : 1, q = p.map((x, k) => round(x - sign * o[k] / l * 0.014));
@@ -235,7 +264,7 @@ function build(R: Room, body: BodyMesh[]): Cabin {
     for (let t = 0; t < use.length; t++) { const a = use[t], b = use[t % 3 === 2 ? t - 2 : t + 1], back = spot(b) + ' ' + spot(a); if (!edges.delete(back)) edges.set(spot(a) + ' ' + spot(b), [a, b]); }
     for (const [a, b] of edges.values()) {
       const at = to.pos.length / 3;
-      for (const i of [a, b]) for (const deep of [1, 0]) { const k = pick.get(i)! * 3; for (let q = 0; q < 3; q++) to.pos.push(round(deep ? to.pos[k + q] : lerp(m.pos[i * 3 + q], to.pos[k + q], -0.12))); to.uv.push(0, 0); to.shade.push(0.1); }
+      for (const i of [a, b]) for (const deep of [1, 0]) { const k = pick.get(i)! * 3; for (let q = 0; q < 3; q++) to.pos.push(round(deep ? to.pos[k + q] : lerp(m.pos[i * 3 + q], to.pos[k + q], R.alone ? 0.4 : -0.12))); to.uv.push(0, 0); to.shade.push(0.1); }
       to.idx.push(at, at + 1, at + 3, at, at + 3, at + 2);
     }
   }
@@ -260,6 +289,7 @@ function build(R: Room, body: BodyMesh[]): Cabin {
     meshes: [...meshes.values()], wheel: { radius: W.radius, tilt: W.tilt }, look: { down: R.down, view: R.view }, dials: { wide: gw * 2, high: gh * 2, speed: R.truck ? 140 : 260, rpm: R.truck ? 3000 : LIMO ? 16000 : 8000 },
     bare(m) {
       if (m.kind !== 'interior') return m.idx;
+      if (R.alone) return m.idx.filter((_, k) => [0, 1, 2].every(o => m.pos[m.idx[k - k % 3 + o] * 3] < R.alone!));
       if (R.truck || m.part !== 'body') return []; // the door panels take their place
       const back = FORMS[R.id], shelf = formOf(R.id).behind + 0.02;
       return m.idx.filter((_, k) => { const q = [0, 1, 2].map(o => m.idx[k - k % 3 + o]); return q.every(i => onDeck(m, i) && m.pos[i * 3] < dx + 0.001) || q.every(i => m.pos[i * 3] < Math.max(shelf, back.base.back)); });

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { KIND, TRUCK } from './which.ts';
+import { CAB, KIND, TRUCK, WORK } from './which.ts';
 import { FORMS } from '../../web/src/garage/forms.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { DT, Sim, type CarFile } from '../../web/src/sim.ts';
@@ -15,13 +15,13 @@ const mean = (p: Float32Array, ids: number[]) => [0, 1, 2].map(k => ids.reduce((
 const gap = (a: number[], b: number[]) => Math.hypot(...a.map((v, k) => v - b[k]));
 const at = (p: Float32Array, i: number) => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
 // The places in the car these tests look at. A truck's cabin is its cab.
-const cell = car.nodes.flatMap((n, i) => ((TRUCK ? n.part === 'cab' : n.part === 'body' && n.zone === 'cabin') ? [i] : [])), xs = cell.map(i => car.nodes[i].pos[0]), zs = cell.map(i => car.nodes[i].pos[2]);
-const FIREWALL = FORMS[KIND]?.firewall ?? 0, HALF = FORMS[KIND]?.halfLength ?? 3.05, LOW = Math.min(...pick(() => true).map(i => car.nodes[i].pos[2])), ROOF = Math.max(...zs);
+const cell = car.nodes.flatMap((n, i) => ((CAB ? n.part === 'cab' : n.part === 'body' && (KIND === 'bus' || n.zone === 'cabin')) ? [i] : [])), xs = cell.map(i => car.nodes[i].pos[0]), zs = cell.map(i => car.nodes[i].pos[2]);
+const FIREWALL = FORMS[KIND]?.firewall ?? 0, HALF = FORMS[KIND]?.halfLength ?? { bus: 5.1, firetruck: 3.26 }[KIND as string] ?? 3.05, LOW = Math.min(...pick(() => true).map(i => car.nodes[i].pos[2])), ROOF = Math.max(...zs);
 const near = (x: number) => xs.filter((_, k) => zs[k] < LOW + 0.1).reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a)), BACK = KIND === 'sedan' || TRUCK ? -1.05 : near(FIREWALL - 1.8);
-const [dash, rear] = TRUCK ? [cell.filter(i => car.nodes[i].pos[0] > 2.8 && car.nodes[i].pos[2] < 2), cell.filter(i => car.nodes[i].pos[0] < 1.1 && car.nodes[i].pos[2] < 2)]
+const [dash, rear] = KIND === 'bus' ? [cell.filter(i => car.nodes[i].pos[0] > 4.3 && car.nodes[i].pos[2] < 2), cell.filter(i => car.nodes[i].pos[0] < 2.2 && car.nodes[i].pos[0] > 1 && car.nodes[i].pos[2] < 2)] : TRUCK ? [cell.filter(i => car.nodes[i].pos[0] > 2.8 && car.nodes[i].pos[2] < 2), cell.filter(i => car.nodes[i].pos[0] < 1.1 && car.nodes[i].pos[2] < 2)]
   : [pick(p => Math.abs(p[0] - FIREWALL) < 0.02 && p[2] < LOW + 0.7), pick(p => Math.abs(p[0] - BACK) < 0.02 && p[2] < LOW + 0.7)];
 /** Two places on the floor, to see where the pole is along the car. */
-const aft = TRUCK ? pick(p => p[0] < -0.4 && p[0] > -1 && p[2] < 0.7) : rear, fore = pick(p => (TRUCK ? p[0] > 0 && p[2] < 0.7 && p[0] < 1 : p[2] < LOW + 0.1 && Math.abs(p[0]) < 0.6));
+const aft = TRUCK ? pick(p => (KIND === 'bus' ? p[0] < -0.3 && p[0] > -1.4 : p[0] < -0.4 && p[0] > -1) && p[2] < 0.7) : rear, fore = pick(p => (TRUCK ? p[0] > 0 && p[2] < 0.7 && p[0] < 1 : p[2] < LOW + 0.1 && Math.abs(p[0]) < 0.6));
 /** How far the front of the cabin has been pushed toward the rear seat, metres. */
 const pushedIn = (p: Float32Array) => Math.max(...dash.map(i => gap(at(rest, i), mean(rest, rear)) - gap(at(p, i), mean(p, rear))));
 
@@ -35,7 +35,7 @@ for (const speed of [70, 100, 140]) test(`a pole stops the car at ${speed} km/h 
     deepest = Math.max(deepest, HALF - along);
   }
   t.diagnostic(`pole gets ${deepest.toFixed(2)} m into the ${(2 * HALF).toFixed(1)} m car`);
-  assert.ok(deepest > 0.3 && deepest < 3);
+  assert.ok(deepest > 0.3 && deepest < (KIND === 'bus' ? 4.5 /* eleven tonnes behind it */ : 3));
 });
 
 for (const id of ['headon', 'rearend', 'tbone']) for (const speed of id === 'headon' ? [50, 60, 75, 90, 105, 120] : [50, 90]) test(`${id} at ${speed} km/h: the cars come apart again without tearing`, async t => {
@@ -53,11 +53,11 @@ test('the cabin holds at 56 km/h and gives way at high speed', async t => {
   const pushed = [];
   for (const speed of [56, 90, 130]) { const sim = await Sim.create(car, preset('wall'), speed); sim.step(3000); pushed.push(pushedIn(sim.positions())); }
   t.diagnostic(pushed.map(v => `${(v * 100).toFixed(0)} cm`).join(', '));
-  if (KIND === 'sedan') assert.ok(pushed[0] < 0.08 && pushed[1] > 0.08 && pushed[2] > 0.4); else /* nothing in front of a truck's cab folds first */ assert.ok(pushed[0] < (TRUCK ? 0.5 : 0.12) && pushed[1] > pushed[0] && pushed[2] > (KIND === 'proto' ? 0.12 /* a carbon cell */ : 0.25));
+  if (KIND === 'sedan') assert.ok(pushed[0] < 0.08 && pushed[1] > 0.08 && pushed[2] > 0.4); else /* nothing in front of a truck's cab folds first */ assert.ok(pushed[0] < (WORK ? 0.85 /* and these weigh half as much again */ : TRUCK ? 0.5 : 0.12) && pushed[1] > pushed[0] && pushed[2] > (KIND === 'proto' ? 0.12 /* a carbon cell */ : 0.25));
 });
 
 test('a rollover crushes the roof', async t => {
-  const sim = await Sim.create(car, preset('roll'), preset('roll').speed), roof = KIND === 'sedan' ? pick(p => p[2] > 1.2) : cell.filter((_, k) => zs[k] > ROOF - 0.13), floor = TRUCK ? cell.filter((_, k) => zs[k] < 1.3) : pick(p => p[2] < LOW + 0.1);
+  const sim = await Sim.create(car, preset('roll'), preset('roll').speed), roof = KIND === 'sedan' ? pick(p => p[2] > 1.2) : cell.filter((_, k) => zs[k] > ROOF - 0.13), floor = CAB ? cell.filter((_, k) => zs[k] < 1.3) : pick(p => p[2] < LOW + 0.1);
   sim.step(8000);
   const p = sim.positions();
   const down = Math.max(...roof.map(i => { const j = floor.reduce((m, k) => (gap(at(rest, k), at(rest, i)) < gap(at(rest, m), at(rest, i)) ? k : m)); return gap(at(rest, i), at(rest, j)) - gap(at(p, i), at(p, j)); }));

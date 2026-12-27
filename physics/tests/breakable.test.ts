@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { BREAKABLE, HIGHWAY, make, MOST_PIECES, pieceCount, restore, SIZES, toPreset, type Item } from '../../web/src/center.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { sizeOf } from '../../web/src/garage/index.ts';
-import { KIND, TRUCK } from './which.ts';
+import { KIND, TRUCK, WORK } from './which.ts';
 import { Sim, type CarFile } from '../../web/src/sim.ts';
 
 const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
@@ -43,12 +43,12 @@ test('strength and weight matter', async t => {
   const [weak, usual, strong] = walls;
   const [light, heavy] = [await run(make('barrel', 0, 0, 0, { heavy: 20 }), 60, 1), await run(make('barrel', 0, 0, 0, { heavy: 300 }), 60, 1)];
   t.diagnostic(`left of 50 km/h: ${[weak, usual, strong].map(r => r.left.toFixed(0))}; of 60 with 20 and 300 kg: ${light.left.toFixed(0)}, ${heavy.left.toFixed(0)}`);
-  assert.ok(weak.left > usual.left - 2 && usual.left > strong.left + (TRUCK ? 2 : 6)); // up to the usual strength, a wall slows a car mostly by its weight
-  assert.ok(light.left > heavy.left + (TRUCK ? 1 : 5));
+  assert.ok(weak.left > usual.left - 2 && usual.left > strong.left + (WORK ? 0.4 : TRUCK ? 2 : 6)); // up to the usual strength, a wall slows a car mostly by its weight
+  assert.ok(light.left > heavy.left + (WORK ? 0.4 : TRUCK ? 1 : 5));
 });
 
 test('a gentle touch breaks nothing', async () => {
-  const r = await run(make('bricks', 0, 0, 270), TRUCK ? 1.3 : 3, 4, -3.2 - AHEAD); assert.equal(r.torn, 0); assert.equal(r.report.broken, 0);
+  const r = await run(make('bricks', 0, 0, 270), WORK ? 0.5 : TRUCK ? 1.3 : 3, 4, -3.2 - AHEAD); assert.equal(r.torn, 0); assert.equal(r.report.broken, 0);
 });
 
 test('what lies around comes to rest', async () => {

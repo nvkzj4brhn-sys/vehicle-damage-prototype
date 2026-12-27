@@ -1,4 +1,5 @@
 // Draws the crash lab, the car's body, its wheels and its beam structure.
+import { isHeavy } from './garage/heavy.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -15,6 +16,9 @@ import { truckRim } from './rims.ts';
 import { Steam } from './steam.ts';
 import { TireMarks } from './marks.ts';
 import { Hose, Spill } from './fuelview.ts';
+import { WaterView } from './waterview.ts';
+import { hasCannon, type WaterState } from './water.ts';
+import { CANNON } from './garage/firetruck.ts';
 import { FireView, type Burning } from './fireview.ts';
 import { BODY } from './fire.ts';
 import { slungTank } from './garage/slung.ts';
@@ -157,18 +161,18 @@ function wheelMaker(vehicle: string, wheels: CarFile['wheels']) {
     dark: new THREE.MeshStandardMaterial({ color: '#26282a', roughness: 0.6, metalness: 0.3, vertexColors: true, side: THREE.DoubleSide }),
     army: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75, metalness: 0.15, vertexColors: true, side: THREE.DoubleSide }),
   };
-  const kinds = new Map<string, THREE.Mesh[]>(), paints = rims, tire = rubber, big = vehicle === 'truck' || vehicle === 'semi';
+  const kinds = new Map<string, THREE.Mesh[]>(), paints = rims, tire = rubber, big = isHeavy(vehicle) || vehicle === 'semi';
   const parts = ({ radius, width }: { radius: number; width: number }) => {
     const key = `${radius} ${width}`; let list = kinds.get(key);
     if (list) return list;
-    if (vehicle === 'truck' || vehicle === 'semi') list = truckRim(radius, width).map(({ kind, geometry }) => new THREE.Mesh(geometry, kind === 'tire' ? tire : paints[kind]));
+    if (big) list = truckRim(radius, width).map(({ kind, geometry }) => new THREE.Mesh(geometry, kind === 'tire' ? tire : paints[kind]));
     else list = Object.entries(LOOKS.sedan.wheel!).map(([kind, w]) => { // the sedan's rim, stretched to size
       const g = new THREE.BufferGeometry(), r = radius / 0.31, wide = width / 0.2;
       g.setAttribute('position', new THREE.Float32BufferAttribute(w.pos.map((v, i) => v / 1e4 * (i % 3 === 1 ? wide : r)), 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(w.normal.map(v => v / 100), 3));
       g.setAttribute('color', shade(w.ao)); g.setIndex(w.idx);
       return new THREE.Mesh(g, paints[vehicle === 'rally' && kind === 'alloy' ? 'white' : kind]);
     });
-    if (vehicle === 'truck' || vehicle === 'semi') { // twin tires at the rear
+    if (big) { // twin tires at the rear
       const twin = width > 0.45, one = twin ? width * 0.47 : width;
       for (const at of twin ? [-1, 1] : [0]) list.push(new THREE.Mesh(tireGeometry(radius, one, 0.285).translate(0, at * (width - one) / 2, 0), tire));
     } else list.unshift(new THREE.Mesh(tireGeometry(radius, width), tire));
@@ -310,7 +314,7 @@ const panelOf = (s: Style, part: string) => (part === 'hood' ? s.hoodColor : par
 /** Whether the paint needs more than one color. */
 const fancy = (s?: Style) => !!s && !!(s.stripes || s.number || s.decals || s.roofColor || s.finish === 'pearl' || s.finish === 'candy' || s.finish === 'rust' || PANELS.some(k => s[k]));
 /** Where seats and dashboards are on the picture of all interiors, and how bright they are there, in light. */
-const FABRICS: Record<string, [number, number, number]> = { sedan: [95, 100, 108], sports: [86, 38, 40], buggy: [86, 38, 40], proto: [86, 38, 40], rally: [86, 38, 40], hatch: [67, 79, 84], suv: [137, 102, 70], pickup: [137, 102, 70], limo: [137, 102, 70], truck: [60, 70, 85] }, PLAINS: typeof FABRICS = { sedan: [70, 73, 81], sports: [42, 42, 44], buggy: [42, 42, 44], proto: [42, 42, 44], rally: [42, 42, 44], hatch: [49, 53, 56], suv: [123, 89, 60], pickup: [123, 89, 60], limo: [123, 89, 60], truck: [44, 50, 63] };
+const FABRICS: Record<string, [number, number, number]> = { sedan: [95, 100, 108], sports: [86, 38, 40], buggy: [86, 38, 40], proto: [86, 38, 40], rally: [86, 38, 40], hatch: [67, 79, 84], suv: [137, 102, 70], pickup: [137, 102, 70], limo: [137, 102, 70], truck: [60, 70, 85], bus: [60, 70, 85], firetruck: [60, 70, 85] }, PLAINS: typeof FABRICS = { sedan: [70, 73, 81], sports: [42, 42, 44], buggy: [42, 42, 44], proto: [42, 42, 44], rally: [42, 42, 44], hatch: [49, 53, 56], suv: [123, 89, 60], pickup: [123, 89, 60], limo: [123, 89, 60], truck: [44, 50, 63], bus: [44, 50, 63], firetruck: [44, 50, 63] };
 /** What to multiply the interior's picture with, per point, so that the chosen parts show the chosen colors. */
 function refit(id: string, s: Style, uv: number[], shade: number[]) {
   const light = (v: number) => new THREE.Color().setRGB(v / 255, 0, 0, THREE.SRGBColorSpace).r, by = (c: string | undefined, own: [number, number, number]) => { if (!c) return; const t = new THREE.Color(c); return [t.r, t.g, t.b].map((v, i) => Math.min(9, (v * 0.8 + 0.006) / light(own[i]))); };
@@ -430,6 +434,7 @@ function baseMaterials() {
     glassMine: new THREE.MeshStandardMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }), rimMine: new THREE.MeshStandardMaterial({ color: '#c3c7cb', roughness: 0.3, metalness: 0.75, vertexColors: true, side: THREE.DoubleSide }), rimMine2: new THREE.MeshStandardMaterial({ color: '#c3c7cb', roughness: 0.3, metalness: 0.75, vertexColors: true, side: THREE.DoubleSide }), caliperMine: new THREE.MeshStandardMaterial({ color: '#c8160f', roughness: 0.35, metalness: 0.2, side: THREE.DoubleSide }), cageMine: std('#ffffff', 0.4, { ...inside, metalness: 0.2 }),
     rimEdge: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.22, metalness: 0.7, side: THREE.DoubleSide }), tireLine: std('#e6e5df', 0.8), accent: new THREE.MeshStandardMaterial({ color: '#b3261e', roughness: 0.4, metalness: 0.1, side: THREE.DoubleSide, vertexColors: true }),
     carbon: new THREE.MeshStandardMaterial({ map: weaving(), roughness: 0.28, metalness: 0.35, side: THREE.DoubleSide, vertexColors: true }),
+    beacon: new THREE.MeshStandardMaterial({ color: '#1d3fae', roughness: 0.15, emissive: '#2a66ff', emissiveIntensity: 0.25, side: THREE.DoubleSide, vertexColors: true }), // blue lamps
     needle: new THREE.MeshBasicMaterial({ color: '#ff4a2e' }) as THREE.Material as THREE.MeshStandardMaterial,
     // The same glass for whoever looks out of the car: hardly tinted, or driving would be like wearing sunglasses.
     clear: new THREE.MeshStandardMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false }),
@@ -551,7 +556,7 @@ export class Scene {
     this.scene.environmentIntensity = 0.38;
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world); this.world.add(this.crew.group);
-    this.world.add(this.obstacles, this.tireMarks.mesh, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group);
+    this.world.add(this.obstacles, this.tireMarks.mesh, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group, this.water.group);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
@@ -676,7 +681,7 @@ export class Scene {
     both('paint', m => { m.roughness = rough; m.metalness = metal; }); both('rimMine', m => m.color.set(s.rim ?? TINTS.rim.own)); both('rimMine2', m => m.color.set(s.rim2 ?? s.rim ?? TINTS.rim.own)); both('caliperMine', m => m.color.set(s.caliper ?? '#c8160f')); both('cageMine', m => m.color.set(s.cageColor ?? '#ffffff')); both('glassMine', m => m.color.set(GLASS[s.glassy ?? 'none'])); both('rimEdge', m => m.color.set(EDGE_COLORS[s.edge ?? ''] ?? '#ffffff')); both('tireLine', m => m.color.set(WALL_COLORS[s.wall ?? ''] ?? '#ffffff')); both('accent', m => m.color.set(s.second ?? (s.look === 'second' ? TINTS.second.own : '#b3261e')));
     if (this.view !== 'both') both('glassMine', m => { m.opacity = this.tinted(); });
     stripes.kind.value = ['none', 'twin', 'one', 'flank', 'roof', 'low', 'fade', 'sweep', 'checker', 'camo', 'half', 'three', 'waves', 'blocks'].indexOf(s.stripes ?? 'none'); stripes.color.value.set(s.second ?? TINTS.second.own);
-    const f = FORMS[vehicle]; stripes.at.value = s.stripes === 'roof' ? (f ? formOf(vehicle).belt(0) + 0.025 : 2.86) : f ? f.sill + (s.stripes === 'low' ? 0.3 : s.stripes === 'checker' ? 0.12 : 0.24) : 1.75;
+    const f = FORMS[vehicle]; stripes.at.value = s.stripes === 'roof' ? (f ? formOf(vehicle).belt(0) + 0.025 : vehicle === 'bus' ? 2.6 : 2.86) : f ? f.sill + (s.stripes === 'low' ? 0.3 : s.stripes === 'checker' ? 0.12 : 0.24) : 1.75;
     stripes.flip.value = s.finish === 'pearl' ? 1 : 0; wear.rust.value = +(s.finish === 'rust');
     if (s.roofColor && f) { const c = new THREE.Color(s.roofColor); wear.roof.value.set(c.r, c.g, c.b, formOf(vehicle).belt(0) + 0.025); } else wear.roof.value.setW(0);
     wear.map.value?.dispose(); wear.map.value = undefined; if (s.decals && f) { const long = f.halfLength * 2 - 0.3, low = f.sill + 0.02, high = formOf(vehicle).belt(0) - 0.03 - low; wear.decals.value.set(-long / 2, low, long, high); wear.map.value = sponsors(s.decals, long / high); } else wear.decals.value.setZ(0);
@@ -1514,6 +1519,32 @@ export class Scene {
       const c = view(k); if (!c) return; const from = k < this.count ? this.offsetOf(k) : 0, p = k < this.count ? pos : this.roofs[k - this.count]; if (!p) return;
       const { car } = c.model, spots = this.spotsOf(car).map(i => [p[from + i * 3], p[from + i * 3 + 1], p[from + i * 3 + 2]]), f = from + c.frame[0], b = from + c.frame[1]; return { spots, middle: [(p[f] + p[b]) / 2, (p[f + 1] + p[b + 1]) / 2, (p[f + 2] + p[b + 2]) / 2], v: k ? [0, 0] : [vx, vy] } satisfies Burning;
     }, (px, py, pz) => this.groundHeight(px, py, pz + 0.5), [x, -z, y], this.renderer.domElement.height, this.plain);
+  }
+  // ---- the water cannon and the blue lamps of a fire truck, see water.ts
+  private water = new WaterView(); private feet = new WeakMap<CarFile, { on: number[]; at: number[] }>();
+  get spraying() { return this.water.loud; }
+  /** Which way the camera looks on the map, rad. */
+  get bearing() { const d = this.camera.getWorldDirection(new THREE.Vector3()); return Math.atan2(-d.z, d.x); }
+  /** After `update`, between two snapshots. `time`: of the picture. */
+  setWater(a: { water?: (WaterState | undefined)[] }, b: { water?: (WaterState | undefined)[]; stats: { time: number } }, u: number, time: number, pos: Float32Array) {
+    const trucks: Parameters<WaterView['update']>[0] = [];
+    b.water?.forEach((s, k) => {
+      const c = this.cars[k]; if (!s || !c || !hasCannon(c.model.vehicle)) return; const { car } = c.model, from = this.offsetOf(k), was = a.water?.[k], at = (i: number) => new THREE.Vector3(pos[from + i * 3], pos[from + i * 3 + 1], pos[from + i * 3 + 2]);
+      let f = this.feet.get(car); if (!f) { // three nodes of the roof around its foot carry it
+        const all = car.nodes.map((n, i) => ({ i, p: n.pos })).filter(n => Math.abs(n.p[2] - CANNON.at[2] + 0.3) < 0.2 && Math.abs(n.p[0] - CANNON.at[0]) < 2).sort((p, q) => Math.hypot(p.p[0] - CANNON.at[0], p.p[1]) - Math.hypot(q.p[0] - CANNON.at[0], q.p[1])), [p, q] = all, r = all.find(n => Math.abs((q.p[0] - p.p[0]) * (n.p[1] - p.p[1]) - (q.p[1] - p.p[1]) * (n.p[0] - p.p[0])) > 0.15)!;
+        const v = (n: typeof p) => new THREE.Vector3(...n.p as [number, number, number]), M = this.triad(v(p), v(q), v(r)); f = { on: [p.i, q.i, r.i], at: new THREE.Vector3(...CANNON.at).applyMatrix4(M.invert()).toArray() }; f.at.push(...new THREE.Vector3(0, 0, 1).transformDirection(M).toArray()); this.feet.set(car, f);
+      }
+      const M = this.triad(at(f.on[0]), at(f.on[1]), at(f.on[2])), lamps = this.lampsOf(c); if (!Number.isFinite(M.elements[12] + M.elements[0])) return;
+      trucks.push({ state: was ? { ...s, way: blendAngle(was.way, s.way, u), up: was.up + (s.up - was.up) * u, v: was.v + (s.v - was.v) * u } : s, now: s.t + time - b.stats.time, foot: new THREE.Vector3(f.at[0], f.at[1], f.at[2]).applyMatrix4(M), up: new THREE.Vector3(f.at[3], f.at[4], f.at[5]).transformDirection(M), lamps });
+    });
+    const { x, y, z } = this.camera.position; this.water.update(trucks, (px, py, pz) => this.groundHeight(px, py, pz), [x, -z, y], this.renderer.domElement.height, this.plain);
+  }
+  private triad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) { const x = b.clone().sub(a).normalize(), z = x.clone().cross(c.clone().sub(a)).normalize(); return new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z).setPosition(a); }
+  private lampSpots = new WeakMap<CarView, { mesh: number; on: number[]; side: number }[]>();
+  /** Where the blue lamps are at the moment: 0 on the left, 1 on the right, then the place. */
+  private lampsOf(c: CarView): number[][] {
+    let l = this.lampSpots.get(c); if (!l) { l = []; c.shape.forEach((m, i) => { if (m.kind !== 'beacon') return; const r = c.skin.meshes[i].rest, groups = new Map<string, number[]>(); for (let v = 0; v < r.length / 3; v++) { const k = `${r[v * 3 + 1] > 0 ? 0 : 1}${Math.round(r[v * 3] / 2)}`; if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(v); } for (const [k, on] of groups) l!.push({ mesh: i, on, side: Number(k[0]) }); }); this.lampSpots.set(c, l); }
+    return l.map(({ mesh, on, side }) => { const m = c.skin.meshes[mesh], p = new THREE.Vector3(); for (const v of on) p.add(new THREE.Vector3(m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2])); p.multiplyScalar(1 / on.length).applyMatrix4(new THREE.Matrix4().fromArray(m.matrix)); return [side, p.x, p.y, p.z]; });
   }
   /** Paint blackens little by little; windows burst, and everything else is ash after a while. 0: as it was. */
   private blacken(c: CarView, v: number) {
