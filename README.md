@@ -293,14 +293,14 @@ In the menu under **Play with a friend**, each on their own computer.
 1. One of the two presses **Host a game** and sends the other one the code or the link.
 2. The other one enters the code, or opens the link and presses **Join**.
 
-The host's computer calculates both cars, the guest's only draws them. Both can drive any car, realistic or easy, with their own tuning, and crash into each other. The host chooses the place: free drive, the nature park, the race track, the drag strip or the derby. **R** repairs both cars and puts them next to whoever pressed it.
+The host's computer calculates both cars, the guest's only draws them. Both can drive any car, realistic or easy, with their own tuning, and crash into each other. The host chooses the place: free drive, the nature park, the city, the race track, the drag strip or the derby. **R** repairs both cars and puts them next to whoever pressed it.
 
 Things to know:
 
 - **The two computers connect directly.** There is no game server. Each can see the other's internet address, so play only with people you know. To find each other they use public Nostr relays, which only see an encrypted greeting, and a public STUN server that tells each its own address.
 - **It does not work in every network.** Some company, school and mobile networks forbid direct connections, and there is no relay server that would help out. The same Wi-Fi is the safest. If the code does not work, **Connect by hand** does without the relays: the two of you exchange two long codes yourselves.
 - **The host needs about 3 Mbit/s of upload** and the faster computer. The host feels no delay. The guest does: the time over the line and back, and about 80 ms for smooth pictures.
-- No traffic, police, computer opponents, trailers, dummies, pause or slow motion for two. The friend sees your color and tire size, but not your body kit or stickers.
+- Traffic, trains and police are only in the city, see below. No computer opponents (except in the derby), trailers, dummies, pause or slow motion for two. The friend sees your color and tire size, but not your body kit or stickers.
 - Both need the same version of the game: reload the page if it says so.
 
 How it works: `web/src/net.ts` (the line), `web/src/stream.ts` (pictures: places as quarter millimetres, 30 times a second and allowed to get lost; damage: only what has changed, never lost), `web/src/duo.ts` (who tells whom what). `physics/tests/duo.test.ts` compares both drivers' cars and the guest's picture with the real one; `node web/tests/browser.mjs duo` plays with two browsers.
@@ -308,6 +308,8 @@ How it works: `web/src/net.ts` (the line), `web/src/stream.ts` (pictures: places
 The host can also start a **race for two**: on the drag strip, on the race track over 1 to 10 laps, or on the streets of the nature park. The countdown waits until the other computer has built the landscape and shows the cars. Both get the same lights, the same clocks and the same result, and either can ask for another run. A repair during a race puts both cars back on the road where each of them was, and the clock goes on.
 
 In the **demolition derby** both of you fight in one arena, against up to six computer drivers. Every further car needs more upload: about 1 Mbit/s each.
+
+In the **city** both drive in the same traffic: the same cars, lights, trains, parked cars and knocked-over lamps on both screens. The host sets how many cars there are and whether there are police. When the two of you are far apart, the traffic is shared out between you. The police watch both and go after whoever speeds, one chase at a time; only the one they are after sees it as a chase. The city needs 3 to 5 Mbit/s of upload from the host: the more cars are really being calculated near the guest, the more. The guest sees dents in traffic cars up to 220 m away, and no traffic at all beyond 800 m. `web/src/townstream.ts` packs the streets, `physics/tests/cityduo.test.ts` compares both pictures, `node web/tests/browser.mjs duocity` plays it with two browsers.
 
 The guest sees everything a little later (the way over the network and the smoothing of the picture, together mostly 0.1 to 0.2 s), and what they do arrives later, too. On the drag strip, where hundredths count, their clock is set back by just that, so both have the same chance; the winner is whoever is ahead after this correction (`Drag.lag`). On the race track the start does not depend on it, because one can hold the gas down before.
 
@@ -354,7 +356,7 @@ A map of its own: downtown with towers and shops, blocks of flats, a park, an in
 
 The traffic stops for red lights, stop signs, closed crossings and each other, leaves junctions clear and turns off as on a real street. It stays within about 700 m of you, so the slider for traffic says how many cars are around you, not in the whole city. In the tests, with 100 cars over two minutes, none drove through a red light, got under a train or touched another. With 150 cars on small streets now and then two do. The police patrol as in the park, with the city's own limits: 50 km/h, 30 in the suburbs, 60 on ramps, 130 on the ring.
 
-**What it does not do.** Trains are unstoppable boxes: they brake for what stands on the track, but nothing derails or dents them. Buildings do not break. There are no people on foot, and it is always day. Two players cannot meet in the city yet, and there are no races in it.
+**What it does not do.** Trains are unstoppable boxes: they brake for what stands on the track, but nothing derails or dents them. Buildings do not break. There are no people on foot, and it is always day. There are no races in it.
 
 `web/src/cityplan.ts` lays out the streets, `web/src/citylots.ts` what stands between them, `web/src/city.ts` turns both into the ground for the physics (`physics/src/city.cpp`). `web/src/cityview.ts` draws it, with walls, roofs and ground painted by the graphics card instead of from pictures. `web/src/cityways.ts` holds the rules of the road, `web/src/rail.ts` the trains. `physics/tests/city.test.ts` checks them.
 
@@ -464,6 +466,7 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 | `web/src/skin.cpp` | The fast loops that place the visible body on the structure. Also built by `npm run build:physics` |
 | `physics/tests` | Physics tests, run against the same WebAssembly build the page uses |
 | `maps` | Course of the nature park's roads |
+| `web/src/townstream.ts` | Traffic, trains and lights of the city for the second player |
 | `web/src/police.ts`, `web/src/patrol.ts` | Police: patrols and chases; their markings and lights |
 | `web/src/garage/cabin.ts`, `web/src/garage/sheet.ts`, `tools/cabin.py` | The interiors: their shapes, where each picture lies on the sheet, and the script that paints it (Python with numpy and Pillow, no Blender) |
 | `web/src/traffic.ts`, `web/src/crowd.ts` | The traffic in the park: its drivers, and how many cars are drawn at once |

@@ -8,6 +8,8 @@ export interface Train { name: string; dir: 1 | -1; y: number; speed: number; st
 const coach = (look: Wagon['look'], color = '#c9ccd0'): Wagon => ({ look, long: 24.6, high: 3.95, color });
 const load = (look: Wagon['look'], color: string, long = 16.4): Wagon => ({ look, long, high: look === 'boxes' ? 3.95 : 3.7, color });
 /** On the right of the two tracks, as on the road. */
+/** How many level crossings the city has. */
+export const GATES = 5;
 export const TRAINS: Train[] = [
   { name: 'City express', dir: 1, y: RAIL_Y - TRACKS, speed: 27, stops: true, wagons: [{ look: 'loco', long: 19.2, high: 4.1, color: '#a8322d' }, coach('coach'), coach('coach'), coach('coach'), coach('end')] },
   { name: 'Freight train', dir: -1, y: RAIL_Y + TRACKS, speed: 18, stops: false, wagons: [{ look: 'diesel', long: 20.4, high: 4.3, color: '#2f5d8a' }, load('boxes', '#b4533a', 19.6), load('boxes', '#3f6f8f', 19.6), load('tank', '#d7d9d6'), load('tank', '#2c2f33'), load('hopper', '#7d6a55'), load('hopper', '#7d6a55'), load('hopper', '#8a7a66'), load('closed', '#7a3b2e'), load('closed', '#54684e'), load('boxes', '#c79a3a', 19.6)] },

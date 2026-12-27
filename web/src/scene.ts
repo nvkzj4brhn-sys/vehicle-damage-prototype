@@ -44,7 +44,7 @@ import { CONCRETE } from './breakable.ts';
 import { COLORS } from './center.ts';
 import { DummyView } from './dummyview.ts';
 import { standing, type Window } from './dummies.ts';
-import { mapOf, type Preset } from './presets.ts';
+import { crowded, mapOf, type Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
 import { blendAngle, mixed, Crowd, type KindLook, type Piece, type WheelPiece } from './crowd.ts';
@@ -994,7 +994,7 @@ export class Scene {
   private town?: { real: CarView[]; crowd: Crowd }; private field?: { real: CarView[]; crowd: Crowd; course: THREE.Group };
   /** Shows the traffic of the park, or the field of a race, or neither. */
   private showCrowd() {
-    const town = this.park && !this.field && !this.preset?.race && !this.preset?.duo;
+    const town = this.park && !this.field && crowded(this.preset);
     if (this.town) this.town.crowd.group.visible = town; if (this.bars) this.bars.group.visible = town; if (this.field) this.field.crowd.group.visible = this.field.course.visible = this.park;
     this.crowd = this.field?.crowd ?? this.town?.crowd; this.real = this.field?.real ?? this.town?.real ?? []; if (this.crowd) this.crowd.reach = this.plain ? 28 : 48;
     for (const c of [...(this.town?.real ?? []), ...(this.field?.real ?? [])]) if (!this.park || !this.real.includes(c) || (!this.field && !town)) { c.use = undefined; this.showReal(c, false); }

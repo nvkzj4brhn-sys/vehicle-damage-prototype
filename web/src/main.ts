@@ -191,7 +191,7 @@ function start() {
   };
   const choose = (i: number, against?: RaceSetup, wrecks?: DerbySetup) => {
     if (PRESETS[i].derby && !wrecks) return openDerby();
-    if (duo?.role && !following) { if (menu.open) menu.close(); if (duo.role === 'guest') return note('The host chooses the place.'); if (!FOR_TWO.includes(PRESETS[i].id)) return note('For two there are free drive, the nature park, the race track, the drag strip and the derby so far.'); }
+    if (duo?.role && !following) { if (menu.open) menu.close(); if (duo.role === 'guest') return note('The host chooses the place.'); if (!FOR_TWO.includes(PRESETS[i].id)) return note('For two there are free drive, the nature park, the city, the race track, the drag strip and the derby so far.'); }
     race = against; if (!race) raceView.begin(); if (derby && !wrecks) derbyView.begin(); derby = wrecks;
     if (planner.editing) { planner.close(); document.body.classList.remove('editing'); $<HTMLButtonElement>('crash').disabled = false; }
     preset = withTrailer(PRESETS[i]); focus = 0; if (preset.drag) drag = dragView.make(); else if (drag) { drag = undefined; dragView.begin(); }
@@ -755,6 +755,7 @@ function start() {
   }
 
   function sync() {
+    document.body.classList.toggle('shared', duo?.role === 'host' && !!preset.city); // there the host sets the traffic for both
     document.body.classList.toggle('canCable', canCable());
     const press = (id: string, on: string) => { for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === on)); };
     for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(replay ? replay.speed : rate)); press('views', view); press('quality', quality); press('detail', detail); press('cameras', scene.flying ? '' : scene.camera1);
@@ -886,10 +887,9 @@ function start() {
     g.fillStyle = '#1f5fa8'; g.strokeStyle = '#fff'; g.lineWidth = size / 160; let rival = 0;
     for (const [tx, ty, cop] of scene.trafficSpots()) {
       if (cop) g.fillStyle = cop > 1 ? (performance.now() % 700 < 350 ? '#d8261c' : '#0b63ce') : '#1b1b1b'; else g.fillStyle = race ? COATS[rival++] ?? '#1f5fa8' : '#1f5fa8'; const u = (tx - cx) * scale + size / 2, v = (cy - ty) * scale + size / 2; if (u < -4 || v < -4 || u > size + 4 || v > size + 4) continue; g.beginPath(); g.arc(u, v, size / (cop > 1 ? 34 : cop ? 48 : race ? 40 : 62), 0, 7); g.fill(); g.stroke(); }
-    if (duo?.role && cars[1]) { const o = (car.nodes.length + cars[1].nodes.findIndex(n => n.id === cars[1].frame.front)) * 3, edge = (v: number) => Math.max(6, Math.min(size - 6, v)), u = edge((pos[o] - cx) * scale + size / 2), v = edge((cy - pos[o + 1]) * scale + size / 2); g.fillStyle = duo.friend.color ?? COLORS[1][1]; g.beginPath(); g.arc(u, v, size / 32, 0, 7); g.fill(); g.lineWidth = size / 110; g.stroke(); } // the friend, at the edge when farther away
-    g.save(); g.translate((x - cx) * scale + size / 2, (cy - y) * scale + size / 2); g.rotate(-Math.atan2(pos[f + 1] - pos[b + 1], pos[f] - pos[b]));
-    const u = size / 22; g.beginPath(); g.moveTo(u * 1.1, 0); g.lineTo(-u * 0.8, u * 0.75); g.lineTo(-u * 0.4, 0); g.lineTo(-u * 0.8, -u * 0.75); g.closePath();
-    g.fillStyle = '#d8261c'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = size / 110; g.stroke(); g.restore();
+    const arrow = (px: number, py: number, way: number, u: number, color: string) => { g.save(); g.translate(px, py); g.rotate(-way); g.beginPath(); g.moveTo(u * 1.1, 0); g.lineTo(-u * 0.8, u * 0.75); g.lineTo(-u * 0.4, 0); g.lineTo(-u * 0.8, -u * 0.75); g.closePath(); g.fillStyle = color; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = size / 110; g.stroke(); g.restore(); };
+    if (duo?.role && cars[1]) { const at = (id: string) => (car.nodes.length + cars[1].nodes.findIndex(n => n.id === id)) * 3, o = at(cars[1].frame.front), q = at(cars[1].frame.back), edge = (v: number) => Math.max(8, Math.min(size - 8, v)), u = edge((pos[o] - cx) * scale + size / 2), v = edge((cy - pos[o + 1]) * scale + size / 2); arrow(u, v, Math.atan2(pos[o + 1] - pos[q + 1], pos[o] - pos[q]), size / 19, duo.friend.color ?? COLORS[1][1]); } // the friend, at the edge when farther away
+    arrow((x - cx) * scale + size / 2, (cy - y) * scale + size / 2, Math.atan2(pos[f + 1] - pos[b + 1], pos[f] - pos[b]), size / 22, '#d8261c');
   }
 
   /** The way of a race on the small map, and where it ends. */

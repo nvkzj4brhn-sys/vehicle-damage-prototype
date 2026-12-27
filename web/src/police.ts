@@ -33,18 +33,23 @@ export const newCop = (): Cop => ({ job: 'patrol', joined: false, tactic: 'tail'
 interface Way { x: number[]; y: number[]; z: number[]; d: number[]; limit: number[]; on: number[]; way: number[] }
 const newWay = (): Way => ({ x: [], y: [], z: [], d: [], limit: [], on: [], way: [] });
 
+/** What they know of one player: where and how fast, the way driven so far, and for how long already too fast. */
+interface Watch { me: { x: number; y: number; z: number; v: number; dx: number; dy: number; hx: number; hy: number; node: number; off: number; left: number }; trail: { x: number; y: number; z: number; v: number }[]; fast: number }
+const newWatch = (): Watch => ({ me: { x: 1e9, y: 1e9, z: 0, v: 0, dx: 1, dy: 0, hx: 1, hy: 0, node: 0, off: 99, left: 0 }, trail: [], fast: 0 });
+
 export class Police {
   state: ChaseState = 'calm'; level = 0; time = 0; note = '';
   /** Set by the caller when this device is short of time: fewer cars at once. */
   tired = false;
   private land: Land; private traffic: Traffic;
   private first: number[] = []; private road: Int16Array; private links: number[][] = []; private next: Int32Array; private steps: Int32Array; private queue: Int32Array;
-  private trail: { x: number; y: number; z: number; v: number }[] = []; private walls?: Uint8Array;
+  private walls?: Uint8Array;
   private known = 0;                                      // points of the trail they know of
   private full = newWay(); private mark = 0;              // the path, and where on it the player is
-  private me = { x: 1e9, y: 1e9, z: 0, v: 0, dx: 1, dy: 0, hx: 1, hy: 0, node: 0, off: 99, left: 0 };
+  // Every player is watched; `me` and `trail` are those of the one they are after, or look at right now.
+  private watched = [newWatch()]; private who = 0; private me = this.watched[0].me; private trail = this.watched[0].trail;
   private seen = { x: 0, y: 0, z: 0, v: 0 };
-  private unseen = 0; private fast = 0; private still = 0; private after = 0; private call = 0; private wait = 0; private tick = 0; private noteFor = 0;
+  private unseen = 0; private still = 0; private after = 0; private call = 0; private wait = 0; private tick = 0; private noteFor = 0;
   private shove = 0;
   private barrier?: { x: number; y: number; reached: boolean; age: number };
 
@@ -65,19 +70,23 @@ export class Police {
   }
 
   get chasing() { return this.state === 'chase' || this.state === 'lost'; }
-  get report(): Chase {
-    const r = this.me.off < HALF_WIDTH[this.kind()] + 3 ? LIMITS[this.kind()] : 0;
+  get report(): Chase { return this.reportOf(0); }
+  /** What player `k` is told: the other one's chase is none of theirs. */
+  reportOf(k: number): Chase {
+    const m = (this.watched[k] ?? this.watched[0]).me, kind = this.kind(m), r = m.off < HALF_WIDTH[kind] + 3 ? LIMITS[kind] : 0;
+    if (k !== this.who) return { state: 'calm', level: 0, time: 0, units: 0, left: 0, limit: r, note: '' };
     return { state: this.state, level: this.level, time: this.time, units: this.units().length, left: Math.max(0, this.patience() - this.unseen), limit: r, note: this.noteFor > 0 ? this.note : '' };
   }
   private cops() { return this.traffic.cars.filter(c => c.cop); }
   private units() { return this.traffic.cars.filter(c => c.cop?.job === 'chase' && !c.wreck); }
-  private kind() { return this.land.roads[this.road[this.me.node]].kind; }
+  private kind(m = this.me) { return this.land.roads[this.road[m.node]].kind; }
+  private watch(k: number) { const w = this.watched[k]; this.who = k; this.me = w.me; this.trail = w.trail; return w; }
   private patience() { return 12 + 3 * this.level; }
   private say(s: string) { this.note = s; this.noteFor = 4; }
 
   /** A new drive: nobody is after the player any more. */
   reset(x: number, y: number) {
-    this.trail = []; this.known = 0; this.barrier = undefined; this.stop('calm'); this.me.x = x; this.me.y = y; this.noteFor = 0; this.fast = 0;
+    for (const w of this.watched) { w.trail.length = 0; w.fast = 0; } this.known = 0; this.barrier = undefined; this.stop('calm'); for (const w of this.watched) { w.me.x = x; w.me.y = y; } this.watch(0); this.noteFor = 0;
   }
   private stop(state: ChaseState) {
     this.state = state; this.after = 0; this.time = 0; this.unseen = 0; this.still = 0; this.barrier = undefined; this.level = 0;
@@ -109,13 +118,13 @@ export class Police {
   private direction(node: number) { const [ax, ay] = this.point(this.along(node, -1)), [bx, by] = this.point(this.along(node, 1)), l = Math.hypot(bx - ax, by - ay) || 1; return [(bx - ax) / l, (by - ay) / l]; }
 
   // --- The path ----------------------------------------------------------------------------------------------------------
-  private follow(t: Thing) {
-    const m = this.me, v = Math.hypot(t.vx, t.vy), jump = Math.hypot(t.x - m.x, t.y - m.y);
+  private follow(t: Thing, { me: m, trail }: Watch) {
+    const mine = trail === this.trail, v = Math.hypot(t.vx, t.vy), jump = Math.hypot(t.x - m.x, t.y - m.y);
     Object.assign(m, { x: t.x, y: t.y, z: t.z ?? 0, v, hx: t.hx, hy: t.hy });
     if (v > 1.5) { m.dx = t.vx / v; m.dy = t.vy / v; } else { m.dx = t.hx; m.dy = t.hy; }
-    if (jump > 20) { this.trail = []; this.known = 0; }
-    const last = this.trail[this.trail.length - 1];
-    if (!last || Math.hypot(t.x - last.x, t.y - last.y) > STEP) { this.trail.push({ x: t.x, y: t.y, z: m.z, v }); if (this.trail.length > TRAIL) { this.trail.shift(); this.known = Math.max(0, this.known - 1); } }
+    if (jump > 20) { trail.length = 0; if (mine) this.known = 0; }
+    const last = trail[trail.length - 1];
+    if (!last || Math.hypot(t.x - last.x, t.y - last.y) > STEP) { trail.push({ x: t.x, y: t.y, z: m.z, v }); if (trail.length > TRAIL) { trail.shift(); if (mine) this.known = Math.max(0, this.known - 1); } }
   }
   private put(w: Way, x: number, y: number, on: number, way: number, z = this.me.z) {
     const k = w.x.length, l = k ? Math.hypot(x - w.x[k - 1], y - w.y[k - 1]) : 0;
@@ -194,24 +203,22 @@ export class Police {
 
   // --- Leading the chase -------------------------------------------------------------------------------------------------
   /** Once per round, before the drivers. */
-  step(dt: number, me: Thing | undefined, sim?: Sim) {
-    if (!me) return;
-    this.follow(me); this.tick++;
-    if (sim && this.shove > 0) { const w = sim.of(0), across = Math.abs(w.vx * w.hy - w.vy * w.hx) / Math.hypot(w.hx, w.hy); if (across > 7) this.shove = Math.max(this.shove, 0.7); this.shove = this.chasing ? this.shove - dt / 1.5 : 0; sim.shove(Math.min(1, Math.max(0, this.shove) * 1.5) * 0.6); } // the tail stays loose for a moment
- this.noteFor -= dt;
+  step(dt: number, players: Thing[], sim?: Sim) {
+    if (!players.length) return;
+    while (this.watched.length < players.length) this.watched.push(newWatch());
+    if (this.watched.length > players.length) { if (this.who >= players.length) { this.stop('calm'); this.watch(0); } this.watched.length = players.length; }
+    players.forEach((t, k) => this.follow(t, this.watched[k])); this.tick++;
+    if (sim && this.shove > 0) { const w = sim.of(this.who), across = Math.abs(w.vx * w.hy - w.vy * w.hx) / Math.hypot(w.hx, w.hy); if (across > 7) this.shove = Math.max(this.shove, 0.7); this.shove = this.chasing ? this.shove - dt / 1.5 : 0; sim.shove(Math.min(1, Math.max(0, this.shove) * 1.5) * 0.6, this.who); } // the tail stays loose for a moment
+    this.noteFor -= dt;
     if (this.tick % 5) return;
-    const h = dt * 5, m = this.me; Object.assign(m, this.nearest(m.x, m.y, -1, m.z));
+    const h = dt * 5; for (const { me: m } of this.watched) Object.assign(m, this.nearest(m.x, m.y, -1, m.z));
     const cops = this.cops(); if (!cops.length) { if (this.state !== 'calm') this.stop('calm'); return; }
     if (!this.chasing) {
       if (this.state !== 'calm' && (this.after += h) > (this.state === 'busted' ? 7 : 4)) this.state = 'calm';
-      const kind = this.kind(), limit = m.off < HALF_WIDTH[kind] + 3 ? LIMITS[kind] : 999, over = m.v * 3.6 > limit + TOLERANCE;
-      const rammed = cops.find(c => c.slot >= 0 && c.since < 0.1 && m.v > 3 && Math.hypot(c.px - m.x, c.py - m.y) < 6.5), who = rammed ?? (over && this.state !== 'busted' && this.tick % 10 === 0 ? cops.find(c => this.sees(c, SEES)) : undefined);
-      if (rammed && this.state !== 'busted') this.start(rammed, 'You hit a police car');
-      else if (who && this.state !== 'busted') { if ((this.fast += h * 2) > 0.5) this.start(who, `Speeding: ${Math.round(m.v * 3.6)} km/h, limit ${limit}`); }
-      else if (!over) this.fast = 0;
+      const before = this.who; for (let k = 0; k < this.watched.length; k++) if (this.check(this.watch(k), cops, h)) return; this.watch(before); // whoever is caught first is the one they are after
       return;
     }
-    this.time += h;
+    const m = this.me; this.time += h;
     const near = this.tick % 25 === 0 ? cops.some(c => this.sees(c, KEEPS)) : this.unseen === 0;
     if (near) { if (this.state === 'lost') { this.state = 'chase'; this.say('They have seen you again'); } this.unseen = 0; } else this.unseen += h;
     if (this.unseen < 2.5) { this.known = this.trail.length; this.seen = { x: m.x, y: m.y, z: m.z, v: m.v }; } // for a moment they can guess
@@ -227,8 +234,17 @@ export class Police {
     if (this.still > CAUGHT) { this.stop('busted'); return; }
     this.lead(units, h); this.support(units, h); this.block(h, sim);
   }
+  /** Whether this player, the one they look at, gives them a reason, and somebody has seen it. */
+  private check(w: Watch, cops: Driver[], h: number) {
+    const m = w.me, kind = this.kind(), limit = m.off < HALF_WIDTH[kind] + 3 ? LIMITS[kind] : 999, over = m.v * 3.6 > limit + TOLERANCE;
+    const rammed = cops.find(c => c.slot >= 0 && c.since < 0.1 && m.v > 3 && Math.hypot(c.px - m.x, c.py - m.y) < 6.5), who = rammed ?? (over && this.state !== 'busted' && this.tick % 10 === 0 ? cops.find(c => this.sees(c, SEES)) : undefined);
+    if (rammed && this.state !== 'busted') { this.start(rammed, 'You hit a police car'); return true; }
+    if (who && this.state !== 'busted') { if ((w.fast += h * 2) > 0.5) { this.start(who, `Speeding: ${Math.round(m.v * 3.6)} km/h, limit ${limit}`); return true; } }
+    else if (!over) w.fast = 0;
+    return false;
+  }
   private start(c: Driver, why: string) {
-    this.stop('chase'); this.known = this.trail.length; this.level = 1; this.fast = 0; this.call = 3; this.wait = 6; this.say(why); this.seen = { ...this.me };
+    this.stop('chase'); this.known = this.trail.length; this.level = 1; this.watched[this.who].fast = 0; this.call = 3; this.wait = 6; this.say(why); this.seen = { ...this.me };
     this.flow(this.me.node); this.build(); this.enlist(c);
   }
   private enlist(c: Driver) {
@@ -367,7 +383,7 @@ export class Police {
     else v = Math.min(v, Math.sqrt(1.4 * brake * Math.max(0, c.d[c.d.length - 1] - c.at - 7)) + m.v, this.meets(c) ? 13 : 99);
     if (p.joined && p.far > -3 && p.tactic === 'tail' && m.v > 2.5) v = Math.min(c.limit[c.near], clamp(c.v, m.v - 11, m.v - 5)); // lets the player go by
     // Everybody else on the way: past them if there is room, else behind them.
-    const far = 12 + Math.max(0, c.v) * 1.9, mine = (t: Thing) => t.player || (p.quick && !!t.car?.cop), others = things.filter(t => !mine(t) && t.car !== c);
+    const far = 12 + Math.max(0, c.v) * 1.9, mine = (t: Thing) => (t.player && t.id === this.who) || (p.quick && !!t.car?.cop), others = things.filter(t => !mine(t) && t.car !== c);
     const hit = this.traffic.look(c, others, c.goal, far);
     if (hit.what) {
       const tactical = p.joined && p.far > -14 && !hit.what.car?.fixed; const from = c.goal - p.dodge, w = c.on[c.near] >= 0 ? HALF_WIDTH[this.land.roads[c.on[c.near]].kind] + 0.4 : 99, mid = p.joined ? m.left : -1.2; let goal = c.goal, gap = hit.gap, speed = hit.speed;
@@ -383,7 +399,7 @@ export class Police {
     const p = c.cop!, m = this.me, dx = c.px - m.x, dy = c.py - m.y, on = dx * m.dx + dy * m.dy, left = m.dx * dy - m.dy * dx, slip = Math.abs(Math.atan2(m.hx * m.dy - m.hy * m.dx, m.hx * m.dx + m.hy * m.dy));
     if (p.ram > 0) {
       p.ram -= dt; p.quick = true;
-      if (left * p.side < 2 && sim.of(0).g > 0.03) this.shove = 1;
+      if (left * p.side < 2 && sim.of(this.who).g > 0.03) this.shove = 1;
       if (slip > 0.7 || p.ram <= 0 || left * p.side < -0.8 || on < -6.5) { p.ram = 0; p.quick = false; p.rest = slip > 0.7 ? 5 : 2; p.tactic = 'tail'; p.since = 0; }
       return m.v + clamp((HIT + 0.5 - on) * 4, -1, 10);
     }

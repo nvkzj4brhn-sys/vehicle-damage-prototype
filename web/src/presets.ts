@@ -46,6 +46,8 @@ export interface Preset {
 
 /** Which ground it takes place on, of those that are built once and kept: 0 the nature park, 1 the race track, 2 the city. */
 export const mapOf = (p: Pick<Preset, 'race' | 'city'>) => (p.city ? 2 : p.race ? 1 : 0);
+/** Whether other cars drive there: in the park and the city, not on the race track; with two players only in the city. */
+export const crowded = (p?: Preset) => !!p?.park && !p.race && (!p.duo || !!p.city);
 const deg = Math.PI / 180;
 /** The drag strip: from the middle to the middle of each lane and to the walls, and where it begins and ends, m. The cars drive along +x, the start line is at x = 0. */
 export const LANE = 3.3, STRIP = { wall: 9, from: -50, to: 2060 };

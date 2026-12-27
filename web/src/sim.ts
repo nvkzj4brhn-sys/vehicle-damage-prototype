@@ -258,7 +258,7 @@ export class Sim {
   /** What the ground is made of: a place in GROUNDS. */
   ground(kind: number) { this.p._sim_ground(kind); }
   /** Share of the grip the player's rear tires lose while the tail is pushed sideways. */
-  shove(share: number) { this.p._sim_shove(0, share); }
+  shove(share: number, car = 0) { this.p._sim_shove(car, share); }
   /** Whether this car is pushing another one's tail round; its stability control stays out of it then. */
   pushing(car: number, on: boolean) { this.p._sim_push(car, on ? 1 : 0); }
   /** How hard the player's foot brake slows the car: 1 is standard. */

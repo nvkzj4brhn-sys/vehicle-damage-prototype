@@ -73,7 +73,7 @@ test('on the highway they overtake, get in front, push, call others and close th
 test('out of sight for long enough, the player gets away', () => {
   const traffic = new Traffic(land, settled, 5), a = lane('Lakeside drive', 60); traffic.restart(a.x, a.y); traffic.setPolice(PATROLS);
   const cop = traffic.cars[0], q = lane('Lakeside drive', 72); Object.assign(cop, { px: q.x, py: q.y, hx: q.hx, hy: q.hy }); traffic.rejoin(cop);
-  const go = (x: number, y: number, v: number, seconds: number) => { for (let k = 0; k < seconds * 100; k++) traffic.police.step(0.01, { x, y, vx: a.hx * v, vy: a.hy * v, hx: a.hx, hy: a.hy, shape: shapeOf('sedan'), player: true, id: 0 }); };
+  const go = (x: number, y: number, v: number, seconds: number) => { for (let k = 0; k < seconds * 100; k++) traffic.police.step(0.01, [{ x, y, vx: a.hx * v, vy: a.hy * v, hx: a.hx, hy: a.hy, shape: shapeOf('sedan'), player: true, id: 0 }]); };
   go(a.x, a.y, 40, 2); assert.equal(traffic.police.state, 'chase');
   const far = Array.from({ length: 50 }, (_, k) => lane('Highway', k * 100)).reduce((p, q) => { const d = (o: typeof p) => Math.min(...traffic.cars.map(c => Math.hypot(c.px - o.x, c.py - o.y))); return d(q) > d(p) ? q : p; }); // nobody near go(far.x, far.y, 30, 6); assert.equal(traffic.police.state, 'lost'); assert.ok(traffic.police.report.left > 5);
   go(far.x, far.y, 30, 20); assert.equal(traffic.police.state, 'away'); assert.ok(traffic.cars.every(c => c.cop!.job === 'patrol' || c.gone));

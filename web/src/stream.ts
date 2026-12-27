@@ -6,6 +6,8 @@ import type { Cable, CableMove } from './cable.ts';
 import type { DerbyState } from './derby.ts';
 import type { DragState } from './drag.ts';
 import type { RaceState } from './race.ts';
+import { fleet, SLOT_KINDS } from './fleet.ts';
+import { TownReceiver, TownSender, type TownChange, type TownPicture } from './townstream.ts';
 
 /** Numbers of nodes and beams of all cars: the host's first, then the guest's, then those the computer drives in the derby. */
 export interface Sizes { nodes: number[]; beams: number[] }
@@ -13,10 +15,10 @@ const starts = (l: number[]) => l.reduce((out, n) => [...out, out.at(-1)! + n], 
 const KEYS = [...STATS, 'dent', 'otherDent'] as (keyof Stats)[], FINE = 4000, FAR = -32768, HEAD = 20; // FINE: places in quarter millimetres, up to 8 m around the car
 
 /** One picture: about 11 kB for two cars. */
-export function packFast(s: Snapshot, run: number, z: Sizes): ArrayBuffer {
+export function packFast(s: Snapshot, run: number, z: Sizes, town?: Uint8Array): ArrayBuffer {
   const stats = s.mate!.stats, far: number[] = [], cars = z.nodes.length, first = starts(z.nodes), nodes = first[cars], tanks = (s.tanks ?? []).map((t, c) => (t ? c : -1)).filter(c => c >= 0), fire = s.fire?.length ?? 0;
   for (let i = 0, c = 0; i < nodes; i++) { if (i === first[c + 1]) c++; const o = first[c] * 3; for (let k = 0; k < 3; k++) if (Math.abs(s.pos[i * 3 + k] - s.pos[o + k]) > 8.19) { far.push(i); break; } }
-  const game = s.mate!.race || s.drag || s.derby || s.cables?.some(Boolean) ? new TextEncoder().encode(JSON.stringify({ race: s.mate!.race, drag: s.drag, derby: s.derby, cables: s.cables?.map(c => c && rounded(c)) })) : undefined, forces = s.mate!.forces, size = HEAD + 16 + KEYS.length * 4 + cars * 21 + 2 + (forces?.length ?? 0) * 4 + cars * 12 + nodes * 6 + 2 + far.length * 12 + tanks.length * TANK * 4 + 2 + fire * 4 + 2 + (game?.length ?? 0);
+  const game = s.mate!.race || s.drag || s.derby || s.cables?.some(Boolean) ? new TextEncoder().encode(JSON.stringify({ race: s.mate!.race, drag: s.drag, derby: s.derby, cables: s.cables?.map(c => c && rounded(c)) })) : undefined, forces = s.mate!.forces, size = HEAD + 16 + KEYS.length * 4 + cars * 21 + 2 + (forces?.length ?? 0) * 4 + cars * 12 + nodes * 6 + 2 + far.length * 12 + tanks.length * TANK * 4 + 2 + fire * 4 + 2 + (game?.length ?? 0) + 4 + (town?.length ?? 0);
   const v = new DataView(new ArrayBuffer(size)); let o = 0; const f = (n: number) => { v.setFloat32(o, Number.isFinite(n) ? n : 0, true); o += 4; };
   v.setUint8(0, 1); v.setUint8(1, +s.behind << 2 | tanks.reduce((n, c) => n | 8 << c, 0)); v.setUint16(2, run & 65535, true); v.setFloat64(4, s.at, true); v.setFloat32(12, s.rate, true); v.setFloat32(16, s.load, true); o = HEAD;
   v.setFloat64(o, stats.time, true); v.setFloat64(o + 8, stats.impactTime, true); o += 16; for (const k of KEYS) f(stats[k]); for (let i = 0; i < cars; i++) v.setUint8(o++, +!!s.asleep[i]); for (let i = 0; i < cars * 4; i++) f(s.spin[i] ?? 0); for (let i = 0; i < cars * 4; i++) v.setUint8(o++, Math.min(255, Math.round((s.skids?.[i] ?? 0) * 20)));
@@ -29,12 +31,13 @@ export function packFast(s: Snapshot, run: number, z: Sizes): ArrayBuffer {
   v.setUint16(o, far.length, true); o += 2; for (const i of far) for (let k = 0; k < 3; k++) f(s.pos[i * 3 + k]);
   for (const c of tanks) for (let k = 0; k < TANK; k++) f(s.tanks![c]![k]);
   v.setUint16(o, fire, true); o += 2; for (let i = 0; i < fire; i++) f(s.fire![i]);
-  v.setUint16(o, game?.length ?? 0, true); o += 2; if (game) new Uint8Array(v.buffer).set(game, o);
+  v.setUint16(o, game?.length ?? 0, true); o += 2; if (game) new Uint8Array(v.buffer).set(game, o); o += game?.length ?? 0;
+  v.setUint32(o, town?.length ?? 0, true); o += 4; if (town) new Uint8Array(v.buffer).set(town, o);
   return v.buffer;
 }
-export interface Quick { run: number; at: number; rate: number; load: number; behind: boolean; asleep: boolean[]; stats: Stats; spin: number[]; skids: Float32Array; forces?: Float64Array; pos: Float32Array; tanks?: (Float32Array | undefined)[]; fire?: Float32Array; race?: RaceState; drag?: DragState; derby?: DerbyState; cables?: (Cable | undefined)[] }
+export interface Quick { run: number; at: number; rate: number; load: number; behind: boolean; asleep: boolean[]; stats: Stats; spin: number[]; skids: Float32Array; forces?: Float64Array; pos: Float32Array; tanks?: (Float32Array | undefined)[]; fire?: Float32Array; race?: RaceState; drag?: DragState; derby?: DerbyState; cables?: (Cable | undefined)[]; town?: TownPicture }
 /** Undefined if it is not what `packFast` makes for these cars. */
-export function unpackFast(b: ArrayBuffer, z: Sizes): Quick | undefined {
+export function unpackFast(b: ArrayBuffer, z: Sizes, towns?: TownReceiver): Quick | undefined {
   try {
     const v = new DataView(b); if (v.getUint8(0) !== 1) return; const bits = v.getUint8(1), cars = z.nodes.length, nodes = sum(z.nodes); let o = HEAD, wrong = false; const f = () => { const n = v.getFloat32(o, true); o += 4; if (!Number.isFinite(n)) wrong = true; return n; };
     const time = v.getFloat64(o, true), impactTime = v.getFloat64(o + 8, true); o += 16; const stats = Object.fromEntries(KEYS.map(k => [k, f()])) as Stats; stats.time = time; stats.impactTime = impactTime; const asleep = z.nodes.map(() => !!v.getUint8(o++)), spin = Array.from({ length: cars * 4 }, f), skids = Float32Array.from({ length: cars * 4 }, () => v.getUint8(o++) / 20);
@@ -42,9 +45,9 @@ export function unpackFast(b: ArrayBuffer, z: Sizes): Quick | undefined {
     for (let c = 0, i = 0; c < cars; c++) { const at = [f(), f(), f()]; for (const end = i + z.nodes[c]; i < end; i++, o += 6) { const x = v.getInt16(o, true); if (x === FAR) { far.push(i); continue; } pos[i * 3] = at[0] + x / FINE; pos[i * 3 + 1] = at[1] + v.getInt16(o + 2, true) / FINE; pos[i * 3 + 2] = at[2] + v.getInt16(o + 4, true) / FINE; } }
     if (v.getUint16(o, true) !== far.length) return; o += 2; for (const i of far) for (let k = 0; k < 3; k++) pos[i * 3 + k] = f();
     const tanks = bits & 24 ? [0, 1].map(c => (bits & 8 << c ? Float32Array.from({ length: TANK }, f) : undefined)) : undefined, n = v.getUint16(o, true); o += 2; if (n % 7 || n > 700) return; const fire = n ? Float32Array.from({ length: n }, f) : undefined;
-    const text = v.getUint16(o, true); o += 2; if (text > 4000 || o + text !== b.byteLength) return; const game = text ? gameOf(JSON.parse(new TextDecoder().decode(new Uint8Array(b, o, text)))) : undefined; o += text;
+    const text = v.getUint16(o, true); o += 2; if (text > 4000 || o + text + 4 > b.byteLength) return; const game = text ? gameOf(JSON.parse(new TextDecoder().decode(new Uint8Array(b, o, text)))) : undefined; o += text; const more = v.getUint32(o, true); o += 4; if (o + more !== b.byteLength) return; const town = more && towns ? towns.picture(b, o) : undefined; o += more;
     const at = v.getFloat64(4, true); if (wrong || !Number.isFinite(at + time + impactTime) || o !== b.byteLength) return;
-    return { run: v.getUint16(2, true), at, rate: v.getFloat32(12, true), load: v.getFloat32(16, true), behind: !!(bits & 4), asleep, stats, spin, skids, forces, pos, tanks, fire, ...game };
+    return { run: v.getUint16(2, true), at, rate: v.getFloat32(12, true), load: v.getFloat32(16, true), behind: !!(bits & 4), asleep, stats, spin, skids, forces, pos, tanks, fire, ...game, town };
   } catch { return; }
 }
 
@@ -78,46 +81,57 @@ export function unbundle(b: ArrayBuffer): any {
 }
 
 /** What has changed in the metal since it was last sent, collected from every snapshot. */
-export interface Change { type: 'change'; run: number; beams?: Uint16Array; strain?: Float32Array; parts?: number[][]; impacts?: Float64Array; stirred?: Float32Array; shots?: Float64Array; holes?: Float64Array }
+export interface Change { type: 'change'; run: number; beams?: Uint16Array; strain?: Float32Array; parts?: number[][]; impacts?: Float64Array; stirred?: Float32Array; shots?: Float64Array; holes?: Float64Array; town?: TownChange }
 export class Sender {
-  private strain?: Float32Array; private parts = ''; private impacts = ''; private stirred = ''; private shots: Float64Array[] = []; private holes: Float64Array[] = []; private worst = [0, 0]; private fast = -1e9; private slow = -1e9;
+  private town = new TownSender(); private moved = new Map<number, Float32Array>(); // moved: things beside the road, as last sent
+  private strain?: Float32Array; private parts = ''; private impacts = ''; private stirred?: Float32Array; private shots: Float64Array[] = []; private holes: Float64Array[] = []; private worst = [0, 0]; private fast = -1e9; private slow = -1e9;
   private z: Sizes; readonly run: number; private every: number;
   constructor(run: number, z: Sizes, every = 32) { this.run = run; this.z = z; this.every = every; }
   /** `now`: ms. What to send, and which way. */
   take(s: Snapshot, now: number): { quick?: ArrayBuffer; sure?: ArrayBuffer } {
     const w = this.worst; w[0] = Math.max(w[0], s.stats.dent); w[1] = Math.max(w[1], s.stats.otherDent); // also what happens between two pictures that are sent
     if (s.shots?.length) this.shots.push(s.shots); if (s.holes?.length) this.holes.push(s.holes); const out: { quick?: ArrayBuffer; sure?: ArrayBuffer } = {};
-    if (now - this.slow > 90 || !this.strain) {
+    const due = now - this.fast >= this.every, me = starts(this.z.nodes)[1] * 3, town = due && s.traffic ? this.town.take(s, [...s.pos.subarray(me, me + 3)], now) : undefined;
+    if (now - this.slow > 90 || !this.strain || town?.sure) {
       this.slow = now; const c: Change = { type: 'change', run: this.run }, was = this.strain, list: number[] = []; let some = false; for (let i = 0; i < s.strain.length; i++) if (!was || Math.abs(was[i] - s.strain[i]) > 2e-4 || (was[i] < 0) !== (s.strain[i] < 0)) list.push(i);
       if (list.length) { c.beams = Uint16Array.from(list); c.strain = Float32Array.from(list, i => s.strain[i]); if (was) list.forEach(i => { was[i] = s.strain[i]; }); else this.strain = s.strain.slice(); some = true; } else this.strain ??= s.strain.slice();
-      const p = JSON.stringify(s.parts), im = s.impacts.join(), st = s.stirred?.join() ?? ''; if (p !== this.parts) { this.parts = p; c.parts = s.parts; some = true; } if (im !== this.impacts) { this.impacts = im; c.impacts = s.impacts; some = true; } if (st !== this.stirred) { this.stirred = st; c.stirred = s.stirred; some = true; }
+      const p = JSON.stringify(s.parts), im = s.impacts.join(), st = this.stir(s.stirred); if (town?.sure) { c.town = town.sure; some = true; } if (p !== this.parts) { this.parts = p; c.parts = s.parts; some = true; } if (im !== this.impacts) { this.impacts = im; c.impacts = s.impacts; some = true; } if (st) { c.stirred = st; some = true; }
       if (this.shots.length) { c.shots = joined(this.shots); this.shots = []; some = true; } if (this.holes.length) { c.holes = joined(this.holes); this.holes = []; some = true; }
       if (some) out.sure = bundle(c);
     }
-    if (now - this.fast >= this.every) { this.fast = Math.max(this.fast + this.every, now - this.every); out.quick = packFast({ ...s, stats: { ...s.stats, dent: w[0], otherDent: w[1] }, mate: s.mate && { ...s.mate, stats: { ...s.mate.stats, dent: w[1], otherDent: w[0] } } }, this.run, this.z); }
+    if (due) { this.fast = Math.max(this.fast + this.every, now - this.every); out.quick = packFast({ ...s, stats: { ...s.stats, dent: w[0], otherDent: w[1] }, mate: s.mate && { ...s.mate, stats: { ...s.mate.stats, dent: w[1], otherDent: w[0] } } }, this.run, this.z, town?.quick); }
     return out;
+  }
+  /** Those of the things beside the road that have moved since they were last sent. */
+  private stir(now?: Float32Array): Float32Array | undefined {
+    if (!now || now === this.stirred) return; this.stirred = now; const out: number[] = [];
+    for (let o = 0; o < now.length; o += 8) { const was = this.moved.get(now[o]); let far = !was; for (let k = 1; k < 8 && !far; k++) far = Math.abs(now[o + k] - was![k]) > 1e-3; if (!far) continue; const one = now.slice(o, o + 8); this.moved.set(now[o], one); out.push(...one); }
+    return out.length ? Float32Array.from(out) : undefined;
   }
 }
 const joined = (l: Float64Array[]) => { const out = new Float64Array(l.reduce((n, x) => n + x.length, 0)); let at = 0; for (const x of l) { out.set(x, at); at += x.length; } return out; };
 
 /** The guest's end: puts whole snapshots together again, with the guest's own car first, so that everything else works as if it were calculated here. */
 export class Receiver {
-  private strain: Float32Array; private parts: number[][]; private impacts: Float64Array; private stirred?: Float32Array; private shots: Float64Array[] = []; private holes: Float64Array[] = []; private ready = false; private last = -Infinity;
+  private strain: Float32Array; private parts: number[][]; private impacts: Float64Array; private stirred?: Float32Array; private place = new Map<number, number>(); private town = new TownReceiver(SLOT_KINDS.map(k => fleet()[k].car.nodes.length), SLOT_KINDS.map(k => fleet()[k].car.beams.length + fleet()[k].car.struts.length)); private shots: Float64Array[] = []; private holes: Float64Array[] = []; private ready = false; private last = -Infinity;
   private run: number; private z: Sizes; private turn: number[]; // turn: the guest's order
   constructor(run: number, z: Sizes) { this.run = run & 65535; this.z = z; this.strain = new Float32Array(sum(z.beams)); this.turn = z.nodes.map((_, k) => (k < 2 ? 1 - k : k)); this.parts = z.nodes.map(() => []); this.impacts = new Float64Array(z.nodes.length * IMPACT); }
   change(c: Change) {
     if ((c.run & 65535) !== this.run) return; const list = (v: unknown): v is List => v instanceof Float64Array || v instanceof Float32Array;
     if (c.beams instanceof Uint16Array && c.strain instanceof Float32Array && c.beams.length === c.strain.length) c.beams.forEach((i, k) => { if (i < this.strain.length) this.strain[i] = c.strain![k]; });
     if (Array.isArray(c.parts) && c.parts.length === this.turn.length && c.parts.every(p => Array.isArray(p) && p.length < 100 && p.every(n => typeof n === 'number'))) this.parts = c.parts;
-    if (list(c.impacts) && c.impacts.length === this.turn.length * IMPACT) this.impacts = Float64Array.from(c.impacts); if (list(c.stirred) && c.stirred.length % 8 === 0) this.stirred = Float32Array.from(c.stirred);
+    if (list(c.impacts) && c.impacts.length === this.turn.length * IMPACT) this.impacts = Float64Array.from(c.impacts); if (list(c.stirred) && c.stirred.length % 8 === 0) this.stir(c.stirred); if (c.town) this.town.change(c.town);
     if (list(c.shots) && c.shots.length % 8 === 0) this.shots.push(Float64Array.from(c.shots)); if (list(c.holes) && c.holes.length % 18 === 0) this.holes.push(Float64Array.from(c.holes)); this.ready = true;
+  }
+  private stir(c: List) {
+    const all = [...this.stirred ?? []]; for (let o = 0; o < c.length; o += 8) { let at = this.place.get(c[o]); if (at === undefined) this.place.set(c[o], at = all.length); for (let k = 0; k < 8; k++) all[at + k] = c[o + k]; } this.stirred = Float32Array.from(all);
   }
   /** The next snapshot, or nothing for a picture that is broken, too late or of another run. */
   picture(b: ArrayBuffer, more: Pick<Snapshot, 'run' | 'vehicles' | 'build'>): Snapshot | undefined {
-    const q = unpackFast(b, this.z); if (!q || !this.ready || q.run !== this.run || q.stats.time <= this.last) return; this.last = q.stats.time;
+    const q = unpackFast(b, this.z, this.town); if (!q || !this.ready || q.run !== this.run || q.stats.time <= this.last) return; this.last = q.stats.time;
     const { turn, z } = this, swap = <T extends Float32Array | Float64Array>(a: T, sizes: number[]): T => { const out = a.slice() as T, from = starts(sizes); let at = 0; for (const k of turn) { out.set(a.subarray(from[k], from[k + 1]) as never, at); at += sizes[k]; } return out; }, each = (n: number) => turn.map(() => n);
-    const shots = this.shots.length ? joined(this.shots) : undefined, holes = this.holes.length ? joined(this.holes) : undefined; this.shots = []; this.holes = []; if (holes) for (let o = 1; o < holes.length; o += 18) holes[o] = holes[o] === 0 ? 1 : 0;
-    return { type: 'snapshot', ...more, at: q.at, rate: q.rate, load: q.load, behind: q.behind, stats: q.stats, forces: q.forces, race: q.race, drag: q.drag, derby: q.derby, cables: q.cables && [q.cables[1] ?? undefined, q.cables[0] ?? undefined], fire: q.fire, tanks: q.tanks && [q.tanks[1], q.tanks[0]], asleep: turn.map(k => q.asleep[k]), spin: turn.flatMap(k => q.spin.slice(k * 4, k * 4 + 4)), skids: swap(q.skids, each(4)), pos: swap(q.pos, z.nodes.map(n => n * 3)), strain: swap(this.strain, z.beams), parts: turn.map(k => this.parts[k]), impacts: swap(this.impacts, each(IMPACT)), stirred: this.stirred, shots, holes, aboard: [], slots: [] } as Snapshot;
+    const shots = this.shots.length ? joined(this.shots) : undefined, holes = this.holes.length ? joined(this.holes) : undefined; this.shots = []; this.holes = []; if (holes) for (let o = 1; o < holes.length; o += 18) holes[o] = holes[o] === 0 ? 1 : holes[o] === 1 ? 0 : holes[o];
+    return { type: 'snapshot', ...more, at: q.at, rate: q.rate, load: q.load, behind: q.behind, stats: q.stats, forces: q.forces, race: q.race, drag: q.drag, derby: q.derby, cables: q.cables && [q.cables[1] ?? undefined, q.cables[0] ?? undefined], fire: q.fire, tanks: q.tanks && [q.tanks[1], q.tanks[0]], asleep: turn.map(k => q.asleep[k]), spin: turn.flatMap(k => q.spin.slice(k * 4, k * 4 + 4)), skids: swap(q.skids, each(4)), pos: swap(q.pos, z.nodes.map(n => n * 3)), strain: swap(this.strain, z.beams), parts: turn.map(k => this.parts[k]), impacts: swap(this.impacts, each(IMPACT)), stirred: this.stirred, shots, holes, aboard: [], slots: [], ...q.town } as Snapshot;
   }
 }
 
