@@ -30,10 +30,10 @@ export function goods(car: CarFile, count: number, each: number): Load {
   const rear = car.nodes.find(n => n.id === car.wheels[2]?.left)?.pos[0] ?? 0, [x, floor, wide, most] = ROOM[car.name] ?? [rear + 0.3, 0.45, 0.4, 320], high = car.name === 'semi' ? 0.8 - 0.35 * Math.min(1, each / 1100) : car.name === 'truck' ? 0 : 0.15;
   return { kg: Math.min(most, count * each), at: [x, 0, floor + high], wide };
 }
-/** Somebody in a car: beside or behind the driver, on the side of the pavement. In a bus they stand and sit all over it: `where` from 0 at the back to 1 in front. */
+/** Somebody in a car: behind the driver or beside them. The weight counts as in the middle, because the driver sits on the other side: without that the car would pull to one side a little. In a bus they stand and sit all over it: `where` from 0 at the back to 1 in front. */
 export function rider(vehicle: string, kg: number, where = 0.5): Load {
   if (vehicle === 'bus') return { kg, at: [-3.6 + 6.6 * where, 0, 1.35], wide: 2 };
-  const all = seatsOf(vehicle).slice(1), s = all.find(q => !q.front && q.y < 0) ?? all.find(q => q.front) ?? seatsOf(vehicle)[0]; return { kg, at: [s.hip[0], s.hip[1], s.hip[2] + 0.15], wide: 0.4 };
+  const all = seatsOf(vehicle).slice(1), s = all.find(q => !q.front && q.y < 0) ?? all.find(q => q.front) ?? seatsOf(vehicle)[0]; return { kg, at: [s.hip[0], 0, s.hip[2] + 0.15], wide: 0.4 };
 }
 /** Several as one: in the physics it is the same. */
 export function together(all: Load[]): Load[] { const kg = all.reduce((s, l) => s + l.kg, 0); return kg ? [{ kg, at: [0, 1, 2].map(k => all.reduce((s, l) => s + l.kg * l.at[k], 0) / kg), wide: Math.max(...all.map(l => l.wide)) }] : []; }

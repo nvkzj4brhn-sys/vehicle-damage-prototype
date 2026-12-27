@@ -113,6 +113,12 @@ export function clatterLoop(rate: number): Float32Array {
   for (let k = 0; k < n; k++) { const at = Math.floor((k + (r() - 0.5) * 0.25 + 1) * rate / LINKS) % d.length, hard = 0.5 + r() * 0.8; strike(d, rate, at, 130 + r() * 40, hard, 0.012, true); strike(d, rate, at, 900 + r() * 700, hard * 0.35, 0.006, true, r() * 6); strike(d, rate, at, 2600 + r() * 1800, hard * 0.16, 0.004, true, r() * 6); }
   return level(d);
 }
+/** The relay of the indicators: `tock` when the lamps go out again, a little lower and softer. */
+export function relayClick(rate: number, tock: boolean): Float32Array {
+  const d = new Float32Array(Math.round(rate * 0.06)), r = dice(tock ? 97 : 96), low = tock ? 0.78 : 1; for (let i = 0; i < d.length; i++) d[i] = (r() * 2 - 1) * 0.5 * Math.exp(-i / rate / 0.0012);
+  for (const [f, loud, long] of [[620, 0.5, 0.009], [1480, 1, 0.006], [2650, 0.8, 0.004], [4300, 0.35, 0.0025]]) strike(d, rate, 0, f * low, loud, long, false, r() * 6);
+  strike(d, rate, Math.floor(rate * 0.004), 1900 * low, 0.4, 0.003, false); return level(d, tock ? 0.7 : 0.9); // the contact bounces once
+}
 /** A tire that bursts. */
 export function burst(rate: number): Float32Array {
   const d = new Float32Array(Math.round(rate * 0.5)), r = dice(80); let low = 0;

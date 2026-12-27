@@ -17,6 +17,8 @@ import { Steam } from './steam.ts';
 import { TireMarks } from './marks.ts';
 import { Hose, Spill } from './fuelview.ts';
 import { WaterView } from './waterview.ts';
+import { arrowShape, SignalView } from './signalview.ts';
+import { alight, sides, type Signal } from './signals.ts';
 import { JobView } from './jobview.ts';
 import type { JobState } from './jobs.ts';
 import { hasCannon, type WaterState } from './water.ts';
@@ -230,7 +232,7 @@ function flatPlate(rest: Float32Array) {
 const shade = (ao: number[]) => new THREE.Float32BufferAttribute(ao.flatMap(v => { const c = (v / 100) ** 1.4; return [c, c, c]; }), 3);
 
 /** The rigid things in the cabin: the steering wheel and the needles of speed and revs. They follow three points each of the skin (cabin.ts). */
-interface Inside { cabin: Cabin; anchor: number; hand: THREE.Mesh; needles: THREE.Mesh[]; turn: number; at: number }
+interface Inside { cabin: Cabin; anchor: number; hand: THREE.Mesh; needles: THREE.Mesh[]; arrows: THREE.Mesh[]; spot?: [number, number]; turn: number; at: number }
 export const SEATS = ['chase', 'seat', 'hood', 'free'] as const;
 export type Place = typeof SEATS[number];
 
@@ -437,6 +439,7 @@ function baseMaterials() {
     rimEdge: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.22, metalness: 0.7, side: THREE.DoubleSide }), tireLine: std('#e6e5df', 0.8), accent: new THREE.MeshStandardMaterial({ color: '#b3261e', roughness: 0.4, metalness: 0.1, side: THREE.DoubleSide, vertexColors: true }),
     carbon: new THREE.MeshStandardMaterial({ map: weaving(), roughness: 0.28, metalness: 0.35, side: THREE.DoubleSide, vertexColors: true }),
     beacon: new THREE.MeshStandardMaterial({ color: '#1d3fae', roughness: 0.15, emissive: '#2a66ff', emissiveIntensity: 0.25, side: THREE.DoubleSide, vertexColors: true }), // blue lamps
+    arrowOff: new THREE.MeshBasicMaterial({ color: '#15301d' }) as THREE.Material as THREE.MeshStandardMaterial, arrowOn: new THREE.MeshBasicMaterial({ color: '#35ff74' }) as THREE.Material as THREE.MeshStandardMaterial,
     needle: new THREE.MeshBasicMaterial({ color: '#ff4a2e' }) as THREE.Material as THREE.MeshStandardMaterial,
     // The same glass for whoever looks out of the car: hardly tinted, or driving would be like wearing sunglasses.
     clear: new THREE.MeshStandardMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false }),
@@ -558,7 +561,7 @@ export class Scene {
     this.scene.environmentIntensity = 0.38;
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world); this.world.add(this.crew.group);
-    this.world.add(this.obstacles, this.tireMarks.mesh, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group, this.water.group, this.work.group);
+    this.world.add(this.obstacles, this.tireMarks.mesh, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group, this.water.group, this.work.group, this.signals.group);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
@@ -738,8 +741,9 @@ export class Scene {
     g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(w.pos.length).fill(0.95), 3));
     const long = 76 / 512 * cabin.dials.wide, n = new THREE.BoxGeometry(long, 0.0022, 0.001).translate(long * 0.4, 0, 0);
     const hand = new THREE.Mesh(g, this.materials.cabin), needles = [0, 1].map(() => new THREE.Mesh(n, this.materials.needle));
-    for (const m of [hand, ...needles]) { m.matrixAutoUpdate = false; m.frustumCulled = false; m.receiveShadow = m === hand; m.renderOrder = ORDER.inside; group.add(m); }
-    return { cabin, anchor, hand, needles, turn: 0, at: 0 };
+    const arrow = arrowShape(cabin.dials.high * 0.15), arrows = [0, 1].map(k => new THREE.Mesh(k ? arrow.clone().rotateZ(Math.PI) : arrow, this.materials.arrowOff));
+    for (const m of [hand, ...needles, ...arrows]) { m.matrixAutoUpdate = false; m.frustumCulled = false; m.receiveShadow = m === hand; m.renderOrder = ORDER.inside; group.add(m); }
+    return { cabin, anchor, hand, needles, arrows, turn: 0, at: 0 };
   }
   /** Where a rigid thing in the cabin is: x to the driver's right, y up, z toward the driver. In physics space. */
   private frameOf(c: CarView, which: typeof ANCHORS[number]): THREE.Matrix4 {
@@ -754,11 +758,22 @@ export class Scene {
     for (const w of c.wheels.slice(0, 2)) { const a = new THREE.Vector3(pos[w.left] - pos[w.right], pos[w.left + 1] - pos[w.right + 1], pos[w.left + 2] - pos[w.right + 2]), t = Math.atan2(a.dot(back), -a.dot(right)); if (Math.abs(t) < 0.95) { sum += t; n++; } }
     if (n) s.turn += (sum / n * 8 - s.turn) * (1 - Math.exp(-(now - s.at) / 60)); s.at = now; // a wheel that is torn off or bent away says nothing
     s.hand.matrix.copy(this.frameOf(c, 'wheel')).multiply(new THREE.Matrix4().makeRotationZ(s.turn)); s.hand.matrixWorldNeedsUpdate = true;
-    const dials = this.frameOf(c, 'dials'), { wide, speed, rpm } = s.cabin.dials, own = c === this.cars[0];
+    const dials = this.frameOf(c, 'dials'), { wide, high, speed, rpm } = s.cabin.dials, own = c === this.cars[0];
+    s.spot ??= this.clearSpot(c, dials, [[0.445, 0.3], [0.075, 0.37], [0.065, -0.41], [0.07, 0.12]]);
     [this.gauges[0] / speed, this.gauges[1] / rpm].forEach((v, k) => {
       const a = (-30 + 240 * Math.min(1.02, Math.max(0, own ? v : 0))) * Math.PI / 180;
       s.needles[k].matrix.copy(dials).multiply(new THREE.Matrix4().makeRotationZ(Math.PI - a).setPosition((k ? 0.25 : -0.25) * wide, 0, 0.003)); s.needles[k].matrixWorldNeedsUpdate = true;
+      s.arrows[k].matrix.copy(dials).multiply(new THREE.Matrix4().makeTranslation((k ? 1 : -1) * s.spot![0] * wide, s.spot![1] * high, 0.002)); s.arrows[k].matrixWorldNeedsUpdate = true;
     });
+  }
+  /** The first of these places on the dials, as shares of their size, that the driver sees past the rim and the middle of the steering wheel and under the hood of the dials, or else the best one. */
+  private clearSpot(c: CarView, dials: THREE.Matrix4, places: [number, number][]) {
+    const { cabin } = c.inside!, { wide, high } = cabin.dials, back = dials.clone().invert(), at = (f: typeof ANCHORS[number]) => back.clone().multiply(this.frameOf(c, f)), rim = at('wheel'), eye = new THREE.Vector3().setFromMatrixPosition(at('eye')), mid = new THREE.Vector3().setFromMatrixPosition(rim), out = new THREE.Vector3().setFromMatrixColumn(rim, 2);
+    const lip = (x: number) => high * -0.5 + (high + 0.02) * 0.95 * Math.sqrt(Math.max(0, 1 - Math.min(1, Math.abs(x) / (wide / 2 + 0.022)) ** 3.64)) ** 0.55; // the front edge of the hood in cabin.ts, 5 cm before the dials
+    const free = places.map(([x, y]) => Math.min(...[-1, 1].map(k => {
+      const p = new THREE.Vector3(k * x * wide, y * high, 0), d = eye.clone().sub(p), over = p.clone().addScaledVector(d, 0.053 / d.z), through = p.clone().addScaledVector(d, mid.clone().sub(p).dot(out) / d.dot(out)); const far = through.distanceTo(mid); return Math.min(Math.abs(far - cabin.wheel.radius) - 0.028, far - 0.075, lip(Math.abs(over.x) + 0.006) - over.y - 0.012);
+    })));
+    const good = free.findIndex(f => f > 0); return places[good >= 0 ? good : free.indexOf(Math.max(...free))];
   }
   private gauges = [0, 0];
   /** What the player's dials show: km/h and revs per minute. */
@@ -864,7 +879,7 @@ export class Scene {
     }
     this.placePieces(p, swap);
     this.crew.set(p.people?.length ? new Float32Array(p.people.flatMap(q => standing(q.x, q.y, q.yaw))) : undefined);
-    const free = p.cars?.length ?? (p.other ? 2 : 1); this.count = free + (p.tows?.length ?? 0);
+    const free = p.cars?.length ?? (p.other ? 2 : 1); this.count = free + (p.tows?.length ?? 0); this.behind = (p.tows ?? []).map(t => t.behind);
     this.towed = Math.max(0, ...(p.tows ?? []).filter(t => !t.behind).map(t => ({ semi: 3.7, caravan: 2.4 })[t.trailer] ?? 1.8));
     this.needCars(this.count);
     for (const c of [...this.cars, ...this.real]) c?.skin.setObstacles(p, this.park ? this.land : undefined);
@@ -1540,6 +1555,18 @@ export class Scene {
       trucks.push({ state: was ? { ...s, way: blendAngle(was.way, s.way, u), up: was.up + (s.up - was.up) * u, v: was.v + (s.v - was.v) * u } : s, now: s.t + time - b.stats.time, foot: new THREE.Vector3(f.at[0], f.at[1], f.at[2]).applyMatrix4(M), up: new THREE.Vector3(f.at[3], f.at[4], f.at[5]).transformDirection(M), lamps });
     });
     const { x, y, z } = this.camera.position; this.water.update(trucks, (px, py, pz) => this.groundHeight(px, py, pz), [x, -z, y], this.renderer.domElement.height, this.plain);
+  }
+  // ---- the indicators, see signals.ts
+  private signals = new SignalView(); private behind: number[] = []; // which car each trailer hangs on
+  /** After `update`, `t`: the time of the picture, s. A trailer blinks along while it hangs on its car, and a burnt-out car has no lamps left. Says whether those of the player's car are alight. */
+  setSignals(s: (Signal | undefined)[] | undefined, t: number, hitched?: boolean[]): boolean {
+    const list: Parameters<SignalView['update']>[0] = [];
+    for (let k = 0; k < Math.min(2, this.count); k++) {
+      const c = this.cars[k], dead = (this.charred.get(c) ?? 0) > 0.35, on = !dead && alight(s?.[k], t), [left, right] = sides(on ? s![k]!.way : 0);
+      c?.inside?.arrows.forEach((m, i) => { m.material = this.materials[(i ? right : left) ? 'arrowOn' : 'arrowOff']; }); if (!on) continue;
+      if (c.body.visible) list.push({ car: c, left, right, trailer: false }); this.behind.forEach((b, i) => { const q = this.cars[this.count - this.behind.length + i]; if (b === k && q?.body.visible && hitched?.[i] !== false) list.push({ car: q, left, right, trailer: true }); });
+    }
+    const { x, y, z } = this.camera.position; this.signals.update(list, [x, -z, y], this.renderer.domElement.height); return !!s?.[0] && alight(s[0], t) && !((this.charred.get(this.cars[0]) ?? 0) > 0.35);
   }
   private work = new JobView();
   /** What a job shows: where to stop, and who waits there. `now`: ms. */

@@ -39,3 +39,8 @@ test('with weight on board every vehicle runs straight again after a jerk, and n
     for (let k = 0; k < 90 && v(s) > 2; k++) go(s, 0.1, { brake: 1 }); check(`${id}: stands`, v(s) < 3, v(s)); whole(s); check(`${id}: every part on`, s.parts().every(p => !p), s.parts()); check(`${id}: upright`, s.of(at).up > 0.98, s.of(at).up);
   }
 });
+
+test('a passenger does not make the car pull to one side', async () => {
+  const s = await Sim.create(carOf('sedan', 'basic'), PRESETS.find(p => p.drive && !p.park)!, 0), f = s.fileOf(0), at = f.nodes.findIndex(n => n.id === f.frame.front) * 3; s.carry(0, together([rider('sedan', 95)])); s.step(Math.round(1.5 / DT)); const x = s.positions()[at], y = s.positions()[at + 1];
+  s.controls({ ...NO_INPUT, gas: 0.8 }); s.step(Math.round(5 / DT)); const p = s.positions(); assert.ok(p[at] - x > 40, `${p[at] - x} m`); assert.ok(Math.abs(p[at + 1] - y) < 0.06, `${p[at + 1] - y} m to the side`);
+});

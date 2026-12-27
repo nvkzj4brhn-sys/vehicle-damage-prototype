@@ -1,7 +1,7 @@
 // All sound is made here from the lists of samples in tones.ts and from noise, so there are no audio files to load.
 import type { Stats } from './sim.ts';
 import { DID } from './shells.ts';
-import { bellLoop, blast, cannon, clatterLoop, LINKS, burst, clank, crunch, engineLoop, FLAPS, flapLoop, railLoop, shatter, squealLoop, VOICES, type Voice } from './tones.ts';
+import { bellLoop, blast, cannon, clatterLoop, LINKS, burst, clank, crunch, engineLoop, FLAPS, flapLoop, railLoop, relayClick, shatter, squealLoop, VOICES, type Voice } from './tones.ts';
 
 export class Sound {
   /** How loud fires are where one looks from, 0 to 1. */
@@ -18,6 +18,7 @@ export class Sound {
   private crunchAt = 0;
   private vehicle = 'sedan';
   private gas = 0;
+  private lit?: boolean;
 
   constructor() {
     try { this.on = localStorage.getItem('sound') !== 'off'; } catch { this.on = true; }
@@ -62,6 +63,12 @@ export class Sound {
   bang() { const n = this.nodes; if (!n || !this.on) return; n.thud(0.9, 1); n.play(n.crunches[1], 0.8, 0.9); n.play(n.clanks[0], 0.6, 0.8, 0.08); n.play(n.clanks[2], 0.5, 1, 0.3); }
   /** From the driver's seat everything outside sounds duller. */
   inside(on: boolean) { if (this.nodes) this.nodes.ear.frequency.setTargetAtTime(on ? 2600 : 18000, this.ctx!.currentTime, 0.08); }
+
+  /** The relay of the indicators under the dashboard, heard only by who sits inside. `lit`: whether the lamps are alight, undefined with nothing on or from outside. Once per picture. */
+  tick(lit: boolean | undefined, rate: number) {
+    const n = this.nodes, was = this.lit; this.lit = lit; if (!n || !this.on || lit === was || (lit === undefined ? !was : was === undefined && !lit)) return;
+    n.click(n.relay[lit ? 0 : 1], 0.4, Math.max(0.5, Math.min(1, rate) ** 0.25));
+  }
 
   /** How close the nearest siren is: 0 out of hearing, 1 right here. */
   siren(near: number, rate: number, own = false) {
@@ -187,6 +194,9 @@ export function build(ctx: BaseAudioContext, vehicle: string) {
       if (sounding >= 12) return;
       const g = gain(loud, out), s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = speed; s.connect(g); s.start(ctx.currentTime + later); sounding++; s.onended = () => { sounding--; g.disconnect(); };
     },
+    relay: [clip(relayClick(rate, false)), clip(relayClick(rate, true))],
+    /** The same for something inside the car: nothing dulls it. */
+    click: (b: AudioBuffer, loud: number, speed: number) => { const g = gain(loud, master), s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = speed; s.connect(g); s.start(); s.onended = () => g.disconnect(); },
     /** A dull blow that starts at once and dies away. */
     thud: (loud: number, slow: number) => {
       const t = ctx.currentTime, g = gain(0, out), o = ctx.createOscillator(), length = 0.35 / slow;

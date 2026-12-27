@@ -5,6 +5,7 @@ import { crowded, mapOf, PRESETS, type Preset } from './presets.ts';
 import { Limiter } from './limiter.ts';
 import { pourOf, tankOf } from './fuel.ts';
 import { hasCannon, WaterCannon, type WaterState } from './water.ts';
+import { relay, type Signal } from './signals.ts';
 import { Fire, type Ease, type Fuelled } from './fire.ts';
 import { HALT, Stations, type FuelState } from './stations.ts';
 import { Railway, type RailState } from './rail.ts';
@@ -65,6 +66,7 @@ export interface Snapshot {
   fuel?: (FuelState | undefined)[]; // the same
   flames?: Float32Array; leaks?: Float32Array; // see `pack` and `leaks` in fire.ts
   water?: (WaterState | undefined)[]; // of the first and the second driver, in a fire truck
+  signals?: (Signal | undefined)[]; // the indicators of the first and the second driver, while one is on
   job?: JobState;
   hitched?: boolean[]; // whether each trailer still hangs on its car
   impacts: Float64Array; forces?: Forces; traffic?: Float32Array; slots: SlotState[]; police?: Chase; race?: RaceState; drag?: DragState; derby?: DerbyState; posted?: number; mate?: { stats: Stats; forces?: Forces; race?: RaceState; police?: Chase; posted?: number }; // mate: the same seen from the second car, if somebody drives it
@@ -153,6 +155,9 @@ function fuelOf(car: number, pos: Float32Array, s: Stats, stirred?: Float32Array
   if (filling[car] && (pumps[car] < 0 || s.fuel > size - 0.01)) pour(car, false);
   return s.drips || pumps[car] >= 0 ? { drips: s.drips, pump: pumps[car], on: filling[car] } : undefined;
 }
+let blinks: (Signal | undefined)[] = [];
+/** The indicators of both drivers' cars at this moment. */
+function signals(t: number) { for (let k = 0; k <= +duo; k++) blinks[k] = relay(blinks[k], preset?.drive ? wishes(k).blink ?? 0 : 0, t); blinks.length = 1 + +duo; return blinks.some(b => b!.way) ? blinks.map(b => (b!.way ? b : undefined)) : undefined; }
 function post(at: number, currentRate: number, load: number, behind: boolean) {
   const pos = sim!.positions(), strain = sim!.strain(), stats = sim!.stats(pos, strain, !preset?.drive); // the energies are shown in crash tests only
   sinceImpact = stats.impactTime < 0 ? -1 : stats.time - stats.impactTime;
@@ -165,7 +170,7 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   if (cars) moving.push(cars.buffer);
   if (theirs) for (let i = 0; i < TOWN; i++) real(i, traffic!.slotOf(i), ''); if (field) for (let i = 0; i < race!.racers.length; i++) real(theirs ? TOWN + i : i, race!.slotOf(i), 'race');
   const other = duo ? sim!.stats(pos, strain, false, 1) : undefined, stirred = sim!.stirred(), fuels = thirsty() ? [fuelOf(0, pos, stats, stirred), other && fuelOf(1, pos, other, stirred)] : [];
-  const msg: Snapshot = { ...tanks(at), vehicles, fuel: fuels.some(Boolean) ? fuels : undefined, flames: burns() ? fire.pack() : undefined, leaks: burns() ? fire.leaks() : undefined, job: job && { ...job.state, figures: job.state.figures.map(f => ({ ...f })) }, water: cannons.some(Boolean) ? cannons.map(c => c && { ...c.state }) : undefined, mate: other ? { stats: other, forces: sim!.forces(1), race: race?.mate && race.stateOf(1), police: cars && police && !race ? traffic!.police.reportOf(1) : undefined, posted: posted(1) } : undefined, posted: posted(0), race: race?.state, drag: drag?.state, derby: derby?.state, cables: cables && [cables.state(0), duo ? cables.state(1) : undefined], police: theirs && police ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred, dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, ...(preset?.city && rail && traffic?.ways && { rail: rail.state, time: traffic.ways.time, empty: [...traffic.ways.parking.moved] }), type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), skids: sim!.skids(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
+  const msg: Snapshot = { ...tanks(at), vehicles, fuel: fuels.some(Boolean) ? fuels : undefined, flames: burns() ? fire.pack() : undefined, leaks: burns() ? fire.leaks() : undefined, job: job && { ...job.state, figures: job.state.figures.map(f => ({ ...f })) }, signals: signals(stats.time), water: cannons.some(Boolean) ? cannons.map(c => c && { ...c.state }) : undefined, mate: other ? { stats: other, forces: sim!.forces(1), race: race?.mate && race.stateOf(1), police: cars && police && !race ? traffic!.police.reportOf(1) : undefined, posted: posted(1) } : undefined, posted: posted(0), race: race?.state, drag: drag?.state, derby: derby?.state, cables: cables && [cables.state(0), duo ? cables.state(1) : undefined], police: theirs && police ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred, dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, ...(preset?.city && rail && traffic?.ways && { rail: rail.state, time: traffic.ways.time, empty: [...traffic.ways.parking.moved] }), type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), skids: sim!.skids(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 
