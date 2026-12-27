@@ -242,12 +242,12 @@ function start() {
   derbyView.dialog.addEventListener('close', () => tell());
   const openDerby = () => { if (replay) leave(); if (duo?.role === 'guest') return note('The host chooses the place.'); if (duo?.friend.vehicle === 'tank' && duo.role) return note('No tanks in the derby, your friend has one.'); duo?.dialog.close(); if (menu.open) menu.close(); if (picks.vehicle === 'tank') { picks.vehicle = 'sedan'; note('No tanks in the derby: you get the sedan.'); } sound.hush(); send({ type: 'rate', rate: 0 }); derbyView.open(); };
   const setRate = (r: number) => { if (duo?.role && !replay) return note('With two players the game always runs in real time.'); if (replay) replay.speed = slow = r; else { rate = r; tell(); } sync(); };
-  // The replay: the run waits meanwhile. It starts a moment before the last hit, or else a few seconds back.
+  // The replay: the run waits meanwhile. It starts a moment before the last crash, or else a few seconds back.
   const watch = () => {
     if (replay) return leave();
-    if (planner.editing || tape.length < 0.3) return;
+    if (planner.editing || !tape.ready) return;
     release(); sound.hush(); if (tune.open) tune.close();
-    replay = { t: Math.max(tape.start, tape.hits.length ? tape.hits.at(-1)! - 0.3 : tape.end - 5), playing: true, speed: slow, jumped: true };
+    replay = { t: Math.max(tape.start, tape.crash !== undefined ? tape.crash - 0.3 : tape.end - 5), playing: true, speed: slow, jumped: true };
     $('track').querySelector('span')!.replaceChildren(...tape.hits.map(h => { const i = document.createElement('i'), f = (h - tape.start) / tape.length; i.style.left = `calc(8px + ${f} * (100% - 16px))`; i.title = 'Hit'; return i; }));
     document.body.classList.add('replaying'); tell(); sync(); ($('tapePlay')).focus({ preventScroll: true }); ($('tapePlay')).blur();
   };
@@ -1007,7 +1007,7 @@ function start() {
       : `${s.rate === 1 ? 'Real time' : `Slow motion, 1/${Math.round(1 / s.rate)}`}. Physics uses ${(s.load * 100).toFixed(0)}% of real time`);
     let civil = 0; if (s.traffic) for (let o = 15; o < s.traffic.length; o += PACK) if (!s.traffic[o]) civil++;
     document.body.dataset.traffic = String(civil); showChase(s);
-    $<HTMLButtonElement>('replay').disabled = !replay && tape.length < 0.3;
+    $<HTMLButtonElement>('replay').disabled = !replay && !tape.ready;
     document.body.dataset.tape = `${tape.frames.length} moments, ${(tape.size / 1e6).toFixed(0)} MB`;
     document.body.dataset.marks = String(scene.tireMarks.quads); document.body.dataset.wet = String(scene.wet); document.body.dataset.time = t.time.toFixed(3);
     document.body.dataset.run = `${preset.id}-${s.run}`; // lets the browser test tell runs apart

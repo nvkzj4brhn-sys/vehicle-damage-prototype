@@ -40,10 +40,22 @@ test('a drive keeps its last seconds, and a wreck that stands still is not recor
   tape.clear(); assert.equal(tape.length, 0);
 });
 
+test('however long one drives on, and after every further crash, there is a replay of the last one', () => {
+  const at = (time: number, plastic = 0) => ({ impacts: new Float64Array(32), pos: new Float32Array(3000).fill(time), strain: new Float32Array(3000), spin: [0, 0, 0, 0], asleep: [false], slots: [], parts: [[]], stats: { time, vx: 20, vy: 0, plastic, fracture: 0, dent: 0 } }) as unknown as Snapshot;
+  const tape = new Tape(); let n = 0, bent = 0; const drive = (seconds: number, dents: [number, number]) => { for (const end = n + seconds * 60; n < end; n++) tape.add(at(n / 60, bent), true, dents, 1); }, crash = (joule: number) => { for (let k = 0; k < 6; k++, n++) tape.add(at(n / 60, bent += joule / 6), true, [0, 0], 1); };
+  const sum = () => assert.ok(Math.abs(tape.frames.reduce((a, f) => a + f.size, 0) - tape.size) < 1, 'counts what it holds'), shows = (when: number) => { assert.ok(tape.ready && tape.crash !== undefined); const m = tape.at(tape.crash).s; assert.ok(Math.abs(m.stats.time - when) < 0.06, `${m.stats.time} instead of ${when}`); assert.ok(tape.at(tape.crash - 1.8).s.stats.time < when - 1.7 && tape.at(tape.crash + 2.8).s.stats.time > when + 2.7, 'with what came before and after'); };
+  drive(600, [0, 0]); assert.ok(tape.ready && Math.abs(tape.length - LENGTH.drive) < 0.05, `after ten minutes: ${tape.length} s`); assert.equal(tape.crash, undefined); sum();
+  let when = n / 60; crash(60000); drive(300, [0.4, 0]); assert.ok(tape.length < LENGTH.drive + 0.05 && tape.end - tape.crash! > 15); shows(when); sum(); // five minutes later it is still there
+  assert.ok(Math.abs(tape.at(tape.end).s.stats.time - (n - 1) / 60) < 1e-6 && Math.abs(tape.at(tape.end - 5).s.stats.time - (n - 1) / 60 + 5) < 0.02, 'and the last seconds too');
+  when = n / 60; crash(9000); drive(100, [0.4, 0]); assert.equal(tape.hits.length, 1); shows(when); sum(); // a lighter one, which leaves no deeper dent
+  when = n / 60; crash(9000); drive(1, [0.4, 0]); crash(9000); drive(1, [0.4, 0]); crash(9000); drive(60, [0.4, 0]); assert.equal(tape.hits.length, 3); shows(when); // hit three times: from the first on
+  n += 60 * 30; drive(5, [0.4, 0]); assert.ok(tape.length < LENGTH.drive + 0.05); const jump = tape.frames.find(f => f.cut && f.t > tape.end - 5.2); assert.ok(jump, 'half a minute nobody told it about is left out');
+});
+
 test('windows break at the same moment in the replay, and are whole again before it', { skip: KIND === 'buggy' && 'has no windows' }, async () => {
   const { tape, p } = await record('wall', TRUCK ? 90 : 100, 0.5), skin = new Skin(car, BODY); skin.setObstacles(p);
   const glass = () => skin.meshes.filter(m => m.kind === 'glass').map(m => m.damage), show = (t: number) => { const { s } = tape.at(t); skin.clock = s.stats.time; skin.update(s.pos, s.strain, true); return glass(); };
-  assert.ok(show(0).every(v => !v)); const live: number[][] = []; for (let t = 0; t <= tape.end; t += 1 / 120) live.push(show(t));
+  assert.ok(show(0).every(v => !v)); const live: number[][] = []; for (let k = 0; k / 120 <= tape.end; k++) live.push(show(k / 120));
   assert.ok(live.at(-1)!.some(v => v), 'some break');
   skin.replay = true; skin.rewind(); assert.ok(show(0).every(v => !v), 'whole again');
   live.forEach((v, k) => assert.deepEqual(show(k / 120), v));

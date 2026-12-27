@@ -8,6 +8,10 @@ const POWER = 5e4, HOT_FOR = 0.2;                // W of bending from which that
 const REST = 2;                                  // s after which a car that stands still is no longer recorded, so that a crash is not lost while one looks at it
 const ROOM = 90e6;                               // bytes at most
 const HIT = 0.03, APART = 0.5;                   // m a dent must grow to count as a hit, s between two hits
+const SHOCK = 3000;                              // J of bending that count as a hit as well: a second crash often leaves a smaller dent than the first
+const BEFORE = 2, AFTER = 3, SERIES = 1.5, LONGEST = 6; // the last crash is kept however long one drives on: s before and after it, s between two hits of the same crash, and how long it lasts at most
+const SHARE = 0.6;                               // of all the room, at most, for that
+const GAP = 0.4;                                 // s without a snapshot: something is missing here
 
 /** `t`: s of the recording. `cut`: something was left out before it. The deepest dents so far, and the gas, go with it. */
 export interface Frame { t: number; s: Snapshot; cut: boolean; dents: [number, number]; gas: number; size: number }
@@ -19,32 +23,52 @@ export class Tape {
   hits: number[] = [];         // when, in s of the recording
   size = 0; private far = -9; private loss = 0; private seen = -1; private hot = 0; private still = 0; private cut = false; private deep = 0; private hitAt = -9;
 
-  private shot = -9; private marked = -9; private turned = 0;
-  clear() { this.shot = this.marked = -9; this.turned = 0; this.frames = []; this.hits = []; this.size = this.loss = this.hot = this.still = this.deep = 0; this.seen = -1; this.cut = false; this.hitAt = this.far = -9; }
+  private shot = -9; private marked = -9; private turned = 0; private bent = 0; private began = 0; private until = -9; private held = 0;
+  clear() { this.bent = this.began = this.held = 0; this.until = -9; this.shot = this.marked = -9; this.turned = 0; this.frames = []; this.hits = []; this.size = this.loss = this.hot = this.still = this.deep = 0; this.seen = -1; this.cut = false; this.hitAt = this.far = -9; }
   get start() { return this.frames[0]?.t ?? 0; }
   get end() { return this.frames.at(-1)?.t ?? 0; }
   get length() { return this.end - this.start; }
+  /** Whether there is anything to show. */
+  get ready() { return this.frames.length > 1 && this.length > 0.05; }
+  /** When the last crash began, in s of the recording. One crash can be a series of hits. */
+  get crash(): number | undefined { const h = this.hits; let i = h.length - 1; while (i > 0 && h[i] - h[i - 1] < SERIES && h[h.length - 1] - h[i - 1] < LONGEST) i--; return h[i]; }
+  private hit(t: number, from = t) {
+    if (t - this.hitAt > APART) this.hits.push(Math.max(this.start, from - 0.03)); this.hitAt = t;
+    const first = this.crash! - BEFORE; this.until = t + AFTER; this.held = 0; for (let i = this.frames.length - 1; i >= 0 && this.frames[i].t >= first; i--) this.held += this.frames[i].size;
+  }
+  /** Leaves out the oldest moment, but not the last crash. What follows it moves up. */
+  private drop() {
+    const f = this.frames, crash = this.crash; let i = 0;
+    if (crash !== undefined && f[0].t >= crash - BEFORE) { while (i < f.length && f[i].t <= this.until) i++; if (i > f.length - 3) i = 0; } // so far there is nothing else
+    this.size -= f[i].size + f[i + 1].size; f.splice(i, 1); f[i].size = weigh(f[i].s); this.size += f[i].size; if (!i) return;
+    f[i].cut = true; const by = f[i].t - CALM - f[i - 1].t; if (by <= 0) return;
+    for (let k = 0; k < i; k++) f[k].t += by; this.hits = this.hits.map(h => (h <= this.until ? h + by : h)); this.until += by;
+  }
 
   add(s: Snapshot, drive: boolean, dents: [number, number], gas: number) {
     const now = s.stats.time, loss = s.stats.plastic + s.stats.fracture, dt = now - this.seen;
     if (this.seen >= 0 && dt <= 0) return;
-    if (this.seen >= 0 && (loss - this.loss) / dt > POWER) this.hot = now + HOT_FOR;
+    const last = this.frames.at(-1), gap = last ? now - last.s.stats.time : 1; if (last && gap > GAP) this.cut = true;
+    const t = !last ? 0 : last.t + (this.cut ? CALM : gap);
+    if (this.seen >= 0 && (loss - this.loss) / dt > POWER) { if (now > this.hot) { this.bent = 0; this.began = t; } this.hot = now + HOT_FOR; }
+    if (now <= this.hot && this.seen >= 0) this.bent += loss - this.loss;
     if (s.shots) this.shot = now; // a shell is worth a replay as well, and a tank that aims or fires is not at rest
     const turned = s.tanks?.reduce((n, t) => n + (t ? t[T.turret] + t[T.lift] : 0), 0) ?? 0, busy = now - this.shot < 3 || Math.abs(turned - this.turned) > 1e-4; this.turned = turned;
     this.still = !busy && (drive ? Math.hypot(s.stats.vx, s.stats.vy) < 0.3 : s.asleep.every(v => v)) && now > this.hot && this.seen >= 0 ? this.still + dt : 0;
     this.seen = now; this.loss = loss;
-    const last = this.frames.at(-1), gap = last ? now - last.s.stats.time : 1;
     if (this.still > REST) { this.cut = true; return; }
     if (last && gap < (now < this.hot ? HOT : CALM)) return;
     if (!drive && last && last.t - this.start > LENGTH.test) return;
-    const t = !last ? 0 : last.t + (this.cut ? CALM : gap); s = lean(s, last?.s);
+    s = lean(s, last?.s);
     if (s.traffic) { if (t - this.far < CALM && !this.cut) s.traffic = undefined; else this.far = t; } // cars far away need no closer look
     const size = weigh(s, last?.s);
     this.frames.push({ t, s, cut: this.cut, dents, gas, size }); this.size += size; this.cut = false;
-    if (this.shot > this.marked) { this.marked = this.shot; if (t - this.hitAt > APART) this.hits.push(Math.max(0, t - 0.03)); this.hitAt = t; }
+    if (t <= this.until && (this.held += size) > ROOM * SHARE) this.until = t;
+    if (this.shot > this.marked) { this.marked = this.shot; this.hit(t); }
+    if (now <= this.hot && this.bent > SHOCK) this.hit(t, this.began);
     const deep = Math.max(...dents, ...(s.cars ?? []).map(c => c.dent));
-    if (deep > this.deep + HIT) { if (t - this.hitAt > APART) this.hits.push(Math.max(0, t - 0.03)); this.hitAt = t; this.deep = deep; }
-    while (this.frames.length > 2 && (this.size > ROOM || (drive && this.length > LENGTH.drive))) { this.frames.shift(); this.size -= this.frames[0].size; this.frames[0].size = weigh(this.frames[0].s); this.size += this.frames[0].size; }
+    if (deep > this.deep + HIT) { this.hit(t); this.deep = deep; }
+    while (this.frames.length > 2 && (this.size > ROOM || (drive && this.length > LENGTH.drive))) this.drop();
     while (this.hits.length && this.hits[0] < this.start) this.hits.shift();
   }
 

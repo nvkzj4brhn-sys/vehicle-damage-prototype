@@ -205,7 +205,7 @@ It counts obstacles, other cars and the ground against the body, but not the tir
 
 ## Replay and slow motion
 
-K or the Replay button shows the last crash again, starting just before the last hit. The run waits meanwhile.
+K or the Replay button shows the last crash again, starting just before its first hit. It works at any time, however long you have been driving. The run waits meanwhile.
 
 | In the replay | How |
 | --- | --- |
@@ -214,7 +214,7 @@ K or the Replay button shows the last crash again, starting just before the last
 | Camera | Drag and scroll, C for the other cameras, Z to fly freely |
 | Go on | K, Esc or Close goes back to where the run stopped |
 
-Kept are up to the last 20 s of a drive, or the first 30 s of a crash test, in at most 90 MB, so less with many real cars around. A car that stands still is not recorded any more after 2 s, so a crash is not lost while one looks at it. The replay computes no physics: `web/src/tape.ts` keeps snapshots the physics sent, every 8 ms and up to every 4 ms while metal bends, and draws smooth curves through them. So in between it is an estimate, at 1/500 noticeably. Slow motion while driving computes every step (0.5 ms) for real. A repair or a new test clears the recording, and it cannot be saved.
+Kept are the last crash, from 2 s before to 3 s after it, no matter how long ago it was, and the last seconds of the drive, together up to 20 s; or the first 30 s of a crash test. All of it takes at most 90 MB, so it is less with many real cars around. A car that stands still is not recorded any more after 2 s, so a crash is not lost while one looks at it. The replay computes no physics: `web/src/tape.ts` keeps snapshots the physics sent, every 8 ms and up to every 4 ms while metal bends, and draws smooth curves through them. So in between it is an estimate, at 1/500 noticeably. Slow motion while driving computes every step (0.5 ms) for real. A repair or a new test clears the recording, and it cannot be saved.
 
 ## The garage
 
