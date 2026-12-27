@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { sendFirst } from './crowd.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { drawCircuit } from './circuitview.ts';
+import { levelAt } from './city.ts';
 import { ASPHALT, BIRCH, CELL, dice, FAR, groundAt, HALF, HALF_WIDTH, HIGHWAY, OAK, PINE, ROCK, SIDE, SIZE, SPRUCE, TILE, TILES, TREE_CELL, TREE_SIDE, TRACK, DIRT, WATER, type Land } from './land.ts';
 
 export const HAZE = '#bfd0da';
@@ -16,7 +17,7 @@ const canvas = (w: number, h: number) => { const c = document.createElement('can
 const random = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 /** Seamless mottles for the ground: fine grain, soft patches, pebbles, large patches. */
-function mottles() {
+export function mottles() {
   const N = 256, data = new Uint8Array(N * N * 4), rnd = random(11);
   const layer = (cells: number) => { const g = Array.from({ length: cells * cells }, rnd); return (x: number, y: number) => {
     const u = x / N * cells, v = y / N * cells, i = Math.floor(u), j = Math.floor(v), s = (u - i) ** 2 * (3 - 2 * (u - i)), t = (v - j) ** 2 * (3 - 2 * (v - j)), at = (a: number, b: number) => g[(b % cells) * cells + a % cells];
@@ -36,7 +37,7 @@ function mottles() {
 
 /** Colours the ground from what lies there. `roads`: with lanes and markings, computed from the distance to the road's middle, so they stay sharp. */
 /** 0 dry, 1 rain, 2 snow, 3 frost. */
-const weather = { value: 0 };
+export const weather = { value: 0 };
 function groundMaterial(spots: THREE.Texture, roads: boolean, race = false) {
   const m = new THREE.MeshLambertMaterial();
   m.onBeforeCompile = s => {
@@ -190,7 +191,7 @@ function lodge(b: Land['buildings'][number]) {
 }
 
 // --- Everything together -------------------------------------------------------------------------------------------------
-interface Piece { size: number; x: number; y: number; low: number; high: number; mesh?: THREE.Mesh; used: number; parts?: Piece[] }
+interface Piece { size: number; x: number; y: number; low: number; high: number; mesh?: THREE.Mesh; used: number; parts?: Piece[]; under?: boolean } // under: hidden by the streets of the city
 
 /** Whether a ball at x, y, z (physics axes) could be in the picture. */
 type InView = (x: number, y: number, z: number, radius: number) => boolean;
@@ -259,7 +260,7 @@ export class Nature {
     };
     if (land.race) this.group.add(drawCircuit(land, ORDER.ground - 0.5));
     const lake = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), this.water);
-    lake.position.z = WATER; lake.renderOrder = ORDER.water; this.group.add(lake);
+    lake.position.z = WATER; lake.renderOrder = ORDER.water; if (!land.city) this.group.add(lake);
 
     for (const b of land.buildings) this.group.add(lodge(b));
     const sky = this.sky(spots); this.group.add(sky);
@@ -274,22 +275,24 @@ export class Nature {
   setRich(on: boolean) { if (on !== this.rich) { this.rich = on; this.around.treesNear.value = on ? 110 : 45; this.around.treesAt.value.x = 1e9; this.grass.visible = on && weather.value < 1.5; } }
   setWeather(kind: number) { weather.value = kind; this.grass.visible = this.rich && kind < 1.5; }
 
-  heightAt(x: number, y: number) { return groundAt(this.land.height, x, y)[0]; }
+  /** `z`: whoever is above a bridge there stands on it. */
+  heightAt(x: number, y: number, z?: number) { return this.land.city ? levelAt(this.land, x, y, z) : groundAt(this.land.height, x, y)[0]; }
 
   // --- Ground pieces
   private piece(x: number, y: number, size: number): Piece {
     let low = Infinity, high = -Infinity;
     const step = Math.max(1, size / CELL / 32), i0 = (x + HALF) / CELL, j0 = (y + HALF) / CELL, n = size / CELL;
-    for (let j = 0; j <= n; j += step) for (let i = 0; i <= n; i += step) { const h = this.land.height[(j0 + j) * SIDE + i0 + i]; if (h < low) low = h; if (h > high) high = h; }
-    return { x, y, size, low, high, used: 0 };
+    for (let j = 0; j <= n; j += step) for (let i = 0; i <= n; i += step) { const h = (this.land.drawn ?? this.land.height)[(j0 + j) * SIDE + i0 + i]; if (h < low) low = h; if (h > high) high = h; }
+    const { drawn, height } = this.land; let under = !!drawn; for (let j = 0; under && j <= n; j++) for (let i = 0, o = (j0 + j) * SIDE + i0; i <= n; i++, o++) if (drawn![o] === height[o]) { under = false; break; }
+    return { x, y, size, low, high, used: 0, under };
   }
 
   private build(p: Piece) {
     const { land } = this, step = p.size / CELL / GRID, i0 = (p.x + HALF) / CELL, j0 = (p.y + HALF) / CELL, total = RING * RING + this.rim.length;
-    const pos = new Float32Array(total * 3), normal = new Int8Array(total * 4), woods = new Uint8Array(total), H = land.height;
+    const pos = new Float32Array(total * 3), normal = new Int8Array(total * 4), woods = new Uint8Array(total), H = land.drawn ?? land.height;
     let paved = false;
     const t0 = Math.floor(i0 / TILE), t1 = Math.ceil((i0 + p.size / CELL) / TILE), u0 = Math.floor(j0 / TILE), u1 = Math.ceil((j0 + p.size / CELL) / TILE);
-    for (let b = u0; b < u1 && !paved; b++) for (let a = t0; a < t1 && !paved; a++) for (let k = 0; k < 4; k++) if (land.tiles.has((b * TILES + a) * 4 + k)) { paved = true; break; }
+    if (!land.city) for (let b = u0; b < u1 && !paved; b++) for (let a = t0; a < t1 && !paved; a++) for (let k = 0; k < 4; k++) if (land.tiles.has((b * TILES + a) * 4 + k)) { paved = true; break; }
     const side = paved ? new Float32Array(total * 4) : undefined, along = paved ? new Float32Array(total * 2) : undefined, begin = [NaN, NaN];
     for (let j = 0, o = 0; j < RING; j++) for (let i = 0; i < RING; i++, o++) {
       const a = i0 + i * step, b = j0 + j * step, at = b * SIDE + a;
@@ -324,11 +327,11 @@ export class Nature {
 
   private choose(p: Piece, x: number, y: number, z: number, now: boolean) {
     const dx = Math.max(p.x - x, x - p.x - p.size, 0), dy = Math.max(p.y - y, y - p.y - p.size, 0), dz = Math.max(p.low - z, z - p.high, 0), d = Math.hypot(dx, dy, dz);
-    p.used = this.tick;
+    p.used = this.tick; if (p.under) return;
     if (p.size / CELL > GRID && d < p.size * (this.rich ? 1.05 : 0.75)) {
       p.parts ??= [0, 1, 2, 3].map(k => this.piece(p.x + (k & 1) * p.size / 2, p.y + (k >> 1) * p.size / 2, p.size / 2));
       let ready = true;
-      for (const q of p.parts) if (!q.mesh) { if (now) this.build(q); else { this.missing ??= q; ready = false; } q.used = this.tick; }
+      for (const q of p.parts) if (!q.mesh && !q.under) { if (now) this.build(q); else { this.missing ??= q; ready = false; } q.used = this.tick; }
       if (ready) { for (const q of p.parts) this.choose(q, x, y, z, now); return; }
     }
     this.shown.push(p.mesh!);
@@ -456,7 +459,7 @@ export class Nature {
       const gx = (i + dice(i, j, 20)) * step, gy = (j + dice(i, j, 21)) * step;
       if ((gx - x) ** 2 + (gy - y) ** 2 > reach * reach || Math.abs(gx) > HALF - 5 || Math.abs(gy) > HALF - 5) continue;
       const o = Math.round((gy + HALF) / CELL) * SIDE + Math.round((gx + HALF) / CELL), wood = land.woods[o] / 255, pick = dice(i, j, 22);
-      if (land.firm[o] > 46 || land.firm[o] < 38 || pick > (wood > 0.6 ? 0.42 : 0.85) || grass.count >= grass.instanceMatrix.count) continue;
+      if (land.firm[o] > 46 || land.firm[o] < 38 || (land.drawn && land.drawn[o] !== land.height[o]) || pick > (wood > 0.6 ? 0.42 : 0.85) || grass.count >= grass.instanceMatrix.count) continue;
       const g = groundAt(land.height, gx, gy); if (g[0] < WATER + 0.3 || Math.hypot(g[1], g[2]) > 0.8) continue;
       const fern = wood > 0.6 && pick < 0.3, a = dice(i, j, 23) * 6.28, s = (fern ? 0.7 : 0.3) * (0.6 + 0.9 * dice(i, j, 24)), up = s * (fern ? 0.75 : 0.9);
       // Short beside a road, and leaning with the slope.

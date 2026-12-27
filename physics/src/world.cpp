@@ -65,7 +65,7 @@ bool isNear(const Box& a, const Box& b, double margin) {
 }
 bool isNear(const Box& a, const Pole& o) {
   double m = o.radius + 0.15 + kPairMargin;
-  return a.lo.x < o.x + m && a.hi.x > o.x - m && a.lo.y < o.y + m && a.hi.y > o.y - m;
+  return a.lo.x < o.x + m && a.hi.x > o.x - m && a.lo.y < o.y + m && a.hi.y > o.y - m && a.hi.z > o.bottom - 0.5;
 }
 bool isNear(const Box& a, const Solid& o) {  // could any corner be inside every face?
   for (const Face& f : o.faces) {
@@ -173,6 +173,7 @@ void World::addBox(double x, double y, double hx, double hy, double height, doub
   Vec3 u{std::cos(yaw), std::sin(yaw), 0}, v{-u.y, u.x, 0}, c{x, y, 0};
   solids.push_back({{{u, dot(u, c) + hx}, {u * -1, -dot(u, c) + hx}, {v, dot(v, c) + hy}, {v * -1, -dot(v, c) + hy},
                      {{0, 0, 1}, height}}, false});
+  const double rx = std::fabs(u.x) * hx + std::fabs(v.x) * hy, ry = std::fabs(u.y) * hx + std::fabs(v.y) * hy; solids.back().bounds = {{x - rx, y - ry, -1e9}, {x + rx, y + ry, height}};
   for (int i : {-1, 1}) for (int j : {-1, 1}) {
     Vec3 e = c + u * (i * (hx - kEdgeRadius)) + v * (j * (hy - kEdgeRadius));
     posts_.push_back({e.x, e.y, kEdgeRadius, height});
@@ -184,6 +185,7 @@ void World::addRamp(double x, double y, double len, double hw, double height, do
   Vec3 u{std::cos(yaw), std::sin(yaw), 0}, v{-u.y, u.x, 0}, c{x, y, 0};
   Vec3 slope = unit({-u.x * height, -u.y * height, len});
   solids.push_back({{{slope, dot(slope, c)}, {u, dot(u, c) + len}, {v, dot(v, c) + hw}, {v * -1, -dot(v, c) + hw}}, true});
+  Box& b = solids.back().bounds; b = {{1e9, 1e9, -1e9}, {-1e9, -1e9, height}}; for (double s : {0.0, len}) for (double t : {-hw, hw}) { const Vec3 e = c + u * s + v * t; b.lo.x = std::min(b.lo.x, e.x); b.lo.y = std::min(b.lo.y, e.y); b.hi.x = std::max(b.hi.x, e.x); b.hi.y = std::max(b.hi.y, e.y); }
 }
 void World::addPole(double x, double y, double radius) { poles.push_back({x, y, radius}); posts_.push_back({x, y, radius}); }
 
@@ -237,8 +239,10 @@ void World::start() {
     for (int i = 0; i < kTreePlaces; i++) addPole(1e9, 1e9, 0);
   }
   pressed_.assign(cars.size() * cars.size(), {});
-  sides_.assign(posts_.size() * cars.size(), {});
-  tireHeld_.assign(solids.size() * nodes.size(), 0);
+  sides_.assign(posts_.size() * cars.size(), {}); metPosts_.assign(cars.size(), {});
+  axleSlot_.assign(nodes.size(), -1); axles_ = 0; for (size_t i = 0; i < nodes.size(); i++) if (nodes[i].axle >= 0) axleSlot_[i] = axles_++;
+  tireHeld_.assign(solids.size() * axles_, 0);
+  sortSolids();
   behind_.assign(nodes.size(), {}); nearBlock_.assign(parts.size(), {}); blockHalf_.assign(parts.size(), {});
   packBeams();
   startPieces();
@@ -259,7 +263,8 @@ void World::place(int k, const float* at, Vec3 v, double yaw) {
   for (int i = c.firstBeam; i < c.endBeam; i++) beams[i] = newBeams_[i];
   for (int i = c.firstNode; i < c.endNode; i++) nodes[i].buckled = false;
   std::copy(newQuads_.begin() + c.firstQuad, newQuads_.begin() + c.endQuad, quads_.begin() + c.firstQuad);
-  for (size_t p = 0; p < posts_.size(); p++) { auto& all = sides_[p * cars.size() + k]; for (const Side& s : all) e_.damping += s.energy; all.clear(); }
+  for (int p : metPosts_[k]) { auto& all = sides_[size_t(p) * cars.size() + k]; for (const Side& s : all) e_.damping += s.energy; all.clear(); }
+  metPosts_[k].clear();
   for (size_t p = 0; p < parts.size(); p++) {
     const bool own = parts[p].car == k;
     if (own) parts[p].state = PartState::fixed;
@@ -322,7 +327,7 @@ void World::breakBeam(Beam& b) {
   if (b.travel > 0 && over > 0) e_.fracture += 0.5 * kBumpStop * heftOf(b.a) * over * over;
   if (q > 0) e_.fracture += 0.5 * densifyStiffness(nodes[b.a].mass, nodes[b.b].mass) * q * q;
   const int id = int(&b - beams.data()), car = carOf_[b.a];
-  for (size_t k = 0; k < posts_.size(); k++) if (auto& all = sides_[k * cars.size() + car]; !all.empty()) { Side& s = all[id - cars[car].firstBeam]; e_.fracture += s.energy; s = {}; }
+  for (int k : metPosts_[car]) if (auto& all = sides_[size_t(k) * cars.size() + car]; !all.empty()) { Side& s = all[id - cars[car].firstBeam]; e_.fracture += s.energy; s = {}; }
 }
 
 // How far a tire reaches from the outer end of its axle in direction n: a disc, not a ball, or cars side by side would meet on thin air.
@@ -445,7 +450,7 @@ void World::findPairs() {
     grow(c.bounds, all.lo); grow(c.bounds, all.hi);
     if (yard) p.groundTop = all.hi.x > yard->left && all.lo.x < yard->left + yard->side * yard->cell && all.hi.y > yard->low && all.lo.y < yard->low + yard->rows * yard->cell
         ? yard->highest(all.lo.x - 0.5, all.lo.y - 0.5, all.hi.x + 0.5, all.hi.y + 0.5) : 0;
-    if (terrain) p.groundTop = terrain->highest(all.lo.x - 0.5, all.lo.y - 0.5, all.hi.x + 0.5, all.hi.y + 0.5);
+    if (terrain) p.groundTop = terrain->top(all.lo.x - 0.5, all.lo.y - 0.5, all.hi.x + 0.5, all.hi.y + 0.5);
   }
   if (terrain) findTrees();
   sleepOrWake();
@@ -563,6 +568,7 @@ void World::sleepOrWake() {
     for (size_t o = 0; o < cars.size() && alone; o++) if (o != k && isNear(cars[o].bounds, c.bounds, kWheelReach + 2 * kPairMargin))
       for (const Part& p : parts) if (p.car == int(o) && close(p)) alone = false;
     if (alone && pieceNear(c.bounds, kWheelReach)) alone = false;
+    if (alone && !movers.empty() && moverNear(c.bounds, 2)) alone = false;
     if (!alone) { c.asleep = false; c.stillFor = 0; continue; }
     if (c.asleep) continue;
     double kinetic = 0;
@@ -1019,7 +1025,7 @@ void World::groundForces(Car& c, double dt) {
         e_.drag += k * dot(vel[i], vel[i]) * dt; e_.work += lift * vel[i].z * dt;
       }
       if (pos[i].z - nodes[i].radius > parts[partOf_[i]].groundTop + 0.02) continue;
-      Terrain::Spot s = t.at(pos[i].x, pos[i].y);
+      Terrain::Spot s = t.at(pos[i].x, pos[i].y, pos[i].z);
       double depth = nodes[i].radius - (pos[i].z - s.height) * s.up.z;
       if (depth <= 0) continue;
       if (!ice && looseBlock(i)) { deadContact(i, s.up, depth, groundStiffness(nodes[i].mass, c.heft), dt); continue; }
@@ -1046,6 +1052,7 @@ void World::groundForces(Car& c, double dt) {
 void World::solidForces(Car& c, double dt) {
   for (int near : c.nearSolids) for (int i = c.firstNode; i < c.endNode; i++) {
     const Solid& o = solids[near];
+    if (o.mover >= 0) { meetMover(i, near, dt); continue; }
     // Push out through the nearest face, so entering from the side adds no energy.
     double best = -1e9; const Face* face = nullptr;
     for (const Face& f : o.faces) {
@@ -1053,7 +1060,7 @@ void World::solidForces(Car& c, double dt) {
       if (dist > best) { best = dist; face = &f; }
       if (best >= 0) break;
     }
-    double* held = nodes[i].axle >= 0 && !o.isRamp ? &tireHeld_[(&o - solids.data()) * nodes.size() + i] : nullptr;
+    double* held = nodes[i].axle >= 0 && !o.isRamp ? &tireHeld_[size_t(&o - solids.data()) * axles_ + axleSlot_[i]] : nullptr;
     if (best >= 0 && !(held && *held > 0)) continue;
     Vec3 was = force[i];
     if (held) {  // a tire's reach changes as it turns, which must not add energy
@@ -1073,6 +1080,16 @@ void World::solidForces(Car& c, double dt) {
   }
 }
 
+// The same against something that drives by itself: as seen from there. What it does to the car is work.
+void World::meetMover(int i, int near, double dt) {
+  const Solid& o = solids[near]; const Vec3 v = movers[o.mover].v; double best = -1e9; const Face* face = nullptr;
+  for (const Face& f : o.faces) { const double dist = dot(f.n, pos[i]) - f.d - tireReach(i, f.n, nodes[i].shell); if (dist > best) { best = dist; face = &f; } if (best >= 0) return; }
+  const Vec3 was = force[i]; vel[i] = vel[i] - v; const double k = solidStiffness(i), vn = dot(vel[i], face->n);
+  contactAt(i, face->n, -best, k, kObstacleFriction, dt);
+  const double damp = vn < 0 ? -std::min(0.12 * nodes[i].mass / dt, 0.4 * std::sqrt(k * nodes[i].mass)) * vn : 0; force[i] = force[i] + face->n * damp; e_.damping -= damp * vn * dt;  // it swallows part of the blow
+  vel[i] = vel[i] + v; const Vec3 f = force[i] - was; e_.work += dot(f, v) * dt; feel(cars[carOf_[i]], f, pos[i]);
+}
+
 double World::solidStiffness(int i) const { return std::min(kSolidStiffness * heftOf(i), kSolidPerKg * nodes[i].mass); }
 double World::poleStiffness(const Beam& b) const { return std::min(kPoleStiffness * heftOf(b.a), kPolePerKg * (nodes[b.a].mass + nodes[b.b].mass)); }
 
@@ -1089,7 +1106,7 @@ World::PoleHit World::poleHit(const Pole& o, const Beam& b, Side& side) const {
   double dx = A.x + u * ex - o.x, dy = A.y + u * ey - o.y, r = std::sqrt(dx * dx + dy * dy);
   const Vec3 way = touching ? Vec3{side.x, side.y, 0} : Vec3{dx / std::max(r, 1e-6), dy / std::max(r, 1e-6), 0};
   double size = o.radius + (1 - u) * tireReach(b.a, way, nodes[b.a].shell) + u * tireReach(b.b, way, nodes[b.b].shell);
-  if (A.z + u * (B.z - A.z) > o.height || (!touching && (r >= size || r < 1e-6))) { side = {}; return {}; }
+  if (A.z + u * (B.z - A.z) > o.height || A.z + u * (B.z - A.z) < o.bottom || (!touching && (r >= size || r < 1e-6))) { side = {}; return {}; }
   double ahead = dx * side.x + dy * side.y;
   if (!touching || (ahead > 0.5 * size && r > 1e-6)) { side = {float(dx / r), float(dy / r)}; ahead = r; }  // slides around freely while shallow
   double depth = size - ahead;
@@ -1103,7 +1120,7 @@ void World::findPosts(Car& c) {
   constexpr double kRoom = 2;
   const Box wide{c.bounds.lo - Vec3{kRoom, kRoom, kRoom}, c.bounds.hi + Vec3{kRoom, kRoom, kRoom}};
   c.nearSolids.clear(); c.wheelSolids.clear(); c.wheelPoles.clear();
-  for (size_t i = 0; i < solids.size(); i++) { if (isNear(c.bounds, solids[i])) c.nearSolids.push_back(int(i)); if (isNear(wide, solids[i])) c.wheelSolids.push_back(int(i)); }
+  for (int i : solidsNear(wide, 0.5)) { if (isNear(c.bounds, solids[i])) c.nearSolids.push_back(i); if (isNear(wide, solids[i])) c.wheelSolids.push_back(i); }
   for (size_t i = 0; i < poles.size(); i++) if (const Pole& o = poles[i]; o.x + o.radius > wide.lo.x && o.x - o.radius < wide.hi.x && o.y + o.radius > wide.lo.y && o.y - o.radius < wide.hi.y) c.wheelPoles.push_back(int(i));
   c.nearPosts.clear();
   const Vec3 size = c.bounds.hi - c.bounds.lo; const bool strewn = std::max(size.x, size.y) > 2 * kWhole;
@@ -1112,16 +1129,24 @@ void World::findPosts(Car& c) {
     for (int q = c.body; q < c.endPart; q++) { Box b = parts[q].bounds; b.lo = b.lo - Vec3{1, 1, 1}; b.hi = b.hi + Vec3{1, 1, 1}; if (isNear(b, o)) return true; }
     return false;
   };
-  for (size_t p = 0; p < posts_.size(); p++) if (isNear(c.bounds, posts_[p]) && close(posts_[p])) {
+  std::vector<int>& met = metPosts_[&c - cars.data()]; std::vector<int> now;
+  for (int p : postsNear(c.bounds, 1)) if (isNear(c.bounds, posts_[p]) && close(posts_[p])) {
+    now.push_back(p);
     const Pole& o = posts_[p]; const double steps = kPairSteps * stepDt_;
-    auto& all = sides_[p * cars.size() + (&c - cars.data())]; if (all.empty()) all.resize(c.endBeam - c.firstBeam);
+    auto& all = sides_[size_t(p) * cars.size() + (&c - cars.data())]; if (all.empty()) all.resize(c.endBeam - c.firstBeam);
+    const double drives = steps * std::hypot(o.vx, o.vy);
     for (int i = c.firstBeam; i < c.endBeam; i++) if (beams[i].alive) {
       const Beam& b = beams[i]; const Side& s = all[i - c.firstBeam];
       const Vec3 A = pos[b.a], B = pos[b.b];
-      const double reach = o.radius + std::max(nodes[b.a].shell, nodes[b.b].shell) + 0.4 + steps * std::sqrt(std::max(dot(vel[b.a], vel[b.a]), dot(vel[b.b], vel[b.b])));
+      const double reach = o.radius + std::max(nodes[b.a].shell, nodes[b.b].shell) + 0.4 + steps * std::sqrt(std::max(dot(vel[b.a], vel[b.a]), dot(vel[b.b], vel[b.b]))) + drives;
       if (s.x != 0 || s.y != 0 || s.depth != 0 || !(std::max(A.x, B.x) < o.x - reach || std::min(A.x, B.x) > o.x + reach || std::max(A.y, B.y) < o.y - reach || std::min(A.y, B.y) > o.y + reach)) c.nearPosts.push_back({int(p), i});
     }
   }
+  for (int p : met) if (!std::binary_search(now.begin(), now.end(), p)) {  // no longer near: forgotten, once nothing is left of it
+    auto& all = sides_[size_t(p) * cars.size() + (&c - cars.data())]; if (all.empty()) continue;
+    if (posts_.size() > 500 && std::none_of(all.begin(), all.end(), [](const Side& s) { return s.x != 0 || s.y != 0 || s.depth != 0; })) std::vector<Side>().swap(all); else now.push_back(p);
+  }
+  Squares::once(now); met.swap(now);
 }
 
 // Poles are tested against beams, not nodes: a thin pole would slip between nodes.
@@ -1134,7 +1159,8 @@ void World::poleForces(Car& c, double dt) {
     auto [depth, nx, ny, u] = poleHit(posts_[p], b, was);
     if (depth <= 0) { e_.damping += stored; was = {}; continue; }
     double tx = -ny, ty = nx, w = 1 - u, k = poleStiffness(b);
-    double vn = (w * vel[b.a].x + u * vel[b.b].x) * nx + (w * vel[b.a].y + u * vel[b.b].y) * ny;
+    const double px = posts_[p].vx, py = posts_[p].vy;
+    double vn = (w * vel[b.a].x + u * vel[b.b].x - px) * nx + (w * vel[b.a].y + u * vel[b.b].y - py) * ny;
     // As in surfaceForces: when a folding beam slips around the pole, its depth may jump, but the push may only grow as fast as it moves in.
     double expected = std::max(0.0, held - vn * dt);
     depth = std::min(depth, expected);
@@ -1142,12 +1168,13 @@ void World::poleForces(Car& c, double dt) {
     double normal = k * depth;
     was.depth = depth; was.energy = 0.5 * k * depth * depth;
     e_.contact += 0.5 * k * depth * depth - normal * vn * dt;
-    double vt = (w * vel[b.a].x + u * vel[b.b].x) * tx + (w * vel[b.a].y + u * vel[b.b].y) * ty;
+    double vt = (w * vel[b.a].x + u * vel[b.b].x - px) * tx + (w * vel[b.a].y + u * vel[b.b].y - py) * ty;
     // Same cap as contactAt, shared between every beam that meets at these nodes.
     double mass = std::min(nodes[b.a].mass / valence_[b.a], nodes[b.b].mass / valence_[b.b]);
     double fr = -std::copysign(std::min(kObstacleFriction * normal, 0.5 * mass * std::fabs(vt) / dt), vt);
     e_.friction -= fr * vt * dt;
     double fx = normal * nx + fr * tx, fy = normal * ny + fr * ty;
+    e_.work += (fx * px + fy * py) * dt;
     feel(c, {fx, fy, 0}, pos[b.a] * w + pos[b.b] * u);
     force[b.a].x += w * fx; force[b.a].y += w * fy;
     force[b.b].x += u * fx; force[b.b].y += u * fy;
@@ -1245,7 +1272,9 @@ void World::step(double dt) {
       p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
     }
   }
+  if (!arms.empty()) holdArms();
   movePieces(dt);
+  if (!movers.empty()) moveMovers(dt);
   time += dt;
 }
 

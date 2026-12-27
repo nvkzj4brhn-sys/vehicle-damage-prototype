@@ -100,6 +100,15 @@ int World::addPiece(Vec3 at, Vec3 half, double yaw, double mass, bool round) {
   // Very slim pieces count as a little thicker, or they would spin faster than the time step can follow.
   double x = std::max(half.x, 0.07), y = std::max(half.y, 0.07), z = std::max(half.z, 0.07);
   p.inertia = round ? Vec3{mass * (x * x / 4 + z * z / 3), mass * (x * x / 4 + z * z / 3), mass * x * x / 2} : Vec3{mass * (y * y + z * z) / 3, mass * (x * x + z * z) / 3, mass * (x * x + y * y) / 3};
+  p.share = mass; orient(p);
+  if (!(terrain && terrain->fineSide)) makeProbes(p);  // a whole city's are only worked out once something comes near
+  pieces.push_back(p);
+  return int(pieces.size()) - 1;
+}
+
+/** The points of a piece that touch other things. */
+void World::makeProbes(Piece& p) {
+  const Vec3 half = p.half; const bool round = p.round; const double mass = p.mass;
   p.firstProbe = int(probes_.size());
   auto put = [&](Vec3 l, double r) { Probe o; o.at = l; o.radius = r; probes_.push_back(o); };
   auto count = [](double h) { return h < 0.02 ? 1 : std::max(2, int(std::ceil(h * 2 / 0.32)) + 1); };
@@ -119,9 +128,6 @@ int World::addPiece(Vec3 at, Vec3 half, double yaw, double mass, bool round) {
   p.endProbe = int(probes_.size());
   p.share = mass / (p.endProbe - p.firstProbe);
   for (int i = p.firstProbe; i < p.endProbe; i++) probes_[i].light = 1 / ease(p, probes_[i].at);
-  orient(p);
-  pieces.push_back(p);
-  return int(pieces.size()) - 1;
 }
 
 void World::addBond(int a, int b, Vec3 at, Vec3 u, Vec3 v, double strength) {
@@ -146,6 +152,8 @@ void World::startPieces() {
     Group& g = groups[k]; const bool last = k + 1 == groups.size();
     g.endPiece = last ? int(pieces.size()) : groups[k + 1].piece; g.endBond = last ? int(bonds.size()) : groups[k + 1].bond; g.endJoint = last ? int(joints.size()) : groups[k + 1].joint;
     for (int i = g.piece; i < g.endPiece; i++) { const Box& b = pieces[i].box; g.box.lo = {std::min(g.box.lo.x, b.lo.x), std::min(g.box.lo.y, b.lo.y), std::min(g.box.lo.z, b.lo.z)}; g.box.hi = {std::max(g.box.hi.x, b.hi.x), std::max(g.box.hi.y, b.hi.y), std::max(g.box.hi.z, b.hi.z)}; }
+    for (const Arm& a : arms) if (a.piece >= g.piece && a.piece < g.endPiece) g.box.hi.z = std::max(g.box.hi.z, a.pivot.z + 2 * pieces[a.piece].half.x);
+    if (kMany < int(groups.size())) groupSquares_.put(int(k), g.box.lo.x, g.box.lo.y, g.box.hi.x, g.box.hi.y);
   }
   std::vector<double> sum(pieces.size());
   for (const Bond& o : bonds) for (int i = 0; i < 4; i++) { sum[o.a] += ease(pieces[o.a], o.onA[i]); if (o.b >= 0) sum[o.b] += ease(pieces[o.b], o.onB[i]); }
@@ -167,27 +175,42 @@ void World::rouse(Piece& p) {
   if (slept && p.dummy >= 0) { const Dummy& d = dummies[p.dummy]; for (int i = d.first; i < d.first + d.count; i++) { pieces[i].asleep = false; pieces[i].stillFor = 0; } }  // someone who stood falls as a whole
 }
 
+/** The group a piece belongs to, -1 if it stands for itself. */
+int World::groupOf(int piece) const { return int(std::upper_bound(groups.begin(), groups.end(), piece, [](int i, const Group& g) { return i < g.piece; }) - groups.begin()) - 1; }
+
 // Which groups count until the next search: those near a car that is awake, and those with something still moving.
 void World::wakeGroups() {
   livePieces_ = {{0, groups.empty() ? int(pieces.size()) : groups[0].piece}}; liveBonds_ = {{0, groups.empty() ? int(bonds.size()) : groups[0].bond}}; liveJoints_ = {{0, groups.empty() ? int(joints.size()) : groups[0].joint}};
-  for (Group& g : groups) {
+  std::vector<int>& list = liveGroups_;  // those of last time, and those near a car, a train or the end of a cable: with many of them, the others need no look
+  if (const bool many = kMany < int(groups.size()); many || list.size() != groups.size()) {
+    if (many) { for (const Car& c : cars) if (!c.asleep) groupSquares_.gather(c.bounds, 3.5, list); for (const Mover& m : movers) if (m.v.x != 0 || m.v.y != 0) { const Box& b = solids[m.solid].bounds; groupSquares_.gather({b.lo + m.moved, b.hi + m.moved}, 1.5, list); };
+      for (const Rope& r : ropes) if (r.held && r.end[1].kind == 2 && r.end[1].index >= groups[0].piece) list.push_back(groupOf(r.end[1].index));
+      Squares::once(list); }
+    else { list.resize(groups.size()); for (size_t k = 0; k < groups.size(); k++) list[k] = int(k); }
+  }
+  for (int which : list) {
+    Group& g = groups[which];
     const bool was = g.live; g.live = false;
     if (was) for (int i = g.piece; i < g.endPiece; i++) {
       const Piece& p = pieces[i]; if (p.asleep) continue;
       g.live = g.stirred = true;
       g.box.lo = {std::min(g.box.lo.x, p.box.lo.x), std::min(g.box.lo.y, p.box.lo.y), std::min(g.box.lo.z, p.box.lo.z)}; g.box.hi = {std::max(g.box.hi.x, p.box.hi.x), std::max(g.box.hi.y, p.box.hi.y), std::max(g.box.hi.z, p.box.hi.z)};
     }
+    if (!was && kMany < int(groups.size())) for (int i = g.piece; i < g.endPiece; i++) if (!pieces[i].asleep) { g.live = g.stirred = true; break; }  // a blast has moved it
     if (!g.live) for (const Car& c : cars) if (!c.asleep && isNear(c.bounds, g.box, 3)) { g.live = true; break; }
+    if (!movers.empty() && moverNear(g.box, 1)) { g.live = true; for (int i = g.piece; i < g.endPiece; i++) if (Piece& p = pieces[i]; p.asleep && moverNear(p.box, 0.05)) rouse(p); }
+    if (g.live && !was) for (int i = g.piece; i < g.endPiece; i++) if (Piece& p = pieces[i]; p.endProbe == 0) makeProbes(p);
     for (const Rope& r : ropes) if (r.held && r.end[1].kind == 2 && r.end[1].index >= g.piece && r.end[1].index < g.endPiece) g.live = true;
     if (g.live) { livePieces_.push_back({g.piece, g.endPiece}); liveBonds_.push_back({g.bond, g.endBond}); liveJoints_.push_back({g.joint, g.endJoint}); }
-    else if (was) for (int i = g.piece; i < g.endPiece; i++) { Piece& p = pieces[i]; p.firstNode = p.endNode = p.firstFace = p.endFace = 0; for (int k = p.firstProbe; k < p.endProbe; k++) { probes_[k].depth = probes_[k].into = 0; probes_[k].met = false; } }
+    else if (was) for (int i = g.piece; i < g.endPiece; i++) { Piece& p = pieces[i]; p.firstNode = p.endNode = p.firstFace = p.endFace = 0; for (int k = p.firstProbe; k < p.endProbe; k++) { probes_[k].depth = probes_[k].into = 0; probes_[k].met = false; } if (kMany < int(groups.size()) && g.stirred) groupSquares_.put(which, g.box.lo.x, g.box.lo.y, g.box.hi.x, g.box.hi.y); }
   }
+  if (kMany < int(groups.size())) list.erase(std::remove_if(list.begin(), list.end(), [&](int k) { return !groups[k].live; }), list.end());
 }
 
 // Up to date triangles, and lists of what each piece could touch before the next search.
 void World::findPieces() {
   if (pieces.empty()) return;
-  wakeGroups();
+  wakeGroups(); closeSolids_ = looseSolids_;
   static thread_local std::vector<NearNode> before;
   before.swap(nearNodes_); nearNodes_.clear(); nearFaces_.clear();
   std::vector<bool> ready(parts.size());
@@ -223,6 +246,7 @@ void World::findPieces() {
       const f4 wide = f4{1, 1, 1, 1} * float(margin + (q.solid() ? kCarDeepest : kSheetDeepest)), lo = place(p.box.lo) - wide, hi = place(p.box.hi) + wide;
       for (int t : q.surface) if (__builtin_reduce_and((triangles[t].hi > lo) & (triangles[t].lo < hi))) nearFaces_.push_back(t);
     }
+    if (!p.asleep && int(solids.size()) > kMany) { found_.clear(); solidSquares_.gather(p.box, 0.5 + 4 * kEvery * stepDt_ * fast, found_); closeSolids_.insert(closeSolids_.end(), found_.begin(), found_.end()); }
     p.endNode = int(nearNodes_.size()); p.endFace = int(nearFaces_.size());
     for (int k = oldNode; k < oldEnd; k++) if (before[k].held > 0) e_.damping += 0.5 * before[k].k * before[k].held * before[k].held;
     for (int i = p.firstProbe; i < p.endProbe; i++) {
@@ -238,6 +262,7 @@ void World::findPieces() {
       p.asleep = true; p.speed = p.spin = {};
     }
   }
+  if (int(solids.size()) > kMany) Squares::once(closeSolids_); else { closeSolids_.resize(solids.size()); for (size_t k = 0; k < solids.size(); k++) closeSolids_[k] = int(k); }
   touching_.clear();
   auto bonded = [&](const Piece& p, int j) { if (p.inside != pieces[j].inside || (p.dummy >= 0 && p.dummy == pieces[j].dummy)) return true; for (int b : p.joints) if (joints[b].held && (joints[b].a == j || joints[b].b == j)) return true; for (int b : p.bonds) if (bonds[b].held && (bonds[b].a == j || bonds[b].b == j)) return true; return false; };
   // Of a long guardrail only what is within some metres of a car takes part; the rest holds it as if it were cast in.
@@ -372,18 +397,19 @@ void World::pieceForces(double dt) {
     p.force.z -= p.mass * kGravity;
     if (p.inside >= 0) continue;
     const double damping = kGroundDamp * p.share;
-    double flesh = 0;
+    double flesh = 0; Vec3 drives{};
     auto firm = [&](Vec3 at, Vec3 n, double depth) {
       const double k = flesh > 0 ? flesh : std::min(kMostGround, kGroundPerKg * p.share);
-      Vec3 v = speedAt(p, at);
+      Vec3 v = speedAt(p, at) - drives;
       double normal = k * depth, vn = dot(v, n);
       e_.contact += 0.5 * k * depth * depth - normal * vn * dt;
-      pushPiece(p, at, rub(n, v, normal, damping, p.share, 0.3, dt));
+      const Vec3 f = rub(n, v, normal, damping, p.share, 0.3, dt); e_.work += dot(f, drives) * dt;
+      pushPiece(p, at, f);
     };
-    const bool hilly = terrain || (yard && yard->covers(p.at.x, p.at.y, 0)), low = hilly ? p.box.lo.z < (terrain ? *terrain : *yard).highest(p.box.lo.x, p.box.lo.y, p.box.hi.x, p.box.hi.y) + 0.02 : p.box.lo.z < 0.02;
+    const bool hilly = terrain || (yard && yard->covers(p.at.x, p.at.y, 0)), low = hilly ? p.box.lo.z < (terrain ? *terrain : *yard).top(p.box.lo.x, p.box.lo.y, p.box.hi.x, p.box.hi.y) + 0.02 : p.box.lo.z < 0.02;
     std::vector<const Solid*>& walls = nearSolids_; walls.clear();
-    for (const Solid& o : solids) {
-      bool close = true;
+    for (int k : closeSolids_) {
+      const Solid& o = solids[k]; bool close = true;
       for (const Face& f : o.faces) if (std::min(f.n.x * p.box.lo.x, f.n.x * p.box.hi.x) + std::min(f.n.y * p.box.lo.y, f.n.y * p.box.hi.y) + std::min(f.n.z * p.box.lo.z, f.n.z * p.box.hi.z) > f.d) { close = false; break; }
       if (close) walls.push_back(&o);
     }
@@ -394,12 +420,13 @@ void World::pieceForces(double dt) {
       const Probe& o = probes_[i];
       const Vec3 at = p.at + turned(p, o.at);
       flesh = o.flesh;
-      if (hilly) { if (low) { const Terrain::Spot s = (terrain ? *terrain : *yard).at(at.x, at.y); if (double d = o.radius - (at.z - s.height) * s.up.z; d > 0) firm(at - s.up * o.radius, s.up, std::min(d, 0.25)); } }
+      if (hilly) { if (low) { const Terrain::Spot s = (terrain ? *terrain : *yard).at(at.x, at.y, at.z); if (double d = o.radius - (at.z - s.height) * s.up.z; d > 0) firm(at - s.up * o.radius, s.up, std::min(d, 0.25)); } }
       else if (at.z < o.radius) firm({at.x, at.y, at.z - o.radius}, {0, 0, 1}, o.radius - at.z);
       for (const Solid* s : walls) {
         double most = -1e9; const Face* face = nullptr;
         for (const Face& f : s->faces) if (double d = dot(f.n, at) - f.d - o.radius; d > most) { most = d; face = &f; }
-        if (most < 0 && most > -0.5) firm(at, face->n, -most);
+        if (s->mover >= 0) { if (most < 0) { drives = movers[s->mover].v; firm(at, face->n, std::min(-most, 0.3)); drives = {}; } }
+        else if (most < 0 && most > -0.5) firm(at, face->n, -most);
       }
       for (const Pole* s : round) { double dx = at.x - s->x, dy = at.y - s->y, r = std::hypot(dx, dy); if (r < s->radius + o.radius && r > 1e-6) firm(at, {dx / r, dy / r, 0}, s->radius + o.radius - r); }
     }
@@ -491,12 +518,18 @@ void World::movePieces(double dt) {
 }
 
 void World::pieceEnergy(Energy& e) const {
-  for (const Piece& p : pieces) {
+  // Of a whole city's things only those that ever moved: the others stand where they were put.
+  const bool many = kMany < int(groups.size());
+  if (many) { for (size_t k = 0; k < groups.size(); k++) if (const Group& g = groups[k]; g.stirred || g.live) sumPieces(e, g.piece, g.endPiece, g.bond, g.endBond); sumPieces(e, 0, groups[0].piece, 0, groups[0].bond); return; }
+  sumPieces(e, 0, int(pieces.size()), 0, int(bonds.size()));
+}
+void World::sumPieces(Energy& e, int from, int to, int bond, int endBond) const {
+  for (int k = from; k < to; k++) { const Piece& p = pieces[k];
     Vec3 w = local(p, p.spin);
     e.kinetic += 0.5 * p.mass * dot(p.speed, p.speed) + 0.5 * (w.x * w.x * p.inertia.x + w.y * w.y * p.inertia.y + w.z * w.z * p.inertia.z);
     e.gravity += p.mass * kGravity * (p.at.z - p.start.z);
   }
-  for (const Bond& o : bonds) for (int i = 0; i < 4; i++) if (o.whole >> i & 1) {
+  for (int k = bond; k < endBond; k++) for (int i = 0; i < 4; i++) if (const Bond& o = bonds[k]; o.whole >> i & 1) {
     const Piece& a = pieces[o.a];
     Vec3 d = (o.b >= 0 ? pieces[o.b].at + turned(pieces[o.b], o.onB[i]) : o.onB[i]) - a.at - turned(a, o.onA[i]);
     e.elastic += 0.5 * o.k * dot(d, d);

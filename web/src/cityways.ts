@@ -1,0 +1,207 @@
+// How the traffic finds its way through the city: which way to go at a junction, where to stop, and when to go on. Traffic lights, stop and yield signs, level crossings, left turns
+// that wait for those who come towards them, and the ramps of the highway. Used by the drivers in traffic.ts. Also the parked cars, which are only pictures until something is about to touch them.
+import { AVENUE, BOULEVARD, HALF_WIDTH, HIGHWAY, HOME, RAMP, STREET, type Land } from './land.ts';
+import { lightAt, type City, type Meeting } from './city.ts';
+import type { Shape } from './fleet.ts';
+import type { Driver, Thing, Traffic } from './traffic.ts';
+
+/** Two lanes or more each way. */
+export const wide = (kind: number) => kind === HIGHWAY || kind === AVENUE || kind === BOULEVARD;
+/** How often a road of this sort is chosen, and driven on. */
+const LIKED: Record<number, number> = { [HIGHWAY]: 1, [STREET]: 0.6, [HOME]: 0.22, [AVENUE]: 0.9, [BOULEVARD]: 1, [RAMP]: 0.55 };
+const RAILS = 9.6, ONTO = 1.6; // m from the middle of the tracks to where one stops; s between two cars where a ramp joins the highway
+
+/** A junction or a level crossing on the way of a driver. All but the last are metres along that way, where the middle of the car is then. */
+export interface Stop {
+  at: number; wait: number; out: number;   // the line; where a left turn waits in the middle of the junction; past it all
+  kind: 'junction' | 'rails' | 'ramp'; node: number; crossing: number;
+  rule: number; light: number; group: number; turn: number; // turn: 1 left, -1 right
+  x: number; y: number; hx: number; hy: number; road: number; // its middle, and how this driver comes to it
+  go: boolean; clear: boolean; waited: number; stood: number;
+}
+
+/** What is needed from the traffic. */
+type Roads = Pick<Traffic, 'cars' | 'dice'> & { lane(c: Driver, road: number, i: number, dir: number, fast: boolean): [number, number, number, number]; add(c: Driver, x: number, y: number, road: number, way: number, z?: number, most?: number): void; heavy(c: Driver): boolean };
+interface Exit { meeting?: Meeting; dir: number; turn: number; weight: number; right: boolean; slant: number }
+
+export class CityWays {
+  /** Seconds, for the traffic lights. */
+  time = 0;
+  /** Whether a level crossing is closed. Set by whoever runs the trains. */
+  closed: (crossing: number) => boolean = () => false;
+  readonly parking: Parking;
+  private land: Land; private city: City; private traffic: Roads; private slow = new Map<number, number[]>(); private over = new Map<number, { i: number; k: number }[]>();
+
+  constructor(land: Land, traffic: Roads) {
+    this.land = land; this.city = land.city!; this.traffic = traffic; this.parking = new Parking(this.city.stalls);
+    for (const h of this.city.humps) { const l = this.slow.get(h.road); if (l) l.push(h.i); else this.slow.set(h.road, [h.i]); }
+    this.city.crossings.forEach((c, k) => { const l = this.over.get(c.road); if (l) l.push({ i: c.i, k }); else this.over.set(c.road, [{ i: c.i, k }]); });
+  }
+
+  /** Whether a road goes on to another junction from point `i`. */
+  leads(road: number, i: number, dir: number) { const r = this.land.roads[road]; return (!r.oneway || dir > 0) && (r.closed || this.city.meetings[road].some(m => (m.i - i) * dir > 5)); }
+  /** How likely a car is on this road at the start. */
+  liked(road: number) { return LIKED[this.land.roads[road].kind] ?? 0; }
+  /** Not on or right before a level crossing or a junction. */
+  free(road: number, i: number, dir: number) { return !(this.over.get(road) ?? []).some(c => Math.abs(c.i - i) < 16) && !this.city.meetings[road].some(m => { const d = (m.i - i) * dir; return d > -9 && d < (m.light >= 0 ? 24 : 12); }); }
+
+  // --- Planning --------------------------------------------------------------------------------------------------------
+  /** Goes on with the plan of a driver, up to the next junction and round it. */
+  plan(c: Driver) {
+    const { roads } = this.land, e = c.end, r = roads[e.road], p = r.points, n = p.length / 3, round = n - 1, ahead = (i: number) => (r.closed ? (((i - e.i) * e.dir) % round + round) % round : (i - e.i) * e.dir), T = this.traffic;
+    let far = Infinity, rails = -1, meet: Meeting[] = [];
+    for (const m of this.city.meetings[e.road]) { const d = ahead(m.i); if (d <= 0) continue; if (d < far) { far = d; meet = [m]; } else if (d === far) meet.push(m); }
+    for (const o of this.over.get(e.road) ?? []) { const d = ahead(o.i); if (d > 0 && d < far) { far = d; rails = o.k; } }
+    const humps = this.slow.get(e.road), nose = c.type.shape.nose, tail = c.type.shape.tail, last = () => c.d[c.d.length - 1];
+    const walk = (steps: number) => { for (let k = 0; k < steps; k++) { e.i += e.dir; if (r.closed) e.i = (e.i + round) % round; const [x, y] = T.lane(c, e.road, e.i, e.dir, e.fast), i = Math.min(Math.max(e.i, 0), n - 1); T.add(c, x, y, e.road, e.dir, p[i * 3 + 2], humps?.some(h => Math.abs(h - e.i) < 3) ? 4.6 : 99); } };
+    if (!c.d.length) { walk(1); return; }
+    if (far > 42) { walk(Math.min(20, far - 41)); return; }
+    const node = e.i + e.dir * far, k = ((r.closed ? (node + round) % round : node)) * 3, q = Math.min(Math.max(k / 3 + 1, 1), n - 1) * 3, step = Math.hypot(p[q] - p[q - 3], p[q + 1] - p[q - 2]) || 2, x = p[k], y = p[k + 1];
+    const [, , hx, hy] = T.lane(c, e.road, k / 3, e.dir, false), start = last();
+    const stop: Stop = { at: 0, wait: 0, out: 0, kind: 'junction', node: 0, crossing: rails, rule: 0, light: -1, group: 0, turn: 0, x, y, hx, hy, road: e.road, go: false, clear: true, waited: 0, stood: 0 }, line = (l: number) => Math.max(start - 1, start + far * step - l - nose - 0.3);
+    if (rails >= 0) { stop.kind = 'rails'; stop.at = stop.wait = line(RAILS); stop.out = start + far * step + RAILS - 1; c.stops.push(stop); walk(far); return; }
+    const pick = this.choose(c, meet, hx, hy, k / 3), rule = meet[0].rule[e.dir > 0 ? 1 : 0], m = pick.meeting ?? meet[0], o = roads[m.other], ring = e.road === 0 || m.other === 0;
+    Object.assign(stop, { node: m.node, rule: rule.stop, light: m.light, group: rule.group, turn: pick.turn, at: line(Math.max(rule.line, 1)) }); stop.wait = stop.at;
+    if (!pick.meeting) { // straight on
+      walk(far); stop.out = last() + (ring ? 0 : HALF_WIDTH[o.kind] + 2 + tail);
+      if (!ring) c.stops.push(stop);
+      return;
+    }
+    const w = HALF_WIDTH[o.kind] / pick.slant, big = T.heavy(c) ? 2 : 0, before = ring ? (e.road === 0 ? 34 : 18) : w + (pick.right ? 3.4 + big : 1), after = ring ? (e.road === 0 ? 14 : 36) : HALF_WIDTH[r.kind] / pick.slant + (pick.right ? 3.4 + big : 2);
+    const from = Math.max(0, far - Math.ceil(before / step)); walk(from);
+    const a = c.x.length - 1, [, , tx, ty] = T.lane(c, e.road, e.i, e.dir, e.fast), on = o.points.length / 3, i1 = m.j + pick.dir * Math.ceil(after / 2), to = o.closed ? (i1 + on - 1) % (on - 1) : Math.min(Math.max(i1, 0), on - 1), fast = wide(o.kind) && !ring && (pick.turn > 0 ? T.dice() < 0.75 : T.dice() < 0.2) && !T.heavy(c);
+    const [x1, y1, ux, uy] = T.lane(c, m.other, to, pick.dir, fast), x0 = c.x[a], y0 = c.y[a], z0 = c.z[a], z1 = o.points[to * 3 + 2], l = Math.hypot(x1 - x0, y1 - y0), h = l * (ring ? 0.42 : pick.right ? 0.48 : 0.27), // two who turn left towards each other pass on the near side of the middle
+      steps = Math.max(2, Math.ceil(l / 1.5));
+    const curve = c.d[a]; e.road = m.other; e.i = to; e.dir = pick.dir; e.fast = fast;
+    for (let s = 1; s <= steps; s++) {
+      const u = s / steps, v = 1 - u, b0 = v * v * v, b1 = 3 * v * v * u, b2 = 3 * v * u * u, b3 = u * u * u, first = u < 0.5;
+      T.add(c, b0 * x0 + b1 * (x0 + tx * h) + b2 * (x1 - ux * h) + b3 * x1, b0 * y0 + b1 * (y0 + ty * h) + b2 * (y1 - uy * h) + b3 * y1, first ? stop.road : m.other, first ? (r.oneway ? 1 : c.way[a]) : pick.dir, z0 + (z1 - z0) * u);
+    }
+    stop.out = last() + tail - 1;
+    if (ring) { if (m.other === 0) { stop.kind = 'ramp'; stop.at = stop.wait = curve - 1; c.stops.push(stop); } return; }
+    if (stop.turn > 0) { stop.clear = false; stop.wait = Math.max(stop.at, curve + before - 4.4 - nose); }
+    c.stops.push(stop);
+  }
+  /** Which way to go. Whoever wants to turn left has to be in the left lane already, and the other way round, so nobody has to cut across. */
+  private choose(c: Driver, meet: Meeting[], hx: number, hy: number, i: number): Exit {
+    const e = c.end, { roads } = this.land, r = roads[e.road], T = this.traffic, all: Exit[] = [], ends = meet[0].end || !this.leads(e.road, i, e.dir); // or it goes nowhere from here
+    if (!ends) all.push({ dir: e.dir, turn: 0, weight: e.road === 0 ? 1.6 : 1.5 * (LIKED[r.kind] ?? 1) + 0.3, right: false, slant: 1 });
+    for (const m of meet) for (const dir of [1, -1]) {
+      const o = roads[m.other], n = o.points.length / 3; if (!this.leads(m.other, m.j, dir)) continue;
+      const [, , ux, uy] = T.lane(c, m.other, o.closed ? m.j : Math.min(Math.max(m.j + dir * 5, 1), n - 2), dir, false), cross = hx * uy - hy * ux, along = hx * ux + hy * uy, ring = e.road === 0 || m.other === 0;
+      if (ring ? along < 0.7 || e.fast : along < -0.78) continue;
+      const left = cross > 0; if (wide(r.kind) && !ends && !ring && left !== e.fast) continue;
+      all.push({ meeting: m, dir, turn: ring ? 0 : left ? 1 : -1, weight: (LIKED[o.kind] ?? 0.5) * (left ? 0.8 : 1) * (T.heavy(c) && (o.kind === HOME || o.kind === STREET) ? 0.05 : 1) * (wide(r.kind) && ends && left !== e.fast ? 0.02 : 1), right: !left && !ring, slant: Math.max(0.6, Math.abs(cross)) });
+    }
+    if (!all.length) return { dir: e.dir, turn: 0, weight: 1, right: false, slant: 1 };
+    let left = T.dice() * all.reduce((s, a) => s + a.weight, 0); return all.find(a => (left -= a.weight) <= 0) ?? all[0];
+  }
+
+  // --- Junctions -------------------------------------------------------------------------------------------------------
+  /** How hard a driver has to brake for the next junction or crossing, at most `a`. `slowing`: how hard they like to. `look`: what stands on their way. */
+  heed(c: Driver, a: number, v: number, slowing: number, dt: number, things: Thing[], look: (far: number) => { gap: number; speed: number; what?: Thing }): number {
+    const halt = (d: number) => (d < 0.4 ? -3 : v * v / 2 / d > 0.48 * slowing ? -v * v / 2 / Math.max(d - 0.2, 0.1) : v > 2.5 ? 0 : 0.6);
+    for (const s of c.stops) {
+      const d = s.at - c.at, need = v * v / 2 / slowing;
+      if (d > 90) break; if (c.at > s.out) continue;
+      if (!s.go || (d > 0 && s.light >= 0)) { // the lights may still change before the line
+        if (d < -2.5) s.go = true;
+        else if (d < need + 7) { if (v < 0.5) { s.waited += dt; if (d < 2.5) s.stood += dt; } s.go = this.may(c, s, d, v, things, look); }
+      }
+      if (!s.go) return d < need + 12 ? Math.min(a, halt(d)) : a;
+      if (!s.clear) { const w = s.wait - c.at; if (w < need + 5) { s.clear = this.gap(c, s, things, true); if (!s.clear) return Math.min(a, halt(w)); } }
+    }
+    return a;
+  }
+  /** Whether a red light, or trains, keep the cars ahead standing: nothing to overtake. */
+  held(c: Driver, far: number) { return c.stops.some(s => !s.go && s.at > c.at - 3 && s.at - c.at < far); }
+  private may(c: Driver, s: Stop, d: number, v: number, things: Thing[], look: (far: number) => { gap: number; speed: number; what?: Thing }) {
+    if (s.kind === 'rails') { if (this.closed(s.crossing)) return d > 0 && v * v / 2 / Math.max(d, 0.1) > 6; return this.room(c, s, look); }
+    if (s.kind === 'ramp') return this.join(c, s, d, v, things);
+    if (s.light >= 0) { const now = lightAt(this.city.lights[s.light], s.group, this.time); if (now > 1 || (now === 1 && v * v / 2 / Math.max(d, 0.1) < 3.3)) return false; }
+    if (s.waited < 45 && !this.room(c, s, look)) return false;
+    if (s.rule === 2 && s.stood < 0.5) return false;
+    return s.waited > 40 || (s.light >= 0 && !s.clear) || this.gap(c, s, things, false);
+  }
+  /** Whether there is room behind the junction, so that nobody has to stop in the middle of it. */
+  private room(c: Driver, s: Stop, look: (far: number) => { gap: number; speed: number; what?: Thing }) { const far = s.out - c.at + c.type.shape.nose + 2, q = look(far); return !q.what || q.speed > 1.6 || q.gap > far - 0.5 - c.type.shape.nose + c.type.shape.tail; }
+  /** Whether nobody with the right of way is in the way. `turning`: a left turn in the middle of the junction that waits for those who come towards it. */
+  private gap(c: Driver, s: Stop, things: Thing[], turning: boolean) {
+    const way = Math.max(2, s.out - c.at), time = (c.v > 3 ? way / Math.max(c.v, 5) : Math.sqrt(2 * way / c.type.pull)) + (s.waited > 15 ? 0.3 : 1.2);
+    for (const t of things) {
+      const dx = s.x - t.x, dy = s.y - t.y, d = Math.hypot(dx, dy); if (t.car === c || d > 90 || Math.abs((t.z ?? c.pz) - c.pz) > 4) continue;
+      const v = Math.hypot(t.vx, t.vy), o = t.car, q = o?.stops.find(q => q.node === s.node && q.kind === 'junction' && o.at < q.out);
+      if (!o || o.wreck || o.cop && o.cop.job !== 'patrol') { // somebody who may do anything
+        if (v < 1) continue; const facing = t.hx * s.hx + t.hy * s.hy; if (facing > 0.7) continue; // the same way
+        if (s.light >= 0 && !(turning && facing < -0.7) && d > 13) continue; // the lights are red for them
+        if (d < 12 || ((dx * t.vx + dy * t.vy) / d / v > 0.6 && (d - 8) / Math.max(v, 3) < time)) return false;
+        continue;
+      }
+      if (!q || (o.on[o.near] === s.road && q.road === s.road && q.hx * s.hx + q.hy * s.hy > 0.8)) continue; // not on their way, or right behind or before this car
+      const inside = o.at > q.at + 1; if (inside && !q.clear) continue; // waits in the middle
+      if (!inside) {
+        if (s.light >= 0) { if (!turning || q.turn > 0 || q.hx * s.hx + q.hy * s.hy > -0.7 || !(q.go || lightAt(this.city.lights[q.light], q.group, this.time) === 0)) continue; }
+        else { // who comes first: by the signs, then those going straight on before those turning left, then whoever has waited longer
+          if (q.rule > s.rule) continue;
+          if (q.rule === s.rule) { const face = q.hx * s.hx + q.hy * s.hy < -0.7, mine = +(face && s.turn > 0), theirs = +(face && q.turn > 0); if (theirs > mine) continue; if (theirs === mine && !q.go && (s.rule !== 2 ? face || q.waited < s.waited || (q.waited === s.waited && o.id > c.id) : q.stood < s.stood || (q.stood === s.stood && o.id > c.id))) continue; }
+        }
+        if (q.at - o.at > 4 && v < 0.5) continue;
+        if ((q.at - o.at) / Math.max(v, q.rule === 2 ? 1.5 : 3.5) > time) continue;
+      }
+      if (this.meet(c, s, o, q)) return false;
+    }
+    return true;
+  }
+  /** Whether the ways of two cars through a junction touch. */
+  private meet(c: Driver, s: Stop, o: Driver, q: Stop) {
+    const near = (c.type.shape.side + o.type.shape.side + 0.35) ** 2, a1 = s.out - c.type.shape.tail + 2, b1 = q.out - o.type.shape.tail + 2;
+    for (let i = c.near; i < c.d.length && c.d[i] < a1; i++) { if (c.d[i] < s.at + c.type.shape.nose) continue; for (let j = o.near; j < o.d.length && o.d[j] < b1; j++) if ((c.x[i] - o.x[j]) ** 2 + (c.y[i] - o.y[j]) ** 2 < near) return true; }
+    return false;
+  }
+  /** From a ramp onto the highway, between two cars that are there already. */
+  private join(c: Driver, s: Stop, d: number, v: number, things: Thing[]) {
+    if (s.waited > 25) return true; const mine = Math.max(0, d) / Math.max(v, 6);
+    for (const t of things) {
+      if (t.car === c || Math.abs((t.z ?? c.pz) - c.pz) > 4) continue; const on = (s.x - t.x) * s.hx + (s.y - t.y) * s.hy, left = s.hx * (t.y - s.y) - s.hy * (t.x - s.x), u = t.vx * s.hx + t.vy * s.hy;
+      if (left > 5.5 || left < -4 || on > 220 || on < -45 || u < 3 || (t.car && t.car.on[t.car.near] !== 0)) continue;
+      const theirs = on / u; if (v < 6 ? theirs > -0.6 && theirs < 5 : Math.abs(theirs - mine) < ONTO + Math.max(0, u - v) * 0.06) return false;
+    }
+    return true;
+  }
+}
+
+// --- Parked cars -----------------------------------------------------------------------------------------------------------
+const SPOT = 24; // m
+/** Every parked car has its own kind and paint, always the same. */
+export const parkedKind = (k: number) => { const u = ((k * 7919 + 13) % 101) / 101; return u < 0.4 ? 0 : u < 0.7 ? 1 : u < 0.95 ? 2 : 3; };
+export const parkedPaint = (k: number, paints: number) => (k * 5471 + 3) % 97 % paints;
+export class Parking {
+  /** Those that are real now, or have been pushed away: not where they were parked. */
+  readonly moved = new Set<number>();
+  private cells = new Map<number, number[]>(); private at: Float32Array;
+  constructor(stalls: Float32Array) { this.at = stalls; for (let k = 0; k * 4 < stalls.length; k++) { const key = this.key(stalls[k * 4], stalls[k * 4 + 1]), l = this.cells.get(key); if (l) l.push(k); else this.cells.set(key, [k]); } }
+  private key(x: number, y: number) { return Math.floor(x / SPOT) * 4096 + Math.floor(y / SPOT); }
+  /** x, y, z and yaw of a parked car. */
+  of(k: number) { return this.at.subarray(k * 4, k * 4 + 4); }
+  /** The parked cars that a shell in the air is about to pass or hit. */
+  *shot(shells: Float32Array): Generator<number> {
+    for (let o = 0; o < shells.length; o += 7) {
+      const [x, y, z, vx, vy, vz] = shells.subarray(o, o + 6), l = Math.hypot(vx, vy) || 1, far = 20 + l * 0.05, seen = new Set<number>();
+      for (let d = -10; d < far + SPOT / 2; d += SPOT / 2) for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) { const key = this.key(x + vx / l * d + a * SPOT / 2, y + vy / l * d + b * SPOT / 2); if (seen.has(key)) continue; seen.add(key);
+        for (const k of this.cells.get(key) ?? []) { const [px, py, pz] = this.of(k), dx = px - x, dy = py - y, on = (dx * vx + dy * vy) / l; if (!this.moved.has(k) && on > -6 && on < far && Math.abs(dx * vy - dy * vx) / l < 4.5 && Math.abs(z + vz * on / l - pz - 0.8) < 5) yield k; } }
+    }
+  }
+  /** The parked cars that something will touch within a moment. */
+  *hit(t: Thing, shape: (kind: number) => Shape): Generator<number> {
+    const v = Math.hypot(t.vx, t.vy), far = 8 + v * 0.3, s = t.shape, on = Math.max(0, t.vx * t.hx + t.vy * t.hy), back = Math.max(0, -(t.vx * t.hx + t.vy * t.hy)), across = t.hx * t.vy - t.hy * t.vx, SOON = 0.24, a0 = -s.tail - 0.35 - back * SOON, a1 = s.nose + 0.35 + on * SOON, b0 = -s.side - 0.3 + Math.min(0, across) * SOON, b1 = s.side + 0.3 + Math.max(0, across) * SOON;
+    for (let i = Math.floor((t.x - far) / SPOT); i <= Math.floor((t.x + far) / SPOT); i++) for (let j = Math.floor((t.y - far) / SPOT); j <= Math.floor((t.y + far) / SPOT); j++) for (const k of this.cells.get(i * 4096 + j) ?? []) {
+      const [x, y, z, yaw] = this.of(k), dx = x - t.x, dy = y - t.y; if (dx * dx + dy * dy > (far + 4) ** 2 || this.moved.has(k) || Math.abs(z - (t.z ?? z)) > 3) continue;
+      if (boxes(dx * t.hx + dy * t.hy, t.hx * dy - t.hy * dx, Math.cos(yaw) * t.hx + Math.sin(yaw) * t.hy, t.hx * Math.sin(yaw) - t.hy * Math.cos(yaw), shape(parkedKind(k)), a0, a1, b0, b1)) yield k;
+    }
+  }
+}
+/** Whether a car at (x, y), pointing along (c, s), touches the upright box a0…a1, b0…b1. */
+function boxes(x: number, y: number, c: number, s: number, { nose, tail, side }: Shape, a0: number, a1: number, b0: number, b1: number) {
+  const long = (nose + tail) / 2, m = (nose - tail) / 2, mx = x + c * m, my = y + s * m, A = (a1 - a0) / 2, B = (b1 - b0) / 2, dx = mx - (a0 + a1) / 2, dy = my - (b0 + b1) / 2, C = Math.abs(c), S = Math.abs(s);
+  return Math.abs(dx) < A + long * C + side * S && Math.abs(dy) < B + long * S + side * C && Math.abs(dx * c + dy * s) < long + A * C + B * S && Math.abs(dy * c - dx * s) < side + A * S + B * C;
+}

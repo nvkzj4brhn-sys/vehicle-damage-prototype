@@ -2,6 +2,9 @@
 // Used by the physics and by the picture, so that both see exactly the same ground. z is up, metres.
 import park from '../../maps/park.json' with { type: 'json' };
 import { CLEAR, circuitPlan, wallsOf, type Wall } from './circuit.ts';
+import { buildCity, type City } from './city.ts';
+import { ASPHALT, DIRT, HALF_WIDTH, HIGHWAY, TRACK } from './roads.ts';
+export * from './roads.ts';
 
 export const SIZE = 4096, CELL = 2, SIDE = SIZE / CELL + 1, HALF = SIZE / 2;
 /** Trees and rocks stand at most one to a square of this size. */
@@ -9,9 +12,6 @@ export const TREE_CELL = 6, TREE_SIDE = Math.floor(SIZE / TREE_CELL);
 export const WATER = 40;
 /** Road information is kept for squares of this many cells, only where there are roads. */
 export const TILE = 64, TILES = SIZE / CELL / TILE;
-/** Sorts of road: each may only cross roads of another sort. Earlier ones run on top and set the height at a crossing. */
-export const HIGHWAY = 0, ASPHALT = 1, DIRT = 2, TRACK = 3;
-export const HALF_WIDTH = [10.5, 3.6, 2.7, 1.7];
 const REACH = [75, 42, 36, 30], SHOULDER = [2.5, 1.6, 1.2, 0.8], GRADE = [0.05, 0.1, 0.13, 0.19], EVEN = [160, 34, 24, 14], FIRM = [255, 255, 150, 110], GRASS = 40;
 export const SPRUCE = 0, PINE = 1, BIRCH = 2, OAK = 3, ROCK = 4;
 
@@ -19,7 +19,7 @@ export const SPRUCE = 0, PINE = 1, BIRCH = 2, OAK = 3, ROCK = 4;
 export interface RoadPlan { name: string; kind: number; closed?: boolean; points: number[][]; wide?: number; firm?: number; even?: number; grade?: number }
 export interface Building { x: number; y: number; halfX: number; halfY: number; yaw: number; base: number; height: number }
 /** `points`: x, y, z every 2 m. */
-export interface Road { name: string; kind: number; closed: boolean; points: Float32Array }
+export interface Road { name: string; kind: number; closed: boolean; points: Float32Array; oneway?: boolean }
 /** Per corner: distance from the road's middle, to the left positive, and distance along it. `FAR` where there is none. */
 export interface RoadTile { side: Float32Array; along: Float32Array }
 export const FAR = 1000;
@@ -33,6 +33,8 @@ export interface Land {
   roads: Road[]; buildings: Building[];
   walls: Wall[];              // of the race track
   race: boolean;
+  map: number;                // 0 the nature park, 1 the race track, 2 the city
+  city?: City; drawn?: Float32Array; // drawn: heights for the picture, lower where the city's own ground covers them
   start: { x: number; y: number; heading: number }; parked: { x: number; y: number; heading: number };
 }
 
@@ -93,16 +95,17 @@ export function groundAt(height: Float32Array, x: number, y: number, out = [0, 0
 export const heightAt = (l: Land, x: number, y: number) => groundAt(l.height, x, y)[0];
 
 /** Where a repaired car goes: the nearest place on any road, facing along it, whichever way is closer to `heading`. */
-export function nearestRoad(l: Land, x: number, y: number, heading: number) {
-  let best = Infinity, at = l.start;
+/** Where a car is put down to drive on. `z`: how high it is now, in the city, where roads cross above each other. */
+export function nearestRoad(l: Land, x: number, y: number, heading: number, z?: number): { x: number; y: number; heading: number; z?: number } {
+  let best = Infinity, at: { x: number; y: number; heading: number; z?: number } = l.start;
   for (const r of l.roads) for (let i = 3; i + 5 < r.points.length; i += 6) {
-    const p = r.points, d = (p[i] - x) ** 2 + (p[i + 1] - y) ** 2;
+    const p = r.points, d = (p[i] - x) ** 2 + (p[i + 1] - y) ** 2 + (l.city && z !== undefined && Math.abs(p[i + 2] - z) > 3 ? 900 : 0);
     if (d >= best) continue;
     best = d;
     let way = Math.atan2(p[i + 4] - p[i - 2], p[i + 3] - p[i - 3]);
-    if (!l.race && Math.cos(way - heading) < 0) way += Math.PI; // a race goes one way
-    const off = r.kind === HIGHWAY ? 7.7 : r.kind === ASPHALT ? 1.7 : 0; // drive on the right
-    at = { x: p[i] + off * Math.sin(way), y: p[i + 1] - off * Math.cos(way), heading: way };
+    if (!l.race && !r.oneway && Math.cos(way - heading) < 0) way += Math.PI; // a race goes one way
+    const off = [7.7, 1.7, 0, 0, 1.7, 1.9, 5.05, 7.55, 0][r.kind]; // drive on the right
+    at = { x: p[i] + off * Math.sin(way), y: p[i + 1] - off * Math.cos(way), heading: way, ...(l.city && { z: p[i + 2] }) };
   }
   return at;
 }
@@ -153,7 +156,9 @@ function profile(ground: number[], fixed: number[], kind: number, closed: boolea
   return h;
 }
 
-export function buildLand(race = false): Land {
+export function buildLand(map = 0): Land {
+  if (map === 2) return buildCity();
+  const race = map === 1;
   const plan: { roads: RoadPlan[]; lot?: number } = race ? circuitPlan() : park as unknown as { roads: RoadPlan[]; lot: number }, open = race ? meadow : wild;
   const height = new Float32Array(SIDE * SIDE), firm = new Uint8Array(SIDE * SIDE).fill(GRASS), woods = new Uint8Array(SIDE * SIDE);
   // The hills on a coarse grid, then smooth curves in between.
@@ -251,6 +256,13 @@ export function buildLand(race = false): Land {
   }
 
   const trees = new Float32Array(TREE_SIDE * TREE_SIDE * 3), treeKind = new Uint8Array(TREE_SIDE * TREE_SIDE), treeHeight = new Float32Array(TREE_SIDE * TREE_SIDE);
+  plant({ height, woods, trees, treeKind, treeHeight }, clear, race);
+  const walls = race ? wallsOf(roads[0], (x, y) => groundAt(height, x, y)[0]) : [];
+  return { height, firm, woods, trees, treeKind, treeHeight, tiles, roads, buildings, walls, race, map, start, parked };
+}
+
+/** Woods, single trees and rocks, wherever `clear`, the distance to the nearest road, leaves room. */
+export function plant({ height, woods, trees, treeKind, treeHeight }: Pick<Land, 'height' | 'woods' | 'trees' | 'treeKind' | 'treeHeight'>, clear: Float32Array, race: boolean) {
   const forest = (x: number, y: number) => 0.62 + 1.5 * noise(x / 330 + 50, y / 330) + 0.7 * noise(x / 95, y / 95 + 70); // over 0.5: woods
   const g = [0, 0, 0];
   for (let j = 0; j < TREE_SIDE; j++) for (let i = 0; i < TREE_SIDE; i++) {
@@ -271,6 +283,4 @@ export function buildLand(race = false): Land {
     trees.set([x, y, 0.05 + tall * (kind === OAK ? 0.021 : kind === BIRCH ? 0.011 : 0.0145)], q * 3); treeKind[q] = kind; treeHeight[q] = tall;
   }
   for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) { const o = j * SIDE + i; if (clear[o] > 0) woods[o] = 255 * clamp((forest(i * CELL - HALF, j * CELL - HALF) - 0.42) * 5) * clamp((clear[o] - 0.5) / 4); }
-  const walls = race ? wallsOf(roads[0], (x, y) => groundAt(height, x, y)[0]) : [];
-  return { height, firm, woods, trees, treeKind, treeHeight, tiles, roads, buildings, walls, race, start, parked };
 }

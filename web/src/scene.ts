@@ -24,6 +24,11 @@ import { radiator, type Stats } from './sim.ts';
 import { ANCHORS, cabinOf, wheelShape, type Cabin, type CabinMesh } from './garage/cabin.ts';
 import { bodyOf, sizeOf } from './structures.ts';
 import { groundAt, HALF, WATER, type Land } from './land.ts';
+import { levelAt } from './city.ts';
+import { CityView, type Eye } from './cityview.ts';
+import { ParkedView } from './parkedview.ts';
+import { longOf, TRAINS, type RailState } from './rail.ts';
+import { RAIL_Y } from './cityplan.ts';
 import { buildYard, yardAt } from './yard.ts';
 import { drawYard, type YardView } from './yardview.ts';
 import { StripView } from './stripview.ts';
@@ -39,7 +44,7 @@ import { CONCRETE } from './breakable.ts';
 import { COLORS } from './center.ts';
 import { DummyView } from './dummyview.ts';
 import { standing, type Window } from './dummies.ts';
-import type { Preset } from './presets.ts';
+import { mapOf, type Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
 import { blendAngle, mixed, Crowd, type KindLook, type Piece, type WheelPiece } from './crowd.ts';
@@ -438,6 +443,8 @@ function cracks() {
   return t;
 }
 
+/** What changes in the city by itself, as in a Snapshot. */
+export interface CityState { rail?: RailState; time?: number; empty?: number[] }
 export class Scene {
   private arrows = new ForceView(); private blows = new ImpactView();
   private surface: [number, number] = [0, 0];
@@ -806,7 +813,7 @@ export class Scene {
   private towed = 0;
   /** Puts the obstacles there and shows as many cars as needed. */
   place(p: Preset) {
-    this.preset = p; this.park = !!p.park; this.land = this.lands[+!!p.race]; this.nature = this.natures[+!!p.race];
+    this.preset = p; this.park = !!p.park; this.land = this.lands[mapOf(p)]; this.nature = this.natures[mapOf(p)];
     const { solids } = this, swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
     /** Repeats the stripes over a surface. */
     const repeat = (g: THREE.BufferGeometry, u: number, v: number) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * u, uv.getY(i) * v); return g; };
@@ -898,6 +905,7 @@ export class Scene {
   expect(vehicle: string) { carOf(vehicle, 'basic'); outsideOf(vehicle); }
   /** Gets the traffic ready to be drawn. `settled`: for every kind, node places of an undamaged car on level ground. */
   setTraffic(settled: Float32Array[]) {
+    if (this.town) return; // the same cars on every map
     this.real = [];
     const swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m), makers = fleet().map(({ car }, k) => this.kit({ vehicle: KINDS[k], car }).makeWheel);
     SLOT_KINDS.forEach((kind, i) => {
@@ -1033,16 +1041,28 @@ export class Scene {
     return near;
   }
 
+  /** What is to be heard of the railway, see Sound.rails. */
+  rails(pos: Float32Array) {
+    const s = this.rail[0].rail, city = this.land?.city; if (!s || !city) return undefined; const [x, y] = pos, out = { bell: 0, horn: 0, roll: 0, speed: 0 };
+    s.gates.forEach((g, k) => { if (g.on) out.bell = Math.max(out.bell, 1 - Math.hypot(city.crossings[k].x - x, RAIL_Y - y) / 190); });
+    s.trains.forEach((t, k) => { const T = TRAINS[k], far = Math.hypot(t.x - x, T.y - y), a = Math.min(t.x, t.x - T.dir * longOf(T)), b = Math.max(t.x, t.x - T.dir * longOf(T)), near = 1 - Math.hypot(Math.max(a - x, x - b, 0), T.y - y) / 240; if (t.horn) out.horn = Math.max(out.horn, 1 - far / 520); if (near > out.roll) { out.roll = near; out.speed = t.v; } });
+    return out;
+  }
+
   private roadside?: RoadsideView; private stirred: [Float32Array | undefined, Float32Array | undefined, number] = [undefined, undefined, 1];
   /** What has been hit beside the park's roads, see roadsideview.ts. */
   setStirred(now?: Float32Array, was?: Float32Array, u = 1) { this.stirred = [now, was, u]; }
+  private city?: CityView; private parked?: ParkedView; private rail: [CityState, CityState | undefined, number] = [{}, undefined, 1];
+  /** Trains, gates, traffic lights and which parked cars have been hit: between two states, `u` of the way. */
+  setCity(now: CityState, was?: CityState, u = 1) { this.rail = [now, was, u]; }
 
   setLand(land: Land) {
-    roadside(land); // while its list of trees is whole, as in the physics
-    const k = +land.race, nature = this.natures[k] = new Nature(land, this.renderer); this.lands[k] = land;
+    if (land.map === 0) roadside(land); // while its list of trees is whole, as in the physics
+    const k = land.map, nature = this.natures[k] = new Nature(land, this.renderer); this.lands[k] = land;
     nature.setRich(!this.plain); this.world.add(nature.group);
-    if (!land.race) nature.group.add((this.roadside = new RoadsideView(land, ORDER.obstacles, { rail: beam(), post: outlined(C) })).group);
-    if (k !== +!!this.preset?.race) { nature.group.visible = false; return; }
+    if (land.city) nature.group.add((this.city = new CityView(land, { ground: ORDER.ground - 0.2, things: ORDER.obstacles, glass: ORDER.glass })).group);
+    if (land.map === 0) nature.group.add((this.roadside = new RoadsideView(land, ORDER.obstacles, { rail: beam(), post: outlined(C) })).group);
+    if (k !== (this.preset ? mapOf(this.preset) : 0)) { nature.group.visible = false; return; }
     this.land = land; this.nature = nature;
     this.setPark(this.park);
     for (const c of [...this.cars, ...this.real]) if (this.preset) c.skin.setObstacles(this.preset, this.park ? land : undefined);
@@ -1224,7 +1244,7 @@ export class Scene {
     this.sun.target.position.set(this.driving || this.trails ? this.carAt.x : -1, 0, this.driving || this.trails ? this.carAt.z : 0);
     if (this.park) { // moves in whole shadow pixels, or the shadows of the trees would flicker
       const step = 92 / 2048, t = this.sun.target.position, z = SUN.clone().normalize(), x = new THREE.Vector3(0, 1, 0).cross(z).normalize(), y = z.clone().cross(x);
-      if (this.flight && this.nature) { const p = this.camera.position, d = this.lookingAt(); t.x = p.x + d.x * 30; t.z = p.z + d.z * 30; t.y = this.nature.heightAt(t.x, -t.z); } else t.y = this.carAt.y; // around whoever looks
+      if (this.flight && this.nature) { const p = this.camera.position, d = this.lookingAt(); t.x = p.x + d.x * 30; t.z = p.z + d.z * 30; t.y = this.nature.heightAt(t.x, -t.z, p.y); } else t.y = this.carAt.y; // around whoever looks
       const a = Math.round(t.dot(x) / step) * step, b = Math.round(t.dot(y) / step) * step, c = Math.round(t.dot(z));
       t.copy(x).multiplyScalar(a).addScaledVector(y, b).addScaledVector(z, c);
     } else this.sun.target.position.y = 0;
@@ -1277,7 +1297,7 @@ export class Scene {
 
   private draw(c: CarView, pos: Float32Array, strain: Float32Array, spin: number[], tank?: Float32Array) {
     c.moved = true;
-    if (c.tracks) { spin = c.model.car.wheels.map((w, i) => (tank?.[T.way + i % 2] ?? 0) / w.radius); c.tracks.update(pos, tank, this.now, (x, y) => this.groundHeight(x, y)); }
+    if (c.tracks) { spin = c.model.car.wheels.map((w, i) => (tank?.[T.way + i % 2] ?? 0) / w.radius); c.tracks.update(pos, tank, this.now, (x, y) => this.groundHeight(x, y, pos[2])); }
     this.placeWheels(c, pos, spin);
     if (c.body.visible || (this.seat && c === this.cars[0])) {
       c.skin.update(pos, strain, true);
@@ -1342,7 +1362,7 @@ export class Scene {
   private gunEye = new THREE.Vector3();
   private cables = new CableView(ORDER.obstacles);
   setCables(now: (Cable | undefined)[] | undefined, was?: (Cable | undefined)[], u = 1) { if (now?.some(c => c?.held) || this.cables.group.visible) { this.cables.group.visible = !!now?.some(c => c?.held); this.cables.update(now, was, u, (x, y) => this.groundAt(x, y)); } }
-  private groundAt(x: number, y: number) { return this.park && this.nature ? this.nature.heightAt(x, y) : this.preset?.yard ? yardAt(buildYard(), x, y)[0] : 0; }
+  private groundAt(x: number, y: number) { return this.park && this.nature ? this.nature.heightAt(x, y, this.carAt.y + 1) : this.preset?.yard ? yardAt(buildYard(), x, y)[0] : 0; }
   /** From the eye through this place of the picture (pixels of the page) far into the world, in the physics' axes. */
   lineAt(x: number, y: number): { from: number[]; to: number[] } {
     const el = this.renderer.domElement, eye = this.camera.position, p = new THREE.Vector3(x / el.clientWidth * 2 - 1, 1 - y / el.clientHeight * 2, 0.5).unproject(this.camera).sub(eye).normalize().multiplyScalar(130).add(eye);
@@ -1381,13 +1401,13 @@ export class Scene {
     const away = new THREE.Vector3(this.carAt.x - mid.x, 0, this.carAt.z - mid.z); if (away.length() < 3) away.set(0.6, 0, 1); away.setLength(4.4);
     const burst = holes.find(h => h.born >= 0)?.from, side = burst && new THREE.Vector3(burst[0] - mid.x, 0, -burst[1] - mid.z), far = side?.length() ?? 0; // where it burst, if that was beside the car: there might be a wall behind it
     if (side && far > 1.8) away.copy(side).setLength(Math.max(2.4, Math.min(4.4, far - 0.4)));
-    this.camera.position.copy(mid).add(away); this.camera.position.y = Math.max(mid.y + 1.6, this.groundHeight(this.camera.position.x, -this.camera.position.z) + 0.8);
+    this.camera.position.copy(mid).add(away); this.camera.position.y = Math.max(mid.y + 1.6, this.groundHeight(this.camera.position.x, -this.camera.position.z, this.camera.position.y) + 0.8);
     const d = mid.clone().sub(this.camera.position).normalize(); this.flight.yaw = Math.atan2(d.z, d.x); this.flight.pitch = Math.asin(d.y);
   }
   /** m from the camera. */
   awayFrom([x, y, z]: number[]) { return this.camera.position.distanceTo(new THREE.Vector3(x, z, -y)); }
   /** How high the ground is there. */
-  private groundHeight(x: number, y: number) { return this.park && this.land ? groundAt(this.land.height, x, y, [0, 0, 0])[0] : this.preset?.yard ? yardAt(buildYard(), x, y)[0] : 0; }
+  private groundHeight(x: number, y: number, z?: number) { return this.park && this.land ? (this.land.city ? levelAt(this.land, x, y, z) : groundAt(this.land.height, x, y, [0, 0, 0])[0]) : this.preset?.yard ? yardAt(buildYard(), x, y)[0] : 0; }
   /** Finds out where the player's gun is and where it points, for the cameras. */
   private lookAlong(c: CarView, pos: Float32Array) {
     const { car } = c.model, g = this.gun; if (!car.tank) { g.of = undefined; return; }
@@ -1408,7 +1428,7 @@ export class Scene {
       const size = c.model.tires;
       c.wheels.forEach((w, i) => {
         const r = w.right + at, l = w.left + at, x = (pos[r] + pos[l]) / 2, y = (pos[r + 1] + pos[l + 1]) / 2, slides = (skids[o + i] ?? 0) * dark; let ax = pos[l] - pos[r], ay = pos[l + 1] - pos[r + 1]; const n = Math.hypot(ax, ay) || 1; ax /= n; ay /= n;
-        const own = c.model.car.wheels[i], low = (pos[r + 2] + pos[l + 2]) / 2 - own.radius, ground = this.groundHeight(x, y);
+        const own = c.model.car.wheels[i], low = (pos[r + 2] + pos[l + 2]) / 2 - own.radius, ground = this.groundHeight(x, y, low + own.radius);
         m.lay(id + i, key, s.stats.time, x, y, (low - ground > 0.12 ? low : ground) + 0.012, 0.1 * (size?.wide ?? 1), ax, ay, slides);
       });
     };
@@ -1595,14 +1615,19 @@ export class Scene {
     if (!this.hood && !this.seat && !this.flight) this.controls.update(); // orbit limits would push the hood camera away
     if (this.park && this.nature) {
       const at = this.camera.position;
-      at.y = Math.max(at.y, this.nature.heightAt(at.x, -at.z) + (this.seat ? 0.12 : 0.7), WATER + (this.seat ? 0.1 : 0.5));
+      at.y = Math.max(at.y, this.nature.heightAt(at.x, -at.z, at.y) + (this.seat ? 0.12 : 0.7), WATER + (this.seat ? 0.1 : 0.5));
       if (this.flight) this.controls.target.copy(at).addScaledVector(this.lookingAt(), 10);
       if (!this.hood && !this.seat) this.camera.lookAt(this.controls.target);
       this.aimView();
       this.nature.update(at.x, -at.z, at.y, now / 1000, (x, y, z, r) => this.inView(x, y, z, r), this.warm > 0 || this.lookedFrom.distanceTo(at) > 60); // after a jump: everything at once
       this.lookedFrom.copy(at);
-      if (!this.land?.race) this.roadside?.update(at.x, -at.z, ...this.stirred);
-      if (this.crowd) { const d = this.camera.getWorldDirection(new THREE.Vector3()), l = Math.hypot(d.x, d.z) || 1; this.crowd.draw(at.x, -at.z, d.x / l, -d.z / l); }
+      const d = this.camera.getWorldDirection(new THREE.Vector3()), l = Math.hypot(d.x, d.z) || 1; let still: ParkedView | undefined;
+      if (this.land?.map === 0) this.roadside?.update(at.x, -at.z, ...this.stirred);
+      else if (this.land?.city && this.city) {
+        const eye: Eye = { x: at.x, y: -at.z, z: at.y, dx: d.x, dy: -d.z, dz: d.y, half: Math.atan(Math.tan(this.camera.fov * Math.PI / 360) * this.camera.aspect) }; this.city.update(eye, now / 1000, ...this.rail, ...this.stirred);
+        if (this.town && !this.parked) this.natures[2]!.group.add((this.parked = new ParkedView(this.land, this.town.crowd)).group); still = this.town?.crowd.group.visible ? this.parked : undefined; if (this.parked) this.parked.group.visible = !!still; still?.update(eye, this.rail[0].empty);
+      }
+      if (this.crowd) this.crowd.draw(at.x, -at.z, d.x / l, -d.z / l, still?.near);
       this.hideUnseen();
     } else if (this.preset?.yard && !this.seat && !this.hood && !this.flight) {
       // Over the stones behind the car, and high enough to see it over those in between. It rises before it gets there, so that it does not jump.

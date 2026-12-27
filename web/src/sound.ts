@@ -1,7 +1,7 @@
 // All sound is made here from the lists of samples in tones.ts and from noise, so there are no audio files to load.
 import type { Stats } from './sim.ts';
 import { DID } from './shells.ts';
-import { blast, cannon, clatterLoop, LINKS, burst, clank, crunch, engineLoop, FLAPS, flapLoop, shatter, squealLoop, VOICES, type Voice } from './tones.ts';
+import { bellLoop, blast, cannon, clatterLoop, LINKS, burst, clank, crunch, engineLoop, FLAPS, flapLoop, railLoop, shatter, squealLoop, VOICES, type Voice } from './tones.ts';
 
 export class Sound {
   on: boolean;
@@ -43,7 +43,7 @@ export class Sound {
   /** The replay jumps: what happened in between makes no sound. */
   skipTo(s: Stats, glass: number) { this.last = s; this.glass = glass; }
 
-  hush() { const n = this.nodes; if (n) for (const g of [n.engine, n.road, n.wind, n.skid, n.scrub, n.crunch, n.scrape, n.siren, n.flap, n.steam, n.clatter]) g.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.04); }
+  hush() { const n = this.nodes; if (n) for (const g of [n.engine, n.road, n.wind, n.skid, n.scrub, n.crunch, n.scrape, n.siren, n.bell, n.blow, n.rolling, n.flap, n.steam, n.clatter]) g.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.04); }
 
   /** Which car's engine is heard. */
   voice(vehicle: string) { this.vehicle = vehicle; if (this.nodes && this.nodes.running !== vehicle) this.nodes.motor(vehicle); }
@@ -65,6 +65,15 @@ export class Sound {
     const t = this.ctx!.currentTime, s = Math.max(0.4, rate ** 0.4), f = 760 + 330 * Math.sin(t * 2.2) + (near > 0.75 ? 90 * Math.sin(t * 19) : 0); // up and down, trembling when close
     n.siren.gain.setTargetAtTime(near * near * 0.075, t, 0.08); n.wail.setTargetAtTime(f * s, t, 0.03); n.wail2.setTargetAtTime(f * 1.006 * s, t, 0.03);
   }
+
+  /** The railway: how near the next ringing crossing, a train blowing its horn and a rolling train are, 0 to 1, and how fast that one goes in m/s. */
+  rails(r: { bell: number; horn: number; roll: number; speed: number } | undefined, rate: number) {
+    const n = this.nodes; if (!n || !this.on || (!r && !this.railway)) return; this.railway = !!r;
+    const t = this.ctx!.currentTime, s = Math.max(0.4, rate ** 0.4), { bell = 0, horn = 0, roll = 0, speed = 0 } = r ?? {};
+    n.bell.gain.setTargetAtTime(bell * bell * 0.16, t, 0.06); n.bellRate.setTargetAtTime(s, t, 0.05); n.blow.gain.setTargetAtTime(horn * horn * 0.2, t, horn ? 0.05 : 0.12); for (const o of n.pipes) o.detune.setTargetAtTime(1200 * Math.log2(s), t, 0.05);
+    n.rolling.gain.setTargetAtTime(roll * roll * Math.min(1, speed / 12) * 0.8, t, 0.08); n.rollRate.setTargetAtTime(Math.max(0.2, speed / 20) * s, t, 0.1);
+  }
+  private railway = false;
 
   /** What a shell has done, `away` metres from whoever listens. The sound needs its time to get there. */
   shot(kind: number, away: number, rate: number) {
@@ -159,9 +168,11 @@ export function build(ctx: BaseAudioContext, vehicle: string) {
   const scrape = gain(0, out); noise.connect(filter('highpass', 2600, 0.7, scrape));
 
   const siren = gain(0, out), horn = filter('bandpass', 1500, 0.8, siren), wail = osc('square', 760, gain(0.5, horn)), wail2 = osc('sawtooth', 765, gain(0.5, horn));
+  const bell = gain(0, out), bells = loop(clip(bellLoop(rate)), bell), rolling = gain(0, out), rolls = loop(clip(railLoop(rate)), filter('lowpass', 1400, 0.4, rolling));
+  const blow = gain(0, out), brass = filter('lowpass', 1700, 0.7, blow), pipes = [311, 370, 466, 554].map(f => osc('sawtooth', f, gain(0.24, brass)));
   let sounding = 0;
   return {
-    noise, engine, road, wind, skid, scrub, scrape, siren, flap, steam, clatter, clatterRate: links.playbackRate, cannon: clip(cannon(rate)), blast: clip(blast(rate)), slowly, fast, motor, crunch: crunched, ear, wail: wail.frequency, wail2: wail2.frequency,
+    noise, engine, road, wind, skid, scrub, scrape, siren, bell, bellRate: bells.playbackRate, rolling, rollRate: rolls.playbackRate, blow, pipes, flap, steam, clatter, clatterRate: links.playbackRate, cannon: clip(cannon(rate)), blast: clip(blast(rate)), slowly, fast, motor, crunch: crunched, ear, wail: wail.frequency, wail2: wail2.frequency,
     get running() { return running; }, get slowRate() { return motors[0].playbackRate; }, get fastRate() { return motors[1].playbackRate; },
     tone: low.frequency, squeal: squeal.playbackRate, flapRate: flapping.playbackRate, grind: grind.frequency,
     crunches: [1, 2, 3, 4].map(k => clip(crunch(rate, k))), clanks: [1, 2, 3].map(k => clip(clank(rate, k))), shatter: clip(shatter(rate)), burst: clip(burst(rate)),

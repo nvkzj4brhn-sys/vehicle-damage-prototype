@@ -116,3 +116,16 @@ export function burst(rate: number): Float32Array {
   for (let i = 0; i < d.length; i++) { const t = i / rate, n = r() * 2 - 1; low += (n - low) * 0.3; d[i] = low * 3 * Math.exp(-t / 0.025) + n * 0.22 * Math.exp(-t / 0.14); }
   strike(d, rate, 0, 75, 1.4, 0.05, false); return level(d);
 }
+/** The bell of a level crossing: three strokes of a small bell. */
+export function bellLoop(rate: number): Float32Array {
+  const d = new Float32Array(Math.round(rate * 1.2)), r = dice(91);
+  for (let n = 0; n < 3; n++) for (const [k, m] of [1, 2.01, 2.76, 3.98, 5.42].entries()) strike(d, rate, Math.floor(n * 0.4 * rate), 812 * m, 0.9 / (1 + k * 0.8), 0.34 / (1 + k * 0.7), true, r() * 6);
+  return level(d);
+}
+/** Wheels of a train over a gap between rails: two and two. */
+export function railLoop(rate: number): Float32Array {
+  const d = new Float32Array(Math.round(rate * 1)), r = dice(92); let low = 0;
+  for (const [n, at] of [0.02, 0.13, 0.52, 0.63].entries()) for (const [k, m] of [1, 2.3, 4.1].entries()) strike(d, rate, Math.floor(at * rate), (118 + n * 5) * m, 1 / (1 + k * 1.4), 0.05 / (1 + k * 0.5), true, r() * 6);
+  for (let i = 0; i < d.length; i++) { low += ((r() * 2 - 1) - low) * 0.05; d[i] += low * 0.9; }
+  return level(d);
+}
