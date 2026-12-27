@@ -1,7 +1,7 @@
-// The indicators: the beat, the stalk that springs back after a turn, and that every vehicle has a lamp for it at each corner.
+// The indicators and brake lights: the beat, the stalk that springs back after a turn, and that every vehicle has a lamp for it at each corner.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alight, BEAT, relay, sides, Stalk } from '../../web/src/signals.ts';
+import { alight, BEAT, Lamps, LIT, relay, sides, Stalk, turnFrom, turns } from '../../web/src/signals.ts';
 import { amberOf, lampsWith } from '../../web/src/signalview.ts';
 import { bodyOf, carOf } from '../../web/src/garage/index.ts';
 import { DT, NO_INPUT, Sim } from '../../web/src/sim.ts';
@@ -39,6 +39,20 @@ test('every vehicle blinks at its corners, trailers at the back', () => {
       const a = amberOf(id, m.pos, idx); assert.ok(a.to - a.from > 0.025 && a.to - a.from < 0.25, `${id}: ${a.to - a.from} m`); assert.ok(idx.some(v => Math.abs(m.pos[v * 3 + a.axis]) > a.from + 0.01));
     }
   }
+});
+
+test('drivers of the traffic blink before a turn and for a change of lanes, and their brake lights do not flicker', () => {
+  const at = { at: 0, turns: [{ from: 60, to: 110, way: 2 }], goal: 0, aside: 0, stranded: false, slows: false }, l = new Lamps(); let on = -1, off = -1, t = 0;
+  for (; t < 20; t += 0.01) { at.at = t * 10; if (at.at > 110) at.turns = []; l.step(at, t); if (l.way && on < 0) on = t; if (on > 0 && !l.way && off < 0) off = t; assert.ok(l.way === 0 || l.way === 2); } assert.ok(Math.abs(on - 6) < 0.02 && off > 10.9 && off < 11.7, `${on} to ${off}`);
+  const m = new Lamps(), d = { at: 0, turns: [], goal: 3.7, aside: 0, stranded: false, slows: false }; m.step(d, 5); assert.equal(m.way, 1); d.aside = 3.6; for (t = 5; t < 5 + 2 * BEAT + LIT - 0.03; t += 0.01) { m.step(d, t); assert.equal(m.way, 1, `three flashes, ${t}`); } for (; t < 8; t += 0.01) m.step(d, t); assert.equal(m.way, 0); d.goal = 0; m.step(d, 9); assert.equal(m.way, 2, 'and back again');
+  d.stranded = true; m.step(d, 12); m.step(d, 12.5); assert.equal(m.code, 3); d.slows = true; m.step(d, 13); assert.equal(m.code, 7); d.slows = false; m.step(d, 13.2); assert.equal(m.code, 7); m.step(d, 13.4); assert.equal(m.code, 3);
+  assert.ok(turns(1, 0, 0, 1) && turns(1, 0, 0.6, -0.6) && !turns(1, 0, 0.98, 0.2)); assert.equal(turnFrom(200, 10), 168); assert.equal(turnFrom(200, 25), 120); assert.equal(turnFrom(200, 10, 180), 180); assert.equal(turnFrom(200, 10, 199), 190);
+});
+
+test('the brake lights: with the brake, not with the gas or the handbrake, and in reverse the pedals change places', async () => {
+  const sim = await Sim.create(carOf('sedan', 'basic'), PRESETS.find(p => p.drive && !p.park)!, 30), at = (c: object) => { sim.controls({ ...NO_INPUT, ...c }); sim.step(100); return sim.braking(0); };
+  assert.deepEqual([at({}), at({ gas: 1 }), at({ brake: 0.4 }), at({ handbrake: 1 }), at({})], [false, false, true, false, false]);
+  sim.controls({ ...NO_INPUT, brake: 1 }); sim.step(12000); const w = sim.of(0); assert.ok(w.vx * w.hx + w.vy * w.hy < -1, 'goes backwards now'); assert.deepEqual([at({ brake: 1 }), at({}), at({ gas: 1 })], [false, false, true]);
 });
 
 test('a friend sees them too', () => {

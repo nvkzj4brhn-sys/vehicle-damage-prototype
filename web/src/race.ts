@@ -56,7 +56,7 @@ export class Racer {
   s = 0; e = 0; aside = 0; goal = 0; v = 0; px = 0; py = 0; hx = 1; hy = 0; turn = 0; steer = 0; spin = 0;
   slot = -1; real = 0; replaced = 0; paint = 0; kind = 0; pz = 0; waited = 0; shove = 0; // the last three only in the city: how high it is, s it has stood behind others, and s it pushes them out of the way
   fast: Float64Array; calm: Float64Array;                            // speeds on the racing line and along the middle of the road
-  skill = 1; done = 0; jammed = false; out = false; slide = 0; hurt = false; stuck = 0; back = 0; tries = 0; flat = 0; bold = 0; near = -1; brakes = 0; passing = 0; want = 0; calmFor = 0; aim = 0; up = 1;
+  skill = 1; done = 0; jammed = false; out = false; slide = 0; hurt = false; stuck = 0; back = 0; tries = 0; flat = 0; bold = 0; near = -1; brakes = 0; passing = 0; want = 0; calmFor = 0; aim = 0; up = 1; red = 0; // the last: s its brake lights will still be on
   constructor(rival: Rival, able: Able, more: number, fast: Float64Array, calm: Float64Array) { this.rival = rival; this.shape = shapeOf(rival.vehicle); this.able = able; this.more = more; this.fast = fast; this.calm = calm; }
 }
 /** Whoever is on the road, in the course's own measures. */
@@ -271,7 +271,7 @@ export class Race {
   /** A car nobody sees up close: no pedals, just the numbers. */
   private glide(c: Racer, dt: number) {
     const v = this.pace(c, dt) * 0.955, hold = holdOf(this.course.kind[at(this.course, Math.round(c.s / STEP))], c.able.loose) * this.wet, up = pull(c.able, c.v, hold), was = c.e;
-    c.v = v > c.v ? Math.min(v, c.v + up * dt) : Math.max(v, c.v - c.able.stop * hold * dt); if (this.time < 0) return;
+    const fast = c.v; c.v = v > c.v ? Math.min(v, c.v + up * dt) : Math.max(v, c.v - c.able.stop * hold * dt); c.red = fast - c.v > 1.5 * dt ? 0.25 : c.red - dt; if (this.time < 0) return;
     c.s += c.v * dt; const to = this.inside(c.s, this.lineAt(c.s) + c.aside); c.e = c.v < 14 ? was + clamp(to - was, -c.v * 0.18 * dt, c.v * 0.18 * dt) : was + clamp(to - was, -5 * dt, 5 * dt);
     c.spin += c.v * dt / c.shape.radius; this.pose(c, c.v > 1 ? clamp((c.e - was) / Math.max(c.v * dt, 1e-3), -0.2, 0.2) : 0);
   }
@@ -283,12 +283,12 @@ export class Race {
   /** Drives a real car. */
   private pedals(c: Racer, sim: Sim, dt: number) {
     const C = this.course, { front, rear } = c.shape, base = front - rear, v = Math.max(0, c.v);
-    if (this.time < 0) { sim.drive(c.slot, { gas: 0, brake: 0.4, steer: 0, handbrake: 1 }); return; }
+    if (this.time < 0) { c.red = 0.25; sim.drive(c.slot, { gas: 0, brake: 0.4, steer: 0, handbrake: 1 }); return; }
     if (c.up < 0.35) { c.flat += dt; if (c.flat > 4) c.out = true; } else c.flat = 0;
     let target = this.pace(c, dt);
     // Stuck: back a bit, the other way round, and on again. After a few tries a hand from the marshals, once.
     const heading = way(C, find(C, c.px, c.py, c.s, 12).i), facing = c.hx * heading[0] + c.hy * heading[1];
-    if (c.back > 0) { c.back -= dt; const turned = c.hx * heading[1] - c.hy * heading[0]; sim.drive(c.slot, { gas: 0, brake: c.back > 0.3 ? 0.9 : 0, steer: Math.abs(turned) < 0.3 ? 0 : -Math.sign(turned) * 0.5, handbrake: 0 }); return; }
+    if (c.back > 0) { c.back -= dt; c.red = 0; const turned = c.hx * heading[1] - c.hy * heading[0]; sim.drive(c.slot, { gas: 0, brake: c.back > 0.3 ? 0.9 : 0, steer: Math.abs(turned) < 0.3 ? 0 : -Math.sign(turned) * 0.5, handbrake: 0 }); return; }
     c.stuck = (target > 2 || c.jammed) && Math.abs(c.v) < 1 ? c.stuck + dt : Math.max(0, c.stuck - dt * (v > 6 ? 0.2 : 0));
     if (c.stuck > 1.6) { c.stuck = 0; c.tries++; c.back = 1.3 + 0.4 * this.dice(); if (c.tries > 4) { if (this.away(c) > 25 || c.tries > 6) this.lift(c, sim); } return; }
     if (v > 15) c.tries = 0;
@@ -301,7 +301,7 @@ export class Race {
     const hold = holdOf(C.kind[at(C, Math.round(c.s / STEP))], c.able.loose) * this.wet, next = Math.min(this.wish(c, c.s + v * 0.12 + 6), c.want), plan = (next * next - target * target) / 12, over = v - target; // plan: m/s2 the line asks for
     const slip = clamp(1 - (Math.abs(c.slide) - 0.08) * 5, 0, 1), side = Math.min(1, v * v * Math.max(Math.abs(C.bend[at(C, Math.round(c.s / STEP))]), Math.min(0.05, Math.abs(Math.tan(c.steer)) / base - 0.004)) / (c.able.bend * hold)), spare = Math.sqrt(Math.max(0.12, 1 - side * side * 0.8));
     const gas = over < 0.4 ? clamp(0.35 + v * 0.004 - over * 0.6, 0, 1) * spare * slip : 0, brake = over > 0.5 || (plan < -2 && over > -0.4) ? clamp((Math.max(0, -plan) + over * 1.6) / Math.max(4, c.able.stop) * 0.75, 0, 1) * (0.35 + 0.65 * spare) : 0;
-    sim.drive(c.slot, { gas: brake > 0 ? 0 : gas, brake: v > 0.3 ? brake : target < 0.3 ? 0 : 0, steer: c.steer, handbrake: target < 0.3 && v < 1 ? 1 : 0 });
+    c.red = brake > 0.04 && v > 0.3 ? 0.25 : c.red - dt; sim.drive(c.slot, { gas: brake > 0 ? 0 : gas, brake: v > 0.3 ? brake : target < 0.3 ? 0 : 0, steer: c.steer, handbrake: target < 0.3 && v < 1 ? 1 : 0 });
   }
   /** Marshals put a car that is stuck back on the road, or take it away if it is only in the way there. */
   private lift(c: Racer, sim: Sim) { this.free(c, sim); c.tries = 0; c.stuck = 0; c.hurt = false; c.v = 0; c.e = this.open ? this.lineAt(c.s) : clamp(this.lineAt(c.s), -1, 1); c.aside = 0; c.replaced++; this.pose(c); c.calmFor = -0.5; }
@@ -337,7 +337,7 @@ export class Race {
   /** Everything the picture needs, as `Traffic.pack` does. */
   pack(): Float32Array {
     const out = new Float32Array(this.racers.length * PACK);
-    this.racers.forEach((c, k) => { if (c.out && c.slot < 0) { out.set([1e5, 1e5, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, c.replaced, c.real, c.paint, 0, c.kind], k * PACK); return; } const { X, Z, z } = this.stand(c); out.set([c.px, c.py, z, ...X, ...Z, c.spin % (Math.PI * 2), c.steer, c.slot, c.replaced, c.real, c.paint, 0, c.kind], k * PACK); });
+    this.racers.forEach((c, k) => { if (c.out && c.slot < 0) { out.set([1e5, 1e5, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, c.replaced, c.real, c.paint, 0, c.kind], k * PACK); return; } const { X, Z, z } = this.stand(c); out.set([c.px, c.py, z, ...X, ...Z, c.spin % (Math.PI * 2), c.steer, c.slot, c.replaced, c.real, c.paint, 0, c.kind, c.red > 0 ? 4 : 0], k * PACK); });
     return out;
   }
 

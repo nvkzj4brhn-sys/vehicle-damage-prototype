@@ -1,5 +1,5 @@
-// The indicators: which side blinks, when the lamps are alight, and the stalk that springs back after the turn as in a real car. Everything hangs on the time of the physics, so
-// slow motion and the replay blink the same. Drawn by signalview.ts, heard in sound.ts.
+// The lamps that say what a car is about to do. The indicators: which side blinks, when the lamps are alight, and the stalk that springs back after the turn as in a real car; and how
+// the drivers of the traffic use them, with their brake lights. Everything hangs on the time of the physics, so slow motion and the replay blink the same. Drawn by signalview.ts, heard in sound.ts.
 
 /** 0 off, 1 left, 2 right, 3 hazard lights; `since`: when that began, s. */
 export interface Signal { way: number; since: number }
@@ -27,4 +27,28 @@ export class Stalk {
     const corner = this.turned > 50 * DEG, bend = this.turned > 14 * DEG && this.calm > 1.4, lane = speed > 9 && this.most > 1.6 * DEG && this.turned < this.most * 0.35;
     if (corner || bend || lane) this.way = 0; return !this.way;
   }
+}
+
+/** A turn on the way of a traffic car, as metres along it: from where on it blinks (`way`: 1 left, 2 right), and where it is through. */
+export interface Turn { from: number; to: number; way: number }
+/** Where to begin blinking before a turn that starts `at` metres along the way: some three seconds before, but not while another junction still lies between (`last`: where that one ends). `pace`: m/s on this road. */
+export const turnFrom = (at: number, pace: number, last = -Infinity) => Math.min(Math.max(at - Math.max(30, pace * 3.2), last), at - 10);
+/** Whether a corner is one, or the road just goes on: from one way (x, y) to another. */
+export const turns = (x: number, y: number, u: number, v: number) => Math.abs(Math.atan2(x * v - y * u, x * u + y * v)) > 0.45;
+
+/** What the lamps of a traffic car are told. `goal`, `aside`: m to the left of its lane, wanted and now. `stranded`: stands there after a crash, or broken down. `slows`: its foot is on the brake. */
+export interface Drives { at: number; turns: Turn[]; goal: number; aside: number; stranded: boolean; slows: boolean }
+const HOLD = 0.3, THREE = BEAT * 2 + LIT; // s: how long a brake light burns at least, and three flashes, the least for a change of lanes
+/** The lamps of one traffic car: its driver blinks before turning off and while changing lanes, and puts the hazard lights on after a crash. */
+export class Lamps {
+  way = 0; since = 0; red = false; private goal = 0; private move = 0; private until = -1;
+  reset() { this.way = this.goal = this.move = 0; this.red = false; this.until = -1; }
+  step(d: Drives, t: number) {
+    if (d.goal !== this.goal) { this.goal = d.goal; const by = d.goal - d.aside; this.move = Math.abs(by) > 0.6 ? (by > 0 ? 1 : 2) : 0; } else if (this.move && Math.abs(d.goal - d.aside) < 0.35) this.move = 0;
+    const next = d.turns[0], turn = next && d.at >= next.from && d.at < next.to ? next.way : 0, way = d.stranded ? 3 : turn || this.move, old = t - this.since;
+    if (way !== this.way && (way || old < 0 || (old % BEAT >= LIT && (this.way === 3 || old > THREE - 0.02)))) { this.way = way; this.since = t; } // out only after a whole flash, and never after fewer than three
+    if (d.slows) this.until = t + HOLD; this.red = t < this.until;
+  }
+  /** As one number for the picture: the way, and 4 more with the brake lights on. */
+  get code() { return this.way + (this.red ? 4 : 0); }
 }

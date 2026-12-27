@@ -68,6 +68,21 @@ test('two minutes of traffic: nobody drives through red or into a closed crossin
   assert.equal(onTrack, 0); assert.ok(passed > 100 && red <= passed * 0.01); assert.ok(met <= 3); assert.ok(slow < 0.35);
 });
 
+test('every driver blinks in time and on the right side before turning off, and brakes with red lights', { skip: KIND !== 'sedan' && 'one car is enough' }, t => {
+  const s = streets(0, 0, 90, 7), all = new Map<object, { rep: number; was: number[]; v: number; way: number; from: number; last: number; at: number; rest: number }>(); let corners = 0, told = 0, slow = 0, red = 0, quick = 0, wrong = 0; const lead: number[] = [];
+  for (let n = 0; n < 6000; n++) {
+    s.step(); if (n % 2) continue; const now = n / 100;
+    for (const c of s.traffic.cars) {
+      const h = Math.atan2(c.hy, c.hx); let l = all.get(c); if (!l || l.rep !== c.replaced || c.off) { all.set(c, l = { rep: c.replaced, was: [], v: c.v, way: 0, from: 0, last: 0, at: -9, rest: 0 }); continue; } l.was.push(h); if (l.was.length > 150) l.was.shift();
+      const a = (c.v - l.v) / 0.02; l.v = c.v; if (a < -1.3) { slow++; red += +c.lamps.red; } if (a > 0.5 && c.v > 3) { quick++; wrong += +c.lamps.red; }
+      if (c.lamps.way !== l.way) { if (c.lamps.way) l.from = now; l.way = c.lamps.way; } if (l.way) { l.last = l.way; l.at = now; }
+      if (l.rest-- <= 0 && l.was.length === 150) { const by = Math.atan2(Math.sin(h - l.was[0]), Math.cos(h - l.was[0])); if (Math.abs(by) > 1) { corners++; l.rest = 200; if (l.last === (by > 0 ? 1 : 2) && now - l.at < 1.5) { told++; lead.push(now - l.from); } } }
+    }
+  }
+  lead.sort((a, b) => a - b); t.diagnostic(`${told} of ${corners} corners announced, at least ${lead[0]?.toFixed(1)} s before their end; red while slowing down ${(100 * red / slow).toFixed(0)} %, while speeding up ${(100 * wrong / quick).toFixed(1)} %`);
+  assert.ok(corners > 50 && told > corners * 0.97); assert.ok(lead[0] > 2.5); assert.ok(red > slow * 0.97 && wrong < quick * 0.06);
+});
+
 test('the traffic stays around the player, some of it on the way towards them', t => {
   const { traffic, step } = streets(-600, -6, 60, 7) as ReturnType<typeof streets>, me = (x: number) => { (traffic as unknown as { me: object }).me = { x, y: -6, hx: 1, hy: 0 }; }; let near = 0, n = 0;
   for (let k = 0; k < 6000; k++) { const x = -600 + k * 0.14; me(x); step(); if (k > 2000 && k % 50 === 0) { n++; near += traffic.cars.filter(c => Math.hypot(c.px - x, c.py + 6) < 200).length; } }

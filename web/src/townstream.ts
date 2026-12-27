@@ -2,6 +2,7 @@
 // A real traffic car has some 460 points. They are not sent: both sides keep its shape, and a picture says where it is, how it is turned, and which points have moved within it, mostly those of the wheels.
 import { KINDS, SLOT_KINDS } from './fleet.ts';
 import { PACK, WHITE } from './traffic.ts';
+import { BEAT } from './signals.ts';
 import type { Chase } from './police.ts';
 import { GATES, TRAINS, type RailState } from './rail.ts';
 import type { SlotState, Snapshot } from './worker.ts';
@@ -59,13 +60,13 @@ export class TownSender {
     const p = s.mate?.police, police = p && { ...p, time: Math.floor(p.time), left: Math.ceil(p.left) }, text = JSON.stringify(police) ?? ''; if (text !== this.police) { this.police = text; sure.police = police; }
     const posted = s.mate?.posted ?? 0; if (posted !== this.posted) this.posted = sure.posted = posted;
 
-    const rail = s.rail, v = new DataView(new ArrayBuffer(8 + 1 + (rail ? rail.trains.length * 9 + 1 + rail.gates.length * 2 : 0) + 12 + 2 + n * 21 + 1 + near.reduce((l, q) => l + 37 + q.moved.length * 8, 0))); let o = 0;
+    const rail = s.rail, v = new DataView(new ArrayBuffer(8 + 1 + (rail ? rail.trains.length * 9 + 1 + rail.gates.length * 2 : 0) + 12 + 2 + n * 22 + 1 + near.reduce((l, q) => l + 37 + q.moved.length * 8, 0))); let o = 0;
     const f = (x: number) => { v.setFloat32(o, x, true); o += 4; }, i16 = (x: number) => { v.setInt16(o, Math.max(-32767, Math.min(32767, Math.round(x))), true); o += 2; }, byte = (x: number) => v.setUint8(o++, Math.max(0, Math.min(255, Math.round(x)))), turn8 = (x: number) => v.setUint8(o++, Math.round(x / (2 * Math.PI) * 256) & 255);
     v.setFloat64(o, s.time ?? 0, true); o += 8; byte(rail ? rail.trains.length : 0); if (rail) { for (const t of rail.trains) { f(t.x); f(t.v); byte(+t.horn); } byte(rail.gates.length); for (const g of rail.gates) { byte(+g.on); byte(g.angle * 100); } }
     f(gx); f(gy); f(gz); v.setUint16(o, n, true); o += 2; const real = new Set(near.map(q => q.s.slot));
     for (let c = 0; c < cars.length; c += PACK) {
-      const dx = cars[c] - gx, dy = cars[c + 1] - gy, d = Math.max(Math.abs(dx), Math.abs(dy)), far = !(d < 800), rough = d > FINE, m = rough ? 40 : 100;
-      byte(cars[c + 16] | cars[c + 15] << 3 | +rough << 5 | +far << 6); if (far) continue;
+      const dx = cars[c] - gx, dy = cars[c + 1] - gy, d = Math.max(Math.abs(dx), Math.abs(dy)), far = !(d < 800), rough = d > FINE, m = rough ? 40 : 100, lamps = cars[c + 17];
+      byte(cars[c + 16] | cars[c + 15] << 3 | +rough << 5 | +far << 6 | (!far && lamps ? 128 : 0)); if (far) continue; if (lamps) byte(lamps | Math.floor(((s.stats.time - cars[c + 18]) / BEAT % 1 + 1) % 1 * 32) << 3); // and how far the beat is
       v.setUint8(o++, cars[c + 12] & 255); byte(cars[c + 14]); v.setInt8(o++, real.has(cars[c + 11]) ? cars[c + 11] : -1); i16(dx * m); i16(dy * m); i16((cars[c + 2] - gz) * 100);
       v.setUint16(o, Math.round(Math.atan2(cars[c + 4], cars[c + 3]) / (2 * Math.PI) * 65536) & 65535, true); o += 2; i16(cars[c + 5] * 32000); i16(cars[c + 6] * 32000); i16(cars[c + 7] * 32000); turn8(cars[c + 9]); v.setInt8(o++, Math.max(-127, Math.min(127, Math.round(cars[c + 10] * 120))));
     }
@@ -94,13 +95,13 @@ export class TownReceiver {
       if (c.beams instanceof Uint16Array && c.strain instanceof Float32Array && c.beams.length === c.strain.length) { const s = k.strain = k.strain.slice(); c.beams.forEach((i, j) => { if (i < s.length && Number.isFinite(c.strain![j])) s[i] = c.strain![j]; }); }
     }
   }
-  /** Throws if it is not what `take` makes. */
-  picture(b: ArrayBuffer, from: number): TownPicture {
+  /** Throws if it is not what `take` makes. `now`: the time of the picture, s. */
+  picture(b: ArrayBuffer, from: number, now = 0): TownPicture {
     const v = new DataView(b, from); let o = 0; const f = () => { const x = v.getFloat32(o, true); o += 4; if (!Number.isFinite(x)) throw new Error('number'); return x; }, i16 = () => { o += 2; return v.getInt16(o - 2, true); }, byte = () => v.getUint8(o++), turn8 = () => byte() / 256 * 2 * Math.PI;
     const time = v.getFloat64(o, true); o += 8; if (!Number.isFinite(time)) throw new Error('time'); let rail: RailState | undefined; const trains = byte(); if (trains) { rail = { trains: Array.from({ length: trains }, () => ({ x: f(), v: f(), horn: !!byte() })), gates: [] }; if (trains !== TRAINS.length || v.getUint8(o) !== GATES) throw new Error('trains'); for (let n = byte(); n > 0; n--) rail.gates.push({ on: !!byte(), angle: byte() / 100 }); }
     const g = [f(), f(), f()], n = v.getUint16(o, true); o += 2; const cars = new Float32Array(n * PACK), slotOf = new Map<number, number>();
     for (let k = 0, c = 0; k < n; k++, c += PACK) {
-      const bits = byte(); if ((bits & 7) >= KINDS.length) throw new Error('kind'); cars[c + 16] = bits & 7; cars[c + 15] = bits >> 3 & 3; cars[c + 11] = -1; cars[c + 3] = cars[c + 8] = 1; if (bits & 64) { cars[c] = g[0] + FAR; cars[c + 1] = g[1] + FAR; continue; }
+      const bits = byte(); if ((bits & 7) >= KINDS.length) throw new Error('kind'); cars[c + 16] = bits & 7; cars[c + 15] = bits >> 3 & 3; cars[c + 11] = -1; cars[c + 3] = cars[c + 8] = 1; if (bits & 64) { cars[c] = g[0] + FAR; cars[c + 1] = g[1] + FAR; continue; } if (bits & 128) { const q = byte(); cars[c + 17] = q & 7; cars[c + 18] = now - (q >> 3) / 32 * BEAT; }
       const m = bits & 32 ? 40 : 100; cars[c + 12] = byte(); cars[c + 14] = byte(); const slot = v.getInt8(o++); if (slot >= 0) slotOf.set(slot, c); cars[c] = g[0] + i16() / m; cars[c + 1] = g[1] + i16() / m; cars[c + 2] = g[2] + i16() / 100;
       const way = v.getUint16(o, true) / 65536 * 2 * Math.PI, rise = i16b(v, o + 2), x = i16b(v, o + 4), y = i16b(v, o + 6), flat = Math.sqrt(Math.max(0, 1 - rise * rise)); o += 8; cars[c + 3] = Math.cos(way) * flat; cars[c + 4] = Math.sin(way) * flat; cars[c + 5] = rise; cars[c + 6] = x; cars[c + 7] = y; cars[c + 8] = Math.sqrt(Math.max(0, 1 - x * x - y * y)); cars[c + 9] = turn8(); cars[c + 10] = v.getInt8(o++) / 120;
     }

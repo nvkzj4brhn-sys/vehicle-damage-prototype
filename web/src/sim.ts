@@ -301,11 +301,17 @@ export class Sim {
   /** Off: the keys turn the front wheels. On: they turn a steering wheel. 'mouse': the steering is where that wheel stands. */
   smooth(how: boolean | 'mouse', car = 0) { this.p._sim_smooth(car, how === 'mouse' ? 2 : +how); }
   /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
-  controls(c: Controls) { this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(0, +!!c.boost); }
+  controls(c: Controls) { this.feet[0] = c; this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(0, +!!c.boost); }
   /** Somebody else sits in this car: when it stands and sleeps, each of their pedals wakes it, not only the gas. */
   manned(car: number) { this.p._sim_manned(car); }
   /** The same for any car; one that steers `byAngle` is told the angle of its front wheels, rad. */
-  command(car: number, c: Controls) { this.p._sim_controls(car, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(car, +!!c.boost); }
+  command(car: number, c: Controls) { this.feet[car] = c; this.p._sim_controls(car, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(car, +!!c.boost); }
+  private feet: Controls[] = [];
+  /** Whether the driver of a car brakes. With an automatic the brake pedal is the gas while it goes backwards, and the other way round. `gear`: -1 backwards; without it the way the car moves has to do. */
+  braking(car: number, gear?: number) {
+    const f = this.feet[car]; if (!f) return false; const gas = f.gas > 0.04, brake = f.brake > 0.04; if (!gas && !brake) return false; if (gear !== undefined) return gear < 0 && !this.setups[car]?.manual ? gas : brake;
+    const o = this.of(car), v = (o.vx * o.hx + o.vy * o.hy) / (Math.hypot(o.hx, o.hy) || 1); return brake ? v > 0.3 : v < -0.5;
+  }
   byAngle(car: number) { this.p._sim_by_angle(car); }
   /** The gun of a tank: which way the player turns the turret (1 left) and the barrel (1 up), whether they fire, and the shell: 0 high explosive, 1 armor piercing. */
   gun(turn: number, lift: number, fire: boolean, kind: number, car = 0) { this.p._sim_gun(car, turn, lift, +fire, kind); }
@@ -347,7 +353,7 @@ export class Sim {
   }
   away(slot: number) { this.p._sim_away(this.carCount + slot); }
   /** `steer`: the angle of the front wheels, rad. */
-  drive(slot: number, c: Controls) { if (this.left.has(this.carCount + slot)) return; this.p._sim_controls(this.carCount + slot, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(this.carCount + slot, +!!c.boost); }
+  drive(slot: number, c: Controls) { if (this.left.has(this.carCount + slot)) return; this.feet[this.carCount + slot] = c; this.p._sim_controls(this.carCount + slot, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(this.carCount + slot, +!!c.boost); }
   where(slot: number) { return this.of(this.carCount + slot); }
   /** Where one of the cars is, by its place in the list, how it moves, and what has happened to it. */
   of(car: number) {

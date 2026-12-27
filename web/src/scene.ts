@@ -17,7 +17,7 @@ import { Steam } from './steam.ts';
 import { TireMarks } from './marks.ts';
 import { Hose, Spill } from './fuelview.ts';
 import { WaterView } from './waterview.ts';
-import { arrowShape, SignalView } from './signalview.ts';
+import { arrowShape, lampLook, SignalView } from './signalview.ts';
 import { alight, sides, type Signal } from './signals.ts';
 import { JobView } from './jobview.ts';
 import type { JobState } from './jobs.ts';
@@ -966,9 +966,10 @@ export class Scene {
       for (const k of ['position', 'normal', 'uv', 'color']) if (from.attributes[k]) g.setAttribute(k, from.attributes[k].clone());
       g.setIndex([...m.idx]); (kinds.get(m.kind) ?? kinds.set(m.kind, []).get(m.kind)!).push(g);
     });
-    c.skin.reset();
+    const lamps = lampLook(c); c.skin.reset();
     const worn = (k: string) => this.materials[vehicle !== 'sedan' && (k === 'paint' || PAINTED.includes(k)) ? this.dress(k + 'T', vehicle, maps) : k + 'T'];
     const pieces: Piece[] = [...kinds].map(([k, list]) => ({ kind: k, geometry: mergeGeometries(list), material: worn(k), order: k === 'glass' ? ORDER.glass : INSIDE.has(k) ? ORDER.inside : ORDER.body, shadow: k === 'paint' }));
+    const rear = pieces.find(p => p.kind === 'tail'); if (rear) lamps.red = { geometry: rear.geometry, map: (rear.material as THREE.MeshStandardMaterial).map };
     // Wheels of one size are drawn in one go; a truck has others at the rear.
     const wheels: WheelPiece[] = [], same = car.wheels[0].width === car.wheels[2].width && car.wheels[0].radius === car.wheels[2].radius;
     for (const on of same ? [[0, 1, 2, 3]] : [[0, 1], [2, 3]]) {
@@ -978,7 +979,7 @@ export class Scene {
         wheels.push({ geometry: m.geometry, material: this.rims.get(from)!, on, at: all.map(l => l[i].matrixWorld.clone()) });
       });
     }
-    return { pieces, wheels, places: car.wheels.map(w => [0, 1, 2].map(k => (settled[at.get(w.right)! + k] + settled[at.get(w.left)! + k]) / 2)), tires: car.wheels };
+    return { pieces, wheels, lamps, places: car.wheels.map(w => [0, 1, 2].map(k => (settled[at.get(w.right)! + k] + settled[at.get(w.left)! + k]) / 2)), tires: car.wheels };
   }
   private rims = new Map<THREE.Material, THREE.Material>(); // the wheels' materials once more, as traffic is drawn in another way
   private bars?: LightBars; private roofs: (Float32Array | undefined)[] = [];
@@ -1556,17 +1557,18 @@ export class Scene {
     });
     const { x, y, z } = this.camera.position; this.water.update(trucks, (px, py, pz) => this.groundHeight(px, py, pz), [x, -z, y], this.renderer.domElement.height, this.plain);
   }
-  // ---- the indicators, see signals.ts
+  // ---- the indicators and brake lights, see signals.ts
   private signals = new SignalView(); private behind: number[] = []; // which car each trailer hangs on
-  /** After `update`, `t`: the time of the picture, s. A trailer blinks along while it hangs on its car, and a burnt-out car has no lamps left. Says whether those of the player's car are alight. */
-  setSignals(s: (Signal | undefined)[] | undefined, t: number, hitched?: boolean[]): boolean {
+  /** After `update` and `updateTraffic`, `t`: the time of the picture, s. `brakes`: which of the cars brake. A trailer goes along with its car while it hangs on it, and a burnt-out car has no lamps left. Says whether the indicators of the player's car are alight. */
+  setSignals(s: (Signal | undefined)[] | undefined, t: number, hitched?: boolean[], brakes?: boolean[]): boolean {
     const list: Parameters<SignalView['update']>[0] = [];
-    for (let k = 0; k < Math.min(2, this.count); k++) {
-      const c = this.cars[k], dead = (this.charred.get(c) ?? 0) > 0.35, on = !dead && alight(s?.[k], t), [left, right] = sides(on ? s![k]!.way : 0);
-      c?.inside?.arrows.forEach((m, i) => { m.material = this.materials[(i ? right : left) ? 'arrowOn' : 'arrowOff']; }); if (!on) continue;
-      if (c.body.visible) list.push({ car: c, left, right, trailer: false }); this.behind.forEach((b, i) => { const q = this.cars[this.count - this.behind.length + i]; if (b === k && q?.body.visible && hitched?.[i] !== false) list.push({ car: q, left, right, trailer: true }); });
+    for (let k = 0; k < this.count - this.behind.length; k++) {
+      const c = this.cars[k], red = !!brakes?.[k], dead = (this.charred.get(c) ?? 0) > 0.35, on = !dead && alight(s?.[k], t), [left, right] = sides(on ? s![k]!.way : 0);
+      c?.inside?.arrows.forEach((m, i) => { m.material = this.materials[(i ? right : left) ? 'arrowOn' : 'arrowOff']; }); if (dead || (!on && !red)) continue;
+      if (c.body.visible) list.push({ car: c, left, right, red, trailer: false }); this.behind.forEach((b, i) => { const q = this.cars[this.count - this.behind.length + i]; if (b === k && q?.body.visible && hitched?.[i] !== false) list.push({ car: q, left, right, red, trailer: true }); });
     }
-    const { x, y, z } = this.camera.position; this.signals.update(list, [x, -z, y], this.renderer.domElement.height); return !!s?.[0] && alight(s[0], t) && !((this.charred.get(this.cars[0]) ?? 0) > 0.35);
+    for (const q of [this.crowd, this.second]) if (q?.group.visible) { q.clock = t; q.glow = this.signals.glow; for (const l of q.lamps()) { const c = this.real[l.slot]; if (!c?.body.visible || (this.charred.get(c) ?? 0) > 0.35) continue; const [left, right] = sides(alight(l, t) ? l.way : 0); if (left || right || l.red) list.push({ car: c, left, right, red: l.red, trailer: false }); } }
+    const { x, y, z } = this.camera.position; this.signals.update(list, [x, -z, y]); return !!s?.[0] && alight(s[0], t) && !((this.charred.get(this.cars[0]) ?? 0) > 0.35);
   }
   private work = new JobView();
   /** What a job shows: where to stop, and who waits there. `now`: ms. */
@@ -1788,6 +1790,6 @@ export class Scene {
       const low = Math.max(at.y + (this.chase ? this.lifted : 0), high(at.x, at.z) + 0.25);
       if (at.y < low - 1e-3) { at.y = low; this.camera.lookAt(this.controls.target); }
     } else if (this.flight) { this.camera.position.y = Math.max(this.camera.position.y, 0.3); this.controls.target.copy(this.camera.position).addScaledVector(this.lookingAt(), 10); this.camera.lookAt(this.controls.target); }
-    this.renderer.render(this.scene, this.camera);
+    this.signals.flush(el.height); this.renderer.render(this.scene, this.camera);
   }
 }

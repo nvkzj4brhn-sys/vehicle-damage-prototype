@@ -3,6 +3,7 @@
 import { AVENUE, BOULEVARD, HALF_WIDTH, HIGHWAY, HOME, RAMP, STREET, type Land } from './land.ts';
 import { lightAt, type City, type Meeting } from './city.ts';
 import type { Shape } from './fleet.ts';
+import { turnFrom, turns, type Turn } from './signals.ts';
 import type { Driver, Thing, Traffic } from './traffic.ts';
 
 /** Two lanes or more each way. */
@@ -21,7 +22,7 @@ export interface Stop {
 }
 
 /** What is needed from the traffic. */
-type Roads = Pick<Traffic, 'cars' | 'dice'> & { lane(c: Driver, road: number, i: number, dir: number, fast: boolean): [number, number, number, number]; add(c: Driver, x: number, y: number, road: number, way: number, z?: number, most?: number): void; heavy(c: Driver): boolean };
+type Roads = Pick<Traffic, 'cars' | 'dice'> & { lane(c: Driver, road: number, i: number, dir: number, fast: boolean): [number, number, number, number]; add(c: Driver, x: number, y: number, road: number, way: number, z?: number, most?: number): void; heavy(c: Driver): boolean; paceOn(kind: number): number };
 interface Exit { meeting?: Meeting; dir: number; turn: number; weight: number; right: boolean; slant: number }
 
 export class CityWays {
@@ -72,12 +73,12 @@ export class CityWays {
     const a = c.x.length - 1, [, , tx, ty] = T.lane(c, e.road, e.i, e.dir, e.fast), on = o.points.length / 3, i1 = m.j + pick.dir * Math.ceil(after / 2), to = o.closed ? (i1 + on - 1) % (on - 1) : Math.min(Math.max(i1, 0), on - 1), fast = wide(o.kind) && !ring && (pick.turn > 0 ? T.dice() < 0.75 : T.dice() < 0.2) && !T.heavy(c);
     const [x1, y1, ux, uy] = T.lane(c, m.other, to, pick.dir, fast), x0 = c.x[a], y0 = c.y[a], z0 = c.z[a], z1 = o.points[to * 3 + 2], l = Math.hypot(x1 - x0, y1 - y0), h = l * (ring ? 0.42 : pick.right ? 0.48 : 0.27), // two who turn left towards each other pass on the near side of the middle
       steps = Math.max(2, Math.ceil(l / 1.5));
-    const curve = c.d[a]; e.road = m.other; e.i = to; e.dir = pick.dir; e.fast = fast;
+    const curve = c.d[a], leaves = e.road === 0, turn: Turn | undefined = ring || turns(tx, ty, ux, uy) ? { from: turnFrom(curve, T.paceOn(r.kind), c.stops[c.stops.length - 1]?.out), to: 0, way: ring ? (leaves ? 2 : 1) : pick.turn > 0 ? 1 : 2 } : undefined; e.road = m.other; e.i = to; e.dir = pick.dir; e.fast = fast;
     for (let s = 1; s <= steps; s++) {
       const u = s / steps, v = 1 - u, b0 = v * v * v, b1 = 3 * v * v * u, b2 = 3 * v * u * u, b3 = u * u * u, first = u < 0.5;
       T.add(c, b0 * x0 + b1 * (x0 + tx * h) + b2 * (x1 - ux * h) + b3 * x1, b0 * y0 + b1 * (y0 + ty * h) + b2 * (y1 - uy * h) + b3 * y1, first ? stop.road : m.other, first ? (r.oneway ? 1 : c.way[a]) : pick.dir, z0 + (z1 - z0) * u);
     }
-    stop.out = last() + tail - 1;
+    stop.out = last() + tail - 1; if (turn) { turn.to = last(); c.turns.push(turn); }
     if (ring) { if (m.other === 0) { stop.kind = 'ramp'; stop.at = stop.wait = curve - 1; c.stops.push(stop); } return; }
     if (stop.turn > 0) { stop.clear = false; stop.wait = Math.max(stop.at, curve + before - 4.4 - nose); }
     c.stops.push(stop);
@@ -172,6 +173,7 @@ export class CityWays {
 
 // --- Parked cars -----------------------------------------------------------------------------------------------------------
 const SPOT = 24; // m
+export const PARKED = -2; // the id of a parked car that nothing has touched
 /** Every parked car has its own kind and paint, always the same. */
 export const parkedKind = (k: number) => { const u = ((k * 7919 + 13) % 101) / 101; return u < 0.4 ? 0 : u < 0.7 ? 1 : u < 0.95 ? 2 : 3; };
 export const parkedPaint = (k: number, paints: number) => (k * 5471 + 3) % 97 % paints;
@@ -183,6 +185,16 @@ export class Parking {
   private key(x: number, y: number) { return Math.floor(x / SPOT) * 4096 + Math.floor(y / SPOT); }
   /** x, y, z and yaw of a parked car. */
   of(k: number) { return this.at.subarray(k * 4, k * 4 + 4); }
+  private standing = new Map<number, Thing>();
+  /** The parked cars within `far` metres that are still where they were parked, as things in the way. */
+  near(x: number, y: number, far: number, shape: (kind: number) => Shape): Thing[] {
+    const out: Thing[] = [];
+    for (let i = Math.floor((x - far) / SPOT); i <= Math.floor((x + far) / SPOT); i++) for (let j = Math.floor((y - far) / SPOT); j <= Math.floor((y + far) / SPOT); j++) for (const k of this.cells.get(i * 4096 + j) ?? []) {
+      const [a, b, z, yaw] = this.of(k); if (this.moved.has(k) || (a - x) ** 2 + (b - y) ** 2 > far * far) continue;
+      let t = this.standing.get(k); if (!t) this.standing.set(k, t = { x: a, y: b, z, vx: 0, vy: 0, hx: Math.cos(yaw), hy: Math.sin(yaw), shape: shape(parkedKind(k)), id: PARKED }); out.push(t);
+    }
+    return out;
+  }
   /** The parked cars that a shell in the air is about to pass or hit. */
   *shot(shells: Float32Array): Generator<number> {
     for (let o = 0; o < shells.length; o += 7) {
@@ -200,6 +212,8 @@ export class Parking {
     }
   }
 }
+/** Whether a car of this shape at (x, y), pointing along (hx, hy), would stand clear of all of these by `room` metres. */
+export const fits = (x: number, y: number, hx: number, hy: number, s: Shape, things: Thing[], room = 0.2) => !things.some(t => { const dx = t.x - x, dy = t.y - y; return dx * dx + dy * dy < 100 && boxes(dx * hx + dy * hy, hx * dy - hy * dx, t.hx * hx + t.hy * hy, hx * t.hy - hy * t.hx, t.shape, -s.tail - room, s.nose + room, -s.side - room, s.side + room); });
 /** Whether a car at (x, y), pointing along (c, s), touches the upright box a0…a1, b0…b1. */
 function boxes(x: number, y: number, c: number, s: number, { nose, tail, side }: Shape, a0: number, a1: number, b0: number, b1: number) {
   const long = (nose + tail) / 2, m = (nose - tail) / 2, mx = x + c * m, my = y + s * m, A = (a1 - a0) / 2, B = (b1 - b0) / 2, dx = mx - (a0 + a1) / 2, dy = my - (b0 + b1) / 2, C = Math.abs(c), S = Math.abs(s);

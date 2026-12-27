@@ -86,7 +86,7 @@ function start() {
   let run = 0, rate = 1, paused = false, view: View = 'body', maxDent = 0, otherDent = 0;
   const lands: (Land | undefined)[] = [], charts: HTMLCanvasElement[] = [], here = () => mapOf(preset); // the park, the race track and the city
   let laps: Laps | undefined;
-  let race: RaceSetup | undefined, course: Course | undefined, fielded = false; // the race going on, and whether its field can be seen
+  let race: RaceSetup | undefined, course: Course | undefined, fielded = false, fieldOf = -1; // the race going on, whether a field can be seen, and of which run: after a race it is still that of the last one for a while
   let snaps: Snapshot[] = [];
   // What was recorded, and the replay while one is shown: `t` in s of the recording.
   const tape = new Tape();
@@ -132,7 +132,7 @@ function start() {
     if (data.type === 'error') return fail(data.message);
     if (data.type === 'land') { const k = data.land.map; lands[k] = data.land; scene.setLand(data.land); if (data.settled) scene.setTraffic(data.settled); charts[k] = data.land.city ? drawCityChart(data.land) : drawChart(data.land); if (k === 1) { laps = new Laps(data.land.roads[0]); newLaps(); } return; }
     if (data.run !== run || duo?.role === 'guest') return;
-    if (data.type === 'field') { if (!race) return; const land = lands[here()]!; course = buildCourse(COURSES.find(c => c.id === race!.course)!, land); scene.setField(race.rivals, data.settled, course, land, data.posts); lead(lands[2]?.city?.lights ?? [], data.leads); fielded = true; return; }
+    if (data.type === 'field') { if (!race) return; const land = lands[here()]!; course = buildCourse(COURSES.find(c => c.id === race!.course)!, land); scene.setField(race.rivals, data.settled, course, land, data.posts); lead(lands[2]?.city?.lights ?? [], data.leads); fielded = true; fieldOf = data.run; pictures = 0; return; }
     arrived(data); duo?.forward(data, preset.id, ground());
   };
   const arrived = (data: Snapshot) => {
@@ -870,7 +870,7 @@ function start() {
       if (preset.park && !!race === fielded && !race?.mate) scene.updateTraffic(a, b, u);
       scene.setFire(b.flames, was.time + (t.time - was.time) * u, pos, t.vx, t.vy); sound.flames = scene.flames;
       scene.setWater(a ?? b, b, u, was.time + (t.time - was.time) * u, pos); sound.water = scene.spraying; if (held.boost && hosing()) steerCar(); scene.setJob(jobs.kind && b.job, pos, now); jobs.show(b.job, false); const bay = b.job?.bay; if (bay) { const w = Math.atan2(pos[nose + 1] - pos[tail + 1], pos[nose] - pos[tail]); document.body.dataset.ahead = ((bay.x - (pos[nose] + pos[tail]) / 2) * Math.cos(w) + (bay.y - (pos[nose + 1] + pos[tail + 1]) / 2) * Math.sin(w)).toFixed(1); } // m to the middle of the marks, below 0 behind the car: for the tests
-      const time = was.time + (t.time - was.time) * u, lit = scene.setSignals(b.signals, time, b.hitched); if (stalk.way && stalk.follow(Math.atan2(pos[nose + 1] - pos[tail + 1], pos[nose] - pos[tail]), Math.max(Math.abs(t.wheel), byMouse() && !aim.on ? Math.abs(hand.turn) : +(held.left !== held.right)), Math.hypot(t.vx, t.vy), time)) steerCar(); showBlinks(stalk.way, lit); const all = b.signals?.map(q => q?.way ?? 0).join('') ?? ''; if (document.body.dataset.signals !== all) document.body.dataset.signals = all;
+      const time = was.time + (t.time - was.time) * u, lit = scene.setSignals(b.signals, time, b.hitched, b.brakes); if (stalk.way && stalk.follow(Math.atan2(pos[nose + 1] - pos[tail + 1], pos[nose] - pos[tail]), Math.max(Math.abs(t.wheel), byMouse() && !aim.on ? Math.abs(hand.turn) : +(held.left !== held.right)), Math.hypot(t.vx, t.vy), time)) steerCar(); showBlinks(stalk.way, lit); const all = b.signals?.map(q => q?.way ?? 0).join('') ?? ''; if (document.body.dataset.signals !== all) document.body.dataset.signals = all; const red = b.brakes?.map(Number).join('') ?? ''; if (document.body.dataset.brakes !== red) document.body.dataset.brakes = red;
       scene.setHoles(pierced, was.time + (t.time - was.time) * u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
@@ -883,7 +883,7 @@ function start() {
     }
     if (taps.tick(now)) steerCar(); flyOn(now); aimMouse(Math.min(0.1, (now - pointedAt) / 1000)); point(now); markSight();
     scene.setCables(b?.cables, before?.cables, between0); scene.render(now); showAim(); safely(showCable);
-    if (race && fielded && !duo?.role && ready !== run && ++pictures > 2) { ready = run; send({ type: 'set', run, lag: 0 }); } // the countdown can be seen now
+    if (race && fieldOf === run && !duo?.role && ready !== run && ++pictures > 2) { ready = run; send({ type: 'set', run, lag: 0 }); } // the countdown can be seen now
   }
 
   /** Shells and what they do, seen and heard. */
@@ -913,7 +913,7 @@ function start() {
     if (preset.park && !!race === fielded && !race?.mate) scene.updateTraffic({ traffic: m.far.a.traffic, slots: [] }, { traffic: m.far.b.traffic, slots: s.slots }, m.far.u);
     scene.setFire(m.b.flames, t.time, s.pos, t.vx, t.vy); sound.flames = scene.flames;
     scene.setWater(m.a, m.b, m.u, t.time, s.pos); sound.water = scene.spraying; scene.setJob(undefined, s.pos, now); jobs.show(undefined, true);
-    const lit = scene.setSignals(m.b.signals, t.time, m.b.hitched);
+    const lit = scene.setSignals(m.b.signals, t.time, m.b.hitched, m.b.brakes);
     scene.setHoles(pierced, t.time);
     safely(() => { sound.tick(r.playing && !r.jumped && !menu.open && scene.seated && m.b.signals?.[0] ? lit : undefined, r.speed); if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); const own = m.b.water?.some(w => w?.lights === 2); sound.siren(own ? 1 : preset.park ? scene.siren(s.pos) : 0, r.speed, own); sound.rails(preset.city ? scene.rails(s.pos) : undefined, r.speed); } });
     r.jumped = false;
