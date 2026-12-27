@@ -7,6 +7,10 @@ import { bundle, moveOf, packFast, Receiver, Sender, unbundle, unpackFast, type 
 import type { Snapshot } from '../../web/src/worker.ts';
 import type { Setup } from '../../web/src/vehicles.ts';
 import { carFor, KIND } from './which.ts';
+import { Drag } from '../../web/src/drag.ts';
+import { Race } from '../../web/src/race.ts';
+import { buildCourse, COURSES, spot } from '../../web/src/courses.ts';
+import { parkLand } from '../../web/src/sim.ts';
 
 const flat = (other: Preset['other']): Preset => ({ ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other }), beside = { x: 0, y: -11, heading: 0 };
 const setup = (vehicle: string): Setup => ({ vehicle, aids: 'all', manual: false }), gas = { ...NO_INPUT, gas: 1 }, speed = (c: { vx: number; vy: number }) => Math.hypot(c.vx, c.vy);
@@ -33,6 +37,21 @@ test('the guest sees the crash just as it happened, from the own car', async t =
   assert.ok(seen > 35 && off < 0.0004); assert.deepEqual(last!.parts, [sent!.parts[1], sent!.parts[0]]); assert.equal(last!.run, 3); const slid = [...sent!.skids!.slice(4), ...sent!.skids!.slice(0, 4)]; assert.ok(slid.every((v, i) => Math.abs(Math.min(v, 12.7) - last!.skids![i]) < 0.03)); assert.ok(last!.stats.dent > 0.05); assert.ok(Math.abs(last!.stats.dent - most) < 1e-4); assert.ok(sent!.impacts.length === last!.impacts.length);
   sim.step(400); const end = send.take(look(sim, 2e12), 9999); get.change(unbundle(end.sure!)); const p = get.picture(end.quick!, { run: 3, vehicles: [], build: 'fine' })!, real = sim.strain(); for (let i = 0; i < real.length; i++) { const got = p.strain[(i + z.beams[1]) % real.length]; assert.ok(Math.abs(got - real[i]) <= 2.1e-4 && (got < 0) === (real[i] < 0), `beam ${i}: ${got} for ${real[i]}`); }
   assert.equal(get.picture(end.quick!, { run: 3, vehicles: [], build: 'fine' }), undefined, 'nothing twice');
+});
+test('drag strip for two: both drive themselves, and the one far away is not worse off', async t => {
+  if (KIND === 'tank') return; const cars: [Setup, Setup] = [setup(KIND), setup(KIND)], LAG = 0.12, p = PRESETS.find(p => p.drag)!, strip = { lanes: cars, length: 201.17, auto: false, driver: 'pro', duo: true };
+  for (const [react, wins] of [[[0.25, 0.2], 1], [[0.2, 0.3], 0], [[0.3, -0.7], 0]] as const) {
+    const sim = await Sim.create(carFor(KIND), { ...p, duo: true }, 0, DT, false, undefined, undefined, cars[0], [carFor(KIND)], undefined, undefined, cars[1]), d = new Drag(strip); d.waits = true; d.lag = LAG;
+    for (let i = 0; i < 100; i++) { sim.step(20); d.step(20 * DT, sim); } assert.ok(d.time < -3 && d.state.waits, 'nothing begins before both see it'); d.waits = false;
+    while (d.time < 40 && d.state.phase !== 'done') { [0, 1].forEach(k => { const goes = d.time > react[k] + k * LAG, c = sim.of(k), y = c.y - (k ? -3.3 : 3.3); sim.command(k, d.held({ ...NO_INPUT, gas: +goes, handbrake: +!goes, steer: Math.max(-0.3, Math.min(0.3, -y * 0.1 - Math.atan2(c.hy, c.hx) * 1.5)) })); }); sim.step(20); d.step(20 * DT, sim); }
+    const { lanes: [a, b], winner } = d.state; t.diagnostic(`left after ${a.go?.toFixed(3)} and ${b.go?.toFixed(3)} s, took ${a.end?.t.toFixed(2)} and ${b.end?.t.toFixed(2)} s: ${winner}`); assert.equal(winner, wins); assert.ok(a.end && b.end && Math.abs(a.end.t - b.end.t) < 0.05 * a.end.t); assert.ok(!a.go || Math.abs((a.go - react[0]) - (b.go! - react[1])) < 0.12);
+  }
+});
+test('race for two: both are followed, and each sees the other as the opponent', async () => {
+  const land = parkLand(true) ?? (await Sim.create(carFor('sedan'), { ...PRESETS.find(p => p.race)!, other: undefined }, 0), parkLand(true)!), course = buildCourse(COURSES.find(c => c.id === 'circuit')!, land), race = new Race(course, land, { course: 'circuit', laps: 1, rivals: [], aggression: 0, place: 0, mate: 'sedan' }, [], KIND), at = [0, 0], sim = { of: (k: number) => { const p = spot(course, course.start + at[k], k ? -2 : 2); return { x: p.x, y: p.y, hx: p.hx, hy: p.hy, vx: p.hx * 40, vy: p.hy * 40 }; } } as unknown as Sim;
+  const [p, q] = [race.startOf(0), race.startOf(1)]; assert.ok(Math.hypot(p.x - q.x, p.y - q.y) > 4); race.waits = true; race.step(0.01, sim); assert.ok(race.time < -3.9 && race.stateOf(1).waits); race.waits = false; while (race.time < 0) race.step(0.01, sim);
+  for (let i = 0; i < 20000 && !(race.me.done && race.mate!.done); i++) { at[0] += 0.4; at[1] += 0.42; race.step(0.01, sim); } const [a, b] = [race.stateOf(0), race.stateOf(1)];
+  assert.equal(a.place, 2); assert.equal(b.place, 1); assert.ok(b.done! < a.done!); assert.equal(b.order[0].who, -1); assert.equal(a.order[0].who, 0); assert.ok(Math.abs(a.order[0].time! - b.done!) < 1e-9 && a.phase === 'over');
 });
 test('nonsense from the other side does no harm', () => {
   const z: Sizes = { nodes: [3, 4], beams: [5, 5] }; for (const n of [0, 1, 20, 300, 5000]) { const b = new Uint8Array(n).map((_, i) => (i ? (i * 73) % 256 : 1)); assert.equal(unpackFast(b.buffer, z), undefined); b[0] = 2; assert.equal(unbundle(b.buffer), undefined); }

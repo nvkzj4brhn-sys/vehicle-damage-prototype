@@ -1539,7 +1539,7 @@ export class Scene {
     const dir = new THREE.Vector3(Math.cos(this.angle), 0, Math.sin(this.angle)), far = (this.camera.aspect < 1 ? 8.6 : 6.6) * Math.max(this.view1, this.towed) + this.back;
     this.camera.position.copy(this.carAt).addScaledVector(dir, -far); this.camera.position.y += 2.1 * Math.max(this.view1, this.towed);
     this.controls.target.copy(this.carAt).addScaledVector(dir, 1.5); this.controls.target.y += (Math.max(this.view1, this.towed) - 1) * 0.9;
-    if (this.preset?.drag) { this.camera.position.addScaledVector(dir, -3.4); this.camera.position.y += 0.9; this.camera.position.z += 2.9; this.controls.target.z += 2.5; } // both lanes in the picture
+    if (this.preset?.drag) { this.camera.position.addScaledVector(dir, -3.4); this.camera.position.y += 0.9; const side = this.carAt.z > 0.8 ? -1 : 1; this.camera.position.z += 2.9 * side; this.controls.target.z += 2.5 * side; } // both lanes in the picture
     if (armed && this.wanted) this.controls.target.y += this.wanted.up * 0.75 * far; // up and down with the mouse
     if (this.preset?.yard) { // up the rocks it goes along too
       const high = yardAt(buildYard(), this.carAt.x, -this.carAt.z)[0] > 0.4 ? Math.max(-0.4, Math.min(0.4, this.rise * Math.max(0, dir.dot(this.carDir)))) : 0;

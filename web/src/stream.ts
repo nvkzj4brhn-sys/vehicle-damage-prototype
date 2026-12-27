@@ -2,6 +2,8 @@
 // Many small pictures a second go the quick way, where one may get lost: each stands for itself. What must arrive goes the sure way: dents, torn parts, shots.
 import { IMPACT, STATS, TANK, type Controls, type Stats } from './sim.ts';
 import type { MateMove, Snapshot } from './worker.ts';
+import type { DragState } from './drag.ts';
+import type { RaceState } from './race.ts';
 
 /** Numbers of nodes and beams of both cars, the host's first. */
 export interface Sizes { nodes: [number, number]; beams: [number, number] }
@@ -11,7 +13,7 @@ const KEYS = [...STATS, 'dent', 'otherDent'] as (keyof Stats)[], FINE = 4000, FA
 export function packFast(s: Snapshot, run: number, z: Sizes): ArrayBuffer {
   const stats = s.mate!.stats, far: number[] = [], cars = 2, nodes = z.nodes[0] + z.nodes[1], tanks = (s.tanks ?? []).map((t, c) => (t ? c : -1)).filter(c => c >= 0), fire = s.fire?.length ?? 0;
   for (let i = 0, c = 0; i < nodes; i++) { if (i === z.nodes[0]) c = 1; const o = c ? z.nodes[0] * 3 : 0; for (let k = 0; k < 3; k++) if (Math.abs(s.pos[i * 3 + k] - s.pos[o + k]) > 8.19) { far.push(i); break; } }
-  const forces = s.mate!.forces, size = HEAD + 16 + KEYS.length * 4 + 32 + 8 + 2 + (forces?.length ?? 0) * 4 + cars * 12 + nodes * 6 + 2 + far.length * 12 + tanks.length * TANK * 4 + 2 + fire * 4;
+  const game = s.mate!.race || s.drag ? new TextEncoder().encode(JSON.stringify({ race: s.mate!.race, drag: s.drag })) : undefined, forces = s.mate!.forces, size = HEAD + 16 + KEYS.length * 4 + 32 + 8 + 2 + (forces?.length ?? 0) * 4 + cars * 12 + nodes * 6 + 2 + far.length * 12 + tanks.length * TANK * 4 + 2 + fire * 4 + 2 + (game?.length ?? 0);
   const v = new DataView(new ArrayBuffer(size)); let o = 0; const f = (n: number) => { v.setFloat32(o, Number.isFinite(n) ? n : 0, true); o += 4; };
   v.setUint8(0, 1); v.setUint8(1, +!!s.asleep[0] | +!!s.asleep[1] << 1 | +s.behind << 2 | tanks.reduce((n, c) => n | 8 << c, 0)); v.setUint16(2, run & 65535, true); v.setFloat64(4, s.at, true); v.setFloat32(12, s.rate, true); v.setFloat32(16, s.load, true); o = HEAD;
   v.setFloat64(o, stats.time, true); v.setFloat64(o + 8, stats.impactTime, true); o += 16; for (const k of KEYS) f(stats[k]); for (let i = 0; i < 8; i++) f(s.spin[i] ?? 0); for (let i = 0; i < 8; i++) v.setUint8(o++, Math.min(255, Math.round((s.skids?.[i] ?? 0) * 20)));
@@ -24,9 +26,10 @@ export function packFast(s: Snapshot, run: number, z: Sizes): ArrayBuffer {
   v.setUint16(o, far.length, true); o += 2; for (const i of far) for (let k = 0; k < 3; k++) f(s.pos[i * 3 + k]);
   for (const c of tanks) for (let k = 0; k < TANK; k++) f(s.tanks![c]![k]);
   v.setUint16(o, fire, true); o += 2; for (let i = 0; i < fire; i++) f(s.fire![i]);
+  v.setUint16(o, game?.length ?? 0, true); o += 2; if (game) new Uint8Array(v.buffer).set(game, o);
   return v.buffer;
 }
-export interface Quick { run: number; at: number; rate: number; load: number; behind: boolean; asleep: boolean[]; stats: Stats; spin: number[]; skids: Float32Array; forces?: Float64Array; pos: Float32Array; tanks?: (Float32Array | undefined)[]; fire?: Float32Array }
+export interface Quick { run: number; at: number; rate: number; load: number; behind: boolean; asleep: boolean[]; stats: Stats; spin: number[]; skids: Float32Array; forces?: Float64Array; pos: Float32Array; tanks?: (Float32Array | undefined)[]; fire?: Float32Array; race?: RaceState; drag?: DragState }
 /** Undefined if it is not what `packFast` makes for these cars. */
 export function unpackFast(b: ArrayBuffer, z: Sizes): Quick | undefined {
   try {
@@ -36,9 +39,20 @@ export function unpackFast(b: ArrayBuffer, z: Sizes): Quick | undefined {
     for (let c = 0, i = 0; c < 2; c++) { const at = [f(), f(), f()]; for (const end = i + z.nodes[c]; i < end; i++, o += 6) { const x = v.getInt16(o, true); if (x === FAR) { far.push(i); continue; } pos[i * 3] = at[0] + x / FINE; pos[i * 3 + 1] = at[1] + v.getInt16(o + 2, true) / FINE; pos[i * 3 + 2] = at[2] + v.getInt16(o + 4, true) / FINE; } }
     if (v.getUint16(o, true) !== far.length) return; o += 2; for (const i of far) for (let k = 0; k < 3; k++) pos[i * 3 + k] = f();
     const tanks = bits & 24 ? [0, 1].map(c => (bits & 8 << c ? Float32Array.from({ length: TANK }, f) : undefined)) : undefined, n = v.getUint16(o, true); o += 2; if (n % 7 || n > 700) return; const fire = n ? Float32Array.from({ length: n }, f) : undefined;
+    const text = v.getUint16(o, true); o += 2; if (text > 4000 || o + text !== b.byteLength) return; const game = text ? gameOf(JSON.parse(new TextDecoder().decode(new Uint8Array(b, o, text)))) : undefined; o += text;
     const at = v.getFloat64(4, true); if (wrong || !Number.isFinite(at + time + impactTime) || o !== b.byteLength) return;
-    return { run: v.getUint16(2, true), at, rate: v.getFloat32(12, true), load: v.getFloat32(16, true), behind: !!(bits & 4), asleep: [!!(bits & 1), !!(bits & 2)], stats, spin, skids, forces, pos, tanks, fire };
+    return { run: v.getUint16(2, true), at, rate: v.getFloat32(12, true), load: v.getFloat32(16, true), behind: !!(bits & 4), asleep: [!!(bits & 1), !!(bits & 2)], stats, spin, skids, forces, pos, tanks, fire, ...game };
   } catch { return; }
+}
+
+/** How a race stands, as far as it is one. Throws if it is not. */
+function gameOf(o: any): { race?: RaceState; drag?: DragState } {
+  const n = (v: unknown) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('number'); return v; }, may = (v: unknown) => (v === undefined || v === null ? undefined : n(v)), list = (v: any, most: number) => { if (!Array.isArray(v) || !v.length || v.length > most) throw new Error('list'); return v; }, one = <T extends string>(v: unknown, of: T[]) => { if (!of.includes(v as T)) throw new Error('word'); return v as T; };
+  const clock = (c: any) => (c ? { t: n(c.t), v: n(c.v) } : undefined), r = o.race, d = o.drag;
+  return {
+    race: r && { phase: one(r.phase, ['grid', 'race', 'over']), count: n(r.count), time: n(r.time), order: list(r.order, 2).map((s: any) => ({ who: n(s.who) < 0 ? -1 : 0, laps: n(s.laps), s: n(s.s), gap: may(s.gap), time: may(s.time), out: !!s.out })), place: n(r.place), lap: n(r.lap), laps: n(r.laps), lost: !!r.lost, wrong: !!r.wrong, left: n(r.left), done: may(r.done), best: may(r.best), last: may(r.last), waits: !!r.waits },
+    drag: d && { phase: one(d.phase, ['ready', 'lights', 'go', 'done']), time: n(d.time), lamps: n(d.lamps), gas: 0, winner: d.winner === 0 || d.winner === 1 ? d.winner : undefined, waits: !!d.waits, lanes: [0, 1].map(k => { const l = list(d.lanes, 2)[k]; return { x: n(l.x), v: n(l.v), go: may(l.go), marks: list(l.marks, 10).map(clock), end: clock(l.end), hundred: may(l.hundred), two: may(l.two), out: l.out ? one(l.out, ['lane', 'stopped']) : undefined }; }) as DragState['lanes'] },
+  };
 }
 
 // ---- the sure way: an object with lists of numbers in it
@@ -97,7 +111,7 @@ export class Receiver {
     const q = unpackFast(b, this.z); if (!q || !this.ready || q.run !== this.run || q.stats.time <= this.last) return; this.last = q.stats.time;
     const { nodes: [n0], beams: [b0] } = this.z, swap = <T extends Float32Array | Float64Array>(a: T, at: number): T => { const out = a.slice() as T; out.set(a.subarray(at) as never, 0); out.set(a.subarray(0, at) as never, a.length - at); return out; };
     const shots = this.shots.length ? joined(this.shots) : undefined, holes = this.holes.length ? joined(this.holes) : undefined; this.shots = []; this.holes = []; if (holes) for (let o = 1; o < holes.length; o += 18) holes[o] = holes[o] === 0 ? 1 : 0;
-    return { type: 'snapshot', ...more, at: q.at, rate: q.rate, load: q.load, behind: q.behind, stats: q.stats, forces: q.forces, fire: q.fire, tanks: q.tanks && [q.tanks[1], q.tanks[0]], asleep: [q.asleep[1], q.asleep[0]], spin: [...q.spin.slice(4), ...q.spin.slice(0, 4)], skids: swap(q.skids, 4), pos: swap(q.pos, n0 * 3), strain: swap(this.strain, b0), parts: [this.parts[1], this.parts[0]], impacts: swap(this.impacts, IMPACT), stirred: this.stirred, shots, holes, aboard: [], slots: [] } as Snapshot;
+    return { type: 'snapshot', ...more, at: q.at, rate: q.rate, load: q.load, behind: q.behind, stats: q.stats, forces: q.forces, race: q.race, drag: q.drag, fire: q.fire, tanks: q.tanks && [q.tanks[1], q.tanks[0]], asleep: [q.asleep[1], q.asleep[0]], spin: [...q.spin.slice(4), ...q.spin.slice(0, 4)], skids: swap(q.skids, 4), pos: swap(q.pos, n0 * 3), strain: swap(this.strain, b0), parts: [this.parts[1], this.parts[0]], impacts: swap(this.impacts, IMPACT), stirred: this.stirred, shots, holes, aboard: [], slots: [] } as Snapshot;
   }
 }
 

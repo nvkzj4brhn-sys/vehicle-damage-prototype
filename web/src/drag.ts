@@ -17,7 +17,8 @@ const READY = 2.6, STAGE = 0.5, ROLL = 0.3048;
 export const DRIVERS: [string, string, number, number][] = [['easy', 'Sleepy', 0.55, 0.12], ['quick', 'Awake', 0.3, 0.06], ['pro', 'Professional', 0.12, 0.03]];
 
 /** `auto`: the computer drives both cars, and both go at the same moment. */
-export interface DragSetup { lanes: [Setup, Setup]; length: number; auto: boolean; driver: string }
+/** `duo`: a second player drives in the right lane. */
+export interface DragSetup { lanes: [Setup, Setup]; length: number; auto: boolean; driver: string; duo?: boolean }
 export interface LaneState {
   x: number; v: number;            // metres from the start, m/s
   go?: number;                     // when it left the line, s after green; below zero is too early
@@ -26,7 +27,7 @@ export interface LaneState {
   hundred?: number; two?: number;  // s to 100 and 200 km/h
   out?: 'lane' | 'stopped';        // drove across the middle, or came to a halt
 }
-export interface DragState { phase: 'ready' | 'lights' | 'go' | 'done'; time: number; lamps: number; lanes: [LaneState, LaneState]; winner?: number; gas: number }
+export interface DragState { phase: 'ready' | 'lights' | 'go' | 'done'; time: number; lamps: number; lanes: [LaneState, LaneState]; winner?: number; gas: number; waits?: boolean } // waits: for the other player's computer
 /** Too early: the red light comes on. */
 export const early = (l: LaneState) => l.go !== undefined && l.go < 0;
 
@@ -34,6 +35,8 @@ export class Drag {
   /** s, counted from the green light. */
   time = -READY - 3 * STAGE; readonly setup: DragSetup; readonly state: DragState;
   private from = [NaN, NaN]; private was = [{ x: 0, v: 0 }, { x: 0, v: 0 }]; private still = [0, 0]; private wait: number; private gas = [0, 0]; private wide = [0, 0];
+  /** The second player sees the lights this much later, and what they do gets here later, s: their clock is behind by as much, so that both have the same chance. */
+  lag = 0; waits = false;
   constructor(setup: DragSetup, random: () => number = Math.random) {
     this.setup = setup; const [, , base, spread] = DRIVERS.find(d => d[0] === setup.driver) ?? DRIVERS[1];
     this.wait = setup.auto ? 0 : Math.max(0.02, base + (random() + random() - 1) * spread);
@@ -42,19 +45,19 @@ export class Drag {
   }
   /** What the player's pedals do: nothing until the first light. */
   held(c: Controls): Controls { return this.state.phase === 'ready' ? { ...c, gas: 0, brake: 0, handbrake: 1 } : c; }
-  private drives(k: number) { return k > 0 || this.setup.auto; }
+  private drives(k: number) { return this.setup.auto || (k > 0 && !this.setup.duo); }
   /** Call after every step, at most 10 ms apart. */
   step(dt: number, sim: Sim) {
-    const { state: S, setup } = this; this.time += dt; S.time = this.time;
+    const { state: S, setup } = this; if (this.waits) { S.waits = true; return; } delete S.waits; this.time += dt; S.time = this.time;
     S.lamps = this.time >= 0 ? 4 : Math.max(0, Math.floor((this.time + 3 * STAGE) / STAGE + 1)); if (S.phase !== 'done') S.phase = this.time >= 0 ? 'go' : S.lamps ? 'lights' : 'ready';
     for (let k = 0; k < 2; k++) {
       const c = sim.of(k), l = S.lanes[k], was = this.was[k], v = Math.hypot(c.vx, c.vy); if (S.phase === 'ready' || Number.isNaN(this.from[k])) this.from[k] = c.x;
-      const x = c.x - this.from[k], when = (at: number) => this.time - dt + (x > was.x ? Math.min(1, Math.max(0, (at - was.x) / (x - was.x))) : 1) * dt, fast = (at: number) => was.v + (x > was.x ? (at - was.x) / (x - was.x) : 1) * (v - was.v);
+      const x = c.x - this.from[k], now = this.time - (k ? this.lag : 0), when = (at: number) => now - dt + (x > was.x ? Math.min(1, Math.max(0, (at - was.x) / (x - was.x))) : 1) * dt, fast = (at: number) => was.v + (x > was.x ? (at - was.x) / (x - was.x) : 1) * (v - was.v);
       l.x = x; l.v = v;
       if (l.go === undefined && x >= ROLL && S.phase !== 'ready') l.go = when(ROLL);
       if (l.go !== undefined && !l.out) {
         const t = (at: number) => when(at) - l.go!; MARKS.forEach((m, i) => { if (!l.marks[i] && x >= m + ROLL) l.marks[i] = { t: t(m + ROLL), v: fast(m + ROLL) }; });
-        for (const [key, at] of [['hundred', 27.7778], ['two', 55.5556]] as const) if (l[key] === undefined && v >= at && v > was.v) l[key] = this.time - dt + (at - was.v) / (v - was.v) * dt - l.go;
+        for (const [key, at] of [['hundred', 27.7778], ['two', 55.5556]] as const) if (l[key] === undefined && v >= at && v > was.v) l[key] = now - dt + (at - was.v) / (v - was.v) * dt - l.go;
         if (!l.end && x >= setup.length + ROLL) l.end = { t: t(setup.length + ROLL), v: fast(setup.length + ROLL) };
         if (!l.end) {
           if (c.y * (k ? -1 : 1) < -0.6) l.out = 'lane';

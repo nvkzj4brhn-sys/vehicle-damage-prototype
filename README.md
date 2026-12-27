@@ -265,17 +265,21 @@ In the menu under **Play with a friend**, each on their own computer.
 1. One of the two presses **Host a game** and sends the other one the code or the link.
 2. The other one enters the code, or opens the link and presses **Join**.
 
-The host's computer calculates both cars, the guest's only draws them. Both can drive any car, realistic or easy, with their own tuning, and crash into each other. The host chooses the place: free drive, the nature park or the race track. **R** repairs both cars and puts them next to whoever pressed it.
+The host's computer calculates both cars, the guest's only draws them. Both can drive any car, realistic or easy, with their own tuning, and crash into each other. The host chooses the place: free drive, the nature park, the race track or the drag strip. **R** repairs both cars and puts them next to whoever pressed it.
 
 Things to know:
 
 - **The two computers connect directly.** There is no game server. Each can see the other's internet address, so play only with people you know. To find each other they use public Nostr relays, which only see an encrypted greeting, and a public STUN server that tells each its own address.
 - **It does not work in every network.** Some company, school and mobile networks forbid direct connections, and there is no relay server that would help out. The same Wi-Fi is the safest. If the code does not work, **Connect by hand** does without the relays: the two of you exchange two long codes yourselves.
 - **The host needs about 3 Mbit/s of upload** and the faster computer. The host feels no delay. The guest does: the time over the line and back, and about 80 ms for smooth pictures.
-- No traffic, police, opponents, trailers, dummies, pause or slow motion for two. The friend sees your color and tire size, but not your body kit or stickers.
+- No traffic, police, computer opponents, trailers, dummies, pause or slow motion for two. The friend sees your color and tire size, but not your body kit or stickers.
 - Both need the same version of the game: reload the page if it says so.
 
 How it works: `web/src/net.ts` (the line), `web/src/stream.ts` (pictures: places as quarter millimetres, 30 times a second and allowed to get lost; damage: only what has changed, never lost), `web/src/duo.ts` (who tells whom what). `physics/tests/duo.test.ts` compares both drivers' cars and the guest's picture with the real one; `node web/tests/browser.mjs duo` plays with two browsers.
+
+The host can also start a **race for two**: on the drag strip, on the race track over 1 to 10 laps, or on the streets of the nature park. The countdown waits until the other computer has built the landscape and shows the cars. Both get the same lights, the same clocks and the same result, and either can ask for another run. A repair during a race puts both cars back on the road where each of them was, and the clock goes on.
+
+The guest sees everything a little later (the way over the network and the smoothing of the picture, together mostly 0.1 to 0.2 s), and what they do arrives later, too. On the drag strip, where hundredths count, their clock is set back by just that, so both have the same chance; the winner is whoever is ahead after this correction (`Drag.lag`). On the race track the start does not depend on it, because one can hold the gas down before.
 
 ## The drag strip
 

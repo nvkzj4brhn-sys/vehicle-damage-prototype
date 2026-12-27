@@ -178,7 +178,7 @@ export class Sim {
     });
     this.slots.forEach(({ vehicle, setup: s }, i) => { this.tune(this.carCount + i, s ?? trafficSetup(vehicle)); p._sim_by_angle(this.carCount + i); });
     if (preset.drive) { for (const i of radiator(car)) p._sim_cooler(0, i); if (rival) for (const i of radiator(second)) p._sim_cooler(1, this.beamAt[1] + i); }
-    if (preset.drag) p._sim_by_angle(1);
+    if (preset.drag && !preset.duo) p._sim_by_angle(1);
     p._sim_start();
     this.slots.forEach((_, i) => p._sim_away(this.carCount + i));
     this.meters = this.cars.map((c, k) => (this.cars.indexOf(c) === k ? dentMeter(c) : undefined)).map((m, k, all) => m ?? all[this.cars.indexOf(this.cars[k])]!);

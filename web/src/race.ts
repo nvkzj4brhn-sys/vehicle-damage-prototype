@@ -24,9 +24,9 @@ export const CLASSES: { id: string; name: string; about: string; more: Upgrades 
 export const COATS = ['#1f5fa8', '#f0b90b', '#2f7a45', '#e2700f', '#e9e8e2', '#6b3f94', '#1f9d9a', '#1c1e21', '#d8568f', '#8d9399', '#7a4a21'];
 const NAMES = ['Vega', 'Lindqvist', 'Okafor', 'Moreau', 'Tanaka', 'Rossi', 'Novak', 'Hale', 'Brandt', 'Silva', 'Keller'];
 
-export interface Rival { name: string; vehicle: string; more: Upgrades; coat: number }
+export interface Rival { name: string; vehicle: string; more: Upgrades; coat: number; color?: string }
 /** `aggression`: 0 polite to 1 ruthless. `place`: of the player on the grid, 0 is the front. `kinds`: what was chosen, to tell races apart. */
-export interface RaceSetup { course: string; laps: number; rivals: Rival[]; aggression: number; place: number }
+export interface RaceSetup { course: string; laps: number; rivals: Rival[]; aggression: number; place: number; mate?: string } // mate: what a second player drives. In the results they are number 0, and nobody else takes part
 export function rivalsOf(count: number, vehicles: string[], tuning: string, mine: { vehicle: string; more?: Upgrades }): Rival[] {
   const cars = vehicles.length ? vehicles : [RACERS.includes(mine.vehicle) ? mine.vehicle : 'sedan'];
   return Array.from({ length: Math.min(MOST_RIVALS, count) }, (_, i) => {
@@ -61,14 +61,16 @@ export class Racer {
 interface One { s: number; e: number; v: number; vs: number; shape: Shape; who?: Racer; ve: number }
 
 export interface Standing { who: number; laps: number; s: number; gap?: number; time?: number; out: boolean } // who: -1 the player, else the opponent. gap: s behind the first
-export interface RaceState { phase: 'grid' | 'race' | 'over'; count: number; time: number; order: Standing[]; place: number; lap: number; laps: number; lost: boolean; wrong: boolean; left: number; done?: number; best?: number; last?: number }
+export interface RaceState { phase: 'grid' | 'race' | 'over'; count: number; time: number; order: Standing[]; place: number; lap: number; laps: number; lost: boolean; wrong: boolean; left: number; done?: number; best?: number; last?: number; waits?: boolean } // waits: for the other player's computer
 
+type Player = ReturnType<typeof player>;
+const player = (vehicle: string) => ({ s: 0, e: 0, v: 0, all: 0, far: 0, px: 1e9, py: 1e9, done: 0, lost: false, wrong: 0, lap: 0, since: 0, best: undefined as number | undefined, last: undefined as number | undefined, shape: shapeOf(vehicle) });
 const COUNT = 4, ROW = 8.5; // s before the start, and m between two places on the grid
 export class Race {
   readonly course: Course; readonly setup: RaceSetup; readonly racers: Racer[];
   time = -COUNT; private seed = 7; private tick = 0; private land: Land; private wet = 1;
   /** The player: how far they have come, in all, and when they finished. */
-  me = { s: 0, e: 0, v: 0, all: 0, far: 0, px: 1e9, py: 1e9, done: 0, lost: false, wrong: 0, lap: 0, since: 0, best: undefined as number | undefined, last: undefined as number | undefined, shape: shapeOf('sedan') };
+  me = player('sedan'); mate?: Player; waits = false;
   /** The device cannot keep up: fewer real cars. */
   tired = false; private limit = REAL_RIVALS; private relief = 0;
   private settled: Float32Array[]; private frames: { at: number; on: number; left: number }[];
@@ -83,7 +85,7 @@ export class Race {
     });
     this.plan();
     let row = 0; for (const c of this.racers) { if (row === setup.place) row++; const g = this.grid(row++); c.s = g.s; c.e = g.e; c.aside = 0; c.goal = c.e; this.pose(c); }
-    const g = this.grid(this.setup.place); this.me.s = g.s; this.me.e = g.e; this.me.all = this.me.far = g.s - course.start;
+    if (setup.mate) this.mate = player(setup.mate); [this.me, this.mate].forEach((m, k) => { if (!m) return; const g = this.grid(this.setup.place + k); m.s = g.s; m.e = g.e; m.all = m.far = g.s - course.start; });
   }
   private dice() { this.seed = (Math.imul(this.seed, 1103515245) + 12345) >>> 0; return (this.seed >>> 4) % 1e6 / 1e6; }
   /** How fast everybody can take the course: most of what the car can do, more of it the more aggressive the driver. */
@@ -99,18 +101,21 @@ export class Race {
   /** Where row `k` of the grid is: two next to each other, one a little behind. */
   private grid(k: number) { const half = at(this.course, -4), side = Math.min(2.6, this.course.half[half] * 0.72); return { s: this.course.start - 6 - k * ROW * 0.82, e: k % 2 ? -side : side }; }
   /** Where the player starts. */
-  get start(): Place { const g = this.grid(this.setup.place), p = spot(this.course, g.s, g.e); return { x: p.x, y: p.y, heading: Math.atan2(p.hy, p.hx) }; }
+  get start() { return this.startOf(0); }
+  startOf(k: number): Place { const g = this.grid(this.setup.place + k), p = spot(this.course, g.s, g.e); return { x: p.x, y: p.y, heading: Math.atan2(p.hy, p.hx) }; }
   /** Where the player gets back on the road after a repair: where they were last on the course. */
-  get resume(): Place { if (this.time < 0) return this.start; const s = this.me.s, p = spot(this.course, s, clamp(this.me.e, -1.5, 1.5)); return { x: p.x, y: p.y, heading: Math.atan2(p.hy, p.hx) }; }
+  get resume() { return this.resumeOf(0); }
+  resumeOf(k: number): Place { if (this.time < 0) return this.startOf(k); const m = k ? this.mate! : this.me, o = k ? this.me : this.mate, near = !!o && Math.abs(o.s - m.s) < 8, s = m.s, p = spot(this.course, s, near ? (m.e > o.e || (m.e === o.e && !k) ? 1.7 : -1.7) : clamp(m.e, -1.5, 1.5)); return { x: p.x, y: p.y, heading: Math.atan2(p.hy, p.hx) }; }
   /** What the player's pedals do: nothing before the start. */
   held(c: Controls): Controls { return this.time < 0 ? { ...c, gas: 0, brake: 0, handbrake: 1 } : c; }
   /** The world has been built anew: nobody is real any more. */
   rejoin() { for (const c of this.racers) if (c.slot >= 0) { c.slot = -1; c.calmFor = 0; if (c.hurt) c.v = Math.min(c.v, 8); } }
 
   step(dt: number, sim?: Sim) {
-    const { course: C } = this; this.tick++; this.time += dt;
+    if (this.waits) return; const { course: C } = this; this.tick++; this.time += dt;
     if (this.tired) { this.relief = 0; if (this.tick % 60 === 0) this.limit = Math.max(3, this.limit - 1); } else if ((this.relief += dt) > 20) { this.relief = 0; this.limit = Math.min(REAL_RIVALS, this.limit + 1); }
     const all: One[] = [];
+    if (sim && this.mate) this.follow(sim, dt, this.mate, 1);
     if (sim) { this.follow(sim, dt); all.push({ s: this.me.s, e: this.me.e, v: this.me.v, vs: this.me.v, ve: 0, shape: this.me.shape }); }
     for (const c of this.racers) { if (c.slot >= 0 && sim) this.sense(c, sim); if (!c.out || c.slot >= 0) all.push({ s: c.s, e: c.e, v: c.v, vs: c.v, ve: 0, shape: c.shape, who: c }); }
     this.racers.forEach((c, k) => {
@@ -128,8 +133,8 @@ export class Race {
   private away(c: Racer) { return Math.hypot(c.px - this.me.px, c.py - this.me.py); }
 
   /** Where the player is on the course. */
-  private follow(sim: Sim, dt: number) {
-    const w = sim.of(0), m = this.me, l = Math.hypot(w.hx, w.hy) || 1, C = this.course, was = m.s; m.px = w.x; m.py = w.y;
+  private follow(sim: Sim, dt: number, m = this.me, car = 0) {
+    const w = sim.of(car), l = Math.hypot(w.hx, w.hy) || 1, C = this.course, was = m.s; m.px = w.x; m.py = w.y;
     if (!Number.isFinite(w.x + w.y)) return;
     const f = find(C, w.x, w.y, was, m.lost ? 90 : 45), i = f.i, [hx, hy] = way(C, i); m.lost = f.d > 40; m.v = Math.hypot(w.vx, w.vy);
     if (!m.lost) {
@@ -268,11 +273,13 @@ export class Race {
   }
 
   /** Who is where. */
-  get state(): RaceState {
-    const m = this.me, all: Standing[] = [{ who: -1, laps: 0, s: m.far, time: m.done || undefined, out: false }, ...this.racers.map(c => ({ who: c.id, laps: 0, s: this.total(c), time: c.done || undefined, out: c.out && !c.done }))];
+  get state() { return this.stateOf(0); }
+  /** The same as the second player sees it: for them, the first one is number 0. */
+  stateOf(k: number): RaceState {
+    const m = k ? this.mate! : this.me, o = k ? this.me : this.mate, all: Standing[] = [{ who: -1, laps: 0, s: m.far, time: m.done || undefined, out: false }, ...(o ? [{ who: 0, laps: 0, s: o.far, time: o.done || undefined, out: false }] : []), ...this.racers.map(c => ({ who: c.id, laps: 0, s: this.total(c), time: c.done || undefined, out: c.out && !c.done }))];
     all.sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9) || +a.out - +b.out || b.s - a.s);
     const first = all[0]; for (const a of all) { a.laps = Math.max(0, Math.floor(a.s / this.course.long)); if (!a.out && a !== first) a.gap = a.time && first.time ? a.time - first.time : (first.time ? this.length : first.s) - a.s; }
-    const over = !!m.done; return { phase: this.time < 0 ? 'grid' : over ? 'over' : 'race', count: Math.max(0, -this.time), time: Math.max(0, this.time), order: all, place: all.findIndex(a => a.who < 0) + 1, lap: Math.min(this.setup.laps, Math.max(1, Math.floor(m.far / this.course.long) + 1)), laps: this.setup.laps, lost: m.lost, wrong: m.wrong > 1.2, left: Math.max(0, this.length - m.far), done: m.done || undefined, best: m.best, last: m.last };
+    const over = !!m.done; return { phase: this.time < 0 ? 'grid' : over ? 'over' : 'race', count: Math.max(0, -this.time), time: Math.max(0, this.time), order: all, place: all.findIndex(a => a.who < 0) + 1, lap: Math.min(this.setup.laps, Math.max(1, Math.floor(m.far / this.course.long) + 1)), laps: this.setup.laps, lost: m.lost, wrong: m.wrong > 1.2, left: Math.max(0, this.length - m.far), done: m.done || undefined, best: m.best, last: m.last, ...(this.waits ? { waits: true } : {}) };
   }
 }
 const G = [0, 0, 0];

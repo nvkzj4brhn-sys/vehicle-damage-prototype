@@ -1,11 +1,12 @@
 // The windows of the drag strip: choosing two cars and their engines, the lights and the clocks during the run, the time slip after it, and the list of the best runs.
+import type { Player } from './duo.ts';
 import { describe, DRIVERS, early, enginesFor, keptEngines, LENGTHS, MARKS, setupFor, weightOf, type DragSetup, type DragState, type Entry, type Mine } from './drag.ts';
 import { CLASSES, RACERS } from './race.ts';
 import { power } from './upgrades.ts';
 import { vehicleOf } from './vehicles.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-export interface DragHooks { button(text: string, go: () => void, id: string, about?: string): HTMLButtonElement; open(): void; go(vehicle: string): void; leave(): void; workshop(): void; mine(vehicle: string): Mine; vehicle(): string; player(): { aids: DragSetup['lanes'][0]['aids']; manual: boolean } }
+export interface DragHooks { button(text: string, go: () => void, id: string, about?: string): HTMLButtonElement; open(): void; go(vehicle: string): void; leave(): void; workshop(): void; mine(vehicle: string): Mine; vehicle(): string; player(): { aids: DragSetup['lanes'][0]['aids']; manual: boolean }; /** A game for two: both players, and which lane the one at this computer is in. */ two(): { me: number; players: [Player, Player]; length?: number } | undefined }
 interface Best { car: string; engine: string; rest: string; t: number; v: number; hundred?: number }
 const NAMES = ['Left lane', 'Right lane'], say = (id: string, t: string) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
 const kmh = (v: number) => `${(v * 3.6).toFixed(0)} km/h`, markName = (m: number) => (m < 20 ? '18 m (60 ft)' : LENGTHS.find(l => l[0] === m)?.[1] ?? `${m} m`);
@@ -43,10 +44,11 @@ export class DragView {
   private changed() { this.store(); this.show(); }
   /** Both lanes as the physics needs them. */
   make(): DragSetup {
+    const two = this.hooks.two(); if (two) return { lanes: [two.players[two.me].setup, two.players[1 - two.me].setup], length: two.length ?? this.length, auto: false, driver: this.driver, duo: true }; // the own car comes first, as everywhere
     const saved = this.saved(), lanes = this.entries.map(e => setupFor(e, this.hooks.mine(e.vehicle), saved)) as DragSetup['lanes'];
     if (!this.auto) Object.assign(lanes[0], this.hooks.player()); return { lanes, length: this.length, auto: this.auto, driver: this.driver };
   }
-  private words(k: number) { const e = this.entries[k]; return describe(e, this.hooks.mine(e.vehicle), this.saved()); }
+  private words(k: number) { const two = this.hooks.two(); if (two) { const p = two.players[k]; return describe({ vehicle: p.vehicle, engine: 'mine', rest: 'mine' }, p.setup, []); } const e = this.entries[k]; return describe(e, this.hooks.mine(e.vehicle), this.saved()); }
   private show() {
     const press = (id: string, v: string) => { for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === v)); }, saved = this.saved();
     press('dragLength', String(this.length)); press('dragWho', this.auto ? 'auto' : 'me'); press('dragDriver', this.driver); $('dragDriverBox').hidden = this.auto;
@@ -65,15 +67,17 @@ export class DragView {
   /** A run is about to begin, or the strip has been left. */
   begin(setup?: DragSetup) {
     this.setup = setup; this.told = false; $('dragEnd').hidden = true; document.body.classList.toggle('strip', !!setup); document.body.dataset.drag = setup ? 'ready' : ''; if (!setup) return;
-    for (const k of [0, 1]) { const w = this.words(k); say(`lane${k}name`, !k && !setup.auto ? `You: ${w.car}` : w.car); say(`lane${k}engine`, w.engine); } this.light(undefined);
+    for (const k of [0, 1]) { const w = this.words(k); say(`lane${k}name`, !setup.auto && k === this.lane ? `You: ${w.car}` : setup.duo ? `Friend: ${w.car}` : w.car); say(`lane${k}engine`, w.engine); } this.light(undefined);
   }
   private light(s?: DragState) {
     [...$('tree').children].forEach((col, k) => { const red = s ? early(s.lanes[k]) : false, n = s?.lamps ?? 0; [...col.children].forEach((b, i) => { b.className = (i < 3 ? n > i && n < 4 : i === 3 ? n > 3 && !red : red) ? 'on' : ''; }); });
   }
+  private get far() { return this.setup?.length ?? this.length; }
+  private get lane() { return this.setup?.duo ? this.hooks.two()?.me ?? 0 : 0; } // the player's
   /** Once per picture. `replay`: nothing new comes from an old picture. */
   update(s: DragState | undefined, replay = false) {
     if (!s || !this.setup) return; this.light(s); $('tree').hidden = s.time > 3;
-    const now = performance.now(), foul = !this.setup.auto && early(s.lanes[0]); say('dragSays', foul && s.time < 4 ? 'Too early: red light' : s.phase === 'ready' ? (this.setup.auto ? '' : 'Go when the light turns green') : '');
+    const now = performance.now(), foul = !this.setup.auto && early(s.lanes[this.lane]); say('dragSays', s.waits ? 'Waiting for your friend' : foul && s.time < 4 ? 'Too early: red light' : s.phase === 'ready' ? (this.setup.auto ? '' : 'Go when the light turns green') : '');
     if (now - this.shown < 60 && s.phase !== 'done') return; this.shown = now; document.body.dataset.drag = s.phase;
     s.lanes.forEach((l, k) => { say(`lane${k}time`, l.end ? `${l.end.t.toFixed(3)} s` : l.go !== undefined ? `${Math.max(0, s.time - l.go).toFixed(1)} s` : '0.0 s'); say(`lane${k}speed`, kmh(l.v)); $(`lane${k}bar`).style.width = `${Math.max(0, Math.min(100, l.x / this.setup!.length * 100)).toFixed(1)}%`; });
     if (s.phase === 'done' && !this.told && !replay) { this.told = true; this.slip(s); setTimeout(() => { if (this.setup && this.told) $('dragEnd').hidden = false; }, 1200); }
@@ -82,15 +86,16 @@ export class DragView {
   private slip(s: DragState) {
     const { lanes: [a, b], winner } = s, auto = this.setup!.auto, words = [this.words(0), this.words(1)], full = words.map(w => `${w.car}, ${w.engine}`);
     const behind = a.end && b.end ? Math.abs(a.go! + a.end.t - b.go! - b.end.t) : undefined;
-    say('dragResult', winner === undefined ? (a.end && b.end && !early(a) ? 'Dead heat' : 'Nobody won') : auto ? `${words[0].car === words[1].car ? words[winner].engine : words[winner].car} wins` : winner ? 'The computer won' : 'You won!');
-    say('dragSummary', [a, b].map((l, k) => (early(l) ? `${NAMES[k]}: too early, red light.` : l.out === 'lane' ? `${NAMES[k]}: left its lane.` : l.out ? `${NAMES[k]}: came to a halt.` : '')).filter(Boolean).join(' ') || (behind !== undefined && winner !== undefined ? `${behind.toFixed(3)} s ahead at the finish.` : ''));
+    say('dragResult', winner === undefined ? (a.end && b.end && !early(a) ? 'Dead heat' : 'Nobody won') : auto ? `${words[0].car === words[1].car ? words[winner].engine : words[winner].car} wins` : winner === this.lane ? 'You won!' : this.setup!.duo ? 'Your friend won' : 'The computer won');
+    const lane = (k: number) => (this.setup!.duo ? (k === this.lane ? 'You' : 'Your friend') : NAMES[k]);
+    say('dragSummary', [a, b].map((l, k) => (early(l) ? `${lane(k)}: too early, red light.` : l.out === 'lane' ? `${lane(k)}: left the lane.` : l.out ? `${lane(k)}: came to a halt.` : '')).filter(Boolean).join(' ') || (behind !== undefined && winner !== undefined ? `${behind.toFixed(3)} s ahead at the finish.` : ''));
     const t = (n?: number) => (n === undefined ? '–' : `${n.toFixed(3)} s`), less = (x?: number, y?: number) => (x === undefined || y === undefined ? '' : Math.abs(y - x) < 0.0005 ? '=' : `${y > x ? '+' : '−'}${Math.abs(y - x).toFixed(3)}`), rows: string[][] = [];
     const put = (name: string, x?: number, y?: number, how = t, diff = less) => { if (x !== undefined || y !== undefined) rows.push([name, how(x), how(y), diff(x, y)]); };
     put('Left the line after green', a.go, b.go);
-    MARKS.forEach((m, i) => { if (m < this.length) put(markName(m), a.marks[i]?.t, b.marks[i]?.t); });
-    put(`Finish, ${markName(this.length)}`, a.end?.t, b.end?.t); put('Speed there', a.end?.v, b.end?.v, v => (v === undefined ? '–' : `${(v * 3.6).toFixed(1)} km/h`), (x, y) => (x === undefined || y === undefined ? '' : `${y >= x ? '+' : '−'}${(Math.abs(y - x) * 3.6).toFixed(1)}`));
+    MARKS.forEach((m, i) => { if (m < this.far) put(markName(m), a.marks[i]?.t, b.marks[i]?.t); });
+    put(`Finish, ${markName(this.far)}`, a.end?.t, b.end?.t); put('Speed there', a.end?.v, b.end?.v, v => (v === undefined ? '–' : `${(v * 3.6).toFixed(1)} km/h`), (x, y) => (x === undefined || y === undefined ? '' : `${y >= x ? '+' : '−'}${(Math.abs(y - x) * 3.6).toFixed(1)}`));
     put('0–100 km/h', a.hundred, b.hundred); put('0–200 km/h', a.two, b.two);
-    const news: number[] = []; [a, b].forEach((l, k) => { if (l.end && !early(l) && l.out !== 'lane' && this.keep(words[k], l)) news.push(k); });
+    const news: number[] = []; [a, b].forEach((l, k) => { if ((!this.setup!.duo || k === this.lane) && l.end && !early(l) && l.out !== 'lane' && this.keep(words[k], l)) news.push(k); });
     $('dragHead').replaceChildren(...['', full[0], full[1], 'Difference'].map(c => { const e = document.createElement('th'); e.textContent = c; return e; }));
     $('dragRows').replaceChildren(...rows.map(r => row(r, r[0].startsWith('Finish') ? 'main' : '')));
     say('dragNews', news.length ? `New best for ${news.map(k => full[k]).join(' and ')}.` : '');
@@ -98,7 +103,7 @@ export class DragView {
   }
   /** Remembers a run if it is the best one of this car with this engine. Says whether there was a slower one before. */
   private keep(w: { car: string; engine: string; rest: string }, l: DragState['lanes'][0]) {
-    const list = this.best[this.length] ??= [], old = list.find(r => r.car === w.car && r.engine === w.engine && r.rest === w.rest); if (old && old.t <= l.end!.t + 5e-4) return false;
+    const list = this.best[this.far] ??= [], old = list.find(r => r.car === w.car && r.engine === w.engine && r.rest === w.rest); if (old && old.t <= l.end!.t + 5e-4) return false;
     if (old) list.splice(list.indexOf(old), 1); list.push({ ...w, t: l.end!.t, v: l.end!.v, hundred: l.hundred }); list.sort((p, q) => p.t - q.t); list.length = Math.min(list.length, 60); this.store(); return !!old;
   }
 }

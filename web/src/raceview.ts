@@ -1,6 +1,6 @@
 // The windows around a race: choosing who drives where, the standings while it goes on, the countdown and the results.
 import { COURSES, type Course, type CourseDef } from './courses.ts';
-import { CLASSES, COATS, MOST_RIVALS, RACERS, rivalsOf, type RaceSetup, type RaceState } from './race.ts';
+import { CLASSES, COATS, MOST_RIVALS, RACERS, rivalsOf, type RaceSetup, type RaceState, type Rival } from './race.ts';
 import type { Upgrades } from './upgrades.ts';
 import { vehicleOf } from './vehicles.ts';
 
@@ -13,7 +13,7 @@ const ABOUT = (a: number) => (a < 15 ? 'They leave room and wait for a straight 
 const nth = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 export const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 
-export interface RaceHooks { open(): void; button(text: string, go: () => void, id: string, about?: string): HTMLButtonElement; go(setup: RaceSetup, course: CourseDef): void; leave(): void; mine(): { vehicle: string; more?: Upgrades } }
+export interface RaceHooks { open(): void; button(text: string, go: () => void, id: string, about?: string): HTMLButtonElement; go(setup: RaceSetup, course: CourseDef): void; /** The other player in a game for two. */ friend(): Rival | undefined; leave(): void; mine(): { vehicle: string; more?: Upgrades } }
 export class RaceView {
   wish: Wish = { course: 'circuit', count: 5, aggression: 50, cars: ['sedan', 'sports', 'rally'], tuning: 'stock', laps: 3, place: 'last' };
   private hooks: RaceHooks; private box = $<HTMLDialogElement>('raceSetup'); private setup?: RaceSetup; private course?: CourseDef; private rows: { row: HTMLElement; place: HTMLElement; dot: HTMLElement; name: HTMLElement; gap: HTMLElement }[] = []; private shown = 0; private told = false; private goUntil = 0;
@@ -48,8 +48,8 @@ export class RaceView {
     $('raceMine').textContent = `You drive the ${vehicleOf(this.hooks.mine().vehicle).name.toLowerCase()}. Change it in the menu under Your car, or tune it in the garage.`;
   }
   private start() {
-    const w = this.wish, course = COURSES.find(c => c.id === w.course)!, rivals = rivalsOf(w.count, w.cars, w.tuning, this.hooks.mine());
-    if (this.box.open) this.box.close(); this.hooks.go({ course: w.course, laps: course.loop ? w.laps : 1, rivals, aggression: w.aggression / 100, place: w.place === 'first' ? 0 : w.place === 'middle' ? Math.floor(rivals.length / 2) : rivals.length }, course);
+    const w = this.wish, course = COURSES.find(c => c.id === w.course)!, friend = this.hooks.friend(), rivals = friend ? [friend] : rivalsOf(w.count, w.cars, w.tuning, this.hooks.mine());
+    if (this.box.open) this.box.close(); this.hooks.go({ course: w.course, laps: course.loop ? w.laps : 1, rivals, aggression: w.aggression / 100, mate: friend?.vehicle, place: friend || w.place === 'first' ? 0 : w.place === 'middle' ? Math.floor(rivals.length / 2) : rivals.length }, course);
   }
   /** A race is about to begin, or none any more. */
   begin(setup?: RaceSetup) {
@@ -66,14 +66,14 @@ export class RaceView {
     say('racePlaceNow', nth(s.place)); say('raceOf', `of ${this.setup.rivals.length + 1}`); say('raceLap', this.course.loop && s.laps > 1 ? `Lap ${s.lap} of ${s.laps}` : `${(s.left / 1000).toFixed(1)} km to go`); say('raceTime', clock(s.done ?? s.time));
     const me = s.order.find(o => o.who < 0)!;
     s.order.forEach((o, k) => {
-      const r = this.rows[k], put = (e: HTMLElement, t: string) => { if (e.textContent !== t) e.textContent = t; }; if (!r) return; put(r.place, String(k + 1)); put(r.name, this.nameOf(o.who)); r.row.className = o.who < 0 ? 'me' : ''; r.dot.style.background = o.who < 0 ? '#d8261c' : COATS[o.who];
+      const r = this.rows[k], put = (e: HTMLElement, t: string) => { if (e.textContent !== t) e.textContent = t; }; if (!r) return; put(r.place, String(k + 1)); put(r.name, this.nameOf(o.who)); r.row.className = o.who < 0 ? 'me' : ''; r.dot.style.background = o.who < 0 ? '#d8261c' : this.setup!.rivals[o.who]?.color ?? COATS[o.who];
       const d = o.s - me.s; put(r.gap, o.out ? 'Out' : o.time ? clock(o.time) : o.who < 0 ? '' : `${d >= 0 ? '+' : '−'}${Math.abs(d) < 995 ? `${Math.abs(d).toFixed(0)} m` : `${(Math.abs(d) / 1000).toFixed(1)} km`}`);
     });
     let turn = ''; if (course && !s.done && course.turns.length) { const at = (me.s + course.start) % course.long; for (const t of course.turns) { let d = t.at - at; if (course.loop && d < 0) d += course.long; if (d > 0 && d < 320 && s.left > d) turn = `Turn ${t.way > 0 ? 'left' : 'right'} in ${Math.round(d / 10) * 10} m`; } }
-    say('raceSays', s.done ? '' : s.wrong ? 'Wrong way' : s.lost ? 'Back to the course: it is the red line on the map' : turn);
+    say('raceSays', s.waits ? 'Waiting for your friend' : s.done ? '' : s.wrong ? 'Wrong way' : s.lost ? 'Back to the course: it is the red line on the map' : turn);
     if (s.done && !this.told && !replay) { this.told = true; setTimeout(() => { if (this.setup && this.told) $('raceEnd').hidden = false; }, 900); }
     if (this.told) {
-      say('raceResult', s.place === 1 ? 'You won!' : `You finished ${nth(s.place)}`); say('raceSummary', `${this.course.name}, ${s.done ? clock(s.done) : ''}${this.course.loop && s.laps > 1 && s.best ? `. Your best lap: ${clock(s.best)}` : ''}`);
+      say('raceResult', s.place === 1 ? 'You won!' : this.setup.mate ? 'Your friend won' : `You finished ${nth(s.place)}`); say('raceSummary', `${this.course.name}, ${s.done ? clock(s.done) : ''}${this.course.loop && s.laps > 1 && s.best ? `. Your best lap: ${clock(s.best)}` : ''}`);
       const text = s.order.map((o, k) => `${o.who < 0 ? 'me' : ''}|${k + 1}|${this.nameOf(o.who)}|${o.who < 0 ? '' : vehicleOf(this.setup!.rivals[o.who].vehicle).name}|${o.time ? clock(o.time) : o.out ? 'Out' : 'Driving'}`), body = $('raceTable'), key = text.join();
       if (body.dataset.key !== key) { body.dataset.key = key; body.replaceChildren(...text.map(t => { const [me, ...cells] = t.split('|'), tr = document.createElement('tr'); tr.className = me; tr.append(...cells.map(c => { const td = document.createElement('td'); td.textContent = c; return td; })); return tr; })); }
     }
