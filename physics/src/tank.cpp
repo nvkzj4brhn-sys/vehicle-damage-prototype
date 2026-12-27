@@ -249,15 +249,18 @@ World::Met World::trace(Vec3 a, Vec3 b, int out) const {
   const bool noCars = out == -2;
   Met m; const Vec3 d = b - a;
   auto take = [&](double u, int what, int index, Vec3 n) { if (u >= 0 && u <= 1 && u < m.u) { m.u = u; m.what = what; m.index = index; m.n = n; } };
-  auto height = [&](Vec3 p) { return terrain ? terrain->at(p.x, p.y).height : yard && yard->covers(p.x, p.y, 0) ? yard->at(p.x, p.y).height : 0.0; };
+  auto height = [&](Vec3 p) { return terrain ? terrain->at(p.x, p.y, p.z).height : yard && yard->covers(p.x, p.y, 0) ? yard->at(p.x, p.y).height : 0.0; };
   if (terrain || yard || b.z <= 0) for (int i = 1, n = std::max(1, int(length(d) / 1.5)); i <= n; i++) {
     double lo = double(i - 1) / n, hi = double(i) / n; const Vec3 p = a + d * hi;
     if (p.z > height(p)) continue;
     for (int k = 0; k < 12; k++) { const double u = 0.5 * (lo + hi); const Vec3 q = a + d * u; (q.z > height(q) ? lo : hi) = u; }
-    const Vec3 at = a + d * hi; take(hi, 1, 0, terrain ? terrain->at(at.x, at.y).up : yard && yard->covers(at.x, at.y, 0) ? yard->at(at.x, at.y).up : Vec3{0, 0, 1});
+    const Vec3 at = a + d * hi; take(hi, 1, 0, terrain ? terrain->at(at.x, at.y, at.z).up : yard && yard->covers(at.x, at.y, 0) ? yard->at(at.x, at.y).up : Vec3{0, 0, 1});
     break;
   }
-  for (size_t i = 0; i < solids.size(); i++) {
+  std::vector<int> few; const bool short_ = std::fabs(d.x) < 300 && std::fabs(d.y) < 300, pick = int(solids.size()) > kMany && short_;  // a short way through a city: only what stands there
+  if (pick) { solidSquares_.gather({{std::min(a.x, b.x), std::min(a.y, b.y), 0}, {std::max(a.x, b.x), std::max(a.y, b.y), 0}}, 0.5, few); few.insert(few.end(), looseSolids_.begin(), looseSolids_.end()); Squares::once(few); }
+  for (size_t q = 0; q < (pick ? few.size() : solids.size()); q++) {
+    const size_t i = pick ? size_t(few[q]) : q;
     double in = 0, away = 1; Vec3 n{};
     bool miss = false;
     for (const Face& f : solids[i].faces) {
@@ -279,7 +282,12 @@ World::Met World::trace(Vec3 a, Vec3 b, int out) const {
     for (int j = to(std::min(a.y, b.y) - 1); j <= to(std::max(a.y, b.y) + 1); j++) for (int i = to(std::min(a.x, b.x) - 1); i <= to(std::max(a.x, b.x) + 1); i++)
       if (const float* o = &t.trees[(j * t.treeSide + i) * 3]; o[2] > 0) pole(o[0], o[1], o[2], t.at(o[0], o[1]).height + 7, 6, i);
   } else for (size_t i = 0; i < poles.size(); i++) pole(poles[i].x, poles[i].y, poles[i].radius, 3, 3, int(i));
-  for (size_t i = 0; i < pieces.size(); i++) {
+  std::vector<std::pair<int, int>> stand{{0, int(pieces.size())}};
+  if (short_ && int(groups.size()) > kMany) {  // of thousands of things beside the streets only those along the way
+    few = liveGroups_; const Vec3 lo{std::min(a.x, b.x) - 0.5, std::min(a.y, b.y) - 0.5, 0}, hi{std::max(a.x, b.x) + 0.5, std::max(a.y, b.y) + 0.5, 0}; groupSquares_.gather({lo, hi}, 0, few); Squares::once(few); stand[0].second = groups[0].piece;
+    for (int k : few) if (const Group& g = groups[k]; g.live || (g.box.lo.x < hi.x && g.box.hi.x > lo.x && g.box.lo.y < hi.y && g.box.hi.y > lo.y)) stand.push_back({g.piece, g.endPiece});
+  }
+  for (const auto& [from, to] : stand) for (int i = from; i < to; i++) {
     if (pieces[i].inside >= 0) continue;
     const Piece& p = pieces[i]; double in = 0, away = 1; int side = -1; bool miss = false;
     const double h[3] = {p.half.x, p.half.y, p.half.z};
@@ -366,7 +374,8 @@ void World::burst(Vec3 at, Vec3 axis, double strength) {
     const double u = r / 1.3, dv = strength * 0.8 / (1 + u * u) * std::min(1.0, 40 / p.mass);
     if (dv < 0.1) continue;
     if (p.inside >= 0) continue;
-    rouse(p); const Vec3 was = p.speed; p.speed = p.speed + unit(d + Vec3{0, 0, 0.25 * r}) * dv;
+    rouse(p); if (const int g = int(groups.size()) > kMany ? groupOf(int(&p - pieces.data())) : -1; g >= 0 && (liveGroups_.empty() || liveGroups_.back() != g)) liveGroups_.push_back(g);
+    const Vec3 was = p.speed; p.speed = p.speed + unit(d + Vec3{0, 0, 0.25 * r}) * dv;
     e_.work += 0.5 * p.mass * (dot(p.speed, p.speed) - dot(was, was));
     if (r < 2.2) for (int b : p.bonds) tear(bonds[b]);
   }

@@ -4,7 +4,7 @@ A browser-based car crash simulator. Damage comes from a node-beam (soft-body) p
 
 **Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a sedan, a sports car, a hatchback, an SUV, a dune buggy, a Le Mans hybrid, a large European cab-over truck or a tank with a working gun, each with its own body and its own structure of points and beams, that dent, crumple and crack their windows around walls, poles, a ramp and a parked second vehicle, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
 
-Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park, X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
+Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park (and, pressed again, the city), X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
 
 H switches between two kinds of handling, F opens the window "Driving forces" and I the window "Impact forces", G opens the garage, where there is also the way into the engine workshop: driven wheels (FWD, RWD, AWD with adjustable share), the largest steering angle (15 to 55 degrees), tuning, upgrades, body parts and paint. It is remembered for each car and works with realistic handling. The "Braking power" slider in the side panel and the menu goes from 25 to 200% and works with both kinds of handling, also while driving.
 
@@ -339,9 +339,28 @@ Police cars patrol among the traffic. The round sign under the map shows the spe
 
 The land is computed when the park first opens (`web/src/land.ts`), so physics and picture use exactly the same ground. `maps/park.json` holds the course of the roads. To change them, edit and run `node tools/make-park.ts`. Adding `#at=x,y,degrees` to the address starts the park at that spot, for trying out places.
 
+## The city
+
+A map of its own: downtown with towers and shops, blocks of flats, a park, an industrial area, a shopping mall, a filling station, and suburbs with 1,982 houses, all within a highway ring of about 7 km. In the menu under **City**, or press **N** in the nature park.
+
+| | |
+| --- | --- |
+| Streets | 59 named streets, 57 km in all: boulevards with a planted middle, avenues, side streets, curved streets in the suburbs with speed bumps. Curbs are 15 cm high and are felt when you drive over them; they are lowered at crosswalks and driveways |
+| Junctions | 57 with traffic lights, the others with stop signs or right of way. Crosswalks, stop lines, arrows, manholes, drains, street names |
+| Highway | A ring with ramps, on pillars where streets pass below. You can drive on it and under it |
+| Railway | Two tracks, a station and two tunnels. A passenger train stops at the station, a freight train passes through. Five level crossings with lights, bell and booms |
+| Parking | Lots and roadside bays with 7,012 parked cars. Whichever you drive into becomes a real car and deforms like yours |
+| Beside the street | About 8,500 things that give way when hit: lamp posts, traffic lights, signs, parking meters, hydrants, benches, mailboxes, bins, bus shelters, fences. Power lines hang between their poles and vanish with them |
+
+The traffic stops for red lights, stop signs, closed crossings and each other, leaves junctions clear and turns off as on a real street. It stays within about 700 m of you, so the slider for traffic says how many cars are around you, not in the whole city. In the tests, with 100 cars over two minutes, none drove through a red light, got under a train or touched another. With 150 cars on small streets now and then two do. The police patrol as in the park, with the city's own limits: 50 km/h, 30 in the suburbs, 60 on ramps, 130 on the ring.
+
+**What it does not do.** Trains are unstoppable boxes: they brake for what stands on the track, but nothing derails or dents them. Buildings do not break. There are no people on foot, and it is always day. Two players cannot meet in the city yet, and there are no races in it.
+
+`web/src/cityplan.ts` lays out the streets, `web/src/citylots.ts` what stands between them, `web/src/city.ts` turns both into the ground for the physics (`physics/src/city.cpp`). `web/src/cityview.ts` draws it, with walls, roofs and ground painted by the graphics card instead of from pictures. `web/src/cityways.ts` holds the rules of the road, `web/src/rail.ts` the trains. `physics/tests/city.test.ts` checks them.
+
 ## The crash test center
 
-A third map: an empty space for replaying real crashes. Up to 8 cars and 20 obstacles (walls, barriers, poles, ramps, standing dummies, highway guardrails and concrete barriers, and breakable brick walls, fences, street lights, barrels and crates) can be placed anywhere within 150 m of the middle.
+Another map: an empty space for replaying real crashes. Up to 8 cars and 20 obstacles (walls, barriers, poles, ramps, standing dummies, highway guardrails and concrete barriers, and breakable brick walls, fences, street lights, barrels and crates) can be placed anywhere within 150 m of the middle.
 
 | Step | How |
 | --- | --- |
@@ -451,6 +470,9 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 | `web/src/fleet.ts` | Which cars drive in the traffic: how many of each kind, how big they are and how people drive them |
 | `web/src/circuit.ts`, `web/src/circuitview.ts` | The race track, its clock, and how it is drawn |
 | `web/src/land.ts`, `web/src/nature.ts` | The nature park: its ground, roads and trees, and how they are drawn |
+| `web/src/cityplan.ts`, `web/src/citylots.ts`, `web/src/city.ts`, `web/src/cityprops.ts` | The city: streets, what stands between them, the ground for the physics, and the things that can be knocked over |
+| `web/src/cityview.ts`, `web/src/citymesh.ts`, `web/src/citypaint.ts`, `web/src/cityshapes.ts`, `web/src/parkedview.ts`, `web/src/trainview.ts` | How the city is drawn |
+| `web/src/cityways.ts`, `web/src/rail.ts` | Rules of the road in the city, and its trains and level crossings |
 | `web/src/garage` | Shapes, bodies and structures of all vehicles. The page makes them itself |
 | `cars` | The same as files, for the tests, for Blender and for reading, generated by `npm run build:car`; and `vehicles.json`, the numbers for driving |
 | `web/src` | Page, 3D view, the skin that follows the structure (`skin.ts`), the damage picture (`damage.ts`), the sound (`sound.ts`), and the background worker that runs the physics |

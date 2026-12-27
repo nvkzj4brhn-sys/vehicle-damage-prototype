@@ -3,6 +3,7 @@
 // Every structure node carries a rotation, estimated from how its neighbours have moved. Each skin point follows its
 // nearest nodes of the same part, blended smoothly, so nearby points always move alike: no cracks and no spikes.
 import { buildYard, yardAt, type Yard } from './yard.ts';
+import { levelAt } from './city.ts';
 import { groundAt, HALF, TREE_CELL, TREE_SIDE, type Land } from './land.ts';
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
@@ -384,12 +385,12 @@ export class Skin {
       if (g > 0 && pos[o + 2] < g + 0.01) pos[o + 2] = g + 0.01;
     }
     if (this.land) { // nor below hilly ground
-      const height = this.land.height, g = SPOT; let top = this.tops.get(m.nodes);
+      const { land } = this, height = land.height, g = SPOT, find = land.city ? (x: number, y: number, z: number) => { g[0] = levelAt(land, x, y, z); } : (x: number, y: number) => { groundAt(height, x, y, g); }; let top = this.tops.get(m.nodes);
       if (top === undefined) { // the same for all skin of one part
-        top = -Infinity; for (const i of m.nodes) { groundAt(height, p[i * 3], p[i * 3 + 1], g); if (g[0] > top) top = g[0]; }
+        top = -Infinity; for (const i of m.nodes) { find(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); if (g[0] > top) top = g[0]; }
         this.tops.set(m.nodes, top += 0.15);
       }
-      for (let o = 0; o < pos.length; o += 3) if (pos[o + 2] < top) { groundAt(height, pos[o], pos[o + 1], g); if (pos[o + 2] < g[0] + 0.01) pos[o + 2] = g[0] + 0.01; }
+      for (let o = 0; o < pos.length; o += 3) if (pos[o + 2] < top) { find(pos[o], pos[o + 1], pos[o + 2]); if (pos[o + 2] < g[0] + 0.01) pos[o + 2] = g[0] + 0.01; }
     }
     this.native.normals(count, corners, ptr(pos), ptr(m.idx), ptr(m.twin), ptr(this.sums), ptr(m.normal));
     if (glass) {

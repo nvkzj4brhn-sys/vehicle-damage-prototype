@@ -1,7 +1,8 @@
 // Runs the physics in the background at its own pace and posts snapshots to the page.
 import { follow } from './shells.ts';
 import { carOf, type Build, type Structure } from './structures.ts';
-import { PRESETS, type Preset } from './presets.ts';
+import { mapOf, PRESETS, type Preset } from './presets.ts';
+import { Railway, type RailState } from './rail.ts';
 import { nearestRoad, type Land } from './land.ts';
 import { slotCars, SLOT_KINDS } from './fleet.ts';
 import { MOST, settle, Traffic } from './traffic.ts';
@@ -52,6 +53,7 @@ export interface Snapshot {
  
   tanks?: (Float32Array | undefined)[]; fire?: Float32Array; shots?: Float64Array; holes?: Float64Array; // see shells.ts and holes.ts: the numbers of each car that is a tank, the shells in the air, and what they have done since the last snapshot
   // see `pack` in traffic.ts
+  rail?: RailState; time?: number; empty?: number[]; // in the city: the trains and gates, seconds for the traffic lights, and the parked cars that are real now or were pushed away
 }
 export type FromWorker = Snapshot | { type: 'land'; land: Land; settled?: Float32Array[] } | { type: 'field'; run: number; settled: Float32Array[] } | { type: 'error'; message: string }; // field: how each opponent's car stands, before the first snapshot of a race
 
@@ -72,11 +74,12 @@ let cables: Cables | undefined; // not in races
 let race: Race | undefined, raced = ''; const stood = new Map<string, Float32Array>(), courses = new Map<string, Course>();
 const busy = () => town(preset) && !race && !duo;
 const held = (c: Controls, k = 0) => (derby ? derby.held(c, k) : race ? race.held(c) : drag ? drag.held(c) : c), steer = () => { if (drag?.setup.auto) return; sim?.controls(held(controls)); if (duo) sim?.command(1, held(mateWish.controls, 1)); };
-let sim: Sim | undefined, preset: Preset | undefined, run = 0, rate = 1, autoSlow = true, last = 0, pace = new Pace(DT, 0.06), sinceImpact = -1, controls = NO_INPUT, stamp = 0, build: Build = 'fine', late = 0, cost: number | undefined, sent = new Set<string>(), smooth: boolean | 'mouse' = false, traffic: Traffic | undefined, settled: Float32Array[] | undefined, crowd = 0, police = true;
+let sim: Sim | undefined, preset: Preset | undefined, run = 0, rate = 1, autoSlow = true, last = 0, pace = new Pace(DT, 0.06), sinceImpact = -1, controls = NO_INPUT, stamp = 0, build: Build = 'fine', late = 0, cost: number | undefined, sent = new Set<string>(), smooth: boolean | 'mouse' = false, traffic: Traffic | undefined, rail: Railway | undefined, settled: Float32Array[] | undefined, crowd = 0, police = true;
+const crowds = new Map<number, Traffic>(); // of the park and of the city
 const tooSlow = new Set<number>(); // numbers of cars this device could not keep up with
 
 /** The park or the track, built if it has not been yet. */
-async function landOf(p: Preset) { await Sim.create(carOf('sedan', 'basic'), { ...p, other: undefined }, 0); return parkLand(p.race)!; }
+async function landOf(p: Preset) { await Sim.create(carOf('sedan', 'basic'), { ...p, other: undefined }, 0); return parkLand(mapOf(p))!; }
 /** Share of real time one fine car takes on this device. */
 async function measure() {
   const p = PRESETS.find(p => p.id === 'wall')!, trial = await Sim.create(carOf('sedan', 'fine'), p, 0);
@@ -104,7 +107,7 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   const slots: SlotState[] = [], moving: ArrayBufferLike[] = [], cars = race ? race.pack() : busy() ? traffic?.pack() : undefined, all: { slotOf(k: number): { id: number; replaced: number; real: number; paint: number } | undefined } = race ?? traffic!;
   if (cars) moving.push(cars.buffer);
   if (cars) for (let i = 0; i < (race ? race.racers.length : SLOT_KINDS.length); i++) { const c = all.slotOf(i); if (!c) continue; const s = sim!.slot(i); moving.push(s.pos.buffer, s.strain.buffer); slots.push({ slot: i, use: `${race ? 'race' : ''}${c.id}-${c.replaced}-${c.real}`, paint: c.paint, ...s }); }
-  const msg: Snapshot = { ...tanks(at), vehicles, mate: duo ? { stats: sim!.stats(pos, strain, false, 1), forces: sim!.forces(1), race: race?.mate && race.stateOf(1) } : undefined, race: race?.state, drag: drag?.state, derby: derby?.state, cables: cables && [cables.state(0), duo ? cables.state(1) : undefined], police: cars && police && !race ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred: sim!.stirred(), dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), skids: sim!.skids(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
+  const msg: Snapshot = { ...tanks(at), vehicles, mate: duo ? { stats: sim!.stats(pos, strain, false, 1), forces: sim!.forces(1), race: race?.mate && race.stateOf(1) } : undefined, race: race?.state, drag: drag?.state, derby: derby?.state, cables: cables && [cables.state(0), duo ? cables.state(1) : undefined], police: cars && police && !race ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred: sim!.stirred(), dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, ...(preset?.city && rail && traffic?.ways && { rail: rail.state, time: traffic.ways.time, empty: [...traffic.ways.parking.moved] }), type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), skids: sim!.skids(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 
@@ -130,7 +133,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   else if (data.type === 'set') { if (data.run !== run) return; if (race) race.waits = false; if (drag) { drag.waits = false; drag.lag = data.lag; } if (derby) derby.waits = false; }
   else if (data.type === 'watch') {
     sim = undefined; race = undefined; drag = undefined; derby = undefined; cables = undefined; duo = false; const mine = ++run, before = building; let done = () => {}; building = new Promise(r => { done = r; }); await before;
-    try { const p = PRESETS.find(p => p.id === data.preset)!; if (mine === run && p.park && !sent.has(p.id)) { if (town(p)) settled ??= await stands(); if (!parkLand(p.race)) await landOf(p); give(p); } sim = undefined; } catch (e) { self.postMessage({ type: 'error', message: String((e as Error).message ?? e) }); } finally { done(); }
+    try { const p = PRESETS.find(p => p.id === data.preset)!; if (mine === run && p.park && !sent.has(p.id)) { if (town(p)) settled ??= await stands(); if (!parkLand(mapOf(p))) await landOf(p); give(p); } sim = undefined; } catch (e) { self.postMessage({ type: 'error', message: String((e as Error).message ?? e) }); } finally { done(); }
   }
   else {
     const old = data.here ? sim : undefined;
@@ -145,21 +148,21 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       if (data.detail === 'auto' && !picked) cost ??= await measure();
       const good = data.detail === 'fine' || (data.detail === 'auto' && !tooSlow.has(count + (data.tows?.length ?? 0)) && cost! < (data.race ? 0.12 : data.derby ? 0.24 / count : FINE_LOAD[count] ?? 0.5 / count)), wanted: Build = picked ?? (good ? 'fine' : 'basic');
       let place = data.at;
-      if (old && chosen.park && preset?.id === chosen.id && parkLand(chosen.race)) {
+      if (old && chosen.park && preset?.id === chosen.id && parkLand(mapOf(chosen))) {
         const p = old.positions(), who = duo && data.duo?.by ? 1 : 0, skip = who ? carOf(vehicles[0], build).nodes.length : 0, n = carOf(vehicles[who], build), at = (id: string) => (skip + n.nodes.findIndex(q => q.id === id)) * 3, f = at(n.frame.front), b = at(n.frame.back);
-        place = nearestRoad(parkLand(chosen.race)!, p[f], p[f + 1], Math.atan2(p[f + 1] - p[b + 1], p[f] - p[b]));
+        place = nearestRoad(parkLand(mapOf(chosen))!, p[f], p[f + 1], Math.atan2(p[f + 1] - p[b + 1], p[f] - p[b]), p[f + 2] - 0.4);
       }
       if (town(chosen)) settled ??= await stands();
       const key = data.race ? JSON.stringify([data.race, data.vehicles]) : ''; let next2 = data.here && race && key === raced && old ? race : undefined, field: Float32Array[] | undefined;
       if (data.race) {
-        const def = COURSES.find(c => c.id === data.race!.course)!, land = parkLand(chosen.race) ?? await landOf(chosen), course = courses.get(def.id) ?? buildCourse(def, land); courses.set(def.id, course);
+        const def = COURSES.find(c => c.id === data.race!.course)!, land = parkLand(mapOf(chosen)) ?? await landOf(chosen), course = courses.get(def.id) ?? buildCourse(def, land); courses.set(def.id, course);
         field = await settleRivals(data.race.rivals, stood, (c, s) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0, DT, false, undefined, undefined, s));
         if (next2) next2.rejoin(); else next2 = new Race(course, land, data.race, field, data.vehicles[0], Date.now() >>> 0);
         if (data.duo && next2.time < 0) next2.waits = true;
         next2.weather(data.ground ?? 0); place = data.here && next2.time > 0 ? next2.resume : next2.start; chosen.boxes = postsOf(course, land).map(b => ({ x: b.x, y: b.y, halfX: b.halfX, halfY: b.halfY, height: b.base + b.height, yaw: b.yaw }));
       }
       if (data.duo) chosen.breakables = undefined; // their pieces do not travel to the other computer
-      if (data.duo && chosen.park && !parkLand(chosen.race)) await landOf(chosen);
+      if (data.duo && chosen.park && !parkLand(mapOf(chosen))) await landOf(chosen);
       if (data.duo && !chosen.drag && !chosen.derby) chosen.other = { ...(next2 ? next2.resumeOf(1) : besides(chosen, place)), put: true };
       const [car, ...others] = data.vehicles.slice(0, count).map(v => carOf(v, wanted)), tows = (chosen.tows ?? []).map(t => ({ behind: t.behind, car: carOf(t.trailer, wanted) }));
       const next = await Sim.create(car, chosen, data.speed, DT, false, place, data.race?.rivals.length ? raceSlots(data.race.rivals) : town(chosen) && !data.duo && !data.race ? slotCars() : undefined, chosen.drive ? data.setup : undefined, others, data.riders, tows, data.duo ? data.duo.setup ?? 'easy' : data.drag?.lanes[1]);
@@ -170,8 +173,9 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       if (mine !== run) return;
       race = next2; raced = key; drag = strip; derby = pit; duo = !!data.duo; cables = chosen.drive && !race && !drag && !derby ? new Cables(next, duo ? 2 : 1) : undefined; mateTrigger = false;
       if (town(chosen) && !race && !duo) {
-        const land = parkLand()!, at = place ?? land.start;
-        traffic ??= new Traffic(land, settled!, Date.now() >>> 0);
+        const map = mapOf(chosen), land = parkLand(map)!, at = place ?? land.start;
+        traffic = crowds.get(map); if (!traffic) crowds.set(map, traffic = new Traffic(land, settled!, Date.now() >>> 0));
+        if (land.city) { rail ??= new Railway(land.city, Date.now() >>> 0); traffic.ways!.closed = k => rail!.closed(k); next.railway(rail); }
         traffic.weather(data.ground ?? 0); traffic.restart(at.x, at.y); traffic.setCount(crowd, undefined, 60); traffic.setPolice(police ? PATROLS : 0);
       }
       give(chosen);
@@ -188,14 +192,16 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
 /** The page draws the park or the track. Lists that only the picture needs are handed over instead of copied. */
 function give(chosen: Preset) {
   if (!chosen.park || sent.has(chosen.id)) return; sent.add(chosen.id);
-  const land = parkLand(chosen.race)!, all = [...land.tiles.values()].flatMap(t => [t.side.buffer, t.along.buffer]);
+  const whole = parkLand(mapOf(chosen))!, all = [...whole.tiles.values()].flatMap(t => [t.side.buffer, t.along.buffer]);
+  if (whole.city) for (const c of whole.city.chunks) all.push(c.place.buffer, c.info.buffer, c.look.buffer, c.index.buffer);
+  const land: Land = whole.city ? { ...whole, city: { ...whole.city, solids: [], meetings: [] } } : whole; // the page does not need those
   self.postMessage({ type: 'land', land, settled: town(chosen) ? settled : undefined }, { transfer: [land.trees.buffer, land.treeKind.buffer, land.treeHeight.buffer, land.woods.buffer, ...all] as Transferable[] });
 }
 const alone = { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, stands = () => settle((c, vehicle) => Sim.create(c, alone, 0, DT, false, undefined, undefined, trafficSetup(vehicle)));
 /** Where the second player's car starts: beside the first one, or behind it where there may be no room. */
 function besides(p: Preset, at?: Place): Place {
   if (!p.park) { const a = at ?? { x: 0, y: 0, heading: 0 }; return Math.hypot(a.x, a.y) < 3 ? { x: a.x, y: a.y - 4.2, heading: 0 } : { x: a.x - 10, y: a.y, heading: 0 }; }
-  const land = parkLand(p.race)!, a = at ?? land.start, b = nearestRoad(land, a.x - 11 * Math.cos(a.heading), a.y - 11 * Math.sin(a.heading), a.heading);
+  const land = parkLand(mapOf(p))!, a = at ?? land.start, b = nearestRoad(land, a.x - 11 * Math.cos(a.heading), a.y - 11 * Math.sin(a.heading), a.heading);
   return Math.hypot(b.x - a.x, b.y - a.y) > 8 ? b : { x: a.x - 11 * Math.cos(a.heading), y: a.y - 11 * Math.sin(a.heading), heading: a.heading };
 }
 function second(m: MateMove) {
@@ -224,7 +230,7 @@ setInterval(() => {
         sim.step(Math.min(j, finely)); const left = k - some + Math.max(0, j - finely);
         if (left && finely === FINELY) { const p = performance.now(); stamp = Math.max(stamp, now - (pace.owed + left) * DT * 1000 / current); post(stamp, current, load, pace.behind); posting += performance.now() - p; }
       }
-      if (race) { race.step(some * DT, sim); steer(); } else if (drag) { const was = drag.state.phase; drag.step(some * DT, sim); if (was !== drag.state.phase) steer(); } else if (derby) { const was = derby.state.phase, n = derby.state.cars.filter(c => c.out).length; derby.step(some * DT, sim); if (was !== derby.state.phase || n !== derby.state.cars.filter(c => c.out).length) steer(); } else if (traffic && busy()) traffic.step(some * DT, sim);
+      if (race) { race.step(some * DT, sim); steer(); } else if (drag) { const was = drag.state.phase; drag.step(some * DT, sim); if (was !== drag.state.phase) steer(); } else if (derby) { const was = derby.state.phase, n = derby.state.cars.filter(c => c.out).length; derby.step(some * DT, sim); if (was !== derby.state.phase || n !== derby.state.cars.filter(c => c.out).length) steer(); } else if (traffic && busy()) { const t = traffic; if (t.ways) t.ways.time += some * DT; t.step(some * DT, sim); if (preset?.city && rail) { rail.step(some * DT, (y, a, b) => t.onTrack(y, a, b, sim)); sim.railway(rail); } }
     }
     if (trigger || mateTrigger) { trigger = mateTrigger = false; aim(); }
     pace.took(n, performance.now() - t - posting);

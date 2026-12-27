@@ -2,12 +2,13 @@
 import * as THREE from 'three';
 import { PACK, PAINTS, MOST, WHITE } from './traffic.ts';
 
-const NEAR = 48, NEAR_MOST = 16, CELL = 0.12; // m, cars, m
+const NEAR = 48, NEAR_MOST = 16, STILL_MOST = 7, CELL = 0.12; // m; full cars, and how many of them may be parked ones; m
 export interface Piece { kind: string; geometry: THREE.BufferGeometry; material: THREE.Material; order: number; shadow: boolean }
 /** One mesh of the wheels `on` (0 to 3: front left, front right, rear left, rear right), and how it sits on each. */
 export interface WheelPiece { geometry: THREE.BufferGeometry; material: THREE.Material; on: number[]; at: THREE.Matrix4[] }
 /** How one kind of car looks. `places` and `tires`: of its four wheels. */
 export interface KindLook { pieces: Piece[]; wheels: WheelPiece[]; places: number[][]; tires: { radius: number; width: number }[] }
+const FARS = MOST + 220;                      // room for coarse copies, also of parked cars nearby
 interface Flock extends KindLook { near: THREE.InstancedMesh[]; rims: THREE.InstancedMesh[]; far: THREE.InstancedMesh; tint: THREE.InstancedBufferAttribute; tintFar: THREE.InstancedBufferAttribute; nears: number; fars: number }
 
 /** All numbers `u` of the way from `a` to `b`. A plain loop: this runs for every point of every car in every picture. */
@@ -34,18 +35,22 @@ export class Crowd {
   private at = new Float32Array(0); private count = 0;
   /** Smaller on slow devices. */
   reach = NEAR;
+  /** For coarse copies. */
+  readonly plain: THREE.MeshLambertMaterial;
+  /** The coarse copy of every kind. */
+  shapes() { return this.kinds.map(k => k.far.geometry); }
 
   constructor(looks: KindLook[], paints = [...PAINTS, '#e9ebec']) {
     this.colors = paints.map(c => new THREE.Color(c));
-    const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+    const m = this.plain = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     m.onBeforeCompile = s => {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 tint; attribute vec4 look; varying vec3 vLook;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLook = mix(look.rgb, look.rgb * tint, look.a);');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLook;').replace('#include <map_fragment>', 'diffuseColor.rgb *= vLook;');
     };
     this.kinds = looks.map(k => {
-      const tint = tints(NEAR_MOST), tintFar = tints(MOST + 20), coarse = simplify(k.pieces.filter(p => FLAT[p.kind]), k.places, k.tires); coarse.setAttribute('tint', tintFar);
+      const tint = tints(NEAR_MOST), tintFar = tints(FARS), coarse = simplify(k.pieces.filter(p => FLAT[p.kind]), k.places, k.tires); coarse.setAttribute('tint', tintFar);
       for (const p of k.pieces) if (p.kind === 'paint') p.geometry.setAttribute('tint', tint);
-      return { ...k, tint, tintFar, nears: 0, fars: 0, near: k.pieces.map(p => this.add(p.geometry, p.material, NEAR_MOST, p.order, p.shadow)), rims: k.wheels.map(w => this.add(w.geometry, w.material, NEAR_MOST * w.on.length, 1, false)), far: this.add(coarse, m, MOST + 20, 1, false) };
+      return { ...k, tint, tintFar, nears: 0, fars: 0, near: k.pieces.map(p => this.add(p.geometry, p.material, NEAR_MOST, p.order, p.shadow)), rims: k.wheels.map(w => this.add(w.geometry, w.material, NEAR_MOST * w.on.length, 1, false)), far: this.add(coarse, m, FARS, 1, false) };
     });
   }
   private add(g: THREE.BufferGeometry, m: THREE.Material, most: number, order: number, shadow: boolean) {
@@ -72,26 +77,26 @@ export class Crowd {
   /** Police cars: place, way ahead, way up, slot or -1, and whether the lights are on. */
   *police() { for (let o = 0; o < this.count * PACK; o += PACK) if (this.at[o + 15] > 0) yield { p: this.at.subarray(o, o + 9), slot: this.at[o + 11], on: this.at[o + 15] > 1 }; }
 
-  /** Picks what can be seen from the camera (x, y, z in physics axes) looking along (dx, dy). */
-  draw(x: number, y: number, dx: number, dy: number) {
-    const p = this.at, M = new THREE.Matrix4(), T = new THREE.Matrix4(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
-    const list: { o: number; d: number }[] = [];
-    for (let k = 0; k < this.count; k++) { const o = k * PACK, ax = p[o] - x, ay = p[o + 1] - y; if (p[o + 11] >= 0) continue; const d = Math.hypot(ax, ay); if (d > 2600 || (d > 60 && ax * dx + ay * dy < d * 0.3)) continue; list.push({ o, d }); }
+  /** Picks what can be seen from the camera (x, y, z in physics axes) looking along (dx, dy). `parked`: more cars of the same kind that only stand there. */
+  draw(x: number, y: number, dx: number, dy: number, parked?: Float32Array) {
+    const M = new THREE.Matrix4(), T = new THREE.Matrix4(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
+    const list: { p: Float32Array; o: number; d: number }[] = [];
+    for (const p of parked?.length ? [this.at, parked] : [this.at]) for (let k = 0, n = p === this.at ? this.count : p.length / PACK; k < n; k++) { const o = k * PACK, ax = p[o] - x, ay = p[o + 1] - y; if (p[o + 11] >= 0) continue; const d = Math.hypot(ax, ay); if (d > 2600 || (d > 60 && ax * dx + ay * dy < d * 0.3)) continue; list.push({ p, o, d }); }
     list.sort((a, b) => a.d - b.d);
-    let near = 0; for (const f of this.kinds) f.nears = f.fars = 0;
-    for (const { o, d } of list) {
+    let near = 0, still = 0; for (const f of this.kinds) f.nears = f.fars = 0;
+    for (const { p, o, d } of list) {
       X.set(p[o + 3], p[o + 4], p[o + 5]).normalize(); Z.set(p[o + 6], p[o + 7], p[o + 8]); Y.crossVectors(Z, X).normalize(); Z.crossVectors(X, Y);
       M.makeBasis(X, Y, Z).setPosition(p[o], p[o + 1], p[o + 2]);
       const c = this.colors[p[o + 14]] ?? this.colors[0], f = this.kinds[p[o + 16]];
-      if (d < this.reach && near < NEAR_MOST) {
-        const n = f.nears++; near++;
+      if (p === parked ? d < this.reach * 0.6 && still < STILL_MOST && near < NEAR_MOST : d < this.reach && near < NEAR_MOST) {
+        const n = f.nears++; near++; if (p === parked) still++;
         for (const m of f.near) m.setMatrixAt(n, M);
         f.tint.setXYZ(n, p[o + 14] === WHITE ? -1 : c.r, c.g, c.b); // below 0: police, see `livery` in scene.ts
         f.places.forEach((w, i) => { // front wheels steer
           (this.turned[i] ??= new THREE.Matrix4()).makeRotationZ(i < 2 ? p[o + 10] : 0).multiply(T.makeRotationY(p[o + 9])).setPosition(w[0], w[1], w[2]).premultiply(M);
         });
         f.wheels.forEach((w, k) => w.on.forEach((i, q) => f.rims[k].setMatrixAt(n * w.on.length + q, T.multiplyMatrices(this.turned[i], w.at[q]))));
-      } else { f.far.setMatrixAt(f.fars, M); f.tintFar.setXYZ(f.fars++, c.r, c.g, c.b); }
+      } else if (f.fars < FARS) { f.far.setMatrixAt(f.fars, M); f.tintFar.setXYZ(f.fars++, c.r, c.g, c.b); }
     }
     const show = (m: THREE.InstancedMesh, n: number) => { m.count = n; m.visible = n > 0; if (n) sendFirst(m.instanceMatrix, n); };
     for (const f of this.kinds) {
@@ -131,4 +136,13 @@ function simplify(pieces: Piece[], places: number[][], tires: KindLook['tires'])
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3)); g.setAttribute('look', new THREE.Float32BufferAttribute(look, 4)); g.setIndex(idx);
   return g;
+}
+/** A still coarser copy of a coarse one: points of one colour in a cube of `cell` metres become one. */
+export function coarser(g: THREE.BufferGeometry, cell: number): THREE.BufferGeometry {
+  const P = g.attributes.position, N = g.attributes.normal, L = g.attributes.look, ids = new Map<string, number>(), to: number[] = [], sum: number[] = [], seen = new Set<string>(), idx: number[] = [];
+  for (let v = 0; v < P.count; v++) { const key = [Math.round(P.getX(v) / cell), Math.round(P.getY(v) / cell), Math.round(P.getZ(v) / cell), L.getX(v).toFixed(3), L.getW(v)].join(); let i = ids.get(key); if (i === undefined) { ids.set(key, i = ids.size); sum.push(0, 0, 0, 0, 0, 0, L.getX(v), L.getY(v), L.getZ(v), L.getW(v), 0); } to.push(i); [P.getX(v), P.getY(v), P.getZ(v), N.getX(v), N.getY(v), N.getZ(v)].forEach((q, k) => { sum[i! * 11 + k] += q; }); sum[i * 11 + 10]++; }
+  for (let t = 0; t < g.index!.count; t += 3) { const [a, b, c] = [0, 1, 2].map(k => to[g.index!.getX(t + k)]); if (a === b || b === c || a === c) continue; const key = [a, b, c].sort((q, r) => q - r).join(); if (seen.has(key)) continue; seen.add(key); idx.push(a, b, c); }
+  const n = ids.size, pos = new Float32Array(n * 3), normal = new Float32Array(n * 3), look = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) { const s = sum.slice(i * 11, i * 11 + 11), l = Math.hypot(s[3], s[4], s[5]) || 1; pos.set([s[0] / s[10], s[1] / s[10], s[2] / s[10]], i * 3); normal.set([s[3] / l, s[4] / l, s[5] / l], i * 3); look.set(s.slice(6, 10), i * 4); }
+  const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.BufferAttribute(normal, 3)); out.setAttribute('look', new THREE.BufferAttribute(look, 4)); out.setIndex(idx); return out;
 }

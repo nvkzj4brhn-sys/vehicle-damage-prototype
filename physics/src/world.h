@@ -3,6 +3,7 @@
 #pragma once
 #include <cmath>
 #include <utility>
+#include <unordered_map>
 #include <vector>
 
 #include "tune.h"
@@ -50,8 +51,24 @@ struct Quad {
 
 // Solid with flat faces standing on the ground (wall, block, ramp). A point is inside when dot(n, p) < d for all faces.
 struct Face { Vec3 n; double d; };
-struct Solid { std::vector<Face> faces; bool isRamp; };
-struct Pole { double x, y, radius, height = 1e9; };
+struct Box { Vec3 lo, hi; };  // axis-aligned bounds
+struct Solid { std::vector<Face> faces; bool isRamp; Box bounds{}; int mover = -1; };  // mover: its number among those that drive
+struct Pole { double x, y, radius, height = 1e9, bottom = -1e9, vx = 0, vy = 0; };
+// A stretch of a bridge: its middle from a to b, and how far it reaches to the left (hi) and right (lo, below 0). The rest is worked out from those.
+struct Deck { Vec3 a, b; double lo, hi; double length = 0, steepA = 0, steepB = 0; Vec3 way{}; };
+// A box that drives by itself, such as a train: nothing holds it up. And the boom of a level crossing.
+struct Mover { int solid = 0, post = 0; Vec3 v{}, moved{}; };
+struct Arm { int piece; Vec3 pivot; double yaw, angle, strength; bool held; };
+// Numbers of many things by where they are.
+constexpr int kMany = 400;  // solids or groups: from there on they are looked up by place
+struct Squares {
+  static constexpr double kSize = 24;
+  std::unordered_map<long long, std::vector<int>> at;
+  static long long key(int i, int j) { return (long long)(i) * 0x100000 + j; }
+  void put(int id, double x0, double y0, double x1, double y1);
+  void gather(const Box& b, double more, std::vector<int>& to) const;
+  static void once(std::vector<int>& l);  // in order, each one time
+};
 
 // Hilly ground: heights on a square grid with flat triangles in between, exactly as drawn (see groundAt in web/src/land.ts).
 struct Terrain {
@@ -66,6 +83,19 @@ struct Terrain {
   Spot at(double x, double y) const;
   Spot smoothAt(double x, double y) const;  // the same ground without the edges of its triangles, for wheels to roll on
   double highest(double x0, double y0, double x1, double y1) const;
+  // For a city, see city.cpp: squares with a height every 25 cm on top of these, 128 + height if one is all level, else 256 + its number; and bridges.
+  int fineSide = 0, fineCount = 0; double fineTile = 8, fineUnit = 0.002; std::vector<unsigned short> fineMap; std::vector<signed char> fineCells; std::vector<float> fineTop;
+  std::vector<Deck> decks; int deckSide = 0; std::vector<int> deckStart, deckList;
+  void finish();
+  double fineAt(double x, double y, double& sx, double& sy) const;
+  bool uneven(double x, double y, double r) const;
+  bool onDeck(double x, double y, double z, Spot& s) const;
+  Spot cityAt(double x, double y, double z, bool smooth) const;
+  double cityTop(double x0, double y0, double x1, double y1) const;
+  // The ground for something at height z: a bridge only if that is not above it.
+  Spot at(double x, double y, double z) const { return fineSide ? cityAt(x, y, z, false) : at(x, y); }
+  Spot smoothAt(double x, double y, double z) const { return fineSide ? cityAt(x, y, z, true) : smoothAt(x, y); }
+  double top(double x0, double y0, double x1, double y1) const { return fineSide ? cityTop(x0, y0, x1, y1) : highest(x0, y0, x1, y1); }
   bool covers(double x, double y, double more) const { return x > left - more && y > low - more && x < left + (side - 1) * cell + more && y < low + (rows - 1) * cell + more; }
 };
 struct Triangle { int a, b, c; f4 lo{}, hi{}; Vec3 facing{}; double size = 0; };  // piece of a car's outer surface, front side out
@@ -106,8 +136,6 @@ struct Wheel {
   double askew = 0;                  // rad it points away from where it should, however the metal around it is bent
   double air = 1, hiss = 0;          // of the tire: 1 full, 0 flat; and how fast it goes, 1/s
 };
-
-struct Box { Vec3 lo, hi; };  // axis-aligned bounds
 
 // A group of nodes that holds together: a car's body, or something that can come off it.
 enum class PartState { fixed, loose, off };
@@ -340,6 +368,11 @@ class World {
   void addRamp(double x, double y, double length, double halfWidth, double height, double yaw);
   void addBox(double x, double y, double halfX, double halfY, double height, double yaw);
   void addPole(double x, double y, double radius);
+  void addBlock(double x, double y, double halfX, double halfY, double bottom, double top, double yaw);
+  int addMover();
+  void setMover(int k, double x, double y, double lift, Vec3 v);  // how far it is from where it was built
+  int addArm(int piece, Vec3 pivot, double yaw, double strength);
+  void setArm(int k, double angle);
   void setHull(int part) { parts[cars.back().body + part].isHull = true; }
   void setPart(int node, int part);  // before start(); nodes are body (part 0 of their car) unless set
   void setEngine(const std::vector<int>& nodes);
@@ -362,6 +395,8 @@ class World {
   std::vector<Solid> solids;
   std::vector<Pole> poles;
   std::vector<Triangle> triangles;
+  std::vector<Mover> movers;
+  std::vector<Arm> arms;
 
   std::vector<Car> cars;
   std::vector<Part> parts;
@@ -452,6 +487,7 @@ class World {
   void couple(int a, int b, Vec3 moment);
   void poleForces(Car& c, double dt);
   void findPosts(Car& c);
+  void meetMover(int node, int solid, double dt);
   void dropScraps(Part& p);
   void slowScraps(Car& c);
   struct PoleHit { double depth, nx, ny, u; };  // u = position along the beam
@@ -496,6 +532,7 @@ class World {
   void pieceForces(double dt);
   void movePieces(double dt);
   void pieceEnergy(Energy& e) const;
+  void sumPieces(Energy& e, int from, int to, int bond, int endBond) const;
   struct NearNode { int node; double reach, held = 0, k = 0; int side = 0; };  // a car's node close to a piece
   std::vector<Probe> probes_;
   struct Run { int from, to; };
@@ -506,6 +543,18 @@ class World {
   struct Two { int i, j; };
   std::vector<Two> touching_;
   std::vector<const Solid*> nearSolids_; std::vector<const Pole*> nearPoles_;
+  // city.cpp
+  int groupOf(int piece) const;
+  void shiftMover(Mover& m, Vec3 by);
+  void moveMovers(double dt);
+  bool moverNear(const Box& b, double more) const;
+  void poseArm(Arm& a);
+  void holdArms();
+  void makeProbes(Piece& p);
+  Squares solidSquares_, postSquares_, groupSquares_; std::vector<int> looseSolids_, loosePosts_, found_, liveGroups_, closeSolids_;
+  void sortSolids();
+  const std::vector<int>& solidsNear(const Box& b, double more);
+  const std::vector<int>& postsNear(const Box& b, double more);
   void sleepOrWake();
   double fitReach(int i, int j);
   float& reachOf(int i, int j);  // a part's node i and any node j of the same car
@@ -517,6 +566,7 @@ class World {
   void contactAt(int i, Vec3 normal, double depth, double stiffness, double friction, double dt);
 
   std::vector<Pole> posts_;       // the poles, then the upright edges of the blocks: beams could slip past those between two nodes
+  std::vector<std::vector<int>> metPosts_;  // by car: the posts it has a list of sides for, in order
   std::vector<std::vector<Side>> sides_;  // post x car, then its beams. Empty until that car comes near the post: most never do
   Side& sideOf(int post, int beam) { const Car& c = cars[carOf_[beams[beam].a]]; return sides_[size_t(post) * cars.size() + (&c - cars.data())][beam - c.firstBeam]; }
   int treePosts_ = -1, treePoles_ = -1;  // where the places for trees near a car start in those lists
@@ -533,7 +583,8 @@ class World {
   std::vector<Behind> behind_;       // by node
   std::vector<std::vector<int>> nearBlock_;  // by part: nodes that could reach the block before the next search
   std::vector<Vec3> blockHalf_;      // by part: half its size
-  std::vector<double> tireHeld_;  // solid x node: how far a tire is pressed into it
+  std::vector<int> axleSlot_; int axles_ = 0;  // numbers of the nodes at the ends of axles
+  std::vector<double> tireHeld_;  // solid x such a node: how far a tire is pressed into it
   struct Pair { int a, b; double reach; bool cars; double held = 0; bool firm = false; };  // held: for two tires, how far they are pressed together
   std::vector<Pair> pairs_;       // nodes of different parts that are close enough to touch soon
   std::vector<int> partOf_, carOf_, slot_;  // slot_ = where the row of a part's node starts in reach_, or -1 for body nodes

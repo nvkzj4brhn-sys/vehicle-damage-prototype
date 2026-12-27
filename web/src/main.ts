@@ -8,7 +8,8 @@ import { GarageView } from './garageview.ts';
 import { anew, cleaned, electric } from './upgrades.ts';
 import { blendAngle, mixed } from './crowd.ts';
 import { DamageMap } from './damage.ts';
-import { PRESETS, type Preset } from './presets.ts';
+import { mapOf, PRESETS, type Preset } from './presets.ts';
+import { drawCityChart } from './citychart.ts';
 import { Planner } from './planner.ts';
 import { Scene, type View, type Quality, SEATS } from './scene.ts';
 import { IMPACT, NO_INPUT, type CarFile, type Controls } from './sim.ts';
@@ -73,7 +74,7 @@ function start() {
   const worker = new PhysicsWorker();
   const send = (m: ToWorker) => { if (duo?.role === 'guest') duo.relay(m); else worker.postMessage(duo?.role && m.type === 'rate' ? { ...m, rate: 1 } : m); }; // a guest's car is calculated on the other computer
   let run = 0, rate = 1, paused = false, view: View = 'body', maxDent = 0, otherDent = 0;
-  const lands: (Land | undefined)[] = [], charts: HTMLCanvasElement[] = [], here = () => +!!preset.race; // the park and the race track
+  const lands: (Land | undefined)[] = [], charts: HTMLCanvasElement[] = [], here = () => mapOf(preset); // the park, the race track and the city
   let laps: Laps | undefined;
   let race: RaceSetup | undefined, course: Course | undefined, fielded = false; // the race going on, and whether its field can be seen
   let snaps: Snapshot[] = [];
@@ -118,7 +119,7 @@ function start() {
   worker.onerror = () => fail('The physics could not start in this browser.');
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
     if (data.type === 'error') return fail(data.message);
-    if (data.type === 'land') { const k = +data.land.race; lands[k] = data.land; scene.setLand(data.land); if (data.settled) scene.setTraffic(data.settled); charts[k] = drawChart(data.land); if (k) { laps = new Laps(data.land.roads[0]); newLaps(); } return; }
+    if (data.type === 'land') { const k = data.land.map; lands[k] = data.land; scene.setLand(data.land); if (data.settled) scene.setTraffic(data.settled); charts[k] = data.land.city ? drawCityChart(data.land) : drawChart(data.land); if (k === 1) { laps = new Laps(data.land.roads[0]); newLaps(); } return; }
     if (data.run !== run || duo?.role === 'guest') return;
     if (data.type === 'field') { if (!race) return; const land = lands[here()]!; course = buildCourse(COURSES.find(c => c.id === race!.course)!, land); scene.setField(race.rivals, data.settled, course, land); fielded = true; return; }
     arrived(data); duo?.forward(data, preset.id, ground());
@@ -162,7 +163,7 @@ function start() {
     scene.setCars(models()); scene.repair(); sound.reset(); shots.clear(); pierced.clear(); told0 = -1;
     if (!race && fielded) { fielded = false; scene.setField(); }
     if (race && !here) raceView.begin(race); if (duo?.role === 'host') duo.game = { bold: derby?.bold, course: race?.course, laps: race?.laps, length: drag?.length, anew: !here || duo.game.anew };
-    if (preset.park && !preset.race && !lands[0]) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
+    if (preset.park && !preset.race && !lands[0] && !lands[2]) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
     tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps();
     tell(); if (following) return sync();
     send({ type: 'start', duo: duo?.role ? { setup: duo.friend.easy && !drag ? undefined : duo.friend.setup, by } : undefined, riders: manned() && !duo?.role && !derby ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, derby, layout: preset.center || preset.derby ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: preset.yard ? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked, race: race?.mate ? { ...race, rivals: [] } : race });
@@ -200,7 +201,7 @@ function start() {
     document.body.classList.toggle('drive', !!preset.drive);
     send({ type: 'autoSlow', on: auto.checked && !preset.drive });
     document.body.classList.toggle('park', !!preset.park); document.body.classList.toggle('race', !!preset.race);
-    if (preset.park && !lands[here()]) $('status').textContent = preset.race ? 'Building the race track' : 'Building the nature park';
+    if (preset.park && !lands[here()]) $('status').textContent = preset.city ? 'Building the city' : preset.race ? 'Building the race track' : 'Building the nature park';
     if (!preset.center) { wear(wanted(), build); scene.setPreset(preset); }
     showFlying();
     crash(false);
@@ -515,7 +516,7 @@ function start() {
     const k = e.key.toLowerCase(), i = Number(k); // 0 is free drive
     if (/^\d$/.test(k) && PRESETS[i]) choose(i);
     else if (k === 'r') { if (derby && snaps.at(-1)?.derby?.phase === 'run' && snaps.at(-1)!.derby!.cars[+(duo?.role === 'guest')].out === undefined) note('No repairs in the derby. The button in the panel starts a new one.'); else crash(); }
-    else if (k === 'n') choose(PRESETS.findIndex(p => p.park));
+    else if (k === 'n') choose(PRESETS.findIndex(p => p.id === (preset.id === 'park' ? 'city' : 'park')));
     else if (k === 'x') choose(PRESETS.findIndex(p => p.center));
     else if (k === 'p') pause();
     else if (k === 't') setRate(RATES[(RATES.indexOf(replay ? replay.speed : rate) + 1) % RATES.length]);
@@ -814,7 +815,7 @@ function start() {
       scene.setGauges(Math.hypot(was.vx + (t.vx - was.vx) * u, was.vy + (t.vy - was.vy) * u) * 3.6, was.rpm + (t.rpm - was.rpm) * u);
       scene.setTanks(tanksAt(a, b, u), was.time + (t.time - was.time) * u); scene.setFaults(t); sound.voice(voice()); sound.inside(scene.seated);
       scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy); scene.setSteam(t, pos); fireworks(a, b, was.time + (t.time - was.time) * u, b.rate);
-      if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u); scene.setStirred(b.stirred, a?.stirred, u);
+      if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u); scene.setStirred(b.stirred, a?.stirred, u); scene.setCity(b, a, u);
       if (b.dummies) { scene.setDummies(between(a?.dummies, b.dummies, u), cramped(b.vehicles, b.aboard)); scene.setPanes(b.panes); } else scene.setDummies(undefined);
       if (b.cars) scene.setHits(b.cars.flatMap((c, k) => (c.hitAt >= 0 ? [k] : [])));
       if (b.forces) scene.setForces(b.forces, a?.forces, u);
@@ -828,7 +829,7 @@ function start() {
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
       if (paused || menu.open) safely(() => sound.hush());
-      else safely(() => { sound.update(stats, !!preset.drive, pedal(snaps.at(-1)!), rate, scene.glassDamage); sound.siren(preset.park ? scene.siren(pos) : 0, rate); });
+      else safely(() => { sound.update(stats, !!preset.drive, pedal(snaps.at(-1)!), rate, scene.glassDamage); sound.siren(preset.park ? scene.siren(pos) : 0, rate); sound.rails(preset.city ? scene.rails(pos) : undefined, rate); });
       if (byMouse() && preset.drive) turnHand(now);
       else if (steering === 'smooth' && preset.drive) $('rim').style.transform = `rotate(${(-120 * (was.wheel + (t.wheel - was.wheel) * u)).toFixed(1)}deg)`;
       if (charts[here()] && preset.park && now - placed > 45) { placed = now; safely(() => place(pos)); if (preset.race) safely(showLaps); }
@@ -855,7 +856,7 @@ function start() {
     if (s.cars) scene.setHits(s.cars.flatMap((c, k) => (c.hitAt >= 0 && c.hitAt <= t.time ? [k] : [])));
     scene.setCables(m.b.cables, m.a.cables, m.u); safely(showCable);
     scene.setTanks(s.tanks, t.time); scene.setFaults(t); scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy); scene.setSteam(t, s.pos); fireworks(m.a, m.b, t.time, r.speed, !r.playing || r.jumped);
-    if (m.b.pieces) scene.setPieces(m.b.pieces, m.a.pieces, m.u); scene.setStirred(m.b.stirred, m.a.stirred, m.u);
+    if (m.b.pieces) scene.setPieces(m.b.pieces, m.a.pieces, m.u); scene.setStirred(m.b.stirred, m.a.stirred, m.u); scene.setCity(m.b, m.a, m.u);
     scene.setDummies(m.b.dummies && between(m.a.dummies, m.b.dummies, m.u), cramped(m.b.vehicles, m.b.aboard));
     if (m.b.forces) scene.setForces(m.b.forces, m.a.forces, m.u);
     scene.setImpact(m.a.impacts, t.time);
@@ -864,7 +865,7 @@ function start() {
     if (drag) { dragView.update(s.drag, true); scene.strip?.show(s.drag); }
     if (preset.park && !!race === fielded && !race?.mate) scene.updateTraffic({ traffic: m.far.a.traffic, slots: [] }, { traffic: m.far.b.traffic, slots: s.slots }, m.far.u);
     scene.setHoles(pierced, t.time);
-    safely(() => { if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); sound.siren(preset.park ? scene.siren(s.pos) : 0, r.speed); } });
+    safely(() => { if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); sound.siren(preset.park ? scene.siren(s.pos) : 0, r.speed); sound.rails(preset.city ? scene.rails(s.pos) : undefined, r.speed); } });
     r.jumped = false;
     if (charts[here()] && preset.park && now - placed > 45) { placed = now; safely(() => place(s.pos)); }
     if (document.activeElement !== slide || r.playing) slide.value = String((r.t - tape.start) / (tape.length || 1));
@@ -877,7 +878,7 @@ function start() {
   function place(pos: Float32Array) {
     const c = $<HTMLCanvasElement>('map'), size = Math.round(c.clientWidth * Math.min(devicePixelRatio, 2)); if (!size) return;
     if (c.width !== size) c.width = c.height = size;
-    const g = c.getContext('2d')!, across = 1500, scale = size / across, f = nose, b = tail;
+    const g = c.getContext('2d')!, across = preset.city ? 760 : 1500, scale = size / across, f = nose, b = tail;
     const edge = HALF - across / 2, x = pos[f], y = pos[f + 1], cx = Math.max(-edge, Math.min(edge, x)), cy = Math.max(-edge, Math.min(edge, y));
     const chart = charts[here()], k = chart.width / SIZE;
     g.drawImage(chart, (cx - across / 2 + HALF) * k, (HALF - cy - across / 2) * k, across * k, across * k, 0, 0, size, size);

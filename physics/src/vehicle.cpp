@@ -219,7 +219,7 @@ void World::vehicleForces(Car& car, double dt) {
   double speed = std::fabs(car.forwardSpeed);
 
   double aside = std::sqrt(std::max(0.0, v.x * v.x + v.y * v.y - car.forwardSpeed * car.forwardSpeed));
-  double soft = terrain ? 1 - terrain->at(pos[car.frameFront].x, pos[car.frameFront].y).firm : 0, from = kTripSpeed - (kTripSpeed - kTripSoft) * soft;
+  double soft = terrain ? 1 - terrain->at(pos[car.frameFront].x, pos[car.frameFront].y, pos[car.frameFront].z).firm : 0, from = kTripSpeed - (kTripSpeed - kTripSoft) * soft;
   double trip = coasting ? 0 : std::clamp((std::atan2(aside, speed) - kTripAngle + kTripEarly * soft) / kTripRange, 0.0, 1.0) * std::clamp((aside - from) / kTripMore, 0.0, 1.0);
   car.trip += (trip - car.trip) * std::min(1.0, dt * (trip > car.trip ? 12 : 1.5));  // once it tips, it keeps tipping
 
@@ -417,14 +417,10 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     if (f > best) { best = load = f; normal = n; reach = std::max(dist, 0.1); }
   };
   double firm = 1;  // 1 asphalt, about 0.6 gravel, 0.16 grass
-  if (terrain) {
-    Terrain::Spot s = terrain->smoothAt(hub.x, hub.y);
-    touch(s.up, (hub.z - s.height) * s.up.z, false);
-    firm = s.firm;
-  } else if (yard && yard->covers(hub.x, hub.y, 1) && hub.z < 6 + yard->highest(hub.x - 0.8, hub.y - 0.8, hub.x + 0.8, hub.y + 0.8) && yard->highest(hub.x - 0.8, hub.y - 0.8, hub.x + 0.8, hub.y + 0.8) > 0) {
-    // Holes and rocks smaller than the wheel: it is a round disc that meets them wherever they are nearest to its hub, in up to
-    // two places, one below and one ahead. As wide as the tire: the highest ground under its middle and its two edges counts.
-    const double rough = kReal ? surfaceAt(1).rough : 0, half = kTireHalfWidth * (car.heft > 2 ? 1.6 : 1);
+  // Holes, rocks and curbs smaller than the wheel: it is a round disc that meets them wherever they are nearest to its hub, in up to
+  // two places, one below and one ahead. As wide as the tire: the highest ground under its middle and its two edges counts.
+  const auto disc = [&](auto&& height, double rough) {
+    const double half = kTireHalfWidth * (car.heft > 2 ? 1.6 : 1);
     const Vec3 along = cross(axis, {0, 0, 1}), way = length(along) > 0.05 ? unit(along) : Vec3{1, 0, 0}, out = cross({0, 0, 1}, way);
     constexpr int kLooks = 19;
     const double step = 2.1 * radius / (kLooks - 1);
@@ -443,8 +439,8 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     for (int i = 0; i < kLooks; i++) {
       at[i] = (i - (kLooks - 1) / 2) * step;
       const double x = hub.x + way.x * at[i], y = hub.y + way.y * at[i];
-      const double a = yard->smoothAt(x + out.x * half, y + out.y * half).height, b = yard->smoothAt(x - out.x * half, y - out.y * half).height;
-      high[i] = std::max({a, b, yard->smoothAt(x, y).height}); lean[i] = std::clamp((a - b) / (2 * half), -1.0, 1.0);
+      const double a = height(x + out.x * half, y + out.y * half), b = height(x - out.x * half, y - out.y * half);
+      high[i] = std::max({a, b, height(x, y)}); lean[i] = std::clamp((a - b) / (2 * half), -1.0, 1.0);
       if (Vec3 up; rough > 0) high[i] += bumpAt(x, y, rough, up);
     }
     // The nearest point of each straight piece between two of these places; then the pieces nearer than both their neighbours.
@@ -467,6 +463,17 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
       stone = true; touch(n, -dot(to, n), false); stone = false;
       last = s; found++;
     }
+  };
+  if (terrain) {
+    Terrain::Spot s = terrain->smoothAt(hub.x, hub.y, hub.z);
+    firm = s.firm; double a, b;
+    if (Terrain::Spot under{-1e9, {}, 0}; !terrain->fineSide || !terrain->uneven(hub.x, hub.y, 1.1 * radius) || terrain->onDeck(hub.x, hub.y, hub.z, under)) touch(s.up, (hub.z - s.height) * s.up.z, false);
+    else {  // near a curb: the wide ground is as good as level under one wheel
+      const Terrain::Spot wide = terrain->smoothAt(hub.x, hub.y); const double sx = -wide.up.x / wide.up.z, sy = -wide.up.y / wide.up.z;
+      disc([&](double x, double y) { return wide.height + sx * (x - hub.x) + sy * (y - hub.y) + terrain->fineAt(x, y, a, b); }, 0);
+    }
+  } else if (yard && yard->covers(hub.x, hub.y, 1) && hub.z < 6 + yard->highest(hub.x - 0.8, hub.y - 0.8, hub.x + 0.8, hub.y + 0.8) && yard->highest(hub.x - 0.8, hub.y - 0.8, hub.x + 0.8, hub.y + 0.8) > 0) {
+    disc([&](double x, double y) { return yard->smoothAt(x, y).height; }, kReal ? surfaceAt(1).rough : 0);
   } else if (const double rough = kReal ? surfaceAt(1).rough : 0; rough > 0) {
     Vec3 up; double h = bumpAt(hub.x, hub.y, rough, up);
     touch(up, (hub.z - h) * up.z, false);
@@ -479,7 +486,8 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
       if (depth < least) { least = depth; dist = d; n = f.n; }
       if (least <= 0) break;
     }
-    if (least > 0) touch(n, dist, !o.isRamp || (each && std::fabs(n.z) < 0.1));
+    if (least > 0 && o.mover >= 0) { const Vec3 by = movers[o.mover].v, was = v, before = force[w.left] + force[w.right]; v = v - by; touch(n, dist, true); v = was; e_.work += dot(force[w.left] + force[w.right] - before, by) * dt; }
+    else if (least > 0) touch(n, dist, !o.isRamp || (each && std::fabs(n.z) < 0.1));
   }
   for (int near : car.wheelPoles) {
     const Pole& o = poles[near];

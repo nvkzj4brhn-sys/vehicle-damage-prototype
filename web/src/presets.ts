@@ -23,6 +23,8 @@ export interface Preset {
   park?: boolean;
   /** That ground is the race track instead: nobody else there, and laps are timed. */
   race?: boolean;
+  /** That ground is the city: streets, traffic lights, a highway and a railway, see city.ts. */
+  city?: boolean;
   /** With the bumps and rocks of yard.ts beside it. */
   yard?: boolean;
   /** Somebody else drives the second car, over a direct line: see duo.ts. */
@@ -42,6 +44,8 @@ export interface Preset {
   drive?: boolean;                          // the player drives; otherwise the car coasts into the obstacle
 }
 
+/** Which ground it takes place on, of those that are built once and kept: 0 the nature park, 1 the race track, 2 the city. */
+export const mapOf = (p: Pick<Preset, 'race' | 'city'>) => (p.city ? 2 : p.race ? 1 : 0);
 const deg = Math.PI / 180;
 /** The drag strip: from the middle to the middle of each lane and to the walls, and where it begins and ends, m. The cars drive along +x, the start line is at x = 0. */
 export const LANE = 3.3, STRIP = { wall: 9, from: -50, to: 2060 };
@@ -72,6 +76,7 @@ export const PRESETS: Preset[] = [
   { id: 'rearend', name: 'Into its rear', about: 'Its trunk takes the hit', speed: 50, heading: 0, gap: 3, camera: [0, -8, 3.8], boxes: [], poles: [], other: { x: 0, y: 0.3, heading: 0 } },
   { id: 'tbone', name: 'Into its side', about: 'Its doors take the hit', speed: 50, heading: 0, gap: 3, camera: [-3.4, -6.6, 4.2], boxes: [], poles: [], other: { x: 0, y: 0, heading: 90 * deg } },
   { id: 'park', name: 'Nature park', about: 'Highway, winding hill roads, dirt roads and forest', drive: true, park: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [], other: { x: 0, y: 0, heading: 0 } },
+  { id: 'city', name: 'City', about: 'Downtown and suburbs with traffic lights, a highway ring, a railway and crossings', drive: true, park: true, city: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [] },
   { id: 'track', name: 'Race track', about: '3.5 km with twelve corners, hills, curbs, gravel traps and a lap clock', drive: true, park: true, race: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [] },
   { id: 'center', name: 'Crash test center', about: 'An empty space: place cars and obstacles, choose directions and speeds, and see what happens', center: true, speed: 0, heading: 0, gap: 0, camera: [0, -14, 7], boxes: [], poles: [], ramps: [], cars: [] },
   { id: 'derby', name: 'Demolition derby', about: 'A round arena: the last car that still moves wins', drive: true, derby: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [], cars: [] },

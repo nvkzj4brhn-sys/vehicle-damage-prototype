@@ -1,0 +1,19 @@
+// The small map of the city: blocks, buildings, streets, the highway, the railway and its crossings.
+import { PORTAL, RAIL_Y } from './cityplan.ts';
+import { AVENUE, BOULEVARD, HALF, HIGHWAY, HOME, RAMP, SIDE, SIZE, STREET, type Land } from './land.ts';
+
+export function drawCityChart(land: Land): HTMLCanvasElement {
+  const N = 2048, city = land.city!, step = (SIDE - 1) / N, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d')!, img = g.createImageData(N, N), k = N / SIZE, px = (x: number) => (x + HALF) * k, py = (y: number) => (HALF - y) * k;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const o = Math.min(SIDE - 2, Math.floor((N - 1 - y) * step) + 1) * SIDE + Math.min(SIDE - 2, Math.floor(x * step)), h = land.height[o], light = Math.max(0.7, Math.min(1.25, 1 - (land.height[o + 1] - land.height[o + SIDE]) * 0.3)), wood = land.woods[o] / 255, q = (y * N + x) * 4; img.data[q] = (206 - 74 * wood) * light; img.data[q + 1] = (216 - 42 * wood) * light; img.data[q + 2] = (176 - 64 * wood) * light; img.data[q + 3] = 255; if (h < -1e9) break; }
+  g.putImageData(img, 0, 0); g.lineJoin = g.lineCap = 'round';
+  const area = (p: number[][], color: string) => { g.fillStyle = color; g.beginPath(); for (const [x, y] of p) g.lineTo(px(x), py(y)); g.fill(); };
+  for (const b of city.blocks) area(b.poly, b.kind === 5 ? '#cfdcae' : '#dcd9cf');
+  for (const p of city.parts) { if (p.low > 1) continue; const a = Math.cos(p.yaw), b = Math.sin(p.yaw); area([[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([i, j]) => [p.x + a * p.hx * i - b * p.hy * j, p.y + b * p.hx * i + a * p.hy * j]), p.h > 30 ? '#9c978c' : '#b7b2a6'); }
+  const wide = (kind: number) => (kind === HIGHWAY ? 11 : kind === BOULEVARD ? 9 : kind === AVENUE ? 7 : kind === STREET ? 5.5 : kind === RAMP ? 4.5 : 4), rank = [HOME, STREET, AVENUE, BOULEVARD, RAMP, HIGHWAY], roads = [...land.roads].sort((a, b) => rank.indexOf(a.kind) - rank.indexOf(b.kind));
+  const line = (r: Land['roads'][number], w: number, color: string) => { g.lineWidth = w; g.strokeStyle = color; g.beginPath(); for (let i = 0; i < r.points.length; i += 6) g.lineTo(px(r.points[i]), py(r.points[i + 1])); const e = r.points.length - 3; g.lineTo(px(r.points[e]), py(r.points[e + 1])); if (r.closed) g.closePath(); g.stroke(); };
+  for (const casing of [true, false]) for (const r of roads) if (r.kind !== HIGHWAY && r.kind !== RAMP) line(r, wide(r.kind) + (casing ? 2 : 0), casing ? '#8d897e' : '#ffffff');
+  g.lineCap = 'butt'; for (const [w, color, dash] of [[5, '#3d3c38', []], [3, '#ffffff', [9, 9]]] as [number, string, number[]][]) { g.lineWidth = w; g.strokeStyle = color; g.setLineDash(dash); g.beginPath(); g.moveTo(px(-PORTAL), py(RAIL_Y)); g.lineTo(px(PORTAL), py(RAIL_Y)); g.stroke(); } g.setLineDash([]); g.lineCap = 'round';
+  for (const casing of [true, false]) for (const r of roads) if (r.kind === HIGHWAY || r.kind === RAMP) line(r, wide(r.kind) + (casing ? 2.5 : 0), casing ? '#6b5a14' : '#f7c600');
+  for (const x of city.crossings) { g.fillStyle = '#d8261c'; g.beginPath(); g.arc(px(x.x), py(RAIL_Y), 5, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.stroke(); }
+  return c;
+}

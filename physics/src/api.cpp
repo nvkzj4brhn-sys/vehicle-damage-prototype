@@ -15,7 +15,15 @@ API void sim_create() { w = std::make_unique<World>(); engineNodes.clear(); }
 API void land_size(int side, double cell, double half, int treeSide, double treeCell, double water) {
   land.side = land.rows = side; land.left = land.low = -half; land.cell = cell; land.half = half; land.treeSide = treeSide; land.treeCell = treeCell; land.water = water;
   land.height.resize(size_t(side) * side); land.firm.resize(size_t(side) * side); land.trees.resize(size_t(treeSide) * treeSide * 3);
+  land.fineSide = 0; land.fineMap.clear(); land.fineCells.clear(); land.decks.clear();
 }
+// A city on it: `side` squares each way, `many` of them with `count` x `count` heights in steps of `unit`; and room for bridges. Then city_done.
+API void city_size(int side, double tile, int count, double unit, int many) { land.fineSide = side; land.fineTile = tile; land.fineCount = count; land.fineUnit = unit; land.fineMap.assign(size_t(side) * side, 128); land.fineCells.assign(size_t(many) * count * count, 0); }
+API unsigned short* city_map() { return land.fineMap.data(); }
+API signed char* city_cells() { return land.fineCells.data(); }
+API void city_deck(double ax, double ay, double az, double bx, double by, double bz, double lo, double hi) { land.decks.push_back({{ax, ay, az}, {bx, by, bz}, lo, hi}); }
+API void city_done() { land.finish(); }
+API double land_height_at(double x, double y, double z) { return land.at(x, y, z).height; }
 API float* land_height() { return land.height.data(); }
 API unsigned char* land_firm() { return land.firm.data(); }
 API float* land_trees() { return land.trees.data(); }
@@ -33,6 +41,13 @@ API void sim_shell(int node, double shell, double cover) { w->nodes[node].shell 
 API void sim_triangle(int a, int b, int c) { w->addTriangle(a, b, c); }
 API int sim_beam(int a, int b, double k, double c, double fy, double stretch) { return w->addBeam(a, b, k, c, fy, stretch); }
 API void sim_box(double x, double y, double hx, double hy, double h, double yaw) { w->addBox(x, y, hx, hy, h, yaw); }
+API void sim_block(double x, double y, double hx, double hy, double bottom, double top, double yaw) { w->addBlock(x, y, hx, hy, bottom, top, yaw); }
+// The newest block drives by itself: a train. Later, how far it is from where it was built, and its speed.
+API int sim_mover() { return w->addMover(); }
+API void sim_move(int mover, double x, double y, double lift, double vx, double vy, double vz) { w->setMover(mover, x, y, lift, {vx, vy, vz}); }
+// The boom of a level crossing turns about one end; rad above level. Then: whether it is still whole.
+API int sim_arm(int piece, double x, double y, double z, double yaw, double strength) { return w->addArm(piece, {x, y, z}, yaw, strength); }
+API int sim_arm_turn(int arm, double angle) { w->setArm(arm, angle); return w->arms[arm].held; }
 API int sim_strut(int a, int b, double k, double c, double preload, double travel, double stretch) {
   w->addStrut(a, b, k, c, preload, travel, stretch);
   return int(w->beams.size()) - 1;
