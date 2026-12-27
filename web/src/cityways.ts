@@ -133,7 +133,7 @@ export class CityWays {
       const v = Math.hypot(t.vx, t.vy), o = t.car, q = o?.stops.find(q => q.node === s.node && q.kind === 'junction' && o.at < q.out);
       if (!o || o.wreck || o.cop && o.cop.job !== 'patrol') { // somebody who may do anything
         if (v < 1) continue; const facing = t.hx * s.hx + t.hy * s.hy; if (facing > 0.7) continue; // the same way
-        if (s.light >= 0 && !(turning && facing < -0.7) && d > 13) continue; // the lights are red for them
+        if (s.light >= 0 && !(turning && facing < -0.7) && d > 13 && !t.racing) continue; // the lights are red for them
         if (d < 12 || ((dx * t.vx + dy * t.vy) / d / v > 0.6 && (d - 8) / Math.max(v, 3) < time)) return false;
         continue;
       }

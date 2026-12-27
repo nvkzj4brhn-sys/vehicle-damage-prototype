@@ -13,7 +13,7 @@ export const DECK = 8;
 /** Something solid: a box from `bottom` to `top`, or round with `hy` 0. */
 export interface Solid { x: number; y: number; hx: number; hy: number; yaw: number; top: number; bottom: number }
 /** Traffic lights of one junction. `shift`: seconds its round begins later than others. */
-export interface Light { x: number; y: number; shift: number }
+export interface Light { x: number; y: number; shift: number; lead?: number } // lead: this group has green most of the time, while a race comes along there
 export interface Crossing { x: number; y: number; half: number; road: number; i: number }
 /** What a driver finds at a junction, by the way they come: 0 against the points of the road, 1 along them. `line`: metres from the middle of the junction to where one stops. */
 export interface Rule { stop: number; group: number; line: number }
@@ -30,8 +30,11 @@ export interface City {
 }
 /** Seconds of one round of traffic lights, and how long green and yellow last in each half of it. */
 export const ROUND = 44, GREEN = 17, YELLOW = 3;
+/** Gives these groups the longer green, and takes it from all others. */
+export function lead(lights: Light[], groups: [number, number][] = []) { for (const l of lights) l.lead = undefined; for (const [k, g] of groups) if (lights[k]) lights[k].lead = g; }
 /** 0 green, 1 yellow, 2 red, 3 red and yellow. */
 export function lightAt(l: Light, group: number, time: number): number {
+  if (l.lead !== undefined) { const t = (((time + l.shift) % ROUND) + ROUND) % ROUND; return group === l.lead ? (t < 29 ? 0 : t < 32 ? 1 : t > ROUND - 1.2 ? 3 : 2) : t > 34 && t < 39 ? 0 : t >= 39 && t < 42 ? 1 : t > 32.8 && t <= 34 ? 3 : 2; }
   const t = (((time + l.shift + (group ? ROUND / 2 : 0)) % ROUND) + ROUND) % ROUND; return t < GREEN ? 0 : t < GREEN + YELLOW ? 1 : t > ROUND - 1.2 ? 3 : 2;
 }
 

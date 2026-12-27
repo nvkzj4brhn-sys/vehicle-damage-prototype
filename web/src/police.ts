@@ -53,6 +53,12 @@ export class Police {
   private unseen = 0; private still = 0; private after = 0; private call = 0; private wait = 0; private tick = 0; private noteFor = 0;
   private shove = 0;
   private barrier?: { x: number; y: number; reached: boolean; age: number };
+  private people = 1; private runner?: Thing;             // how many players there are. After them come those who race against them: who of these they are after
+  /** Whom they are after, or have just stopped: a player, or one more than the number of an opponent in a race. */
+  get target() { return this.who; }
+  /** Those who race are given more time before it gets serious. */
+  private get heat() { return this.runner || this.racing ? 2 : 1; }
+  private racing = false;
 
   constructor(land: Land, traffic: Traffic, junctions: { i: number; other: number; j: number }[][]) {
     this.land = land; this.traffic = traffic;
@@ -105,6 +111,10 @@ export class Police {
     return true;
   }
   private sees(c: Driver, far: number) { const d = Math.hypot(c.px - this.me.x, c.py - this.me.y); return !c.wreck && d < far && (d < 25 || this.open(c.px, c.py, this.me.x, this.me.y)); }
+  /** The car they are after, in the physics: which one, or -1 while it only glides. */
+  private body(sim: Sim) { return this.who < this.people ? this.who : this.runner && this.runner.slot! >= 0 ? sim.carCount + this.runner.slot! : -1; }
+  /** Metres from the nearest player: only there cars have to be real. */
+  private view(x: number, y: number) { let d = 1e9; for (let k = 0; k < this.people; k++) d = Math.min(d, Math.hypot(x - this.watched[k].me.x, y - this.watched[k].me.y)); return d; }
   private point(node: number) { const p = this.land.roads[this.road[node]].points, i = (node - this.first[this.road[node]]) * 3; return [p[i], p[i + 1], p[i + 2]]; }
   /** `only`: look at this road alone. */
   private nearest(x: number, y: number, only = -1, z?: number) {
@@ -206,19 +216,22 @@ export class Police {
 
   // --- Leading the chase -------------------------------------------------------------------------------------------------
   /** Once per round, before the drivers. */
-  step(dt: number, players: Thing[], sim?: Sim) {
+  step(dt: number, players: Thing[], sim?: Sim, rivals: Thing[] = []) {
     if (!players.length) return;
+    this.people = players.length; this.racing = rivals.length > 0; if (rivals.length) { players = players.slice(); for (const r of rivals) players[r.id] = r; }
+    this.runner = this.who >= this.people ? players[this.who] : undefined; if (this.who >= this.people && (!this.runner || this.view(this.runner.x, this.runner.y) > 420)) { this.stop('calm'); this.watch(0); } // gone, or too far away to matter
     while (this.watched.length < players.length) this.watched.push(newWatch());
     if (this.watched.length > players.length) { if (this.who >= players.length) { this.stop('calm'); this.watch(0); } this.watched.length = players.length; }
     players.forEach((t, k) => this.follow(t, this.watched[k])); this.tick++;
-    if (sim && this.shove > 0) { const w = sim.of(this.who), across = Math.abs(w.vx * w.hy - w.vy * w.hx) / Math.hypot(w.hx, w.hy); if (across > 7) this.shove = Math.max(this.shove, 0.7); this.shove = this.chasing ? this.shove - dt / 1.5 : 0; sim.shove(Math.min(1, Math.max(0, this.shove) * 1.5) * 0.6, this.who); } // the tail stays loose for a moment
+    const body = sim ? this.body(sim) : -1; if (body < 0) this.shove = 0;
+    if (sim && this.shove > 0) { const w = sim.of(body), across = Math.abs(w.vx * w.hy - w.vy * w.hx) / Math.hypot(w.hx, w.hy); if (across > 7) this.shove = Math.max(this.shove, 0.7); this.shove = this.chasing ? this.shove - dt / 1.5 : 0; sim.shove(Math.min(1, Math.max(0, this.shove) * 1.5) * 0.6, body); } // the tail stays loose for a moment
     this.noteFor -= dt;
     if (this.tick % 5) return;
-    const h = dt * 5; for (const { me: m } of this.watched) Object.assign(m, this.nearest(m.x, m.y, -1, m.z));
+    const h = dt * 5; this.watched.forEach(({ me: m }, k) => { if (k < this.people || k === this.who || this.tick % 50 === k * 5 % 50) Object.assign(m, this.nearest(m.x, m.y, -1, m.z)); });
     const cops = this.cops(); if (!cops.length) { if (this.state !== 'calm') this.stop('calm'); return; }
     if (!this.chasing) {
       if (this.state !== 'calm' && (this.after += h) > (this.state === 'busted' ? 7 : 4)) this.state = 'calm';
-      const before = this.who; for (let k = 0; k < this.watched.length; k++) if (this.check(this.watch(k), cops, h)) return; this.watch(before); // whoever is caught first is the one they are after
+      const before = this.who; for (let k = 0; k < this.watched.length; k++) if ((k < this.people || (players[k] && this.view(players[k].x, players[k].y) < 240)) && this.check(this.watch(k), cops, h)) return; this.watch(before); // whoever is caught first is the one they are after
       return;
     }
     const m = this.me; this.time += h;
@@ -227,7 +240,7 @@ export class Police {
     if (this.unseen < 2.5) { this.known = this.trail.length; this.seen = { x: m.x, y: m.y, z: m.z, v: m.v }; } // for a moment they can guess
     else if (this.state === 'chase') { this.state = 'lost'; this.say(''); }
     if (this.unseen > this.patience()) { this.stop('away'); return; }
-    let level = 0; while (level < 3 && this.time > HEAT[level + 1]) level++;
+    let level = 0; while (level < 3 && this.time > HEAT[level + 1] * this.heat) level++;
     this.level = Math.max(this.level, level + 1);
     this.build();
     if (this.tick % 50 === 0) this.flow(this.unseen < 2.5 ? m.node : this.nearest(this.seen.x, this.seen.y, -1, this.seen.z).node);
@@ -344,6 +357,7 @@ export class Police {
       const [a, b] = this.point(q), e = Math.hypot(a - this.me.x, b - this.me.y);
       if (((a - this.me.x) * this.me.dx + (b - this.me.y) * this.me.dy) * side < e * 0.3 && this.me.v > 5) continue;
       if (s * STEP < from || e < from * 0.75 || this.traffic.cars.some(c => Math.hypot(c.px - a, c.py - b) < 25)) continue;
+      if (this.who >= this.people && this.view(a, b) < 300) continue; // nor by the player
       if (!this.open(a, b, this.me.x, this.me.y)) return q; if (side < 0 || e > OPEN) { at = q; if (d > 0 && k > 45) return q; } // ahead and in plain view only as a dot
     }
     return at;
@@ -402,7 +416,7 @@ export class Police {
     const p = c.cop!, m = this.me, dx = c.px - m.x, dy = c.py - m.y, on = dx * m.dx + dy * m.dy, left = m.dx * dy - m.dy * dx, slip = Math.abs(Math.atan2(m.hx * m.dy - m.hy * m.dx, m.hx * m.dx + m.hy * m.dy));
     if (p.ram > 0) {
       p.ram -= dt; p.quick = true;
-      if (left * p.side < 2 && sim.of(this.who).g > 0.03) this.shove = 1;
+      const body = this.body(sim); if (left * p.side < 2 && body >= 0 && sim.of(body).g > 0.03) this.shove = 1;
       if (slip > 0.7 || p.ram <= 0 || left * p.side < -0.8 || on < -6.5) { p.ram = 0; p.quick = false; p.rest = slip > 0.7 ? 5 : 2; p.tactic = 'tail'; p.since = 0; }
       return m.v + clamp((HIT + 0.5 - on) * 4, -1, 10);
     }
@@ -411,9 +425,9 @@ export class Police {
   }
   /** Moves a car that takes part in a chase. */
   drive(c: Driver, dt: number, things: Thing[], sim?: Sim) {
-    const p = c.cop!, away = Math.hypot(c.px - this.me.x, c.py - this.me.y);
+    const p = c.cop!, away = Math.hypot(c.px - this.me.x, c.py - this.me.y), seen = this.who < this.people ? away : this.view(c.px, c.py);
     if (p.job === 'block') {
-      if (sim && c.slot < 0 && away < 95) this.traffic.makeReal(c, sim, true);
+      if (sim && c.slot < 0 && seen < 95) this.traffic.makeReal(c, sim, true);
       if (c.slot >= 0 && sim) sim.drive(c.slot, { gas: 0, brake: 0, steer: 0, handbrake: 1 });
       return;
     }
@@ -423,7 +437,7 @@ export class Police {
     if (c.slot < 0) {
       c.v += clamp(want - c.v, -BRAKING * dt, (c.v < 25 ? 5 : 2.5) * dt); c.v = Math.max(0, c.v); c.at += c.v * dt; c.spin += c.v * dt / 0.31;
       c.aside += clamp(c.goal - c.aside, -1, 1) * Math.min(3, c.v * 0.3) * dt; this.traffic.pose(c);
-      if (sim && away < 120) { this.traffic.makeReal(c, sim, true); }
+      if (sim && seen < 120) { this.traffic.makeReal(c, sim, true); }
       return;
     }
     if (!sim) return;
@@ -456,7 +470,7 @@ export class Police {
     const e = want - c.v, stay = want < 0.6 && c.v < 1;
     sim.pushing(c.slot, p.ram > 0);
     sim.drive(c.slot, { gas: e > -0.3 && !stay ? clamp(0.12 + c.v * 0.006 + e * 0.35, 0, 1) : 0, brake: e < (p.tactic === 'pit' ? -0.3 : -0.6) && c.v > 0.5 ? clamp(p.tactic === 'pit' && away < 9 ? (-e - 0.2) * 0.2 : (-e - 0.4) * 0.09, 0, 0.6) : 0, steer: c.steer, handbrake: stay ? 1 : 0 });
-    if (away > 190 && !c.hurt) this.traffic.free(c, sim);
+    if (seen > 190 && !c.hurt) this.traffic.free(c, sim);
   }
   /** Whether a car with its siren on comes up behind this one. */
   siren(c: Driver) {

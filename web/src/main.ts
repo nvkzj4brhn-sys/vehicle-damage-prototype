@@ -8,6 +8,7 @@ import { GarageView } from './garageview.ts';
 import { anew, cleaned, electric } from './upgrades.ts';
 import { blendAngle, mixed } from './crowd.ts';
 import { DamageMap } from './damage.ts';
+import { lead } from './city.ts';
 import { crowded, mapOf, PRESETS, type Preset } from './presets.ts';
 import { GasPedal } from './limiter.ts';
 import { drawCityChart } from './citychart.ts';
@@ -125,7 +126,7 @@ function start() {
     if (data.type === 'error') return fail(data.message);
     if (data.type === 'land') { const k = data.land.map; lands[k] = data.land; scene.setLand(data.land); if (data.settled) scene.setTraffic(data.settled); charts[k] = data.land.city ? drawCityChart(data.land) : drawChart(data.land); if (k === 1) { laps = new Laps(data.land.roads[0]); newLaps(); } return; }
     if (data.run !== run || duo?.role === 'guest') return;
-    if (data.type === 'field') { if (!race) return; const land = lands[here()]!; course = buildCourse(COURSES.find(c => c.id === race!.course)!, land); scene.setField(race.rivals, data.settled, course, land); fielded = true; return; }
+    if (data.type === 'field') { if (!race) return; const land = lands[here()]!; course = buildCourse(COURSES.find(c => c.id === race!.course)!, land); scene.setField(race.rivals, data.settled, course, land, data.posts); lead(lands[2]?.city?.lights ?? [], data.leads); fielded = true; return; }
     arrived(data); duo?.forward(data, preset.id, ground());
   };
   const arrived = (data: Snapshot) => {
@@ -165,10 +166,10 @@ function start() {
     if (preset.drag) { drag = dragView.make(); dragView.begin(drag); scene.strip?.setLength(drag.length); }
     if (!planner.editing) wear(wanted(), build);
     scene.setCars(models()); scene.repair(); sound.reset(); shots.clear(); pierced.clear(); told0 = -1;
-    if (!race && fielded) { fielded = false; scene.setField(); }
+    if (!race && fielded) { fielded = false; scene.setField(); lead(lands[2]?.city?.lights ?? []); }
     if (race && !here) raceView.begin(race); if (duo?.role === 'host') duo.game = { bold: derby?.bold, course: race?.course, laps: race?.laps, length: drag?.length, anew: !here || duo.game.anew };
     if (preset.park && !preset.race && !lands[0] && !lands[2]) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
-    tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps();
+    pictures = 0; tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps();
     tell(); if (following) return sync();
     send({ type: 'start', left: !here && spot?.[4] ? +spot[4] : undefined, duo: duo?.role ? { setup: duo.friend.easy && !drag ? undefined : duo.friend.setup, by } : undefined, riders: manned() && !duo?.role && !derby ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, derby, layout: preset.center || preset.derby ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: preset.yard ? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked, race: race?.mate ? { ...race, rivals: [] } : race });
     sync();
@@ -230,9 +231,9 @@ function start() {
     ended: role => { paused = false; choose(role === 'host' && !drag && !derby ? PRESETS.findIndex(p => p.id === preset.id) : 0); send({ type: 'smooth', how: byMouse() ? 'mouse' : steering === 'smooth' }); }, note, ready: () => tell(),
   });
   let stripLength: number | undefined; const mateRival = (): Rival => ({ name: 'Your friend', vehicle: duo!.friend.vehicle, more: {}, coat: 0, color: duo!.friend.color ?? COLORS[1][1] });
-  const raceView = new RaceView({ button, other: what => { if (!derby) return false; if (what === 'again') { if (duo?.role === 'guest') duo.again(true); else crash(); } else if (what === 'open') openDerby(); else choose(0); return true; }, friend: () => (duo?.role ? mateRival() : undefined), mine: () => ({ vehicle: picks.vehicle, more: tuned[picks.vehicle]?.more }), open: () => openRace(), go: (setup, def) => duo?.role === 'guest' ? duo.again(true) : choose(PRESETS.findIndex(p => !!p.park && !!p.race === def.race), setup), leave: () => choose(PRESETS.findIndex(p => p.id === preset.id)) });
+  const raceView = new RaceView({ button, other: what => { if (!derby) return false; if (what === 'again') { if (duo?.role === 'guest') duo.again(true); else crash(); } else if (what === 'open') openDerby(); else choose(0); return true; }, friend: () => (duo?.role ? mateRival() : undefined), mine: () => ({ vehicle: picks.vehicle, more: tuned[picks.vehicle]?.more }), open: () => openRace(), go: (setup, def) => duo?.role === 'guest' ? duo.again(true) : choose(PRESETS.findIndex(p => !!p.park && mapOf(p) === mapOf(def)), setup), leave: () => choose(PRESETS.findIndex(p => p.id === preset.id)) });
   raceView.dialog.addEventListener('close', () => tell());
-  const openRace = () => { if (replay) leave(); if (duo?.role === 'guest') return note('The host chooses the race.'); if (menu.open) menu.close(); duo?.dialog.close(); sound.hush(); send({ type: 'rate', rate: 0 }); raceView.open(preset.race ? 'circuit' : preset.park ? 'summit' : undefined); };
+  const openRace = () => { if (replay) leave(); if (duo?.role === 'guest') return note('The host chooses the race.'); if (menu.open) menu.close(); duo?.dialog.close(); sound.hush(); send({ type: 'rate', rate: 0 }); raceView.open(preset.race ? 'circuit' : preset.city ? 'downtown' : preset.park ? 'summit' : undefined); };
   const dragView = new DragView({ button, two: () => { if (!duo?.role) return; const me: Player = { vehicle: picks.vehicle, setup: own() }, guest = duo.role === 'guest'; return { me: +guest, players: guest ? [duo.friend, me] : [me, duo.friend], length: guest ? stripLength : undefined }; }, open: () => openDrag(), leave: () => choose(0), workshop: () => openWorkshop(), vehicle: () => picks.vehicle, player: () => ({ aids: picks.aids as Aids, manual: picks.gears === 'manual' }),
     mine: id => ({ ...tuned[id], air: airOf(styles[id] ?? {}) }), go: id => { if (duo?.role) return duo.role === 'guest' ? duo.again(true) : choose(PRESETS.findIndex(p => p.drag)); picks.vehicle = id; try { localStorage.setItem('vehicle', id); } catch { /* private window */ } choose(PRESETS.findIndex(p => p.drag)); } });
   dragView.dialog.addEventListener('close', () => tell());
@@ -849,6 +850,7 @@ function start() {
     }
     if (taps.tick(now)) steerCar(); flyOn(now); aimMouse(Math.min(0.1, (now - pointedAt) / 1000)); point(now); markSight();
     scene.setCables(b?.cables, before?.cables, between0); scene.render(now); showAim(); safely(showCable);
+    if (race && fielded && !duo?.role && ready !== run && ++pictures > 2) { ready = run; send({ type: 'set', run, lag: 0 }); } // the countdown can be seen now
   }
 
   /** Shells and what they do, seen and heard. */
@@ -857,7 +859,7 @@ function start() {
     if (!silent && !paused && !menu.open && told0 >= 0 && t > told0) for (const s of shots.between(told0, t)) safely(() => sound.shot(s.kind, scene.awayFrom(s.at), speed));
     told0 = t;
   }
-  let drawn = 0, delay = DELAY;
+  let drawn = 0, delay = DELAY, ready = -1, pictures = 0; // ready: the last run of which the page is known to draw pictures, and how many it had drawn before
   /** One picture of the replay. */
   function again(now: number, dt: number) {
     const r = replay!;
@@ -896,9 +898,9 @@ function start() {
     g.drawImage(chart, (cx - across / 2 + HALF) * k, (HALF - cy - across / 2) * k, across * k, across * k, 0, 0, size, size);
     for (const [k, p] of (stations()?.places ?? []).entries()) pumpSign(g, p, cx, cy, scale, size, gauge.low && k === nearest());
     if (race && course) drawRoute(g, course, (px, py) => [(px - cx) * scale + size / 2, (cy - py) * scale + size / 2], size);
-    g.fillStyle = '#1f5fa8'; g.strokeStyle = '#fff'; g.lineWidth = size / 160; let rival = 0;
-    for (const [tx, ty, cop] of scene.trafficSpots()) {
-      if (cop) g.fillStyle = cop > 1 ? (performance.now() % 700 < 350 ? '#d8261c' : '#0b63ce') : '#1b1b1b'; else g.fillStyle = race ? COATS[rival++] ?? '#1f5fa8' : '#1f5fa8'; const u = (tx - cx) * scale + size / 2, v = (cy - ty) * scale + size / 2; if (u < -4 || v < -4 || u > size + 4 || v > size + 4) continue; g.beginPath(); g.arc(u, v, size / (cop > 1 ? 34 : cop ? 48 : race ? 40 : 62), 0, 7); g.fill(); g.stroke(); }
+    g.fillStyle = '#1f5fa8'; g.strokeStyle = '#fff'; g.lineWidth = size / 160; const dots: [number, number, number, string?][] = []; if (!race || race.rivals.length && here() === 2) for (const [x, y, cop] of scene.trafficSpots()) dots.push([x, y, cop]); if (race) for (const [x, y] of scene.rivalSpots()) dots.push([x, y, 0, COATS[dots.reduce((n, d) => n + +!!d[3], 0)]]);
+    for (const [tx, ty, cop, coat] of dots) {
+      if (cop) g.fillStyle = cop > 1 ? (performance.now() % 700 < 350 ? '#d8261c' : '#0b63ce') : '#1b1b1b'; else g.fillStyle = coat ?? (race ? '#7e8a94' : '#1f5fa8'); const u = (tx - cx) * scale + size / 2, v = (cy - ty) * scale + size / 2; if (u < -4 || v < -4 || u > size + 4 || v > size + 4) continue; g.beginPath(); g.arc(u, v, size / (cop > 1 ? 34 : cop ? 48 : coat ? 40 : 62), 0, 7); g.fill(); g.stroke(); }
     const arrow = (px: number, py: number, way: number, u: number, color: string) => { g.save(); g.translate(px, py); g.rotate(-way); g.beginPath(); g.moveTo(u * 1.1, 0); g.lineTo(-u * 0.8, u * 0.75); g.lineTo(-u * 0.4, 0); g.lineTo(-u * 0.8, -u * 0.75); g.closePath(); g.fillStyle = color; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = size / 110; g.stroke(); g.restore(); };
     if (duo?.role && cars[1]) { const at = (id: string) => (car.nodes.length + cars[1].nodes.findIndex(n => n.id === id)) * 3, o = at(cars[1].frame.front), q = at(cars[1].frame.back), edge = (v: number) => Math.max(8, Math.min(size - 8, v)), u = edge((pos[o] - cx) * scale + size / 2), v = edge((cy - pos[o + 1]) * scale + size / 2); arrow(u, v, Math.atan2(pos[o + 1] - pos[q + 1], pos[o] - pos[q]), size / 19, duo.friend.color ?? COLORS[1][1]); } // the friend, at the edge when farther away
     arrow((x - cx) * scale + size / 2, (cy - y) * scale + size / 2, Math.atan2(pos[f + 1] - pos[b + 1], pos[f] - pos[b]), size / 22, '#d8261c');
@@ -1012,13 +1014,13 @@ function start() {
   /** The speed limit, and what the police are doing. */
   function showChase(s: Snapshot) {
     const p = s.police, box = $('police'), sign = $('limit'), kmh = Math.hypot(s.stats.vx, s.stats.vy) * 3.6, on = !!p && p.state !== 'calm';
-    const aims = gasAims(), top = p?.limit || (aims ? s.posted : 0) || 0, way = $('gasSays'); way.hidden = !aims || !!replay; if (aims) { const says = taps.full ? 'Full power' : 'To the limit'; if (way.textContent !== says) { way.textContent = says; way.title = taps.full ? 'Tap W once: it keeps to the limit again' : 'Tap W twice: full power'; } way.classList.toggle('full', taps.full); document.body.dataset.gas = taps.full ? 'full' : 'limit'; } else delete document.body.dataset.gas;
+    const aims = gasAims(), top = race ? 0 : p?.limit || (aims ? s.posted : 0) || 0, way = $('gasSays'); way.hidden = !aims || !!replay; if (aims) { const says = taps.full ? 'Full power' : 'To the limit'; if (way.textContent !== says) { way.textContent = says; way.title = taps.full ? 'Tap W once: it keeps to the limit again' : 'Tap W twice: full power'; } way.classList.toggle('full', taps.full); document.body.dataset.gas = taps.full ? 'full' : 'limit'; } else delete document.body.dataset.gas;
     sign.hidden = !top; if (top) { sign.textContent = String(top); sign.setAttribute('aria-label', `Speed limit ${top}`); sign.classList.toggle('over', kmh > top + 5); }
     document.body.classList.toggle('wanted', on); document.body.dataset.police = p?.state ?? 'off'; box.hidden = !on;
     if (!p || !on) return;
     box.classList.toggle('on', p.state !== 'away');
     const title = { chase: 'Police chase', lost: 'Out of sight', busted: 'Busted', away: 'You got away', calm: '' }[p.state], n = `${p.units} police car${p.units === 1 ? '' : 's'} after you`;
-    const text = p.state === 'chase' ? p.note || n : p.state === 'lost' ? `Stay hidden for ${Math.ceil(p.left)} s` : p.state === 'busted' ? 'They let you go with a warning. Drive on.' : 'The police have lost you.';
+    const text = p.state === 'chase' ? p.note || n : p.state === 'lost' ? `Stay hidden for ${Math.ceil(p.left)} s` : p.state === 'busted' ? (race ? 'That was your race.' : 'They let you go with a warning. Drive on.') : 'The police have lost you.';
     const [b, span] = [box.querySelector('b')!, box.querySelector('span')!]; if (b.textContent !== title) b.textContent = title; if (span.textContent !== text) span.textContent = text;
     box.querySelector('em')!.textContent = p.level ? '●'.repeat(p.level) + '○'.repeat(4 - p.level) : '';
   }

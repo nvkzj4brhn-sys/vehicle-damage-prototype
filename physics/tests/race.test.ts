@@ -3,17 +3,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCourse, COURSES, lapOf, postsOf, speeds, spot } from '../../web/src/courses.ts';
 import { carOf } from '../../web/src/garage/index.ts';
-import { PRESETS } from '../../web/src/presets.ts';
+import { mapOf, PRESETS } from '../../web/src/presets.ts';
 import { ableOf, CLASSES, Race, raceSlots, RACERS, rivalsOf, settleRivals } from '../../web/src/race.ts';
 import { DT, NO_INPUT, parkLand, Sim } from '../../web/src/sim.ts';
 
 const known = new Map<string, Float32Array>(), bare = { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined };
 /** A race with the player standing on the grid, unless `far`: then they are out of the way and the first opponent is watched instead. */
 async function race(id: string, vehicles: string[], tuning: string, count: number, aggression: number, o: { far?: boolean; laps?: number; place?: number; vehicle?: string } = {}) {
-  const def = COURSES.find(c => c.id === id)!, preset = { ...PRESETS.find(p => !!p.park && !!p.race === def.race)!, other: undefined }, vehicle = o.vehicle ?? 'sedan', rivals = rivalsOf(count, vehicles, tuning, { vehicle });
+  const def = COURSES.find(c => c.id === id)!, preset = { ...PRESETS.find(p => !!p.park && mapOf(p) === mapOf(def))!, other: undefined }, vehicle = o.vehicle ?? 'sedan', rivals = rivalsOf(count, vehicles, tuning, { vehicle });
   const settled = await settleRivals(rivals, known, (c, s) => Sim.create(c, bare, 0, DT, false, undefined, undefined, s));
-  if (!parkLand(def.race)) await Sim.create(carOf('sedan', 'basic'), preset, 0);
-  const land = parkLand(def.race)!, course = buildCourse(def, land), r = new Race(course, land, { course: id, laps: o.laps ?? 1, rivals, aggression, place: o.place ?? 0 }, settled, vehicle);
+  if (!parkLand(mapOf(def))) await Sim.create(carOf('sedan', 'basic'), preset, 0);
+  const land = parkLand(mapOf(def))!, course = buildCourse(def, land), r = new Race(course, land, { course: id, laps: o.laps ?? 1, rivals, aggression, place: o.place ?? 0 }, settled, vehicle);
   const sim = await Sim.create(carOf(vehicle, 'basic'), preset, 0, DT, false, o.far ? { x: 1800, y: 1800, heading: 0 } : r.start, raceSlots(rivals), { vehicle, aids: 'all', manual: false });
   if (o.far) (r as any).follow = () => { const c = r.racers[0]; Object.assign(r.me, { px: c.px - c.hx * 16 - c.hy * 9, py: c.py - c.hy * 16 + c.hx * 9, e: 99, s: 0, v: 0 }); };
   const go = (until: number, each?: () => void) => { while (r.time < until && r.racers.some(c => !c.done && !c.out)) { sim.controls(r.held(NO_INPUT)); sim.step(20); r.step(0.01, sim); each?.(); } };
@@ -22,12 +22,12 @@ async function race(id: string, vehicles: string[], tuning: string, count: numbe
 
 test('every course is whole, inside its road, and can be driven by every car', async t => {
   for (const def of COURSES) {
-    const preset = { ...PRESETS.find(p => !!p.park && !!p.race === def.race)!, other: undefined }; if (!parkLand(def.race)) await Sim.create(carOf('sedan', 'basic'), preset, 0);
-    const land = parkLand(def.race)!, c = buildCourse(def, land); let gap = 0;
+    const preset = { ...PRESETS.find(p => !!p.park && mapOf(p) === mapOf(def))!, other: undefined }; if (!parkLand(mapOf(def))) await Sim.create(carOf('sedan', 'basic'), preset, 0);
+    const land = parkLand(mapOf(def))!, c = buildCourse(def, land); let gap = 0;
     for (let i = 0; i + 1 < c.n; i++) gap = Math.max(gap, Math.hypot(c.x[i + 1] - c.x[i], c.y[i + 1] - c.y[i]));
-    assert.ok(gap < 4, `${def.id} has a hole`); assert.ok(c.line.every((e, i) => Math.abs(e) <= c.half[i] + 1e-6)); if (c.loop) assert.ok(Math.hypot(c.x[0] - c.x[c.n - 1], c.y[0] - c.y[c.n - 1]) < 4);
-    for (const id of RACERS) { const a = ableOf(id), v = speeds(c, a, 0.85), lap = lapOf(c, a, v); assert.ok(v.every(q => q > 3) && lap > c.long / a.top && lap < c.long / 9, `${def.id} ${id} ${lap}`); }
-    for (const p of postsOf(c, land)) { let near = 1e9; for (let i = 0; i < c.n; i++) near = Math.min(near, Math.hypot(c.x[i] - p.x, c.y[i] - p.y) - c.half[i]); assert.ok(near > 0.4, `${def.id}: a post stands in the way`); }
+    assert.ok(gap < 4, `${def.id} has a hole`); assert.ok(c.line.every((e, i) => e >= c.lo[i] - 1e-6 && e <= c.hi[i] + 1e-6), `${def.id}: the line leaves the road`); if (c.loop) assert.ok(Math.hypot(c.x[0] - c.x[c.n - 1], c.y[0] - c.y[c.n - 1]) < 4);
+    for (const id of RACERS) { const a = ableOf(id), v = speeds(c, a, 0.85), lap = lapOf(c, a, v); assert.ok(v.every(q => q > 3) && lap > c.long / a.top && lap < c.long / 7.5, `${def.id} ${id} ${lap}`); }
+    for (const p of postsOf(c, land)) { let near = 1e9; for (let i = 0; i < c.n; i++) near = Math.min(near, Math.hypot(c.x[i] - p.x, c.y[i] - p.y) - (def.city ? Math.min(c.hi[i], -c.lo[i]) : c.half[i])); assert.ok(near > 0.4, `${def.id}: a post stands in the way`); }
     t.diagnostic(`${def.id}: ${(c.long / 1000).toFixed(1)} km, ${c.turns.length} turns`);
   }
 });

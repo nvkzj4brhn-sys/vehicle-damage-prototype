@@ -269,11 +269,11 @@ The curbs are only painted: a car does not feel them. The barriers cannot move o
 
 ## Races
 
-Race opponents on the race track or on the closed roads of the nature park: in the menu, or under Racing beside the picture.
+Race opponents on the race track, on the closed roads of the nature park or through the open streets of the city: in the menu, or under Racing beside the picture.
 
 | What to choose | |
 | --- | --- |
-| Course | The race track, or a street race in the park: two sprints, the highway ring, a grand loop, a mixed rally loop with gravel. 1 to 10 laps where it goes round |
+| Course | The race track, a street race in the park (two sprints, the highway ring, a grand loop, a mixed rally loop with gravel) or one in the city, see below. 1 to 10 laps where it goes round |
 | Opponents | 1 to 11 |
 | How they drive | From polite to ruthless. Polite ones leave room and wait for a safe gap; aggressive ones brake later, dive into gaps, close the door and lean on you |
 | Cars | Any mix of sedan, hatchback, SUV, sports car, rally car, electric limousine and truck |
@@ -282,7 +282,14 @@ Race opponents on the race track or on the closed roads of the nature park: in t
 
 **How they drive.** Each course has a racing line, the least bent way through the width of the road, and every opponent works out how fast its own car, with its own tuning, can take each part of it: grip, power, brakes, hills, brows and loose ground. It then drives there with the same pedals and steering wheel as you, through the same physics, and is dented and slowed by the same crashes. Nobody is given extra grip or speed to catch up.
 
-**What it leaves out.** At most 7 opponents at a time, the nearest, are such full cars, fewer if the device cannot keep up. The others glide along their line at the same pace and turn into full cars as they come near; one that falls far behind looks repaired when it comes back. Someone stuck backs out or is lifted back onto the road after a while; whoever lies on the roof is out. There are no pit stops, tire wear or flags, and no traffic or police during a street race.
+**What it leaves out.** At most 7 opponents at a time, the nearest, are such full cars, fewer if the device cannot keep up. The others glide along their line at the same pace and turn into full cars as they come near; one that falls far behind looks repaired when it comes back. Someone stuck backs out or is lifted back onto the road after a while; whoever lies on the roof is out. There are no pit stops, tire wear or flags, and no traffic or police in the races in the park.
+
+**In the city** the streets stay open. There are five courses: a downtown circuit (2.5 km), a loop over the boulevard and the highway (2.4 km), a sprint across town (2.7 km), a dash straight through downtown (1.4 km) and the highway ring (7.4 km). Yellow arrows on the road and arrow boards show where to turn, and the map shows the way. You choose how much traffic there is and whether the police join in.
+
+- The opponents look for gaps in the traffic, wait behind a queue where there is none, and drive less fast the more is going on. Each of them can hit something, too.
+- Traffic lights along the course are green for longer, and other drivers look out for racers before they pull out. No course crosses the railway.
+- The police go after whoever they see speeding: you or one of the opponents, shown by a flashing dot in the standings. They take twice as long as usual to send more cars. Whoever they stop is out of the race.
+- Two players cannot race in the city yet.
 
 `web/src/courses.ts` holds the courses, racing lines and speeds, `web/src/race.ts` the drivers, `web/src/raceview.ts` the windows, `web/src/courseview.ts` the gates and arrow boards.
 
@@ -374,7 +381,7 @@ A map of its own: downtown with towers and shops, blocks of flats, a park, an in
 
 The traffic stops for red lights, stop signs, closed crossings and each other, leaves junctions clear and turns off as on a real street. It stays within about 700 m of you, so the slider for traffic says how many cars are around you, not in the whole city. In the tests, with 100 cars over two minutes, none drove through a red light, got under a train or touched another. With 150 cars on small streets now and then two do. The police patrol as in the park, with the city's own limits: 50 km/h, 30 in the suburbs, 60 on ramps, 130 on the ring.
 
-**What it does not do.** Trains are unstoppable boxes: they brake for what stands on the track, but nothing derails or dents them. Buildings do not break. There are no people on foot, and it is always day. There are no races in it.
+**What it does not do.** Trains are unstoppable boxes: they brake for what stands on the track, but nothing derails or dents them. Buildings do not break. There are no people on foot, and it is always day.
 
 `web/src/cityplan.ts` lays out the streets, `web/src/citylots.ts` what stands between them, `web/src/city.ts` turns both into the ground for the physics (`physics/src/city.cpp`). `web/src/cityview.ts` draws it, with walls, roofs and ground painted by the graphics card instead of from pictures. `web/src/cityways.ts` holds the rules of the road, `web/src/rail.ts` the trains. `physics/tests/city.test.ts` checks them.
 

@@ -60,9 +60,9 @@ import { rimOf } from './garage/wheels.ts';
 import { FORMS, formOf } from './garage/forms.ts';
 import { fleet, KINDS, SEDAN, SLOT_KINDS } from './fleet.ts';
 import { COATS, type Rival } from './race.ts';
-import type { Course } from './courses.ts';
+import type { Course, Post } from './courses.ts';
 import { drawCourse } from './courseview.ts';
-import { PAINTS, WHITE } from './traffic.ts';
+import { PACK, PAINTS, WHITE } from './traffic.ts';
 import { LightBars, livery } from './patrol.ts';
 import type { SlotState } from './worker.ts';
 import { roadside } from './roadside.ts';
@@ -772,7 +772,7 @@ export class Scene {
   private setSimple(on: boolean) {
     if (on === this.plain) return;
     this.plain = on; this.sun.castShadow = !on; for (const o of this.natures) o?.setRich(!on);
-    if (this.crowd) this.crowd.reach = on ? 28 : 48;
+    for (const c of [this.crowd, this.second]) if (c) c.reach = on ? 28 : 48;
     const swap = (m: THREE.Material) => this.twin(m);
     for (const k in this.materials) this.materials[k] = swap(this.materials[k]) as THREE.MeshStandardMaterial;
     this.scene.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); });
@@ -970,7 +970,8 @@ export class Scene {
   /** Traffic between two states of the physics, `u` of the way from `a` to `b`. */
   updateTraffic(a: { traffic?: Float32Array; slots: SlotState[] } | undefined, b: { traffic?: Float32Array; slots: SlotState[] }, u: number) {
     if (!this.crowd) return;
-    this.crowd.set(a?.traffic, b.traffic ?? new Float32Array(0), u);
+    const n = this.second ? this.field!.real.length * PACK : 0, part = (t: Float32Array | undefined, last: boolean) => t && (last ? t.subarray(Math.max(0, t.length - n)) : n ? t.subarray(0, Math.max(0, t.length - n)) : t), none = new Float32Array(0), { first } = this;
+    this.crowd.set(part(a?.traffic, false), part(b.traffic, false) ?? none, u); this.second?.set(part(a?.traffic, true), part(b.traffic, true) ?? none, u);
     this.real.forEach((c, i) => {
       const s = b.slots.find(s => s.slot === i);
       this.roofs[i] = undefined;
@@ -978,7 +979,7 @@ export class Scene {
       if (c.use !== s.use) { // another car: whole again, in its own paint
         c.use = s.use; let log = this.windows.get(s.use); if (!log) this.windows.set(s.use, log = new Float64Array(c.skin.meshes.length * 2).fill(Infinity)); c.skin.reset(log);
         c.skin.meshes.forEach((m, k) => { if (m.kind === 'glass') c.meshes[k].material = this.materials.glass; });
-        const cop = !this.field && s.paint === WHITE, coat = this.field ? COATS[s.paint] : PAINTS[s.paint], own = (this.field ? 'rival' : 'slot') + i, wear = this.materials[cop ? 'police' : own];
+        const rival = !!this.field && i >= first, cop = !rival && s.paint === WHITE, coat = rival ? COATS[s.paint] : PAINTS[s.paint], own = rival ? `rival${i - first}` : `slot${i}`, wear = this.materials[cop ? 'police' : own];
         c.skin.meshes.forEach((m, k) => { if (m.kind === 'paint') c.meshes[k].material = wear; });
         const m = this.materials[own]; if (!cop) m.color.set(coat); if (!cop) (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(coat);
         this.showReal(c, true); c.fresh = true;
@@ -993,18 +994,20 @@ export class Scene {
       this.draw(c, pos, s.strain, s.spin.map((v, k) => (was ? blendAngle(was.spin[k], v, u) : v)));
       this.roofs[i] = pos;
     });
-    if (!this.field) this.bars?.set(this.crowd.police(), this.roofs, performance.now(), !this.plain);
+    if (!this.field || this.second) this.bars?.set(this.crowd.police(), this.roofs, performance.now(), !this.plain);
   }
-  private town?: { real: CarView[]; crowd: Crowd }; private field?: { real: CarView[]; crowd: Crowd; course: THREE.Group };
+  private town?: { real: CarView[]; crowd: Crowd }; private field?: { real: CarView[]; crowd: Crowd; course: THREE.Group; open: boolean }; // open: the traffic drives there as well
+  private second?: Crowd; // the opponents, when the traffic is there too: they come after it in every list
+  private get first() { return this.field?.open ? this.town?.real.length ?? 0 : 0; }
   /** Shows the traffic of the park, or the field of a race, or neither. */
   private showCrowd() {
-    const town = this.park && !this.field && crowded(this.preset);
+    const open = !!this.field?.open && !!this.town, town = this.park && (!this.field || open) && crowded(this.preset);
     if (this.town) this.town.crowd.group.visible = town; if (this.bars) this.bars.group.visible = town; if (this.field) this.field.crowd.group.visible = this.field.course.visible = this.park;
-    this.crowd = this.field?.crowd ?? this.town?.crowd; this.real = this.field?.real ?? this.town?.real ?? []; if (this.crowd) this.crowd.reach = this.plain ? 28 : 48;
+    this.crowd = open ? this.town!.crowd : this.field?.crowd ?? this.town?.crowd; this.second = open ? this.field!.crowd : undefined; this.real = open ? [...this.town!.real, ...this.field!.real] : this.field?.real ?? this.town?.real ?? []; for (const c of [this.crowd, this.second]) if (c) c.reach = this.plain ? 28 : 48;
     for (const c of [...(this.town?.real ?? []), ...(this.field?.real ?? [])]) if (!this.park || !this.real.includes(c) || (!this.field && !town)) { c.use = undefined; this.showReal(c, false); }
   }
   /** The opponents of a race, `settled`: how each of their cars stands. Without them the traffic comes back. */
-  setField(rivals?: Rival[], settled?: Float32Array[], course?: Course, land?: Land) {
+  setField(rivals?: Rival[], settled?: Float32Array[], course?: Course, land?: Land, posts?: Post[]) {
     const old = this.field; this.field = undefined;
     if (old) {
       for (const c of old.real) { this.world.remove(c.body, c.beamLines, ...c.wheels.map(w => w.group)); for (const m of c.meshes) m.geometry.dispose(); c.beamGeo.dispose(); (c.beamLines.material as THREE.Material).dispose(); }
@@ -1018,7 +1021,7 @@ export class Scene {
         this.repaint(paint, this.kit(model).maps); const c = this.makeCar(model, paint, groups); this.showReal(c, false); return c;
       });
       const crowd = new Crowd([...new Set(rivals.map(r => r.vehicle))].map(id => { const i = rivals.findIndex(r => r.vehicle === id); return this.lookOf(id, real[i].model.car, real[i], settled[i], makers[i]); }), COATS);
-      this.field = { real, crowd, course: drawCourse(course, land) }; this.world.add(crowd.group, this.field.course);
+      this.field = { real, crowd, course: drawCourse(course, land, posts), open: !!course.def.city }; this.world.add(crowd.group, this.field.course);
       if (this.preset) for (const c of real) c.skin.setObstacles(this.preset, this.park ? land : undefined);
       this.styled = undefined; this.warm = Math.max(this.warm, 1);
     }
@@ -1037,7 +1040,9 @@ export class Scene {
   }
   private aimView() { this.camera.updateMatrixWorld(); this.view3.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)); }
   /** Place and way of every traffic car, for the map. */
-  *trafficSpots() { if (!this.crowd?.group.visible) return; yield* this.crowd.spots(); }
+  *trafficSpots() { if (this.crowd?.group.visible) yield* this.crowd.spots(); }
+  /** The same for the opponents in a race. */
+  *rivalSpots() { const c = this.second ?? (this.field && this.crowd); if (c?.group.visible) yield* c.spots(); }
 
   /** How loud the nearest siren is for the player, 0 to 1. */
   siren(pos: Float32Array) {
@@ -1658,7 +1663,7 @@ export class Scene {
         const eye: Eye = { x: at.x, y: -at.z, z: at.y, dx: d.x, dy: -d.z, dz: d.y, half: Math.atan(Math.tan(this.camera.fov * Math.PI / 360) * this.camera.aspect) }; this.city.update(eye, now / 1000, ...this.rail, ...this.stirred);
         if (this.town && !this.parked) this.natures[2]!.group.add((this.parked = new ParkedView(this.land, this.town.crowd)).group); still = this.town?.crowd.group.visible ? this.parked : undefined; if (this.parked) this.parked.group.visible = !!still; still?.update(eye, this.rail[0].empty);
       }
-      if (this.crowd) this.crowd.draw(at.x, -at.z, d.x / l, -d.z / l, still?.near);
+      if (this.crowd) this.crowd.draw(at.x, -at.z, d.x / l, -d.z / l, still?.near); this.second?.draw(at.x, -at.z, d.x / l, -d.z / l);
       this.hideUnseen();
     } else if (this.preset?.yard && !this.seat && !this.hood && !this.flight) {
       // Over the stones behind the car, and high enough to see it over those in between. It rises before it gets there, so that it does not jump.
