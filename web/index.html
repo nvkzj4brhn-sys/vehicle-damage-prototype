@@ -67,6 +67,9 @@ body.drive.mouse #wheel{pointer-events:auto;touch-action:none;cursor:grab;width:
 #steering,#steeringMenu{grid-template-columns:repeat(2,minmax(0,1fr))}
 #slide{display:none;position:absolute;left:12.5%;right:12.5%;bottom:12px;height:6px;border-radius:3px;background:#f4f2ecb3;box-shadow:0 0 0 1.5px var(--ink);pointer-events:none}body.drive.slide:not(.flying,.replaying,.aiming) #slide{display:block}#slide::before{content:'';position:absolute;left:calc(50% - 1px);top:-5px;width:2px;height:16px;background:var(--ink)}#slideAt{position:absolute;left:50%;top:-6px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:var(--hi);border:2px solid var(--ink);box-sizing:border-box}body.drive.slide #wheel{bottom:36px}body.drive.slide:not(.flying,.replaying,.aiming) #status{bottom:34px}
 @media(pointer:coarse){[data-v=slide],body #slide{display:none!important}}
+#gauge{position:absolute;right:14px;bottom:14px;display:grid;grid-template-columns:22px 92px auto;align-items:center;gap:0 8px;padding:5px 10px;background:#f4f2ecf2;border-radius:4px;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;pointer-events:none}#gauge svg{width:22px;fill:var(--ink)}#gauge .bolt,#gauge.volts .can{display:none}#gauge.volts .bolt{display:block}#gauge i{height:9px;background:#d3cfc4}#gauge i b{display:block;height:100%;background:var(--ink)}#gauge output{min-width:44px;text-align:right}#gauge small{grid-column:1/-1;text-align:right;font-size:14px}#gauge small:empty{display:none}#gauge.low{background:var(--hi)}#gauge.low i{background:#fff9}#gauge.dry i b{background:var(--red)}
+#pump{position:absolute;left:16px;top:14px;width:250px;background:#f4f2ecf2;border-left:6px solid #1f7a3a;border-radius:4px;padding:8px 12px 10px;font-size:16px}#pump b{font-size:17px}#pump p{margin:2px 0 8px;font-variant-numeric:tabular-nums}#pump button{width:100%;min-height:40px;font-weight:700}#gauge[hidden],#pump[hidden],#pump button[hidden],#fuelRow[hidden],body.replaying #gauge,body.replaying #pump{display:none}body:is([data-pump=near],[data-pump=on],[data-pump=full]) #hint{display:none}body[data-cable=held] #pump{top:190px}#fuelRow{margin-top:6px}#fuelRow dt{white-space:nowrap}.fuelHow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+@media(pointer:coarse),(max-width:640px){#gauge{right:auto;left:50%;transform:translateX(-50%);bottom:6px;grid-template-columns:18px 64px auto;padding:3px 8px;font-size:13px}#gauge small{text-align:center;font-size:12px}#gauge svg{width:18px}#pump{left:8px;top:8px;width:200px;font-size:14px;padding:6px 8px}}
 #pedals{position:absolute;inset:auto 14px 44px;justify-content:space-between;pointer-events:none}
 #pedals div{display:flex;gap:10px}
 #boostPedal{display:none}body.boosts #boostPedal{display:block}@media(max-width:480px){body.boosts #pedals div{gap:6px}body.boosts #pedals button{width:62px}}#extraPower[hidden],#extraPower [hidden]{display:none}#extraPower{margin-top:6px}#tune .swatches button[data-v=""]{width:auto;padding:0 10px}#plateRow input{width:150px;text-transform:uppercase}
@@ -172,6 +175,8 @@ body.strip #dragSays:not(:empty){display:block}#dragSays{position:absolute;left:
   <p id="note" role="status"></p>
   <p id="count" role="status"></p><p id="raceSays" role="status"></p>
   <section id="raceEnd" hidden aria-labelledby="raceResult"><h2 id="raceResult"></h2><p id="raceSummary"></p><table><tbody id="raceTable"></tbody></table><div class="set"><button id="raceAgain" type="button">Race again</button><button id="raceOther" type="button">Change the race</button><button class="raceLeave" type="button">Free drive</button></div></section>
+  <div id="gauge" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="can" d="M4 21V4a1.5 1.5 0 0 1 1.5-1.5h7A1.5 1.5 0 0 1 14 4v17H4zm2.2-15.8v4.6h5.6V5.2zM15 12h1.5a1.5 1.5 0 0 1 1.5 1.5V17a1 1 0 0 0 2 0V9.5l-3-3 1.2-1.2 3.400 3.5a1.5 1.5 0 0 1 .4 1V17a3 3 0 0 1-6 0v-3h-1z"/><path class="bolt" d="M14 2 5 13.5h5.5L9 22l9.5-12H13z"/></svg><i><b id="gaugeBar"></b></i><output id="gaugeLeft"></output><small id="gaugeSays"></small></div>
+  <section id="pump" hidden aria-label="Gas station"><b id="pumpName"></b><p id="pumpSays" role="status"></p><button id="pumpGo" type="button">Fill up (F)</button></section>
   <div id="limit" role="img" aria-label="Speed limit" hidden></div><div id="gasSays" hidden></div>
   <div id="police" role="status" hidden><i></i><i></i><p><b></b><span></span></p><em aria-hidden="true"></em></div>
   <div id="slide" aria-hidden="true"><i id="slideAt"></i></div>
@@ -227,6 +232,11 @@ body.strip #dragSays:not(:empty){display:block}#dragSays{position:absolute;left:
     <div id="hasMotor"><dt id="motorName">Electric motor</dt><dd><span id="motor">0</span><small>kW</small></dd></div>
     <div id="hasNitro"><dt>Nitrous left</dt><dd id="nitro">100%</dd></div>
   </dl>
+  <dl class="driving" id="fuelRow" hidden>
+    <div><dt id="fuelName">Fuel</dt><dd><span id="fuelLeft">60</span><small id="fuelUnit">L</small></dd></div>
+    <div><dt>Per 100 km</dt><dd><span id="fuelBurn">8</span><small id="fuelBurnUnit">L</small></dd></div>
+    <div><dt id="fuelRangeName">Lasts for</dt><dd><span id="fuelRange">75</span><small id="fuelRangeUnit">km</small></dd></div>
+  </dl>
   <section class="planning"><p id="outlook" role="status"></p></section>
   <div id="cars" class="running">
     <figure><svg role="img" aria-label="Damage to the car named beside it, seen from above"></svg><figcaption><b id="mine">Red car</b><span id="parts">All parts attached.</span></figcaption></figure>
@@ -256,7 +266,9 @@ body.strip #dragSays:not(:empty){display:block}#dragSays{position:absolute;left:
   <section class="traffic park"><label>Traffic<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving around you"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></section>
   <section class="cabled"><h2>Tow cable and winch</h2><div class="set"><button id="cableOn" type="button">Hook on the cable</button></div></section>
   <section class="slide brakes driving"><label>Braking power<output>100%, standard</output></label><input type="range" min="25" max="200" step="5" value="100" aria-label="Braking power"></section>
-  <section class="driving"><label class="check"><input class="breakdowns" type="checkbox" checked> Breakdowns: overheating, flat tires</label></section>
+  <section class="driving"><label class="check"><input class="breakdowns" type="checkbox" checked> Breakdowns: overheating, flat tires</label>
+    <label class="check"><input class="fuelOn" type="checkbox" checked> Fuel: the tank runs empty and can leak</label>
+    <label class="fuelHow">Used up<select class="fuelHaste" aria-label="How fast fuel is used up"><option value="1">As fast as in reality</option><option value="10">10 times faster</option><option value="30">30 times faster</option></select></label></section>
   <section class="crew"><h2>Crash test dummies</h2><label class="check"><input class="crewOn" type="checkbox"> <span></span></label>
     <label>Dummies in each car<select class="crewCount"></select></label>
     <label class="check"><input class="crewBelts" type="checkbox"> Seat belts</label><label class="check"><input class="crewBags" type="checkbox"> Airbags</label></section>
@@ -319,6 +331,8 @@ body.strip #dragSays:not(:empty){display:block}#dragSays{position:absolute;left:
   <h2>Gas pedal (W)</h2><div class="set" id="gasWayMenu"></div>
   <div class="slide brakes"><label>Braking power<output>100%, standard</output></label><input type="range" min="25" max="200" step="5" value="100" aria-label="Braking power"></div>
   <label class="check"><input class="breakdowns" type="checkbox" checked> Breakdowns: a hard hit can make the engine overheat or a tire go flat</label>
+  <label class="check"><input class="fuelOn" type="checkbox" checked> Fuel: the tank runs empty, and a hard hit can tear it. The city has gas stations</label>
+  <label class="fuelHow">Fuel is used up<select class="fuelHaste"><option value="1">As fast as in reality</option><option value="10">10 times faster</option><option value="30">30 times faster</option></select></label>
   <div class="traffic"><label>Traffic in the nature park and the city<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving around you"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></div>
   <h2>One car</h2><div class="set" id="walls"></div>
   <h2>Two cars</h2><div class="set" id="others"></div>

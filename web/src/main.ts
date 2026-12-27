@@ -17,6 +17,9 @@ import { IMPACT, NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
 import { drop, lastShot, RELOAD, SHELLS, sightAngle, ZOOMS, shellsAt, ShotLog, T, tanksAt } from './shells.ts';
 import { faults } from './faults.ts';
+import { FuelPanel, isDry } from './fuelpanel.ts';
+import { tankOf } from './fuel.ts';
+import { Stations } from './stations.ts';
 import { between, cramped, EACH, LIMITS, MOST_RIDERS, R, READ, SEAT_NAMES, valueOf, type Riders } from './dummies.ts';
 import { Tape, type Moment } from './tape.ts';
 import { KINDS } from './fleet.ts';
@@ -128,7 +131,7 @@ function start() {
   const arrived = (data: Snapshot) => {
     wear(data.vehicles, data.build);
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
-    scene.layMarks(data, [1, 0.4][ground()] ?? 0);
+    scene.layMarks(data, [1, 0.4][ground()] ?? 0); scene.layFuel(data);
     shots.add(data.shots); pierced.add(data.holes, data.asleep.length, data.slots); snaps.push(data);
     if (snaps.length > 40) snaps.shift();
     maxDent = Math.max(maxDent, data.stats.dent); otherDent = Math.max(otherDent, data.stats.otherDent);
@@ -146,7 +149,7 @@ function start() {
   const speed = $<HTMLInputElement>('speed');
   const auto = $<HTMLInputElement>('auto');
   // For trying out places: `#at=x,y,degrees` in the address starts the park there.
-  const spot = /^#at=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec(location.hash), asked = spot ? { x: +spot[1], y: +spot[2], heading: +spot[3] * Math.PI / 180 } : undefined;
+  const spot = /^#at=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)(?:,([\d.]+))?$/.exec(location.hash), asked = spot ? { x: +spot[1], y: +spot[2], heading: +spot[3] * Math.PI / 180 } : undefined;
   const crash = (here = true, by = 0) => {
     if (replay) leave();
     if (duo?.role === 'guest' && !following) return duo.again();
@@ -167,7 +170,7 @@ function start() {
     if (preset.park && !preset.race && !lands[0] && !lands[2]) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
     tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps();
     tell(); if (following) return sync();
-    send({ type: 'start', duo: duo?.role ? { setup: duo.friend.easy && !drag ? undefined : duo.friend.setup, by } : undefined, riders: manned() && !duo?.role && !derby ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, derby, layout: preset.center || preset.derby ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: preset.yard ? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked, race: race?.mate ? { ...race, rivals: [] } : race });
+    send({ type: 'start', left: !here && spot?.[4] ? +spot[4] : undefined, duo: duo?.role ? { setup: duo.friend.easy && !drag ? undefined : duo.friend.setup, by } : undefined, riders: manned() && !duo?.role && !derby ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, derby, layout: preset.center || preset.derby ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: preset.yard ? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked, race: race?.mate ? { ...race, rivals: [] } : race });
     sync();
   };
   /** How fast the physics should run. */
@@ -213,7 +216,7 @@ function start() {
   const follows = (f: () => void) => { following = true; try { f(); } finally { following = false; } };
   duo = new Duo({
     me: () => ({ vehicle: picks.vehicle, setup: own(), easy: picks.handling !== 'realistic', color: styles[picks.vehicle]?.color }),
-    wishes: () => [{ type: 'smooth', how: byMouse() ? 'mouse' : steering === 'smooth' }, { type: 'brakes', power: brakes / 100 }, { type: 'breakdowns', on: breakdowns }] as MateMove[],
+    wishes: () => [{ type: 'smooth', how: byMouse() ? 'mouse' : steering === 'smooth' }, { type: 'brakes', power: brakes / 100 }, { type: 'breakdowns', on: breakdowns }, { type: 'fuel', on: gauge.on, haste: gauge.haste }] as MateMove[],
     ready2: (r, lag) => { if (r === run) worker.postMessage({ type: 'set', run, lag } satisfies ToWorker); }, delay: () => delay / 1000,
     restart: (by, anew) => { if (!FOR_TWO.includes(preset.id) || (race && !by) || (preset.derby && (!derby || [picks.vehicle, duo!.friend.vehicle].includes('tank'))) || (preset.drag && ![picks.vehicle, duo!.friend.vehicle].every(v => RACERS.includes(v)))) choose(0); else if (race) { const other = vehicles[1] !== duo!.friend.vehicle; race = { ...race, rivals: [mateRival()], mate: duo!.friend.vehicle }; preset = withTrailer(preset); wear(wanted(), build); scene.setPreset(preset); crash(!anew && !other, by); } else { preset = withTrailer(preset); wear(wanted(), build); scene.setPreset(preset); showFlying(); crash(by > 0, by); } },
     mate: does => worker.postMessage({ type: 'mate', does } satisfies ToWorker),
@@ -465,6 +468,7 @@ function start() {
   const setBreakdowns = (on: boolean) => { breakdowns = on; for (const s of lasting) s.checked = on; send({ type: 'breakdowns', on }); try { localStorage.setItem('breakdowns', on ? 'on' : 'off'); } catch { /* private window */ } };
   for (const s of lasting) s.onchange = () => setBreakdowns(s.checked);
   setBreakdowns(breakdowns); $('faultsFix').onclick = () => crash();
+  const gauge = new FuelPanel(send), stationsOf = new Map<Land, Stations>(), stations = () => { const l = lands[here()]; if (!preset.city || !l) return; let s = stationsOf.get(l); if (!s) stationsOf.set(l, s = new Stations(l)); return s; };
   const setDetail = (d: Detail) => { detail = d; try { localStorage.setItem('detail', d); } catch { /* private window */ } if (planner.editing) sync(); else crash(); };
   $('detail').append(...(['auto', 'fine', 'basic'] as Detail[]).map(d => button({ auto: 'Auto', fine: 'Fine', basic: 'Basic' }[d], () => setDetail(d), d)));
   const builds = document.querySelectorAll<HTMLElement>('.structure');
@@ -535,6 +539,7 @@ function start() {
     else if (k === 'h' && preset.drive) pick('handling', picks.handling === 'easy' ? 'realistic' : 'easy');
     else if (k === 'g' && preset.drive) openTune();
     else if (k === 'escape' && tune.open) { e.preventDefault(); tune.close(); }
+    else if (k === 'f' && !replay && gauge.press()) { /* beside a gas pump */ }
     else if (k === 'f' && preset.drive) showForces(!forces);
     else if (k === 'i' && !planner.editing) showImpact(!impact);
     else if (k === 'y' && !planner.editing) showDummies(!crew.seen);
@@ -821,7 +826,7 @@ function start() {
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
       scene.setGauges(Math.hypot(was.vx + (t.vx - was.vx) * u, was.vy + (t.vy - was.vy) * u) * 3.6, was.rpm + (t.rpm - was.rpm) * u);
       scene.setTanks(tanksAt(a, b, u), was.time + (t.time - was.time) * u); scene.setFaults(t); sound.voice(voice()); sound.inside(scene.seated);
-      scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy); scene.setSteam(t, pos); fireworks(a, b, was.time + (t.time - was.time) * u, b.rate);
+      scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy); scene.setSteam(t, pos); scene.setFuel(b.fuel, was.time + (t.time - was.time) * u, pos); fireworks(a, b, was.time + (t.time - was.time) * u, b.rate);
       if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u); scene.setStirred(b.stirred, a?.stirred, u); scene.setCity(b, a, u);
       if (b.dummies) { scene.setDummies(between(a?.dummies, b.dummies, u), cramped(b.vehicles, b.aboard)); scene.setPanes(b.panes); } else scene.setDummies(undefined);
       if (b.cars) scene.setHits(b.cars.flatMap((c, k) => (c.hitAt >= 0 ? [k] : [])));
@@ -862,7 +867,7 @@ function start() {
     scene.setGauges(Math.hypot(t.vx, t.vy) * 3.6, t.rpm);
     if (s.cars) scene.setHits(s.cars.flatMap((c, k) => (c.hitAt >= 0 && c.hitAt <= t.time ? [k] : [])));
     scene.setCables(m.b.cables, m.a.cables, m.u); safely(showCable);
-    scene.setTanks(s.tanks, t.time); scene.setFaults(t); scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy); scene.setSteam(t, s.pos); fireworks(m.a, m.b, t.time, r.speed, !r.playing || r.jumped);
+    scene.setTanks(s.tanks, t.time); scene.setFaults(t); scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy); scene.setSteam(t, s.pos); scene.setFuel(m.b.fuel, t.time, s.pos); fireworks(m.a, m.b, t.time, r.speed, !r.playing || r.jumped);
     if (m.b.pieces) scene.setPieces(m.b.pieces, m.a.pieces, m.u); scene.setStirred(m.b.stirred, m.a.stirred, m.u); scene.setCity(m.b, m.a, m.u);
     scene.setDummies(m.b.dummies && between(m.a.dummies, m.b.dummies, m.u), cramped(m.b.vehicles, m.b.aboard));
     if (m.b.forces) scene.setForces(m.b.forces, m.a.forces, m.u);
@@ -889,6 +894,7 @@ function start() {
     const edge = HALF - across / 2, x = pos[f], y = pos[f + 1], cx = Math.max(-edge, Math.min(edge, x)), cy = Math.max(-edge, Math.min(edge, y));
     const chart = charts[here()], k = chart.width / SIZE;
     g.drawImage(chart, (cx - across / 2 + HALF) * k, (HALF - cy - across / 2) * k, across * k, across * k, 0, 0, size, size);
+    for (const [k, p] of (stations()?.places ?? []).entries()) pumpSign(g, p, cx, cy, scale, size, gauge.low && k === nearest());
     if (race && course) drawRoute(g, course, (px, py) => [(px - cx) * scale + size / 2, (cy - py) * scale + size / 2], size);
     g.fillStyle = '#1f5fa8'; g.strokeStyle = '#fff'; g.lineWidth = size / 160; let rival = 0;
     for (const [tx, ty, cop] of scene.trafficSpots()) {
@@ -896,6 +902,15 @@ function start() {
     const arrow = (px: number, py: number, way: number, u: number, color: string) => { g.save(); g.translate(px, py); g.rotate(-way); g.beginPath(); g.moveTo(u * 1.1, 0); g.lineTo(-u * 0.8, u * 0.75); g.lineTo(-u * 0.4, 0); g.lineTo(-u * 0.8, -u * 0.75); g.closePath(); g.fillStyle = color; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = size / 110; g.stroke(); g.restore(); };
     if (duo?.role && cars[1]) { const at = (id: string) => (car.nodes.length + cars[1].nodes.findIndex(n => n.id === id)) * 3, o = at(cars[1].frame.front), q = at(cars[1].frame.back), edge = (v: number) => Math.max(8, Math.min(size - 8, v)), u = edge((pos[o] - cx) * scale + size / 2), v = edge((cy - pos[o + 1]) * scale + size / 2); arrow(u, v, Math.atan2(pos[o + 1] - pos[q + 1], pos[o] - pos[q]), size / 19, duo.friend.color ?? COLORS[1][1]); } // the friend, at the edge when farther away
     arrow((x - cx) * scale + size / 2, (cy - y) * scale + size / 2, Math.atan2(pos[f + 1] - pos[b + 1], pos[f] - pos[b]), size / 22, '#d8261c');
+  }
+
+  /** Which gas station is the nearest one, by its number. */
+  const nearest = () => { const p = snaps.at(-1)?.pos, all = stations(), n = p && all?.nearest(p[nose], p[nose + 1], snaps.at(-1)!.stirred); return n ? all!.places.findIndex(q => q[0] === n.at[0] && q[1] === n.at[1]) : -1; };
+  /** A gas station on the small map. `wanted`: it is shown at the edge even when it is farther away. */
+  function pumpSign(g: CanvasRenderingContext2D, [x, y]: [number, number], cx: number, cy: number, scale: number, size: number, wanted: boolean) {
+    const r = size / 26, edge = (v: number) => (wanted ? Math.max(r + 3, Math.min(size - r - 3, v)) : v), u = edge((x - cx) * scale + size / 2), v = edge((cy - y) * scale + size / 2); if (u < -r || v < -r || u > size + r || v > size + r) return;
+    g.save(); g.translate(u, v); g.scale(r / 10, r / 10); g.beginPath(); g.rect(-10, -10, 20, 20); g.fillStyle = wanted ? '#e0a800' : '#1f7a3a'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+    g.fillStyle = '#fff'; g.fillRect(-6, -6, 8, 13); g.fillStyle = wanted ? '#e0a800' : '#1f7a3a'; g.fillRect(-4.2, -4, 4.4, 3.6); g.beginPath(); g.moveTo(2, 0); g.lineTo(5, 0.5); g.lineTo(5, 5); g.moveTo(5, 0.5); g.lineTo(5.6, -3); g.lineTo(3, -6); g.lineWidth = 1.7; g.strokeStyle = '#fff'; g.stroke(); g.restore();
   }
 
   /** The way of a race on the small map, and where it ends. */
@@ -961,7 +976,8 @@ function start() {
     const hung = trailerOf(), on = s.hitched?.[hung - (vehicles.length - (preset.tows?.length ?? 0))]; $('towed').hidden = hung < 0; document.body.dataset.hitched = s.hitched?.map(Number).join('') ?? '';
     if (hung >= 0 && s.parts[hung]) { maps[2].update(s.strain.subarray(at[hung], at[hung + 1]), s.parts[hung]); say('towedSays', `${on === false ? 'Torn off the coupling.' : 'On the coupling.'} ${partsLine(hung)}`); }
     if (preset.other && !mine) say('otherCar', `Dent ${dentCm(other)} cm. ${partsLine(1)}`);
-    const bad = preset.drive && !planner.editing ? faults(t, car, s.parts[0], breakdowns, s.tanks?.[0], current()) : undefined, warn = !!bad && (bad.list.length > 0 || bad.heat !== undefined);
+    const wants = gauge.update(s, preset.drive && !planner.editing && !drag && !derby ? tankOf(vehicles[0], real() ? moreNow()?.own : undefined) : undefined, !replay, s.pos[nose], s.pos[nose + 1], stations()), dry = isDry(t, current());
+    const bad = preset.drive && !planner.editing ? faults(t, car, s.parts[0], breakdowns, s.tanks?.[0], current(), wants, dry) : undefined, warn = !!bad && (bad.list.length > 0 || bad.heat !== undefined);
     $('faults').hidden = !warn; document.body.dataset.faults = bad?.list.join(' ') ?? '';
     if (bad && warn) {
       say('faultsText', bad.list.join('\n')); $('faults').classList.toggle('hot', bad.hot); $('faultsHeat').hidden = bad.heat === undefined;
@@ -974,7 +990,7 @@ function start() {
     const holed = pierced.count(s.stats.time), some = holed.through + holed.marks + holed.pieces > 0; $('holes').hidden = !some; $('seeHits').textContent = scene.flying ? 'Back (J)' : 'See hits (J)'; document.body.dataset.holes = `${holed.through} ${holed.marks}`;
     if (some) { say('holeCount', `${holed.through} hole${holed.through === 1 ? '' : 's'}`); say('holeSizes', holed.through ? (holed.big - holed.small < 1 ? `${holed.big.toFixed(0)} mm` : `${holed.small.toFixed(1)} to ${holed.big.toFixed(0)} mm`) : ''); say('holePits', holed.marks ? `${holed.marks} pits, not through` : ''); say('ripped', holed.pieces ? `${holed.pieces} piece${holed.pieces === 1 ? '' : 's'} of the body torn off` : ''); }
     const wet = !!preset.park && s.pos[floor] < WATER - 0.2;
-    $('stuck').hidden = !preset.drive || !!derby || !(over || wet || t.engine < 0.05 || (front.length > 0 && front.every(v => v === 2)) || !!gone);
+    $('stuck').hidden = !preset.drive || !!derby || !(over || wet || (t.engine < 0.05 && !dry) || (front.length > 0 && front.every(v => v === 2)) || !!gone);
     const what = car.tank ? 'tank' : 'car';
     say('stuck', `${wet ? `The ${what} is in the lake.` : over ? `The ${what} is on its side or roof.` : `The ${what} cannot drive any more.`} ${preset.park ? preset.race ? 'Press R to go back onto the track.' : 'Press R to go on from the nearest road.' : 'Repair it to go on.'}`);
     const energy = { moving: t.kinetic, bent: t.plastic + t.fracture, heat: t.damping + t.friction + Math.max(t.stored, 0) };
@@ -989,7 +1005,7 @@ function start() {
     document.body.dataset.traffic = String(civil); showChase(s);
     $<HTMLButtonElement>('replay').disabled = !replay && tape.length < 0.3;
     document.body.dataset.tape = `${tape.frames.length} moments, ${(tape.size / 1e6).toFixed(0)} MB`;
-    document.body.dataset.marks = String(scene.tireMarks.quads); document.body.dataset.time = t.time.toFixed(3);
+    document.body.dataset.marks = String(scene.tireMarks.quads); document.body.dataset.wet = String(scene.wet); document.body.dataset.time = t.time.toFixed(3);
     document.body.dataset.run = `${preset.id}-${s.run}`; // lets the browser test tell runs apart
   }
 

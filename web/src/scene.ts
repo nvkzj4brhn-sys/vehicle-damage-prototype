@@ -14,6 +14,10 @@ import { LOOKS } from './looks.ts';
 import { truckRim } from './rims.ts';
 import { Steam } from './steam.ts';
 import { TireMarks } from './marks.ts';
+import { Hose, Spill } from './fuelview.ts';
+import { slungTank } from './garage/slung.ts';
+import { placeOfTank } from './fuel.ts';
+import { inlets, Stations, type FuelState } from './stations.ts';
 import { Gunfire } from './gunfire.ts';
 import { Tracks, tankWheel } from './tracks.ts';
 import { T, type Flying, type Shot } from './shells.ts';
@@ -539,7 +543,7 @@ export class Scene {
     this.scene.environmentIntensity = 0.38;
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world); this.world.add(this.crew.group);
-    this.world.add(this.obstacles, this.tireMarks.mesh, this.steam.points, this.gunfire.group);
+    this.world.add(this.obstacles, this.tireMarks.mesh, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
@@ -604,7 +608,7 @@ export class Scene {
       if (vehicle !== 'sedan') for (const kind of PAINTED) own[kind] = this.dress(kind, vehicle, maps);
       this.styled = undefined; this.warm = Math.max(this.warm, 1);
       const body = bodyOf(vehicle), cabin = cabinOf(vehicle, body);
-      const rich = [...body.map(m => { const idx = cabin.bare(m); return idx.length === m.idx.length ? m : { ...m, idx }; }), ...cabin.meshes];
+      const rich = [...body.map(m => { const idx = cabin.bare(m); return idx.length === m.idx.length ? m : { ...m, idx }; }), ...slungTank(vehicle), ...cabin.meshes];
       this.kits.set(vehicle, k = { rich, cabin, body, ao: LOOKS[vehicle].ao, maps, own, makeWheel: wheelMaker(vehicle, car.wheels) });
     }
     return k;
@@ -883,7 +887,7 @@ export class Scene {
   }
 
   setPreset(p: Preset) {
-    if (this.preset?.id !== p.id || p.center) this.tireMarks.clear();
+    if (this.preset?.id !== p.id || p.center) { this.tireMarks.clear(); this.spill.clear(); }
     this.center = !!p.center; this.focus = 0;
     this.place(p);
     this.setPark(!!p.park);
@@ -956,7 +960,7 @@ export class Scene {
   private skipped = false; // the replay has jumped: the view goes along at once instead of gliding
   private windows = new Map<string, Float64Array<ArrayBuffer>>(); // when those of each traffic car broke, for the replay
   /** The time of the next picture, in s of the run, and whether it is a replay. */
-  setClock(time: number, replay: boolean) { this.tireMarks.time = time; for (const c of [...this.cars, ...this.real]) { c.skin.clock = time; c.skin.replay = replay; } }
+  setClock(time: number, replay: boolean) { this.tireMarks.time = this.spill.time = time; for (const c of [...this.cars, ...this.real]) { c.skin.clock = time; c.skin.replay = replay; } }
   /** The next picture shows quite another moment. */
   rewind() {
     this.steam.clear();
@@ -1216,7 +1220,7 @@ export class Scene {
 
   /** A fresh car: forget cracks and dents. */
   repair() {
-    this.tireMarks.again();
+    this.tireMarks.again(); this.spill.again(); for (const h of this.hoses) h.hide();
     this.steam.clear(); this.air = [1, 1, 1, 1]; this.tanks = undefined;
     this.windows.clear(); this.last = undefined; this.hits = [];
     if (this.center && !this.look3) this.pan(this.aim[0] - this.seen[0], this.aim[1] - this.seen[1]);
@@ -1436,6 +1440,33 @@ export class Scene {
     if (s.skids && total === s.pos.length) this.cars.slice(0, this.count).forEach((c, k) => { if (!c.tracks) one(c, s.pos, at, s.skids!, k * 4, `c${k}-`, ''); at += c.model.car.nodes.length * 3; });
     if (this.crowd) for (const q of s.slots) { const c = this.real[q.slot]; if (c && q.skids && q.pos.length === c.model.car.nodes.length * 3) one(c, q.pos, 0, q.skids, 0, `s${q.slot}-`, q.use); }
     m.flush();
+  }
+  // ---- fuel: what runs out of a torn tank, and the hose of a pump
+  private spill = new Spill(ORDER.marks + 0.4); private hoses = [new Hose(ORDER.obstacles), new Hose(ORDER.obstacles)]; private pumps?: { land: Land; all: Stations }; private hung = new WeakMap<CarFile, number[]>();
+  get wet() { return this.spill.quads; }
+  /** Where a car leaks: under its tank, which goes along with the nodes around it. */
+  private leakOf(car: CarFile, pos: Float32Array, from: number): number[] {
+    let l = this.hung.get(car); if (!l) { const { at, half } = placeOfTank(car); l = car.nodes.map((n, i) => ({ i, d: n.part === 'body' || n.part === 'frame' ? Math.hypot(...n.pos.map((v, k) => v - at[k] + (k === 2 ? half[2] : 0))) : 9 })).sort((a, b) => a.d - b.d).slice(0, 8).map(n => n.i); this.hung.set(car, l); }
+    const at = [0, 0, 0]; let low = Infinity; for (const i of l) { for (let k = 0; k < 3; k++) at[k] += pos[from + i * 3 + k] / l.length; low = Math.min(low, pos[from + i * 3 + 2]); } at[2] = Math.min(at[2], low + 0.04); return at;
+  }
+  /** What has run out lies on the ground. From every state of the physics, not only those that are drawn. */
+  layFuel(s: { stats: { time: number }; pos: Float32Array; fuel?: (FuelState | undefined)[] }) {
+    let from = 0; for (let k = 0; k < 2 && k < this.count; k++) { const car = this.cars[k]?.model.car; if (!car) break; if (!car.tank) { const [x, y, z] = this.leakOf(car, s.pos, from); this.spill.lay(`c${k}`, '', s.stats.time, x, y, z, s.fuel?.[k]?.drips ?? 0, (px, py, pz) => this.groundHeight(px, py, pz)); } from += car.nodes.length * 3; }
+    this.spill.flush();
+  }
+  /** Drops in the air and hoses, after `update`. */
+  setFuel(fuel: (FuelState | undefined)[] | undefined, time: number, pos: Float32Array) {
+    const leaks: { at: number[]; rate: number; floor: number }[] = []; let from = 0;
+    for (let k = 0; k < 2 && k < this.count; k++) {
+      const car = this.cars[k]?.model.car, f = fuel?.[k], hose = this.hoses[k]; if (!car) break;
+      if (f && f.drips > 1e-5) { const at = this.leakOf(car, pos, from); leaks.push({ at, rate: f.drips, floor: this.groundHeight(at[0], at[1], at[2]) }); }
+      if (f?.on && f.pump >= 0 && this.land?.city) {
+        if (this.pumps?.land !== this.land) this.pumps = { land: this.land, all: new Stations(this.land) }; const p = this.pumps.all.pumps[f.pump];
+        if (p) { const [cap, over] = inlets(car).map(i => [0, 1, 2].map(q => pos[from + i * 3 + q])).sort((a, b) => Math.hypot(a[0] - p.x, a[1] - p.y) - Math.hypot(b[0] - p.x, b[1] - p.y)), out = [cap[0] - over[0], cap[1] - over[1]], n = Math.hypot(out[0], out[1]) || 1; hose.set([p.x, p.y, p.z], cap.map((v, q) => v + (q < 2 ? out[q] / n * 0.07 : 0)), [out[0] / n, out[1] / n], this.groundHeight(cap[0], cap[1], cap[2])); } else hose.hide();
+      } else hose.hide();
+      from += car.nodes.length * 3;
+    }
+    this.spill.fall(time, leaks);
   }
   private air = [1, 1, 1, 1];
   private cooler: { car?: CarFile; nodes: number[] } = { nodes: [] };

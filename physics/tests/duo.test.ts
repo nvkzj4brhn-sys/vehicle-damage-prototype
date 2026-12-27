@@ -53,8 +53,15 @@ test('race for two: both are followed, and each sees the other as the opponent',
   for (let i = 0; i < 20000 && !(race.me.done && race.mate!.done); i++) { at[0] += 0.4; at[1] += 0.42; race.step(0.01, sim); } const [a, b] = [race.stateOf(0), race.stateOf(1)];
   assert.equal(a.place, 2); assert.equal(b.place, 1); assert.ok(b.done! < a.done!); assert.equal(b.order[0].who, -1); assert.equal(a.order[0].who, 0); assert.ok(Math.abs(a.order[0].time! - b.done!) < 1e-9 && a.phase === 'over');
 });
+test('each has a tank of their own, and the guest hears how both stand at the pump', { skip: KIND === 'tank' && 'no tank for fuel' }, async () => {
+  const sim = await make(false), z: Sizes = { nodes: [0, 1].map(k => sim.cars[k].nodes.length), beams: [0, 1].map(k => sim.cars[k].beams.length + sim.cars[k].struts.length) }, send = new Sender(7, z), get = new Receiver(7, z);
+  sim.fuel(true, 10, 0); sim.fuel(true, 1, 1); sim.drain(20, 1); sim.fill(5, 1); sim.step(2000); const [a, b] = [sim.stats().fuel, sim.stats(undefined, undefined, false, 1).fuel]; assert.ok(a > 39 && Math.abs(b - 25) < 0.1, `${a} and ${b}`);
+  const s = { ...look(sim, 1e12), fuel: [{ drips: 0.123456, pump: -1, on: false }, { drips: 0, pump: 14, on: true }] }, out = send.take(s, 0); get.change(unbundle(out.sure!)); const p = get.picture(out.quick!, { run: 3, vehicles: ['sedan', KIND], build: 'fine' })!;
+  assert.deepEqual(p.fuel, [{ drips: 0, pump: 14, on: true }, { drips: 0.1235, pump: -1, on: false }]); assert.ok(Math.abs(p.stats.fuel - b) < 1e-3); sim.step(100); assert.equal(get.picture(send.take(look(sim, 1e12 + 100), 100).quick!, { run: 3, vehicles: [], build: 'fine' })!.fuel, undefined);
+  assert.deepEqual(moveOf({ type: 'fuel', on: 1, haste: 1e9 }), { type: 'fuel', on: true, haste: 30 }); assert.deepEqual(moveOf({ type: 'fill', on: true, x: 1 }), { type: 'fill', on: true });
+});
 test('nonsense from the other side does no harm', () => {
   const z: Sizes = { nodes: [3, 4], beams: [5, 5] }; for (const n of [0, 1, 20, 300, 5000]) { const b = new Uint8Array(n).map((_, i) => (i ? (i * 73) % 256 : 1)); assert.equal(unpackFast(b.buffer, z), undefined); b[0] = 2; assert.equal(unbundle(b.buffer), undefined); }
   assert.deepEqual(unbundle(bundle({ type: 'x', a: new Float32Array([1, 2]), b: [{ c: new Uint16Array([7]) }], d: new Float64Array(0) })), { type: 'x', a: new Float32Array([1, 2]), b: [{ c: new Uint16Array([7]) }], d: new Float64Array(0) });
-  assert.deepEqual(moveOf({ type: 'controls', controls: { gas: 99, steer: NaN, brake: 'x' } }), { type: 'controls', controls: { gas: 1, brake: 0, steer: 0, handbrake: 0, boost: 0 } }); assert.equal(moveOf({ type: 'start', preset: 'wall' }), undefined); assert.equal(moveOf(null), undefined); assert.ok(packFast);
+  assert.deepEqual(moveOf({ type: 'controls', controls: { gas: 99, steer: NaN, brake: 'x' } }), { type: 'controls', controls: { gas: 1, brake: 0, steer: 0, handbrake: 0, boost: 0, limit: 0 } }); assert.equal(moveOf({ type: 'start', preset: 'wall' }), undefined); assert.equal(moveOf(null), undefined); assert.ok(packFast);
 });

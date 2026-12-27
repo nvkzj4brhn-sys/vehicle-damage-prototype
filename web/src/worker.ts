@@ -3,6 +3,8 @@ import { follow } from './shells.ts';
 import { carOf, type Build, type Structure } from './structures.ts';
 import { crowded, mapOf, PRESETS, type Preset } from './presets.ts';
 import { Limiter } from './limiter.ts';
+import { pourOf, tankOf } from './fuel.ts';
+import { HALT, Stations, type FuelState } from './stations.ts';
 import { Railway, type RailState } from './rail.ts';
 import { nearestRoad, type Land } from './land.ts';
 import { slotCars, SLOT_KINDS } from './fleet.ts';
@@ -20,13 +22,15 @@ import type { Riders, Window } from './dummies.ts';
 
 /** `vehicles`: what each car is, the player's first. */
 export type ToWorker =
-  | { type: 'start'; preset: string; vehicles: string[]; speed: number; run: number; detail: Detail; structure?: Structure; setup?: Setup; ground?: number; at?: Place; here?: boolean; layout?: Pick<Preset, 'cars' | 'boxes' | 'poles' | 'ramps' | 'breakables' | 'people'>; riders?: Riders; tows?: Preset['tows']; race?: RaceSetup; drag?: DragSetup; derby?: DerbySetup; duo?: { setup?: Setup; by: number } } // duo: the second car has a driver too, set up like this, else with the easy handling; `by`: with `here`, whose place counts // race: against these opponents; with `here` the one going on is not started again.  here: repair the car on the nearest road instead of going back to the start
+  | { type: 'start'; left?: number; preset: string; vehicles: string[]; speed: number; run: number; detail: Detail; structure?: Structure; setup?: Setup; ground?: number; at?: Place; here?: boolean; layout?: Pick<Preset, 'cars' | 'boxes' | 'poles' | 'ramps' | 'breakables' | 'people'>; riders?: Riders; tows?: Preset['tows']; race?: RaceSetup; drag?: DragSetup; derby?: DerbySetup; duo?: { setup?: Setup; by: number } } // duo: the second car has a driver too, set up like this, else with the easy handling; `by`: with `here`, whose place counts // race: against these opponents; with `here` the one going on is not started again.  here: repair the car on the nearest road instead of going back to the start
   | { type: 'rate'; rate: number }       // 1 = real time, 0 = paused
   | { type: 'autoSlow'; on: boolean }
   | { type: 'controls'; controls: Controls }
   | { type: 'smooth'; how: boolean | 'mouse' }
   | { type: 'brakes'; power: number } // of the player's foot brake, 1 is standard
   | { type: 'breakdowns'; on: boolean } // of the player's car: overheating and flat tires
+  | { type: 'fuel'; on: boolean; haste: number } // whether the player's car needs fuel, and how many times faster than in reality it is used up
+  | { type: 'fill'; on: boolean }        // the pump beside the player's car
   | { type: 'aids' } & Omit<Setup, 'vehicle'>
   | { type: 'ground'; kind: number }     // see GROUNDS
   | { type: 'shift'; up: number }        // 1 or -1
@@ -38,7 +42,7 @@ export type ToWorker =
   | { type: 'police'; on: boolean }
   | { type: 'traffic'; count: number }; // cars driving in the park
 /** What the driver of the second car can do; the same as the player. */
-export type MateMove = Extract<ToWorker, { type: 'controls' | 'smooth' | 'brakes' | 'breakdowns' | 'aids' | 'shift' | 'gun' | 'cable' }>;
+export type MateMove = Extract<ToWorker, { type: 'controls' | 'smooth' | 'brakes' | 'breakdowns' | 'fuel' | 'fill' | 'aids' | 'shift' | 'gun' | 'cable' }>;
 /** A traffic car that is real at the moment. `use` changes when the slot gets another car. */
 export interface SlotState { slot: number; use: string; paint: number; pos: Float32Array; strain: Float32Array; spin: number[]; asleep: boolean; skids?: Float32Array }
 /** The fine car or the lighter basic one; `auto` picks the fine one when this device can keep up with it. */
@@ -49,6 +53,7 @@ export interface Snapshot {
  
   dummies?: Float32Array; aboard?: number[]; panes?: Window[]; // see dummies.ts: all their numbers, how many sit in each car, and the windows they broke
   cables?: (Cable | undefined)[]; // of the first and the second driver
+  fuel?: (FuelState | undefined)[]; // the same
   hitched?: boolean[]; // whether each trailer still hangs on its car
   impacts: Float64Array; forces?: Forces; traffic?: Float32Array; slots: SlotState[]; police?: Chase; race?: RaceState; drag?: DragState; derby?: DerbyState; posted?: number; mate?: { stats: Stats; forces?: Forces; race?: RaceState; police?: Chase; posted?: number }; // mate: the same seen from the second car, if somebody drives it
  
@@ -68,7 +73,7 @@ let vehicles = ['sedan'];
 /** Whether other cars drive there: in the park, not on the race track. */
 const town = (p?: Preset) => !!p?.park && !p.race;
 /** A race going on. The roads of the park are closed for it: no traffic. */
-let duo = false, mateGun: Gun | undefined, mateTrigger = false; const mateWish = { smooth: false as boolean | 'mouse', brakes: 1, breakdowns: true, controls: NO_INPUT }; // the second driver
+let duo = false, mateGun: Gun | undefined, mateTrigger = false; const mateWish = { smooth: false as boolean | 'mouse', brakes: 1, breakdowns: true, fuel: { on: true, haste: 10 }, controls: NO_INPUT }; // the second driver
 let drag: Drag | undefined; // on the drag strip
 let derby: Derby | undefined; // in the arena
 let cables: Cables | undefined; // not in races
@@ -101,6 +106,18 @@ function tanks(at: number) {
   for (let c = 0; c <= +duo; c++) { const mine = all[c], was = pointed[c]; if (mine) { if (look) pointed[c] = mine; else if (was) mine.set(was.subarray(9), 9); } }
   const { shells } = sim!.shells(); return { tanks: all, fire: shells.length ? shells : undefined, shots: sim!.shotsSince(), holes: sim!.holesSince() };
 }
+// ---- fuel. Only for driving freely: a race, the strip and the derby are over before a tank is empty.
+let fuel = { on: true, haste: 10 }, stations: Stations | undefined; const filling = [false, false], pumps = [-1, -1];
+const thirsty = () => !!sim && !!preset?.drive && !race && !drag && !derby;
+const refuel = (w: { on: boolean; haste: number }, car: number) => { if (!thirsty()) return; const had = sim!.stats(undefined, undefined, false, car).fuel >= 0; sim!.fuel(w.on, w.haste, car); if (w.on && !had) sim!.drain(1e9, car); }; // switched on, it starts full
+const pour = (car: number, on: boolean) => { filling[car] = on; sim!.fill(on ? pourOf(tankOf(vehicles[car])!) : 0, car); };
+/** How this car stands with its fuel, and whether the pump goes on. */
+function fuelOf(car: number, pos: Float32Array, s: Stats, stirred?: Float32Array): FuelState | undefined {
+  if (s.fuel < 0) return; const file = carOf(vehicles[car], build), size = tankOf(vehicles[car])!.size;
+  if (preset!.city) { stations ??= new Stations(parkLand(mapOf(preset!))!); pumps[car] = Math.hypot(s.vx, s.vy) < HALT ? stations.reach(file, pos, car ? carOf(vehicles[0], build).nodes.length * 3 : 0, pumps[car], stirred) : -1; } else pumps[car] = -1;
+  if (filling[car] && (pumps[car] < 0 || s.fuel > size - 0.01)) pour(car, false);
+  return s.drips || pumps[car] >= 0 ? { drips: s.drips, pump: pumps[car], on: filling[car] } : undefined;
+}
 function post(at: number, currentRate: number, load: number, behind: boolean) {
   const pos = sim!.positions(), strain = sim!.strain(), stats = sim!.stats(pos, strain, !preset?.drive); // the energies are shown in crash tests only
   sinceImpact = stats.impactTime < 0 ? -1 : stats.time - stats.impactTime;
@@ -111,7 +128,8 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   const slots: SlotState[] = [], moving: ArrayBufferLike[] = [], cars = race ? race.pack() : busy() ? traffic?.pack() : undefined, all: { slotOf(k: number): { id: number; replaced: number; real: number; paint: number } | undefined } = race ?? traffic!;
   if (cars) moving.push(cars.buffer);
   if (cars) for (let i = 0; i < (race ? race.racers.length : SLOT_KINDS.length); i++) { const c = all.slotOf(i); if (!c) continue; const s = sim!.slot(i); moving.push(s.pos.buffer, s.strain.buffer); slots.push({ slot: i, use: `${race ? 'race' : ''}${c.id}-${c.replaced}-${c.real}`, paint: c.paint, ...s }); }
-  const msg: Snapshot = { ...tanks(at), vehicles, mate: duo ? { stats: sim!.stats(pos, strain, false, 1), forces: sim!.forces(1), race: race?.mate && race.stateOf(1), police: cars && police && !race ? traffic!.police.reportOf(1) : undefined, posted: posted(1) } : undefined, posted: posted(0), race: race?.state, drag: drag?.state, derby: derby?.state, cables: cables && [cables.state(0), duo ? cables.state(1) : undefined], police: cars && police && !race ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred: sim!.stirred(), dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, ...(preset?.city && rail && traffic?.ways && { rail: rail.state, time: traffic.ways.time, empty: [...traffic.ways.parking.moved] }), type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), skids: sim!.skids(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
+  const other = duo ? sim!.stats(pos, strain, false, 1) : undefined, stirred = sim!.stirred(), fuels = thirsty() ? [fuelOf(0, pos, stats, stirred), other && fuelOf(1, pos, other, stirred)] : [];
+  const msg: Snapshot = { ...tanks(at), vehicles, fuel: fuels.some(Boolean) ? fuels : undefined, mate: other ? { stats: other, forces: sim!.forces(1), race: race?.mate && race.stateOf(1), police: cars && police && !race ? traffic!.police.reportOf(1) : undefined, posted: posted(1) } : undefined, posted: posted(0), race: race?.state, drag: drag?.state, derby: derby?.state, cables: cables && [cables.state(0), duo ? cables.state(1) : undefined], police: cars && police && !race ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred, dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, ...(preset?.city && rail && traffic?.ways && { rail: rail.state, time: traffic.ways.time, empty: [...traffic.ways.parking.moved] }), type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), skids: sim!.skids(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 
@@ -127,6 +145,8 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   else if (data.type === 'police') { police = data.on; if (busy()) traffic?.setPolice(police ? PATROLS : 0, sim); }
   else if (data.type === 'brakes') { brakes = data.power; if (preset?.drive) sim?.brakes(brakes); }
   else if (data.type === 'breakdowns') { breakdowns = data.on; if (preset?.drive) sim?.suffers(breakdowns); }
+  else if (data.type === 'fuel') { fuel = data; refuel(fuel, 0); }
+  else if (data.type === 'fill') { if (thirsty()) pour(0, data.on && pumps[0] >= 0); }
   else if (data.type === 'aids') sim?.aids(data);
   else if (data.type === 'ground') { sim?.ground(data.kind); traffic?.weather(data.kind); race?.weather(data.kind); }
   else if (data.type === 'gun') { gun = data; trigger ||= data.fire; aim(); }
@@ -173,6 +193,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       const strip = data.drag && chosen.drag ? new Drag(data.drag) : undefined; if (strip?.setup.auto) next.byAngle(0); if (strip && data.duo) strip.waits = true;
       const pit = data.derby && chosen.derby ? new Derby(data.derby) : undefined; if (pit) for (const k of pit.robots) { next.byAngle(k); next.suffers(breakdowns, k); } if (pit && data.duo) pit.waits = true;
       if (chosen.drive) { next.ground(data.ground ?? 0); next.brakes(brakes); next.suffers(breakdowns); }
+      if (chosen.drive && !next2 && !strip && !pit) { next.fuel(fuel.on, fuel.haste); if (data.duo) next.fuel(mateWish.fuel.on, mateWish.fuel.haste, 1); if (data.left !== undefined) for (const k of data.duo ? [0, 1] : [0]) next.drain(data.left, k); } filling.fill(false); pumps.fill(-1);
       if (data.duo) { next.brakes(mateWish.brakes, 1); next.suffers(mateWish.breakdowns, 1); next.smooth(mateWish.smooth, 1); next.command(1, mateWish.controls); }
       if (mine !== run) return;
       race = next2; raced = key; drag = strip; derby = pit; duo = !!data.duo; cables = chosen.drive && !race && !drag && !derby ? new Cables(next, duo ? 2 : 1) : undefined; mateTrigger = false;
@@ -209,10 +230,10 @@ function besides(p: Preset, at?: Place): Place {
   return Math.hypot(b.x - a.x, b.y - a.y) > 8 ? b : { x: a.x - 11 * Math.cos(a.heading), y: a.y - 11 * Math.sin(a.heading), heading: a.heading };
 }
 function second(m: MateMove) {
-  if (m.type === 'controls') mateWish.controls = m.controls; else if (m.type === 'smooth') mateWish.smooth = m.how; else if (m.type === 'brakes') mateWish.brakes = m.power; else if (m.type === 'breakdowns') mateWish.breakdowns = m.on;
+  if (m.type === 'controls') mateWish.controls = m.controls; else if (m.type === 'smooth') mateWish.smooth = m.how; else if (m.type === 'brakes') mateWish.brakes = m.power; else if (m.type === 'breakdowns') mateWish.breakdowns = m.on; else if (m.type === 'fuel') mateWish.fuel = m;
   if (m.type === 'gun') { mateGun = m; mateTrigger ||= m.fire; aim(); }
   if (!duo || !sim) return; if (m.type === 'cable') return cables?.move(1, m);
-  if (m.type === 'controls') sim.command(1, held(m.controls, 1)); else if (m.type === 'smooth') sim.smooth(m.how, 1); else if (m.type === 'brakes') sim.brakes(m.power, 1); else if (m.type === 'breakdowns') sim.suffers(m.on, 1); else if (m.type === 'aids') sim.aids(m, 1); else if (m.type === 'shift') sim.shift(m.up, 1);
+  if (m.type === 'controls') sim.command(1, held(m.controls, 1)); else if (m.type === 'smooth') sim.smooth(m.how, 1); else if (m.type === 'brakes') sim.brakes(m.power, 1); else if (m.type === 'breakdowns') sim.suffers(m.on, 1); else if (m.type === 'fuel') refuel(m, 1); else if (m.type === 'fill') { if (thirsty()) pour(1, m.on && pumps[1] >= 0); } else if (m.type === 'aids') sim.aids(m, 1); else if (m.type === 'shift') sim.shift(m.up, 1);
 }
 const point = (car: number, g: Gun, now: boolean) => { const t = sim!.tank(false, car); if (!t) return; const { turn, lift } = g.at ? follow(t, g.at) : g; sim!.gun(turn, lift, g.fire || now, g.kind, car); sim!.stabilizer(g.stable, g.hold, car); };
 const aim = () => { if (sim?.armed && preset?.drive) { point(0, gun, trigger); if (duo && mateGun) point(1, mateGun, mateTrigger); } };

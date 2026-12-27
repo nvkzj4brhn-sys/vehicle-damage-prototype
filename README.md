@@ -171,6 +171,20 @@ What breaks stays broken until you repair the car (R). A panel at the lower left
 
 Only the player's car breaks down like this, not traffic, police or the cars of the crash tests. The code is `coolEngine`, `checkWheels` and the tire part of `tireForces` in `physics/src/vehicle.cpp`, the words are in `web/src/faults.ts`, the steam in `web/src/steam.ts`. The heat is a simple balance of gas, engine speed, water and wind, not a model of a real cooling system.
 
+## Fuel
+
+In free driving (test area, nature park, city, race track without opponents) every car has a tank that runs empty and can leak. The switch **Fuel** is in the panel and in the menu, next to it how fast fuel is used up: as in reality, 10 times faster (default) or 30 times faster. Both are remembered. Races, the drag strip, the derby and the crash tests go without. How a car drives and crashes is the same with and without fuel.
+
+- **The gauge** is at the lower right of the picture. The panel shows what is left, what the car really uses per 100 km and how far that lasts. A sedan needs about 8 L at 100 km/h, a truck 35 L of diesel, the electric limousine 24 kWh; full gas several times as much. An engine from the workshop uses its own fuel, so one on methanol empties the tank twice as fast.
+- **Empty.** With the last half liter the engine sputters, then it stops and the car rolls out. An electric car first loses power. **Repair (R)** also fills the tank.
+- **Leaks.** The tank hangs under the floor in front of the rear axle; you see it when the car lies on its roof. When the metal around it is bent, it tears: backing into a wall at 50 km/h costs a sedan about 13 L a minute, at 100 km/h about 60 L. A hit at the front does nothing to it. Splinters from the armored tank's shells make holes too. Racing cars have tougher tanks. What runs out leaves a wet trail on the road and a puddle where you stop, also in the replay.
+- **Gas stations.** The city has 17, shown on the small map as green signs; when you run low the nearest one turns yellow and stays at the edge of the map. Stop beside a pump, within about 4 m, and press **F** or the button. It stops by itself when the tank is full or you drive off. The electric limousine charges there. A pump that has been knocked over gives nothing.
+- **Two players** each have their own tank and their own setting, and the other one sees the trail and the hose.
+
+**What it does not do.** Spilled fuel does not burn and is not slippery, a full tank is not heavier than an empty one, and pumps are about six times as quick as real ones. Traffic and police never need fuel.
+
+The physics is `useFuel` in `physics/src/vehicle.cpp`: the work the engine does, divided by what a liter gives, and an outflow after Torricelli through a hole that grows with the bent metal. `web/src/fuel.ts` holds the tanks, `web/src/stations.ts` the pumps, `web/src/fuelpanel.ts` the gauge and the box at the pump, `web/src/fuelview.ts` trail, drops and hose. `physics/tests/fuel.test.ts` and `physics/tests/stations.test.ts` check it.
+
 ## Impact forces
 
 I or the button under Show opens the window, in every mode and also in the replay. It gives the force now and at its hardest for each side of the car, and for the last hit the g, the change of speed and how long it lasted. A red arrow is the push at this moment; an orange one stays where the last hit was hardest. Both end where the car is hit.
@@ -347,7 +361,7 @@ The land is computed when the park first opens (`web/src/land.ts`), so physics a
 
 ## The city
 
-A map of its own: downtown with towers and shops, blocks of flats, a park, an industrial area, a shopping mall, a filling station, and suburbs with 1,982 houses, all within a highway ring of about 7 km. In the menu under **City**, or press **N** in the nature park.
+A map of its own: downtown with towers and shops, blocks of flats, a park, an industrial area, a shopping mall, 17 gas stations (see [Fuel](#fuel)), and suburbs with 1,982 houses, all within a highway ring of about 7 km. In the menu under **City**, or press **N** in the nature park.
 
 | | |
 | --- | --- |
@@ -473,6 +487,7 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 | `web/src/townstream.ts` | Traffic, trains and lights of the city for the second player |
 | `web/src/police.ts`, `web/src/patrol.ts` | Police: patrols and chases; their markings and lights |
 | `web/src/garage/cabin.ts`, `web/src/garage/sheet.ts`, `tools/cabin.py` | The interiors: their shapes, where each picture lies on the sheet, and the script that paints it (Python with numpy and Pillow, no Blender) |
+| `web/src/fuel.ts`, `web/src/stations.ts`, `web/src/fuelpanel.ts`, `web/src/fuelview.ts` | Fuel: tanks, gas stations, the gauge, and trail and hose |
 | `web/src/limiter.ts` | The gas pedal that keeps to the posted speed: what taps mean, and the gas and brakes it gives |
 | `web/src/traffic.ts`, `web/src/crowd.ts` | The traffic in the park: its drivers, and how many cars are drawn at once |
 | `web/src/fleet.ts` | Which cars drive in the traffic: how many of each kind, how big they are and how people drive them |
@@ -491,7 +506,7 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 
 - The front is matched to one real test: a Toyota Camry into a full-width wall at 56 km/h (NHTSA test 8545, from the validation report of George Mason University's CCSA), with its forces scaled to this lighter car. Crush (64 to 65 cm against 65), stopping time and peak deceleration agree. The engine's jolt is only 53 to 73 g against about 175, the force when the engine meets the wall is 7 to 16% too low, and the car bounces back at 12 to 16% of its speed against 11%. In slow crashes, around 25 km/h, it bounces back at 29 to 39%. `physics/tests/lab.test.ts` checks this.
 - Other speeds, offset, side, rear and roof crashes are not matched to measurements; their strengths are set by eye. The same goes for how much more the metal resists fast hits.
-- The engine and gearbox are one rigid block on three mounts. Its front and back push the metal around it, so it cannot pass through the firewall. It does not leak, burn or break apart.
+- The engine and gearbox are one rigid block on three mounts. Its front and back push the metal around it, so it cannot pass through the firewall. It does not burn or break apart.
 - Only the sedan's front is matched to that test. The other vehicles use the same metal, scaled to their weight and shape; how they crumple is plausible, not measured.
 - The truck is simplified: all wheels hang on separate arms, where a real one has rigid axles and leaf or air springs, its double rear tires are one wide wheel, and the cab does not tilt. When one truck hits another in the side, the thin wind panels can sink into each other by up to about 30 cm for a moment.
 - The SUV and above all the truck tip over more easily than the cars, as they should.

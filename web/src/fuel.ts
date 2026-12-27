@@ -21,6 +21,9 @@ export function tankOf(id: string, own?: EngineDesign): Tank | undefined {
   return { size, joule: heat * 1e6 * share, tough: TOUGH[id] ?? 1, electric: false, fuel };
 }
 
+/** What a pump gives, L/s or kW h/s: six times as fast as in reality, as nobody wants to wait for minutes. */
+export const pourOf = (t: Tank) => (t.electric ? 6 : t.size > 200 ? 12 : 5);
+
 /** Where the tank is, in the car's own axes: its middle and half its size, m. In front of the rear axle, or in front of an engine that sits there; on a truck at the left behind the cab. */
 export function placeOfTank(car: CarFile): { at: [number, number, number]; half: [number, number, number] } {
   if (car.name === 'truck') return { at: [-0.09, 0.88, 0.7], half: [0.75, 0.3, 0.31] };
