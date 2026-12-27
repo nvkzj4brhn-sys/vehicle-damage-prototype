@@ -178,6 +178,7 @@ void World::wakeGroups() {
       g.box.lo = {std::min(g.box.lo.x, p.box.lo.x), std::min(g.box.lo.y, p.box.lo.y), std::min(g.box.lo.z, p.box.lo.z)}; g.box.hi = {std::max(g.box.hi.x, p.box.hi.x), std::max(g.box.hi.y, p.box.hi.y), std::max(g.box.hi.z, p.box.hi.z)};
     }
     if (!g.live) for (const Car& c : cars) if (!c.asleep && isNear(c.bounds, g.box, 3)) { g.live = true; break; }
+    for (const Rope& r : ropes) if (r.held && r.end[1].kind == 2 && r.end[1].index >= g.piece && r.end[1].index < g.endPiece) g.live = true;
     if (g.live) { livePieces_.push_back({g.piece, g.endPiece}); liveBonds_.push_back({g.bond, g.endBond}); liveJoints_.push_back({g.joint, g.endJoint}); }
     else if (was) for (int i = g.piece; i < g.endPiece; i++) { Piece& p = pieces[i]; p.firstNode = p.endNode = p.firstFace = p.endFace = 0; for (int k = p.firstProbe; k < p.endProbe; k++) { probes_[k].depth = probes_[k].into = 0; probes_[k].met = false; } }
   }

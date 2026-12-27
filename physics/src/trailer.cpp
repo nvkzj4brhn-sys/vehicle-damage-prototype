@@ -102,7 +102,8 @@ void World::trailerForces(Car& car, double dt) {
   double braking = coasting ? (hit && !front.rolls ? 1 : 0) : on ? c.brake : c.gas;
   if (!coasting && c.gas == 0 && c.brake == 0 && std::fabs(front.forwardSpeed) < 0.4 && speed < 0.4) braking = kParked;
   if (!coasting && c.gas == 0 && c.handbrake > 0) braking = std::max(braking, 0.35 * c.handbrake);
-  if (!held) braking = 1;
+  if (!held) braking = rollsFree(car) ? 0 : 1;
+  else if (rollsFree(front) && c.gas == 0 && c.brake == 0 && c.handbrake == 0) braking = 0;
   car.brake += std::clamp(braking - car.brake, -6 * dt, 6 * dt);
   car.brakePower = front.brakePower; car.steer = car.aim = 0; car.trip = 0; car.stick = held ? front.stick : 1; car.drive.gear = 1;
   for (Wheel& w : car.wheels) {

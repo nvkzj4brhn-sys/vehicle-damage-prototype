@@ -60,7 +60,7 @@ void World::tankForces(Car& car, double dt) {
   double braking = std::max(drive.gear > 0 ? c.brake : c.gas, c.handbrake);
   car.wheel += std::clamp(std::clamp(c.steer, -1.0, 1.0) - car.wheel, -5 * dt, 5 * dt);
   const double steer = car.wheel;
-  if (!coasting && throttle == 0 && steer == 0 && speed < 0.5) braking = std::max(braking, 0.6);
+  if (!coasting && throttle == 0 && steer == 0 && speed < 0.5 && !rollsFree(car)) braking = std::max(braking, 0.6);
 
   // Both tracks as they run now.
   Track* tracks = car.tracks;

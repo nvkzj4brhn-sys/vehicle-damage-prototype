@@ -141,6 +141,18 @@ Slow is right: 8 to 10 km/h, and look where the wheels go. `web/src/crawl.ts` la
 
 `web/src/yard.ts` holds the shape as plain formulas over a grid of 20 cm, `web/src/yardview.ts` draws it. On this ground a wheel is a round disc as wide as its tire that touches wherever it is nearest to its hub (`tireForces` in `physics/src/vehicle.cpp`), so it meets the face of a stone before it is on top of it. `physics/tests/yard.test.ts` drives all of it. The stones do not move or break.
 
+## Tow cable and winch
+
+In free drive and the nature park every vehicle carries a cable with a winch. Press **Enter** (or **Hook on the cable** in the panel), point at something within 40 m and click or tap it; **Enter** again takes the nearest thing. It holds on to other cars, traffic, trailers, single doors and lids, trees, poles, rocks, barriers, barrels and the ground itself. Hold **full stop** to pull in and **comma** to let out; **Enter** lets go.
+
+- A cable only pulls. Hooked to a loose thing the winch brings it here while your car stands braked with chocks under its wheels; hooked to something fixed it pulls you there, also out of the rock park.
+- A towed car rolls freely. Give gas and it follows.
+- The winch pulls with 4.6 t, more in heavy vehicles (65 % of their weight). Beyond that it stalls. The cable snaps at 2.7 times that: a hard jerk does it.
+- It pulls at the structure of the car. Hooked to a door, the door comes off.
+- In a game for two, both have one, and you can tow each other. Loose barrels and barriers are left out there.
+
+The cable runs in a straight line. It does not bend round corners or touch what lies between, and the winch is quicker than a real one. Code: `physics/src/rope.cpp`, `web/src/cable.ts`, `web/src/cableview.ts`.
+
 ## Tire marks
 
 A tire that slides on a paved road leaves a black line, darker and longer the faster it slides; on a wet road it is fainter, on ice there is none. The marks stay after a repair and go when you change the place or when 7000 newer pieces have been laid. In a replay they appear when they were made (`web/src/marks.ts`).

@@ -47,7 +47,11 @@ const deg = Math.PI / 180;
 export const LANE = 3.3, STRIP = { wall: 9, from: -50, to: 2060 };
 export const PRESETS: Preset[] = [
   {
-    id: 'drive', name: 'Free drive', about: 'Walls, a ramp, a track of bumps, and a rock park to crawl through', drive: true, yard: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], other: { x: 20, y: -6.5, heading: 100 * deg },
+    id: 'drive', name: 'Free drive', about: 'Walls, a ramp, a track of bumps, and a rock park to crawl through',
+    breakables: [ // something for the winch
+      { kind: 'concrete', x: -9, y: 11, yaw: 0.35, long: 2.6, high: 0.81, hold: 1, mass: 0 }, { kind: 'crates', x: -14, y: 7, yaw: 0.2, long: 1.4, high: 0.7, hold: 1, mass: 0 },
+      { kind: 'barrel', x: -3, y: 12, yaw: 0, long: 0, high: 0.88, hold: 1, mass: 180 }, { kind: 'barrel', x: -4, y: 12.8, yaw: 0, long: 0, high: 0.88, hold: 1, mass: 60 },
+    ], drive: true, yard: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], other: { x: 20, y: -6.5, heading: 100 * deg },
     boxes: [
       { x: 71, y: 0, halfX: 1, halfY: 6, height: 1.8, yaw: 0 },
       { x: 42, y: 13, halfX: 1.5, halfY: 1, height: 1.5, yaw: 0.3 },

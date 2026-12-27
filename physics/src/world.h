@@ -231,6 +231,7 @@ struct Car {
   int broken = 0;          // beams
   bool tumbles = false, drowned = false;
   int towedBy = -1, tows = -1;             // cars
+  double towedAt = -9, firmAt = -9;        // when a cable last pulled it along, and when it last stood firm because its winch pulled something else
   double reach = 0;                        // m from its middle along which it is long and flat, 0 = like a car
   bool tracked = false, dead = false;      // a tank; and its engine has been shot
   Track tracks[2]; std::vector<Motor> motors; Gun gun;  // left and right; the turret, then the gun
@@ -309,6 +310,11 @@ struct Hitch {
   double strength = 0, rub = 0, lean = 0, leanCalm = 0;  // N; Nm; Nm per rad and Nms against leaning, 0 = a ball
   double k = 0, c = 0, pull = 0, brokeAt = -1; Vec3 gap{}, force{}; bool held = true;
 };
+// A cable, see rope.cpp. The first end is at the winch.
+struct Rope {
+  struct End { int kind = 0, index = -1; std::vector<std::pair<int, double>> at; Vec3 place{}; };  // 0 a fixed place, 1 the weighted middle of these nodes of a car, 2 a place on a piece, in its own axes
+  End end[2]; bool held = false, stalled = false; double length = 0, turning = 0, reel = 0, pull = 0, most = 0, strength = 0, tightAt = -9, brokeAt = -1;  // reel: 1 in, -1 out; most: N the winch can pull; strength: N at which it snaps
+};
 struct Pane { int car = 0; bool wind = false, open = false; double crushed = 0; };
 
 class World {
@@ -320,7 +326,8 @@ class World {
   void setForm(int piece, int form, int ends);
   std::vector<Joint> joints; std::vector<Carrier> carriers; std::vector<Plate> plates; std::vector<Dummy> dummies; std::vector<Pane> panes; std::vector<int> paneOf;  // by triangle, or -1
   void hold(int piece, Vec3 v) { pieces[piece].speed = v; pieces[piece].spin = {}; pieces[piece].asleep = false; }  // for tests
-  std::vector<Hitch> hitches;
+  std::vector<Hitch> hitches; std::vector<Rope> ropes;  // ropes: by owner, 0 the player's car, 1 the second driver's
+  Rope& newRope(int owner); void placeRope(Rope::End& e, int piece, Vec3 at); int partOf(int node) const { return partOf_[node]; } void tieRope(Rope& r, double slack); Vec3 endOf(const Rope::End& e) const;
   int addHitch(int front, int back);
   void addHitchNode(int hitch, int side, int node, double weight);
   int addPiece(Vec3 at, Vec3 half, double yaw, double mass, bool round);
@@ -365,6 +372,7 @@ class World {
   std::vector<Shell> shells; std::vector<Shot> shots; int shotCount = 0;  // in the air; what they did, the last ones
   struct Met { double u = 2; int what = 0, index = 0; Vec3 n{}; };  // 1 ground, 2 solid, 3 pole, 4 piece, 5 triangle of a car, 6 tree
   Met aimed(const Car& c, Vec3& at) const;
+  Met trace(Vec3 a, Vec3 b, int out) const;
   std::vector<Hole> holes; int holeCount = 0; std::vector<Blast> blasts;
   void shoot(int kind, Vec3 at, Vec3 v) { shells.push_back({at, v, kind, -1, time}); }  // for tests
   const Terrain* terrain = nullptr;   // flat ground at 0 without one
@@ -385,6 +393,9 @@ class World {
   Vec3 beltAt(int node, Vec3 out) const;
   void dragBelt(int node, Vec3 belt, Vec3 f);
   void startHitches();
+  void ropeForces(double dt);
+  bool rollsFree(const Car& c) const { return time - c.towedAt < 0.05; }
+  bool standsFirm(const Car& c) const { return time - c.firmAt < 0.05; }
   void hitchForces(double dt);
   void trailerForces(Car& c, double dt);
   Vec3 placeOf(const std::vector<std::pair<int, double>>& at) const;
@@ -396,7 +407,6 @@ class World {
   void motorForces(Car& c, double dt);
   void note(int kind, Vec3 at, Vec3 way);
   void fire(Car& c);
-  Met trace(Vec3 a, Vec3 b, int out) const;
   void kicked(Car& c, Vec3 at, Vec3 gained);
   void buckle(int node);
   void shove(int node, Vec3 dv);

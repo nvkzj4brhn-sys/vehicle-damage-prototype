@@ -92,7 +92,7 @@ void World::realForces(Car& car, double dt) {
   }
   const bool back = !manual && drive.gear < 0;
   double gas = back ? c.brake : c.gas, brake = back ? c.gas : c.brake;
-  if (!manual && gas == 0 && brake == 0 && speed < 0.4) brake = 0.6;  // hold still when parked
+  if (!manual && gas == 0 && brake == 0 && speed < 0.4 && !rollsFree(car)) brake = standsFirm(car) ? 1 : 0.6;  // hold still when parked
   car.gas = toward(car.gas, gas, kPedalRate * dt);
   car.brake = toward(car.brake, brake, (brake > car.brake ? kPedalRate : 2 * kPedalRate) * dt);
   car.lever = toward(car.lever, c.handbrake, kLeverRate * dt);
@@ -202,6 +202,7 @@ void World::realForces(Car& car, double dt) {
   // Clutch: open while shifting and at a standstill. Moving off, it lets through more the faster the engine turns.
   const double turns = std::fabs(input), launch = idle + 0.3 * (redline - idle) * std::max(0.3, car.gas);
   double grab = drive.gear == 0 || drive.shiftTimer > 0 ? 0 : turns > 1.15 * idle ? 1 : car.gas > 0.02 ? std::clamp((drive.omega - idle) / (launch - idle), 0.0, 1.0) : 0;
+  if (car.gas == 0 && rollsFree(car)) grab = 0;
   if (car.drift > 0 && car.lever > 0) grab *= 1 - car.lever;  // the lever opens the clutch, else the engine would keep the rear wheels turning
   drive.grab = grab < drive.grab && (drive.shiftTimer > 0 || drive.gear == 0 || (car.drift > 0 && car.lever > 0)) ? grab : toward(drive.grab, grab, kClutchRate * dt);
   const double can = t.clutch * drive.grab, apart = drive.omega - input;

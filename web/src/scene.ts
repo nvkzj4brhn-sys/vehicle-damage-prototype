@@ -28,6 +28,8 @@ import { buildYard, yardAt } from './yard.ts';
 import { drawYard, type YardView } from './yardview.ts';
 import { StripView } from './stripview.ts';
 import { ArenaView } from './arenaview.ts';
+import { CableView } from './cableview.ts';
+import type { Cable } from './cable.ts';
 import { ARENA } from './derby.ts';
 import { HAZE, Nature, seeThrough } from './nature.ts';
 import { ForceView, ImpactView } from './forces.ts';
@@ -542,7 +544,7 @@ export class Scene {
 
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshLambertMaterial({ color: '#b9b5ac' })); // fills most of the screen: keep it simple
     floor.receiveShadow = true; floor.renderOrder = ORDER.ground;
-    this.world.add(floor, this.arrows.group, this.blows.group);
+    this.world.add(this.cables.group, floor, this.arrows.group, this.blows.group);
     this.lab = { floor, environment: this.scene.environment, fog: this.scene.fog as THREE.Fog, sky: this.scene.background as THREE.Color };
     const marks = new THREE.MeshBasicMaterial({ color: '#f4f2ec', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }); // 1 m distance marks beside the lane
     const lines = new Map<THREE.Group, THREE.BufferGeometry[]>(); // drawn in one go per group
@@ -1338,6 +1340,16 @@ export class Scene {
     return p.z > 1 ? undefined : [(p.x + 1) / 2 * el.clientWidth, (1 - p.y) / 2 * el.clientHeight];
   }
   private gunEye = new THREE.Vector3();
+  private cables = new CableView(ORDER.obstacles);
+  setCables(now: (Cable | undefined)[] | undefined, was?: (Cable | undefined)[], u = 1) { if (now?.some(c => c?.held) || this.cables.group.visible) { this.cables.group.visible = !!now?.some(c => c?.held); this.cables.update(now, was, u, (x, y) => this.groundAt(x, y)); } }
+  private groundAt(x: number, y: number) { return this.park && this.nature ? this.nature.heightAt(x, y) : this.preset?.yard ? yardAt(buildYard(), x, y)[0] : 0; }
+  /** From the eye through this place of the picture (pixels of the page) far into the world, in the physics' axes. */
+  lineAt(x: number, y: number): { from: number[]; to: number[] } {
+    const el = this.renderer.domElement, eye = this.camera.position, p = new THREE.Vector3(x / el.clientWidth * 2 - 1, 1 - y / el.clientHeight * 2, 0.5).unproject(this.camera).sub(eye).normalize().multiplyScalar(130).add(eye);
+    return { from: [eye.x, -eye.z, eye.y], to: [p.x, -p.z, p.y] };
+  }
+  /** Where a place of the physics is in the picture, in pixels of the page. */
+  spotOf([x, y, z]: number[]): [number, number] | undefined { const p = new THREE.Vector3(x, z, -y).project(this.camera), el = this.renderer.domElement; return p.z > 1 ? undefined : [(p.x + 1) / 2 * el.clientWidth, (1 - p.y) / 2 * el.clientHeight]; }
   private crew = new DummyView(ORDER.inside);
   /** The crash test dummies, after `update`. */
   setDummies(d: Float32Array | undefined, cramped: boolean[] = []) { this.crew.cramped = cramped; this.crew.headless = this.seat && !this.flight; this.crew.set(d); }

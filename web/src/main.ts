@@ -91,6 +91,7 @@ function start() {
     roof = car.nodes.reduce((m, n, i) => (n.pos[2] > car.nodes[m].pos[2] ? i : m), 0) * 3 + 2;
     nose = car.nodes.findIndex(n => n.id === car.frame.front) * 3; tail = car.nodes.findIndex(n => n.id === car.frame.back) * 3; floor = nose + 2;
   };
+  document.body.dataset.vehicle = vehicles.join(' ');
   /** Shows these cars, if they are others than now. */
   const wear = (list: string[], as: Build) => {
     if (as === build && list.length === vehicles.length && list.every((v, i) => v === vehicles[i])) return;
@@ -102,7 +103,7 @@ function start() {
   /** The trailer the player chose, for the truck and for all cars. */
   const towing: Record<string, string> = {}, towKind = () => (picks.vehicle === 'truck' ? 'truck' : 'car'), towed = () => (trailersFor(picks.vehicle).some(t => t.id === towing[towKind()]) ? towing[towKind()] : '');
   /** A test with the player's trailer. Nothing hangs on a car that is thrown onto its roof. */
-  const withTrailer = (p: Preset): Preset => (p.derby ? { ...p, duo: !!duo?.role, tows: [], cars: derbyCars(derby ? wanted() : [picks.vehicle]), boxes: arenaWalls(), ramps: [] } : duo?.role ? { ...p, duo: true, tows: [], other: p.other ?? { x: 0, y: 0, heading: 0 } } : p.center ? p : { ...p, tows: towed() && !p.tumble && !p.drag && !race ? [{ behind: 0, trailer: towed() }] : [] });
+  const withTrailer = (p: Preset): Preset => (p.derby ? { ...p, duo: !!duo?.role, tows: [], cars: derbyCars(derby ? wanted() : [picks.vehicle]), boxes: arenaWalls(), ramps: [] } : duo?.role ? { ...p, duo: true, breakables: [], tows: [], other: p.other ?? { x: 0, y: 0, heading: 0 } } : p.center ? p : { ...p, tows: towed() && !p.tumble && !p.drag && !race ? [{ behind: 0, trailer: towed() }] : [] });
   let focus = 0; // the car whose values are shown
   learn();
   const own = (): Setup => ({ vehicle: picks.vehicle, aids: picks.aids as Aids, manual: picks.gears === 'manual', ...tuned[picks.vehicle], air: airOf(styles[picks.vehicle] ?? {}) });
@@ -509,6 +510,8 @@ function start() {
     if (planner.editing && !menu.open && planner.key(e)) return e.preventDefault();
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; // held down, a key counts once
     if (e.key === 'Enter' && preset.center && !menu.open && !(e.target as HTMLElement).matches?.('button')) return planner.editing ? crash() : edit();
+    if (e.key === 'Enter' && canCable() && !document.querySelector('dialog[open]') && !(e.target as HTMLElement).matches?.('button,select,input')) { e.preventDefault(); return cableKey(); }
+    if (e.key === 'Escape' && cable.aiming) { e.preventDefault(); return aimCable(false); }
     const k = e.key.toLowerCase(), i = Number(k); // 0 is free drive
     if (/^\d$/.test(k) && PRESETS[i]) choose(i);
     else if (k === 'r') { if (derby && snaps.at(-1)?.derby?.phase === 'run' && snaps.at(-1)!.derby!.cars[+(duo?.role === 'guest')].out === undefined) note('No repairs in the derby. The button in the panel starts a new one.'); else crash(); }
@@ -539,6 +542,31 @@ function start() {
     else if ((k === 'e' || k === 'q') && preset.drive && !scene.flying && !replay) send({ type: 'shift', up: k === 'e' ? 1 : -1 });
     else if (k === 'escape' && !document.querySelector('dialog[open]') && !e.repeat) { e.preventDefault(); openMenu(); }
   });
+
+  // The cable: first the driver points at something, then a click hooks it on. While it holds, the winch reels it in or lets it out.
+  const cable = { aiming: false, x: -1, y: -1, sent: 0, sentAt: '', way: 0, held: false, told: 0, run: -1, mine: false, down: undefined as [number, number] | undefined };
+  const canCable = () => !!preset.drive && !race && !drag && !derby && !replay && !planner.editing, cableNow = () => snaps.at(-1)?.cables?.[0];
+  const pull = (way: number) => { if (way !== cable.way && (way === 0 || cable.held)) { cable.way = way; send({ type: 'cable', does: 'reel', way }); for (const b of document.querySelectorAll<HTMLElement>('[data-reel]')) b.classList.toggle('on', Number(b.dataset.reel) === way); } };
+  const aimCable = (on: boolean) => { if (on === cable.aiming) return; cable.aiming = on; cable.x = cable.y = -1; cable.sentAt = ''; if (on) letAim(); else send({ type: 'cable', does: 'blind' }); document.body.classList.toggle('hooking', on); showCable(); };
+  const cableKey = () => { if (!canCable()) return; if (cable.held) { cable.mine = true; pull(0); send({ type: 'cable', does: 'drop' }); } else if (cable.aiming) send({ type: 'cable', does: 'nearest' }); else aimCable(true); };
+  const hookAt = (x: number, y: number) => send({ type: 'cable', does: 'hook', ...scene.lineAt(x, y) });
+  /** Once per picture. */
+  const showCable = () => {
+    const c = canCable() ? cableNow() : undefined, now = performance.now(); if (!canCable() && cable.aiming) return aimCable(false);
+    if (cable.run !== run) { cable.run = run; cable.told = c?.told ?? 0; cable.held = false; cable.way = 0; pull(0); }
+    if (c && c.told !== cable.told) { cable.told = c.told; if (c.says) note(c.says); }
+    if (!!c?.held !== cable.held && c) { cable.held = c.held; if (c.held) { aimCable(false); cable.mine = false; } else { pull(0); if (!cable.mine) { note(c.snapped >= 0 ? 'The cable has snapped.' : 'The cable has come off.'); if (c.snapped >= 0) safely(() => sound.bang()); } } } else if (!c && cable.held) { cable.held = false; }
+    document.body.dataset.cable = cable.aiming ? 'aiming' : c?.held ? 'held' : ''; $('cable').hidden = !(cable.aiming || c?.held); const ring = $('cableAt'), seen = cable.aiming ? c?.seen : undefined, at = seen && scene.spotOf(seen.at); ring.hidden = !at;
+    if (seen && at) { ring.style.transform = `translate(${at[0].toFixed(1)}px,${at[1].toFixed(1)}px)`; ring.classList.toggle('far', !seen.ok); ring.classList.toggle('left', at[0] > view3d.clientWidth * 0.6); say('cableSees', `${seen.name}, ${seen.far.toFixed(0)} m${seen.ok ? '' : ': too far'}`); }
+    if (cable.aiming && cable.x >= 0 && now - cable.sent > 90) { const l = scene.lineAt(cable.x, cable.y), text = [...l.from, ...l.to].map(v => v.toFixed(1)).join(); if (text !== cable.sentAt) { cable.sentAt = text; cable.sent = now; send({ type: 'cable', does: 'look', ...l }); } }
+    $('cableHeld').hidden = cable.aiming; $('cableAim').hidden = !cable.aiming; $('cableOn').textContent = cable.held ? 'Let go of the cable' : cable.aiming ? 'Hook to the nearest' : 'Hook on the cable';
+    if (c?.held) { say('cableName', c.name); say('cableLong', `${c.length.toFixed(1)} m`); say('cablePull', `${(c.pull / 9810).toFixed(1)} t`); const share = Math.min(1, c.pull / c.strength); $('cableBar').style.width = `${(share * 100).toFixed(0)}%`; $('cableBar').style.background = share > 0.7 ? 'var(--red)' : ''; say('cableSays', c.stalled ? 'The winch cannot pull any harder.' : share > 0.7 ? 'It is about to snap.' : ''); }
+  };
+  $('cableOn').onclick = $('cableDrop').onclick = () => { ($('cableOn') as HTMLElement).blur(); $('cableDrop').blur(); cableKey(); }; $('cableNear').onclick = () => { $('cableNear').blur(); cableKey(); }; $('cableStop').onclick = () => aimCable(false);
+  for (const b of document.querySelectorAll<HTMLElement>('[data-reel]')) { const way = Number(b.dataset.reel); b.onpointerdown = e => { b.setPointerCapture(e.pointerId); pull(way); }; b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => pull(0); b.oncontextmenu = e => e.preventDefault(); b.onkeydown = e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.stopPropagation(); pull(way); } }; b.onkeyup = () => pull(0); }
+  $('view').addEventListener('pointermove', e => { if (cable.aiming) { cable.x = e.offsetX; cable.y = e.offsetY; } }, { capture: true });
+  $('view').addEventListener('pointerdown', e => { if (!cable.aiming || e.button) return; cable.x = e.offsetX; cable.y = e.offsetY; cable.down = [e.clientX, e.clientY]; }, { capture: true }); // a drag still looks around
+  $('view').addEventListener('pointerup', e => { const d = cable.down; cable.down = undefined; if (cable.aiming && d && Math.hypot(e.clientX - d[0], e.clientY - d[1]) < 8) hookAt(e.offsetX, e.offsetY); if (d) $('view').blur(); }, { capture: true });
 
   // Driving: held keys and held on-screen pedals feed the same controls.
   const KEYS: Record<string, keyof typeof held> = {
@@ -572,7 +600,7 @@ function start() {
   showShell();
   // The mouse aims: a click on the picture catches it, then it moves a mark that turret and gun follow. Where a page may not catch the mouse, it works while it is over the picture.
   let mousing = true; try { mousing = localStorage.getItem('aiming') !== 'keys'; } catch { /* private window */ }
-  const aim = { on: false, locked: false, edge: 0, run: -1, caught: 0, at: undefined as { way: number; up: number } | undefined }, canAim = () => armed() && mousing && !replay && !scene.flying && !menu.open && scene.camera1 !== 'free';
+  const aim = { on: false, locked: false, edge: 0, run: -1, caught: 0, at: undefined as { way: number; up: number } | undefined }, canAim = () => armed() && !cable.aiming && mousing && !replay && !scene.flying && !menu.open && scene.camera1 !== 'free';
   const letAim = () => { if (!aim.on) return; aim.on = false; aim.at = scene.wanted = undefined; aim.edge = 0; held.fire = false; document.body.classList.remove('aiming'); if (document.pointerLockElement) document.exitPointerLock(); point(performance.now()); sync(); };
   const catchMouse = () => {
     aim.on = true; aim.run = -1; document.body.classList.add('aiming'); (document.activeElement as HTMLElement)?.blur(); sync();
@@ -699,9 +727,10 @@ function start() {
   view3d.addEventListener('wheel', e => {
     if (armed() && (scene.seated || aim.on) && !scene.flying) { e.preventDefault(); if (e.timeStamp - rolled > 90) { rolled = e.timeStamp; zoom(e.deltaY < 0 ? 1 : -1); } return; } // a touchpad sends many small ones
     if (!scene.flying) return; e.preventDefault(); air.pace = Math.max(3, Math.min(120, air.pace * Math.exp(-Math.sign(e.deltaY) * 0.2))); }, { passive: false });
-  const release = () => { air.keys.clear(); air.fast = false; letGo(); for (const k in held) held[k as keyof typeof held] = false; steerCar(); point(performance.now()); };
+  const release = () => { pull(0); air.keys.clear(); air.fast = false; letGo(); for (const k in held) held[k as keyof typeof held] = false; steerCar(); point(performance.now()); };
   const key = (e: KeyboardEvent, down: boolean) => {
     if (e.key === 'Shift') air.fast = down;
+    const reel = e.code === 'Period' ? 1 : e.code === 'Comma' ? -1 : 0; if (reel && canCable()) { if (!down) { if (cable.way === reel) pull(0); } else if (!e.repeat && !menu.open && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|SELECT)$/.test((e.target as HTMLElement).tagName)) pull(reel); return; }
     if (!down) { // letting go always counts, also while the menu is open or after another test was chosen
       const all = [KEYS[e.code], AIMS[e.code]].filter(k => k && held[k]);
       if (!air.keys.delete(e.code) && all.length) { for (const k of all) held[k] = false; steerCar(); point(performance.now()); if (preset.drive && !menu.open) e.preventDefault(); }
@@ -725,6 +754,7 @@ function start() {
   }
 
   function sync() {
+    document.body.classList.toggle('canCable', canCable());
     const press = (id: string, on: string) => { for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === on)); };
     for (const id of ['go', 'walls', 'others']) press(id, preset.id); press('rates', String(replay ? replay.speed : rate)); press('views', view); press('quality', quality); press('detail', detail); press('cameras', scene.flying ? '' : scene.camera1);
     document.body.classList.toggle('seated', scene.seated); document.body.classList.toggle('tank', armed());
@@ -771,7 +801,7 @@ function start() {
     const need = Math.max(duo?.role === 'guest' ? 80 : DELAY, STEP / (snaps.at(-1)?.rate ?? 1) + 12); delay = need > delay ? Math.min(need, delay + gap * 0.8) : need;
     if (replay) return again(now, gap / 1000);
     const at = now - Math.min(...ages) - delay; // `now` is when the screen refreshes: even, unlike the moment this code gets to run
-    const b = snaps.find(s => s.at >= at) ?? snaps.at(-1);
+    const b = snaps.find(s => s.at >= at) ?? snaps.at(-1), before = b && snaps[snaps.indexOf(b) - 1], between0 = before ? Math.min(1, Math.max(0, (at - before.at) / (b.at - before.at))) : 1;
     if (b) {
       const a = snaps[snaps.indexOf(b) - 1];
       let pos = b.pos;
@@ -805,7 +835,7 @@ function start() {
       if (now - shown > 90) { shown = now; safely(() => readout(b)); }
     }
     flyOn(now); aimMouse(Math.min(0.1, (now - pointedAt) / 1000)); point(now); markSight();
-    scene.render(now); showAim();
+    scene.setCables(b?.cables, before?.cables, between0); scene.render(now); showAim(); safely(showCable);
   }
 
   /** Shells and what they do, seen and heard. */
@@ -823,6 +853,7 @@ function start() {
     scene.setClock(t.time, true); if (r.jumped) scene.rewind();
     scene.setGauges(Math.hypot(t.vx, t.vy) * 3.6, t.rpm);
     if (s.cars) scene.setHits(s.cars.flatMap((c, k) => (c.hitAt >= 0 && c.hitAt <= t.time ? [k] : [])));
+    scene.setCables(m.b.cables, m.a.cables, m.u); safely(showCable);
     scene.setTanks(s.tanks, t.time); scene.setFaults(t); scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy); scene.setSteam(t, s.pos); fireworks(m.a, m.b, t.time, r.speed, !r.playing || r.jumped);
     if (m.b.pieces) scene.setPieces(m.b.pieces, m.a.pieces, m.u); scene.setStirred(m.b.stirred, m.a.stirred, m.u);
     scene.setDummies(m.b.dummies && between(m.a.dummies, m.b.dummies, m.u), cramped(m.b.vehicles, m.b.aboard));

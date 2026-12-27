@@ -1,5 +1,6 @@
 // Typed wrapper around the C++ physics: loads a car file, builds a crash test, steps it.
 import { behind, couple, type Tow } from './hitch.ts';
+import type { Cable, Hit } from './cable.ts';
 import createFast from './generated/physics.mjs';
 import createPlain from './generated/physics-plain.mjs';
 import { FAST } from './generated/skin.ts';
@@ -184,9 +185,28 @@ export class Sim {
     this.meters = this.cars.map((c, k) => (this.cars.indexOf(c) === k ? dentMeter(c) : undefined)).map((m, k, all) => m ?? all[this.cars.indexOf(this.cars[k])]!);
   }
 
-  private fixed = 0;
+  private fixed = 0; private things = new Map<number, string>(); private left = new Set<number>();
+  /** What lies first on a line. `out`: a car that is left out. */
+  trace(a: number[], b: number[], out: number): Hit { const o = this.p._sim_trace(...a, ...b, out) >> 3, r = this.p.HEAPF64; return { what: r[o], index: r[o + 1], car: r[o + 2], part: r[o + 3], at: [r[o + 4], r[o + 5], r[o + 6]], node: r[o + 7] }; }
+  thing(piece: number) { return this.things.get(piece) ?? 'Crash test dummy'; }
+  /** What a car is made of, also one of the traffic. */
+  fileOf(car: number): CarFile { return this.cars[car] ?? this.slots[car - this.carCount].car; }
+  heightOf(car: number) { const o = this.p._sim_where(car) >> 3, w = this.p.HEAPF64; return (w[o + 2] + w[o + 5]) / 2; }
+  /** Whether a trailer hangs on this car. */
+  tows(car: number) { return car === 0 && this.hitches.length > 0 && this.hitched()[0]; }
+  /** Hangs the cable of driver `who` between these nodes of their own car and another car, a loose piece or a fixed place (piece -1). */
+  rope(who: number, own: number[], to: { car: number; on: [number, number][] } | { piece: number; at: number[] }) {
+    const most = Math.max(45000, 0.65 * 9.81 * this.cars[who].nodes.reduce((s, n) => s + n.mass, 0)); this.p._sim_rope(who, most, most * 2.7); for (const i of own) this.p._sim_rope_node(who, 0, who, i, 1 / own.length);
+    if ('car' in to) for (const [i, w] of to.on) this.p._sim_rope_node(who, 1, to.car, i, w); else this.p._sim_rope_place(who, 1, to.piece, ...to.at); this.p._sim_rope_tie(who, 0.1);
+  }
+  unrope(who: number) { this.p._sim_rope_drop(who); }
+  /** The winch: 1 pulls in, -1 lets out. */
+  reel(who: number, way: number) { this.p._sim_rope_reel(who, way); }
+  ropeOf(who: number): Omit<Cable, 'name' | 'told'> { const o = this.p._sim_rope_state(who) >> 3, r = this.p.HEAPF64; return { held: r[o] > 0, snapped: r[o + 1], a: [r[o + 2], r[o + 3], r[o + 4]], b: [r[o + 5], r[o + 6], r[o + 7]], length: r[o + 8], pull: r[o + 9], stalled: r[o + 10] > 0, strength: r[o + 11] }; }
+  /** Nobody touches the pedals and brakes of this car while it is `on` a cable; afterwards it is parked again, or its driver goes on. */
+  leave(car: number, on: boolean) { if (on) this.left.add(car); else this.left.delete(car); if (on || car < this.carCount) this.p._sim_controls(car, 0, 0, 0, on ? 0 : 1); }
   private erect(p: any, { pieces, bonds, links }: { pieces: PieceDef[]; bonds: BondDef[]; links: LinkDef[] }) {
-    const ids = pieces.map(q => { const i = p._sim_piece(...q.at, ...q.half, q.yaw, q.mass, +!!q.round); if (q.ground !== undefined) p._sim_stand(i, q.tilt ?? 0, q.ground); if (q.shape === 'rail') p._sim_form(i, 1, q.ends); if (q.shape === 'concrete') p._sim_form(i, 2, q.ends); return i as number; });
+    const ids = pieces.map(q => { const i = p._sim_piece(...q.at, ...q.half, q.yaw, q.mass, +!!q.round); this.things.set(i, thingOf(q)); if (q.ground !== undefined) p._sim_stand(i, q.tilt ?? 0, q.ground); if (q.shape === 'rail') p._sim_form(i, 1, q.ends); if (q.shape === 'concrete') p._sim_form(i, 2, q.ends); return i as number; });
     for (const l of links) { p.HEAPF64.set([...l.onA, ...l.onB, l.stiff, l.yield, l.snap, l.strength, 0, 1, 0, l.along], p._sim_args() >> 3); p._sim_link(l.a < 0 ? -1 : ids[l.a], ids[l.b], 1); }
     for (const b of bonds) p._sim_bond(ids[b.a], b.b < 0 ? -1 : ids[b.b], ...b.at, ...b.u, ...b.v, b.strength);
   }
@@ -276,7 +296,7 @@ export class Sim {
   }
   away(slot: number) { this.p._sim_away(this.carCount + slot); }
   /** `steer`: the angle of the front wheels, rad. */
-  drive(slot: number, c: Controls) { this.p._sim_controls(this.carCount + slot, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(this.carCount + slot, +!!c.boost); }
+  drive(slot: number, c: Controls) { if (this.left.has(this.carCount + slot)) return; this.p._sim_controls(this.carCount + slot, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(this.carCount + slot, +!!c.boost); }
   where(slot: number) { return this.of(this.carCount + slot); }
   /** Where one of the cars is, by its place in the list, how it moves, and what has happened to it. */
   of(car: number) {
@@ -343,6 +363,7 @@ export class Sim {
 export type Forces = Float64Array;
 export const IMPACT = 32, TANK = 15;
 export const wheelbase = (car: CarFile) => { const x = (w: number) => car.nodes.find(n => n.id === car.wheels[w].left)!.pos[0]; return x(0) - x(2); };
+const thingOf = (q: PieceDef) => (q.shape === 'rail' ? 'Guardrail' : q.shape === 'concrete' ? 'Concrete barrier' : q.shape === 'post' ? 'Post' : { brick: 'Bricks', wood: 'Wood', steel: 'Steel post', plastic: q.round ? 'Barrel' : 'Road sign', lamp: 'Lamp' }[q.stuff]);
 let names: string[] | undefined;
 function text(p: any, at: number) { let s = ''; for (; p.HEAPU8[at]; at++) s += String.fromCharCode(p.HEAPU8[at]); return s; }
 let physics: Promise<any> | undefined; const made: (Land | undefined)[] = []; let laid = -1; // the park and the race track, and which of them the physics has

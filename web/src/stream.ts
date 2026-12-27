@@ -2,6 +2,7 @@
 // Many small pictures a second go the quick way, where one may get lost: each stands for itself. What must arrive goes the sure way: dents, torn parts, shots.
 import { IMPACT, STATS, TANK, type Controls, type Stats } from './sim.ts';
 import type { MateMove, Snapshot } from './worker.ts';
+import type { Cable, CableMove } from './cable.ts';
 import type { DerbyState } from './derby.ts';
 import type { DragState } from './drag.ts';
 import type { RaceState } from './race.ts';
@@ -15,7 +16,7 @@ const KEYS = [...STATS, 'dent', 'otherDent'] as (keyof Stats)[], FINE = 4000, FA
 export function packFast(s: Snapshot, run: number, z: Sizes): ArrayBuffer {
   const stats = s.mate!.stats, far: number[] = [], cars = z.nodes.length, first = starts(z.nodes), nodes = first[cars], tanks = (s.tanks ?? []).map((t, c) => (t ? c : -1)).filter(c => c >= 0), fire = s.fire?.length ?? 0;
   for (let i = 0, c = 0; i < nodes; i++) { if (i === first[c + 1]) c++; const o = first[c] * 3; for (let k = 0; k < 3; k++) if (Math.abs(s.pos[i * 3 + k] - s.pos[o + k]) > 8.19) { far.push(i); break; } }
-  const game = s.mate!.race || s.drag || s.derby ? new TextEncoder().encode(JSON.stringify({ race: s.mate!.race, drag: s.drag, derby: s.derby })) : undefined, forces = s.mate!.forces, size = HEAD + 16 + KEYS.length * 4 + cars * 21 + 2 + (forces?.length ?? 0) * 4 + cars * 12 + nodes * 6 + 2 + far.length * 12 + tanks.length * TANK * 4 + 2 + fire * 4 + 2 + (game?.length ?? 0);
+  const game = s.mate!.race || s.drag || s.derby || s.cables?.some(Boolean) ? new TextEncoder().encode(JSON.stringify({ race: s.mate!.race, drag: s.drag, derby: s.derby, cables: s.cables?.map(c => c && rounded(c)) })) : undefined, forces = s.mate!.forces, size = HEAD + 16 + KEYS.length * 4 + cars * 21 + 2 + (forces?.length ?? 0) * 4 + cars * 12 + nodes * 6 + 2 + far.length * 12 + tanks.length * TANK * 4 + 2 + fire * 4 + 2 + (game?.length ?? 0);
   const v = new DataView(new ArrayBuffer(size)); let o = 0; const f = (n: number) => { v.setFloat32(o, Number.isFinite(n) ? n : 0, true); o += 4; };
   v.setUint8(0, 1); v.setUint8(1, +s.behind << 2 | tanks.reduce((n, c) => n | 8 << c, 0)); v.setUint16(2, run & 65535, true); v.setFloat64(4, s.at, true); v.setFloat32(12, s.rate, true); v.setFloat32(16, s.load, true); o = HEAD;
   v.setFloat64(o, stats.time, true); v.setFloat64(o + 8, stats.impactTime, true); o += 16; for (const k of KEYS) f(stats[k]); for (let i = 0; i < cars; i++) v.setUint8(o++, +!!s.asleep[i]); for (let i = 0; i < cars * 4; i++) f(s.spin[i] ?? 0); for (let i = 0; i < cars * 4; i++) v.setUint8(o++, Math.min(255, Math.round((s.skids?.[i] ?? 0) * 20)));
@@ -31,7 +32,7 @@ export function packFast(s: Snapshot, run: number, z: Sizes): ArrayBuffer {
   v.setUint16(o, game?.length ?? 0, true); o += 2; if (game) new Uint8Array(v.buffer).set(game, o);
   return v.buffer;
 }
-export interface Quick { run: number; at: number; rate: number; load: number; behind: boolean; asleep: boolean[]; stats: Stats; spin: number[]; skids: Float32Array; forces?: Float64Array; pos: Float32Array; tanks?: (Float32Array | undefined)[]; fire?: Float32Array; race?: RaceState; drag?: DragState; derby?: DerbyState }
+export interface Quick { run: number; at: number; rate: number; load: number; behind: boolean; asleep: boolean[]; stats: Stats; spin: number[]; skids: Float32Array; forces?: Float64Array; pos: Float32Array; tanks?: (Float32Array | undefined)[]; fire?: Float32Array; race?: RaceState; drag?: DragState; derby?: DerbyState; cables?: (Cable | undefined)[] }
 /** Undefined if it is not what `packFast` makes for these cars. */
 export function unpackFast(b: ArrayBuffer, z: Sizes): Quick | undefined {
   try {
@@ -48,10 +49,12 @@ export function unpackFast(b: ArrayBuffer, z: Sizes): Quick | undefined {
 }
 
 /** How a race stands, as far as it is one. Throws if it is not. */
-function gameOf(o: any): { race?: RaceState; drag?: DragState; derby?: DerbyState } {
+const round3 = (l: number[]) => l.map(v => Math.round(v * 1e3) / 1e3), rounded = (c: Cable): Cable => ({ ...c, a: round3(c.a), b: round3(c.b), length: round3([c.length])[0], pull: Math.round(c.pull), snapped: round3([c.snapped])[0], seen: c.seen && { ...c.seen, at: round3(c.seen.at), far: round3([c.seen.far])[0] } });
+function gameOf(o: any): { race?: RaceState; drag?: DragState; derby?: DerbyState; cables?: (Cable | undefined)[] } {
   const n = (v: unknown) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('number'); return v; }, may = (v: unknown) => (v === undefined || v === null ? undefined : n(v)), list = (v: any, most: number) => { if (!Array.isArray(v) || !v.length || v.length > most) throw new Error('list'); return v; }, one = <T extends string>(v: unknown, of: T[]) => { if (!of.includes(v as T)) throw new Error('word'); return v as T; };
-  const clock = (c: any) => (c ? { t: n(c.t), v: n(c.v) } : undefined), r = o.race, d = o.drag, b = o.derby;
+  const clock = (c: any) => (c ? { t: n(c.t), v: n(c.v) } : undefined), r = o.race, d = o.drag, b = o.derby, at = (l: any) => { if (list(l, 3).length !== 3) throw new Error('place'); return l.map(n) as number[]; }, text = (t: unknown) => String(t ?? '').slice(0, 120);
   return {
+    cables: o.cables && list(o.cables, 2).map((c: any) => c && { held: !!c.held, snapped: n(c.snapped), a: at(c.a), b: at(c.b), length: n(c.length), pull: n(c.pull), stalled: !!c.stalled, strength: n(c.strength), name: text(c.name), told: n(c.told), says: c.says && text(c.says), seen: c.seen && { at: at(c.seen.at), name: text(c.seen.name), far: n(c.seen.far), ok: !!c.seen.ok } }),
     derby: b && { phase: one(b.phase, ['grid', 'run', 'over']), count: n(b.count), time: n(b.time), waits: !!b.waits, cars: list(b.cars, 8).map((c: any) => ({ hits: n(c.hits), out: may(c.out), still: may(c.still) })) },
     race: r && { phase: one(r.phase, ['grid', 'race', 'over']), count: n(r.count), time: n(r.time), order: list(r.order, 2).map((s: any) => ({ who: n(s.who) < 0 ? -1 : 0, laps: n(s.laps), s: n(s.s), gap: may(s.gap), time: may(s.time), out: !!s.out })), place: n(r.place), lap: n(r.lap), laps: n(r.laps), lost: !!r.lost, wrong: !!r.wrong, left: n(r.left), done: may(r.done), best: may(r.best), last: may(r.last), waits: !!r.waits },
     drag: d && { phase: one(d.phase, ['ready', 'lights', 'go', 'done']), time: n(d.time), lamps: n(d.lamps), gas: 0, winner: d.winner === 0 || d.winner === 1 ? d.winner : undefined, waits: !!d.waits, lanes: [0, 1].map(k => { const l = list(d.lanes, 2)[k]; return { x: n(l.x), v: n(l.v), go: may(l.go), marks: list(l.marks, 10).map(clock), end: clock(l.end), hundred: may(l.hundred), two: may(l.two), out: l.out ? one(l.out, ['lane', 'stopped']) : undefined }; }) as DragState['lanes'] },
@@ -114,7 +117,7 @@ export class Receiver {
     const q = unpackFast(b, this.z); if (!q || !this.ready || q.run !== this.run || q.stats.time <= this.last) return; this.last = q.stats.time;
     const { turn, z } = this, swap = <T extends Float32Array | Float64Array>(a: T, sizes: number[]): T => { const out = a.slice() as T, from = starts(sizes); let at = 0; for (const k of turn) { out.set(a.subarray(from[k], from[k + 1]) as never, at); at += sizes[k]; } return out; }, each = (n: number) => turn.map(() => n);
     const shots = this.shots.length ? joined(this.shots) : undefined, holes = this.holes.length ? joined(this.holes) : undefined; this.shots = []; this.holes = []; if (holes) for (let o = 1; o < holes.length; o += 18) holes[o] = holes[o] === 0 ? 1 : 0;
-    return { type: 'snapshot', ...more, at: q.at, rate: q.rate, load: q.load, behind: q.behind, stats: q.stats, forces: q.forces, race: q.race, drag: q.drag, derby: q.derby, fire: q.fire, tanks: q.tanks && [q.tanks[1], q.tanks[0]], asleep: turn.map(k => q.asleep[k]), spin: turn.flatMap(k => q.spin.slice(k * 4, k * 4 + 4)), skids: swap(q.skids, each(4)), pos: swap(q.pos, z.nodes.map(n => n * 3)), strain: swap(this.strain, z.beams), parts: turn.map(k => this.parts[k]), impacts: swap(this.impacts, each(IMPACT)), stirred: this.stirred, shots, holes, aboard: [], slots: [] } as Snapshot;
+    return { type: 'snapshot', ...more, at: q.at, rate: q.rate, load: q.load, behind: q.behind, stats: q.stats, forces: q.forces, race: q.race, drag: q.drag, derby: q.derby, cables: q.cables && [q.cables[1] ?? undefined, q.cables[0] ?? undefined], fire: q.fire, tanks: q.tanks && [q.tanks[1], q.tanks[0]], asleep: turn.map(k => q.asleep[k]), spin: turn.flatMap(k => q.spin.slice(k * 4, k * 4 + 4)), skids: swap(q.skids, each(4)), pos: swap(q.pos, z.nodes.map(n => n * 3)), strain: swap(this.strain, z.beams), parts: turn.map(k => this.parts[k]), impacts: swap(this.impacts, each(IMPACT)), stirred: this.stirred, shots, holes, aboard: [], slots: [] } as Snapshot;
   }
 }
 
@@ -124,5 +127,6 @@ export function moveOf(m: any): Exclude<MateMove, { type: 'aids' }> | undefined 
   if (!m || typeof m !== 'object') return; const c = m.controls ?? {};
   if (m.type === 'controls') return { type: 'controls', controls: { gas: num(c.gas, 0, 1), brake: num(c.brake, 0, 1), steer: num(c.steer, -1, 1), handbrake: num(c.handbrake, 0, 1), boost: num(c.boost, 0, 1) } as Controls };
   if (m.type === 'smooth') return { type: 'smooth', how: m.how === 'mouse' ? 'mouse' : !!m.how }; if (m.type === 'brakes') return { type: 'brakes', power: num(m.power, 0.25, 2, 1) }; if (m.type === 'breakdowns') return { type: 'breakdowns', on: !!m.on }; if (m.type === 'shift') return { type: 'shift', up: m.up > 0 ? 1 : -1 };
+  if (m.type === 'cable') { const at = (l: any) => [0, 1, 2].map(k => num(l?.[k], -5000, 5000)); if (m.does === 'look' || m.does === 'hook') return { type: 'cable', does: m.does, from: at(m.from), to: at(m.to) }; if (m.does === 'reel') return { type: 'cable', does: 'reel', way: Math.sign(num(m.way, -1, 1)) }; return ['nearest', 'drop', 'blind'].includes(m.does) ? { type: 'cable', does: m.does } as { type: 'cable' } & CableMove : undefined; }
   if (m.type === 'gun') return { type: 'gun', turn: num(m.turn, -1, 1), lift: num(m.lift, -1, 1), fire: !!m.fire, kind: m.kind ? 1 : 0, stable: !!m.stable, hold: !!m.hold, ...(m.at ? { at: { way: num(m.at.way, -1e3, 1e3), up: num(m.at.up, -2, 2) } } : {}) };
 }

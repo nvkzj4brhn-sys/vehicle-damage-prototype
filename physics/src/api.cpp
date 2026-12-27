@@ -65,6 +65,26 @@ API void sim_hitch_clear(int hitch, int side, int node) { w->hitches[hitch].clea
 API void sim_hitch_axis(int hitch, int side, int which, int node) { w->hitches[hitch].axes[side][which] = w->cars[w->hitches[hitch].car[side]].firstNode + node; }
 API int sim_hitched(int hitch) { return w->hitches[hitch].held; }
 API double sim_hitch_pull(int hitch) { return w->hitches[hitch].pull; }
+// What lies first on a line: what (see `Met`), its number, the car and part it belongs to, the place, and the node there.
+API double* sim_trace(double ax, double ay, double az, double bx, double by, double bz, int out) {
+  static double r[9]; const Vec3 a{ax, ay, az}, b{bx, by, bz}; const World::Met m = w->trace(a, b, out); const Vec3 p = a + (b - a) * std::min(m.u, 1.0);
+  int car = -1, part = -1, node = -1;
+  if (m.what == 5) { const Triangle& t = w->triangles[m.index]; node = t.a; for (int i : {t.b, t.c}) if (length(w->pos[i] - p) < length(w->pos[node] - p)) node = i; for (size_t k = 0; k < w->cars.size(); k++) if (node >= w->cars[k].firstNode && node < w->cars[k].endNode) { car = int(k); node -= w->cars[k].firstNode; } part = w->partOf(t.a) - w->cars[car].body; }
+  const double s[] = {double(m.what), double(m.index), double(car), double(part), p.x, p.y, p.z, double(node), 0}; std::copy(std::begin(s), std::end(s), r); return r;
+}
+// A cable of the first or second driver. First its two ends: `end` 0 at the winch, 1 at what it holds; nodes are counted from the first of their car.
+API void sim_rope(int owner, double most, double strength) { Rope& r = w->newRope(owner); r.most = most; r.strength = strength; }
+API void sim_rope_node(int owner, int end, int car, int node, double weight) { auto& e = w->ropes[owner].end[end]; e.kind = 1; e.at.push_back({w->cars[car].firstNode + node, weight}); }
+API void sim_rope_place(int owner, int end, int piece, double x, double y, double z) { w->placeRope(w->ropes[owner].end[end], piece, {x, y, z}); }
+API void sim_rope_tie(int owner, double slack) { w->tieRope(w->ropes[owner], slack); }
+API void sim_rope_drop(int owner) { if (owner < int(w->ropes.size())) w->ropes[owner].held = false; }
+API void sim_rope_reel(int owner, double way) { if (owner < int(w->ropes.size())) w->ropes[owner].reel = way; }
+// Whether it holds, when it snapped, both ends, its length, the pull in it, whether the winch can pull no harder, and how hard it could.
+API double* sim_rope_state(int owner) {
+  static double r[12]; for (double& v : r) v = 0; r[1] = -1; if (owner >= int(w->ropes.size())) return r;
+  const Rope& o = w->ropes[owner]; const Vec3 a = o.held ? w->endOf(o.end[0]) : Vec3{}, b = o.held ? w->endOf(o.end[1]) : Vec3{};
+  const double s[] = {double(o.held), o.brokeAt, a.x, a.y, a.z, b.x, b.y, b.z, o.length, o.pull, double(o.stalled), o.strength}; std::copy(std::begin(s), std::end(s), r); return r;
+}
 API void sim_long(double reach) { w->cars.back().reach = reach; }
 API void sim_coast() { w->coasting = true; }
 // Crash test center: every car glides until something hits it, and then brakes, or rolls on if `rolls`.

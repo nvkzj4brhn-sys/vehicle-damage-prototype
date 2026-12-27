@@ -252,6 +252,7 @@ void World::start() {
 void World::place(int k, const float* at, Vec3 v, double yaw) {
   auto held = [&] { Energy e = energy(); return e.kinetic + e.elastic + e.gravity; };
   Car& c = cars[k];
+  for (Rope& r : ropes) for (auto& e : r.end) if (e.kind == 1 && e.index == k) r.held = false;
   const double before = held() + c.contact;
   c = newCars_[k];
   auto mine = [&](int node) { return node >= c.firstNode && node < c.endNode; };
@@ -1212,6 +1213,7 @@ void World::step(double dt) {
   blockForces(dt);
   surfaceForces(dt);
   if (!hitches.empty()) hitchForces(dt);
+  if (!ropes.empty()) ropeForces(dt);
   pieceForces(dt);
   if (!shells.empty()) stepShells(dt);
   if (!blasts.empty()) stepBlasts(dt);

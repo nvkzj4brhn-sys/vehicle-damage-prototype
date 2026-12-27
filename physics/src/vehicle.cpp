@@ -231,7 +231,7 @@ void World::vehicleForces(Car& car, double dt) {
   if (drive.gear > 0 && wantsReverse && car.forwardSpeed < 0.5) drive.gear = -1;
   if (drive.gear < 0 && c.gas > 0 && car.forwardSpeed > -0.5) drive.gear = 1;
   double throttle = drive.gear > 0 ? c.gas : c.brake, braking = drive.gear > 0 ? c.brake : c.gas;
-  if (!coasting && throttle == 0 && braking == 0 && speed < 0.4) braking = 0.6;  // hold still when parked
+  if (!coasting && throttle == 0 && braking == 0 && speed < 0.4 && !rollsFree(car)) braking = standsFirm(car) ? 1 : 0.6;  // hold still when parked
 
   if (car.lever == 0) car.pulledAt = speed;
   car.pulled = c.handbrake > 0 ? car.pulled + dt : 0;
@@ -332,7 +332,7 @@ void World::vehicleForces(Car& car, double dt) {
   // Full gas in a bend would only push the car wide, so the engine is held back there, but not in a drift.
   double pull = 1 - kCornerCut * std::fabs(c.steer) * (1 - car.drift) * std::clamp((car.forwardSpeed - 5) / 5, 0.0, 1.0);
   double crank = drive.shiftTimer > 0 || coasting ? 0
-      : throttle > 0 ? pull * kPower * car.power * engineTorque(rpm) * throttle * drive.health : -kEngineBraking * car.heft * std::min(1.0, std::fabs(spin) / 10);
+      : throttle > 0 ? pull * kPower * car.power * engineTorque(rpm) * throttle * drive.health : rollsFree(car) ? 0 : -kEngineBraking * car.heft * std::min(1.0, std::fabs(spin) / 10);
   double axle = driven ? crank * std::fabs(ratio()) * kEfficiency / driven : 0;
   double direction = throttle > 0 ? (drive.gear > 0 ? 1 : -1) : (spin >= 0 ? 1 : -1);
 
