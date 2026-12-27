@@ -17,6 +17,8 @@ import { Steam } from './steam.ts';
 import { TireMarks } from './marks.ts';
 import { Hose, Spill } from './fuelview.ts';
 import { WaterView } from './waterview.ts';
+import { JobView } from './jobview.ts';
+import type { JobState } from './jobs.ts';
 import { hasCannon, type WaterState } from './water.ts';
 import { CANNON } from './garage/firetruck.ts';
 import { FireView, type Burning } from './fireview.ts';
@@ -556,7 +558,7 @@ export class Scene {
     this.scene.environmentIntensity = 0.38;
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world); this.world.add(this.crew.group);
-    this.world.add(this.obstacles, this.tireMarks.mesh, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group, this.water.group);
+    this.world.add(this.obstacles, this.tireMarks.mesh, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group, this.water.group, this.work.group);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
@@ -1539,6 +1541,9 @@ export class Scene {
     });
     const { x, y, z } = this.camera.position; this.water.update(trucks, (px, py, pz) => this.groundHeight(px, py, pz), [x, -z, y], this.renderer.domElement.height, this.plain);
   }
+  private work = new JobView();
+  /** What a job shows: where to stop, and who waits there. `now`: ms. */
+  setJob(s: JobState | undefined, pos: Float32Array, now: number) { const { x, y, z } = this.camera.position; this.work.update(s, [x, -z, y], [pos[0], pos[1], pos[2]], now, (px, py, pz) => this.groundHeight(px, py, pz)); }
   private triad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) { const x = b.clone().sub(a).normalize(), z = x.clone().cross(c.clone().sub(a)).normalize(); return new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z).setPosition(a); }
   private lampSpots = new WeakMap<CarView, { mesh: number; on: number[]; side: number }[]>();
   /** Where the blue lamps are at the moment: 0 on the left, 1 on the right, then the place. */

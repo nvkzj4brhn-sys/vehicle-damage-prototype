@@ -17,7 +17,7 @@ const KINDLES = 7, HALL = 4.6;                   // s in the flames of others un
 export const BODY = 5, POOL = 7;                 // numbers of a car and of a puddle in the list for the picture
 
 interface Pool { id: number; x: number; y: number; z: number; litres: number; most: number; lit: number; warm: number; wet: number; from: string }
-class State { key: string; hole = 0; left: number; lit = -1; heat = 0; char = 0; warm = 0; torn = -1; due = -1; popped = 0; order = 0; soaked = 0; flows = 0; counted = true; smoulders = 0; past: number[][] = []; jolt = 0; weak = 9; line = 0; constructor(key: string, left: number) { this.key = key; this.left = left; } }
+class State { key: string; hole = 0; left: number; lit = -1; heat = 0; char = 0; warm = 0; torn = -1; due = -1; popped = 0; order = 0; soaked = 0; flows = 0; counted = true; smoulders = 0; past: number[][] = []; jolt = 0; weak = 9; line = 0; slow = 1; constructor(key: string, left: number) { this.key = key; this.left = left; } }
 /** Where the middle of the frame is, in the car's own axes: what the physics tells about its place is meant from there. */
 const middles = new WeakMap<CarFile, number>(), middleOf = (f: CarFile) => { let m = middles.get(f); if (m === undefined) middles.set(f, m = [f.frame.front, f.frame.back].reduce((n, id) => n + f.nodes.find(q => q.id === id)!.pos[0] / 2, 0)); return m; };
 export const wide = (litres: number) => 0.06 + Math.min(3, Math.sqrt(litres / 1000 / FILM / Math.PI));
@@ -39,8 +39,8 @@ export class Fire {
   }
   /** A shell: it lights the fuel on the ground, and in a tank that it has torn. */
   blast(x: number, y: number, z: number) { this.spark(x, y, z, 3.5, 0.9); for (const [s, at] of this.places) if (s.hole > 0 && s.lit < 0 && Math.hypot(at[0] - x, at[1] - y) < 4 && this.dice() < 0.7) s.due = this.time + 0.2; }
-  /** Sets a car on fire: for tests, and what a shell does to it. */
-  light(car: number) { const s = this.cars.get(car); if (s && s.lit < 0 && s.char < 1 && EASE[this.ease]) { s.lit = this.time; s.heat = Math.max(s.heat, 0.12); } }
+  /** Sets a car on fire: for tests, for the fire brigade, and what a shell does to it. `heat`: how far it has caught already; from 0.25 on it does not go out by itself. `slow`: how many times longer than usual it takes until nothing is left. */
+  light(car: number, heat = 0.12, slow = 1) { const s = this.cars.get(car); if (s && s.lit < 0 && s.char < 1 && EASE[this.ease]) { s.lit = this.time; s.heat = Math.max(s.heat, heat); s.slow = slow; } }
   /** Water or foam: `strong` 1 puts a car out in about four seconds. Says whether it hit any fire. */
   douse(x: number, y: number, reach: number, dt: number, strong = 1) {
     let hit = false;
@@ -98,7 +98,7 @@ export class Fire {
   private burn(s: State, c: Fuelled, sim: Sim, h: number, counted: boolean, electric: boolean, flows: number, x: number, y: number) {
     const age = this.time - s.lit, opens = s.heat > 0.3 ? 5e-4 * s.heat : 0; // the hole in the tank, which melts further open
     if (s.soaked > 0) s.soaked -= h; else if (flows > 1e-4 || s.heat > 0.24 || electric) s.heat = Math.min(1, s.heat + h / GROWS * (electric ? 1.5 : 1)); else { s.heat -= h / 5; if (s.heat <= 0) return this.out(s); } // a few drops burn away before anything else has caught
-    s.char = Math.min(1, s.char + h * s.heat / CHARS); if (age > FULL + FADES) { this.out(s); s.char = 1; if (counted && !electric) sim.drain(0, c.car); s.left = 0; return; } // nothing left that burns
+    s.char = Math.min(1, s.char + h * s.heat / CHARS / s.slow); if (age > FULL + FADES) { this.out(s); s.char = 1; if (counted && !electric) sim.drain(0, c.car); s.left = 0; return; } // nothing left that burns
     const { at } = placeOfTank(c.file), rear = at[0] < 0.4 ? [2, 3, 0, 1] : [0, 1, 2, 3]; let tires = 0; s.order ||= 1 + Math.floor(this.dice() * 4); // where the tank is, the tires go first
     rear.forEach((w, k) => { if (s.heat * 0.55 + s.char > 0.62 + k * 0.17 + ((k * 7 + s.order) % 4) * 0.02) tires |= 1 << w; });
     const engine = Math.min(1, Math.max(0, (s.char - 0.12) / 0.2)); if (tires || engine > 0) { sim.burn(c.car, engine, tires, counted && !electric ? opens : 0); s.popped = tires; }

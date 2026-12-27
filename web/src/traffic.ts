@@ -79,6 +79,8 @@ export class Traffic {
   readonly ways?: CityWays;
   /** Parked cars that are real now. */
   readonly parked: Driver[] = [];
+  /** Cars that stand around for a job: broken down, or on fire. `gone`: no longer needed. */
+  readonly strays: Driver[] = [];
   private junctions: Junction[][];
   private locks: { dir: number; n: number }[]; // tracks are too narrow to pass: one direction at a time
   private taken: (Driver | undefined)[] = Array(SLOT_KINDS.length).fill(undefined);
@@ -137,7 +139,7 @@ export class Traffic {
   }
   /** A new drive: all cars are whole again, and those too close to the start go elsewhere. */
   restart(x: number, y: number) {
-    this.mine = Array.from({ length: this.players }, () => ({ x, y })); this.me = this.mine[0]; this.taken.fill(undefined); this.parked.length = 0; this.ways?.parking.moved.clear(); for (const c of this.cars) c.slot = -1; this.police.reset(x, y);
+    this.mine = Array.from({ length: this.players }, () => ({ x, y })); this.me = this.mine[0]; this.taken.fill(undefined); this.parked.length = 0; this.ways?.parking.moved.clear(); for (const c of this.strays.slice()) if (c.gone) this.strays.splice(this.strays.indexOf(c), 1); for (const c of [...this.cars, ...this.strays]) c.slot = -1; this.police.reset(x, y);
     if (this.patrols) this.fit(true, this.patrols, undefined, 250);
     for (const c of this.cars) { const d = Math.hypot(c.px - x, c.py - y); c.slot = -1; if (this.ways && d > BRING) this.send(c, 60); else if (c.wreck || c.hurt || d < 110 || this.crowds(c.px, c.py, c.v)) this.send(c, 250); }
   }
@@ -436,6 +438,7 @@ export class Traffic {
       things.push(t);
     }
     if (sim && this.ways) this.stalls(sim, dt, things, loose, shells);
+    if (this.strays.length) this.lie(things, loose, sim);
     if (this.mine.length > 1 && this.tick % 50 === 0) this.share(sim);
     cars.forEach((c, k) => {
       if (c.off) { if ((this.tick + k * 7) % 50 === 0) this.send(c, c.cop ? 300 : 340); return; }
@@ -507,7 +510,7 @@ export class Traffic {
     if (same || this.taken.reduce((n, o) => n + +(!!o && !(o.stall >= 0 && o.calm > 1)), 0) >= (this.players > 1 ? REAL_TWO : this.most)) { // one that matters less has to glide: any, or one of this kind if all of those are in use
       const mine = this.gap(c); let far = 0, worst = -1;
       this.taken.forEach((o, k) => {
-        if (!o || (same && SLOT_KINDS[k] !== c.kind) || o.cop?.job === 'chase' || o.cop?.job === 'block') return;
+        if (!o || this.strays.includes(o) || (same && SLOT_KINDS[k] !== c.kind) || o.cop?.job === 'chase' || o.cop?.job === 'block') return;
         const g = this.gap(o); if (g > far && g > (first ? 25 : same && !o.hurt && !o.wreck ? mine + 8 : Math.max(70, mine + 20))) { far = g; worst = k; }
       });
       if (worst < 0) return;
@@ -575,6 +578,21 @@ export class Traffic {
     if (c.calm > 0.5 && (!c.hurt ? along > 0.9995 && Math.abs(c.aside - c.goal) < 0.8 : this.gap(c) > 160)) { this.free(c, sim); c.hit = -1; c.hurt = false; c.mood = 'on'; }
   }
 
+  // --- Cars for the jobs -----------------------------------------------------------------------------------------------
+  /** Leaves a car somewhere with nobody in it. */
+  strand(at: { x: number; y: number; z: number; heading: number }, turn: number, dice: number): Driver {
+    const c = new Driver(), way = at.heading + turn; c.kind = Math.min(2, Math.floor(dice * 3)); c.type = fleet()[c.kind]; Object.assign(c, { px: at.x, py: at.y, pz: at.z, hx: Math.cos(way), hy: Math.sin(way), paint: Math.floor(dice * 7919) % PAINTS.length, wreck: true, replaced: 1 }); this.strays.push(c); return c;
+  }
+  private lie(things: Thing[], loose: Thing[], sim?: Sim) {
+    for (const c of this.strays.slice()) {
+      const far = this.gap(c); if (c.gone && far > 200 && !this.seen(c.px, c.py)) { this.free(c, sim); this.strays.splice(this.strays.indexOf(c), 1); continue; }
+      const t: Thing = { x: c.px, y: c.py, z: c.pz, vx: 0, vy: 0, hx: c.hx, hy: c.hy, shape: c.type.shape, car: c, id: -1 }; things.push(t); if (!sim) continue;
+      if (c.slot < 0) { if (far < 140 && !c.gone || far < 30) this.makeReal(c, sim, true); continue; }
+      const w = sim.where(c.slot), l = Math.hypot(w.hx, w.hy) || 1, { on, left } = this.frames[c.kind]; c.hx = w.hx / l; c.hy = w.hy / l; c.px = t.x = w.x - on * c.hx + left * c.hy; c.py = t.y = w.y - on * c.hy - left * c.hx; c.pz = t.z = sim.heightOf(sim.carCount + c.slot) - 0.45; t.vx = w.vx; t.vy = w.vy; t.hx = c.hx; t.hy = c.hy; loose.push(t);
+      sim.drive(c.slot, { gas: 0, brake: 0, steer: 0, handbrake: 1 });
+    }
+  }
+
   // --- Parked cars -----------------------------------------------------------------------------------------------------
   /** Those that something is about to touch become real; after that they stay so until they are far away. */
   private stalls(sim: Sim, dt: number, things: Thing[], loose: Thing[], shells?: Float32Array) {
@@ -608,8 +626,8 @@ export class Traffic {
   slotOf(k: number) { return this.taken[k]; }
   /** Everything the picture needs, `PACK` numbers per car. */
   pack(): Float32Array {
-    const out = new Float32Array(this.cars.length * PACK);
-    this.cars.forEach((c, k) => { const { X, Z, z } = this.stand(c); out.set([c.px, c.py, z, ...X, ...Z, c.spin % (Math.PI * 2), c.steer, c.slot, c.replaced, c.real, c.paint, !c.cop ? 0 : c.gone || c.wreck || (!this.police.chasing && this.police.state !== 'busted') || (c.cop.job === 'patrol' && this.police.state !== 'busted') ? 1 : 2, c.kind], k * PACK); });
+    const all = this.strays.length ? [...this.cars, ...this.strays] : this.cars, out = new Float32Array(all.length * PACK);
+    all.forEach((c, k) => { const { X, Z, z } = this.stand(c); out.set([c.px, c.py, z, ...X, ...Z, c.spin % (Math.PI * 2), c.steer, c.slot, c.replaced, c.real, c.paint, !c.cop ? 0 : c.gone || c.wreck || (!this.police.chasing && this.police.state !== 'busted') || (c.cop.job === 'patrol' && this.police.state !== 'busted') ? 1 : 2, c.kind], k * PACK); });
     return out;
   }
 }

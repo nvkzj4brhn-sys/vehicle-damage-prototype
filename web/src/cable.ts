@@ -68,6 +68,8 @@ export class Cables {
   }
   /** A car nobody drives from now on: its handbrake is off while it hangs on the cable. */
   private free(car: number) { return car >= this.driven; }
+  /** The car somebody's cable holds, or -1. */
+  holds(who: number) { return this.sim.ropeOf(who).held ? this.to[who] : -1; }
   drop(who: number) { this.sim.unrope(who); this.loose(who); }
   private loose(who: number) { const car = this.to[who]; this.to[who] = -1; if (this.free(car) && !this.to.includes(car)) this.sim.leave(car, false); }
   /** Undefined while there is nothing to show. */
