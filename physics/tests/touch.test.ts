@@ -12,7 +12,7 @@ const car: CarFile = read(`${process.env.CAR ?? 'sedan'}.json`), body: BodyMesh[
 const at = (x: number, y: number, way: number, speed: number, heading = 0): CarDef => ({ x, y, heading, way, speed, rolls: true, paint: 0 });
 const drift = (x: number, v: number) => at(x, 1.95 + WIDER, -Math.atan2(v, 60), Math.hypot(60, v)); // beside the other, coming closer at v km/h
 
-const START = KIND === 'limo' ? 8.4 : 8; // it is that much longer
+const START = KIND === 'limo' ? 8.4 : KIND === 'pickup' ? 8.8 : 8; // they are that much longer
 const cases: [string, Partial<Preset>][] = [
   ['side by side', { cars: [at(0, 0, 0, 60), drift(0, 8)] }],
   ['one a little ahead', { cars: [at(0, 0, 0, 60), drift(1.3, 8)] }],

@@ -13,7 +13,8 @@ export interface FormSpec {
   levels: XY;                                                        // heights of the floor and of the rails above it
   firewall: number;
   doors: Door[]; panes: Pane[];
-  hood: XY; lid: { id: 'trunk'; label: string; kind: 'trunk' | 'gate'; range: XY; low: number }; // gate: a tailgate that carries the rear window and reaches down to `low`
+  hood: XY; lid: { id: 'trunk'; label: string; kind: 'trunk' | 'gate' | 'drop'; range: XY; low: number }; // gate: a tailgate that carries the rear window and reaches down to `low`; drop: one that closes the bed of a pickup and folds down
+  bed?: { from: number; floor: number; wall: number };                // a load bed behind the cab, open above: where it begins, the height of its floor and how thick its sides are
   engine: { mass: number; x: XY; z: XY };
   kg: { hood: number; trunk: number; door: number; bumper: number };
   /** Only for those that are not ordinary cars; their bodies are in special.ts. `rises`: how much higher than `belt` the metal lies at a place, over the wheels. `soft`: its structure against that of a car, which has more weight to carry it; `hub`: kg of each of the five points of a wheel. `mid`: the engine sits at the rear axle. */
@@ -94,6 +95,18 @@ export const FORMS: Record<string, FormSpec> = {
     engine: { mass: 260, x: [1.34, 1.92], z: [0.44, 0.84] }, kg: { hood: 24, trunk: 34, door: 34, bumper: 13 }, spring: 62000, brakes: [3300, 2200],
     look: { bumper: 0.32, split: 0.56, lamp: { from: 2.18, y: 0.56, low: 0.72, high: 0.92 }, grille: { y: 0.5, low: 0.62, high: 0.92 }, intake: { y: 0.45, low: 0.2 }, tail: { y: 0.62, x: 2.14, low: 0.58, high: 0.95 }, cladding: 0.17, crown: 0.05 },
   },
+  // A cab with four doors and an open bed behind it, on strong rails. The bed is only as stiff as its floor and three low walls.
+  pickup: {
+    id: 'pickup', mass: 2150, stout: 1.2, grip: 0.8, tail: 0.98, halfLength: 2.68, halfWidth: 0.97, sill: 0.36,
+    belt: [[-2.73, 1.13], [-2.2, 1.14], [-1.5, 1.14], [-0.85, 1.14], [0.3, 1.13], [1.15, 1.11], [1.75, 1.08], [2.35, 1.02], [2.73, 0.91]],
+    roof: { front: 0.42, back: -0.68, halfWidth: 0.66, z: 1.81 }, base: { front: 1.16, back: -0.8, halfWidth: 0.86 },
+    axles: [1.74, -1.5], wheel: { radius: 0.385, width: 0.25, arch: 0.465 }, levels: [0.37, 0.71], firewall: 1.0,
+    doors: [{ id: 'doorF', label: 'front', front: 1.16, back: 0.14, glass: [0.22, -0.02] }, { id: 'doorR', label: 'rear', front: 0.14, back: -0.66, glass: [-0.12, -0.42] }],
+    panes: [{ pane: 'rear', from: 0.09, to: 0.445, part: 'doorR' }, { pane: 'front', from: 0.5, to: 0.97, part: 'doorF' }],
+    hood: [1.2, 2.5], lid: { id: 'trunk', label: 'tailgate', kind: 'drop', range: [-2.66, -2.6], low: 0.72 }, bed: { from: -0.86, floor: 0.75, wall: 0.1 },
+    engine: { mass: 275, x: [1.62, 2.2], z: [0.5, 0.9] }, kg: { hood: 26, trunk: 27, door: 32, bumper: 14 }, spring: 62000, brakes: [3400, 2200],
+    look: { bumper: 0.3, split: 0.5, lamp: { from: 2.5, y: 0.58, low: 0.68, high: 0.93 }, grille: { y: 0.54, low: 0.56, high: 0.93 }, intake: { y: 0.5, low: 0.16 }, tail: { y: 0.72, x: 2.5, low: 0.55, high: 0.95 }, cladding: 0.14, crown: 0.045 },
+  },
   // Long, wide and smooth: no grille, a row of light across the tail, and the battery as a flat slab between the axles. What is called
   // its engine is the front motor with its electronics, a small low block; the rear motor sits in the rear axle.
   limo: {
@@ -150,15 +163,18 @@ export function formOf(id: string) {
     const h = x1 - x0, t = Math.min(1, Math.max(0, (x - x0) / h)), t2 = t * t, t3 = t2 * t;
     return (2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * h * slope(i) + (3 * t2 - 2 * t3) * b + (t3 - t2) * h * slope(i + 1);
   };
-  /** Half the width of the car at `x`: a rounded rectangle seen from above. */
-  const halfWidthAt = (x: number): number => f.halfWidth * Math.max(0, 1 - (Math.abs(x) / f.halfLength) ** 5) ** 0.2;
+  /** Half the width of the car at `x`: a rounded rectangle seen from above, with sharper corners at the end of a load bed. */
+  const corner = (x: number) => (f.bed && x < 0 ? 12 : 5), halfWidthAt = (x: number): number => f.halfWidth * Math.max(0, 1 - (Math.abs(x) / f.halfLength) ** corner(x)) ** (1 / corner(x));
   // The structure is laid out on the sedan's lattice, which is then stretched to fit: evenly around the axles, where the suspension
   // is bolted on, and as needed in between.
   const L = 0.3, knots: XY[] = [[-1.95, -f.halfLength + 0.25], [-1.35 - L, f.axles[1] - L], [-1.35 + L, f.axles[1] + L], [0.75, f.firewall], [1.35 - L, f.axles[0] - L], [1.35 + L, f.axles[0] + L], [1.95, f.halfLength - 0.25]];
+  if (f.bed) knots.splice(3, 0, [-0.75, f.bed.from + 0.05]); // the back of its cab
   const along = (x: number): number => {
     let i = 0; while (i < knots.length - 2 && x > knots[i + 1][0]) i++;
     const [a, p] = knots[i], [b, q] = knots[i + 1];
     return p + (x - a) * ((q - p) / (b - a));
   };
-  return { ...f, belt, halfWidthAt, along, wider: f.halfWidth - 0.88, scale: f.mass / 1400 };
+  /** The same for what is inside the cabin: that of a pickup is shorter. */
+  const inner = (x: number): number => (f.bed ? f.bed.from + 0.12 + (x + 1.06) * ((f.firewall - f.bed.from - 0.12) / 1.81) : along(x));
+  return { ...f, belt, corner, halfWidthAt, along, inner, behind: f.bed ? f.bed.from + 0.05 : along(-1.2) /* the end of the cabin */, wider: f.halfWidth - 0.88, scale: f.mass / 1400 };
 }

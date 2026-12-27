@@ -1,7 +1,7 @@
 """Paints the car in Blender: models the small details, then bakes them onto the simple body the game draws.
 
 Needs Blender's Python package (Python 3.13):  pip install bpy==5.3.1 pillow
-Run after `npm run build:car`:                 python tools/textures.py [sedan|sports|hatch|suv|limo|truck] [quality 1-3]
+Run after `npm run build:car`:                 python tools/textures.py [sedan|sports|hatch|suv|pickup|limo|truck] [quality 1-3]
 Writes web/src/textures/<vehicle>-*.webp (body-*.webp for the sedan) and cars/<vehicle>.look.json: soft shadows for the inside.
 For the sedan also cars/look.json, with the wheels, and the pictures that all share: cloth, plastic and tires.
 """
@@ -162,8 +162,8 @@ paint.link(paint.math('ADD', paint.math('MULTIPLY', dirt, 0.45), paint.ramp(pain
 side = paint.ramp(paint.math('ABSOLUTE', y), 0.6, 0.72)
 def crease(at, soft, amount):  # a pressed line in the metal: a step that fades out on one side
     return paint.math('MULTIPLY', paint.ramp(at, -soft, soft), amount)
-swage = paint.math('SUBTRACT', z, paint.math('ADD', {'sports': 0.66, 'suv': 0.92, 'hatch': 0.77, 'limo': 0.8, 'truck': 1.86}.get(WHO, 0.735), paint.math('MULTIPLY', x, -0.02)))
-sill = paint.math('SUBTRACT', {'sports': 0.3, 'suv': 0.52, 'truck': 1.3}.get(WHO, 0.335), z)
+swage = paint.math('SUBTRACT', z, paint.math('ADD', {'sports': 0.66, 'suv': 0.92, 'hatch': 0.77, 'limo': 0.8, 'pickup': 0.94, 'truck': 1.86}.get(WHO, 0.735), paint.math('MULTIPLY', x, -0.02)))
+sill = paint.math('SUBTRACT', {'sports': 0.3, 'suv': 0.52, 'pickup': 0.57, 'truck': 1.3}.get(WHO, 0.335), z)
 hoodline = paint.math('SUBTRACT', paint.math('ABSOLUTE', y), paint.math('SUBTRACT', 0.52, paint.math('MULTIPLY', x, 0.12)))
 onhood = paint.math('MULTIPLY', paint.ramp(x, *((9, 10) if TRUCK else (FORM['base']['front'] - 0.02, FORM['base']['front'] + 0.13))), paint.ramp(z, *((9, 10) if TRUCK else (belt(FORM['halfLength']) - 0.06, belt(FORM['halfLength']) + 0.02))))
 height = paint.math('ADD', paint.math('MULTIPLY', side, paint.math('ADD', crease(swage, 0.012, 1.0), crease(sill, 0.012, 0.8))),
@@ -306,7 +306,7 @@ if not SEDAN:
         nose = FORM['halfLength']
         wx = FORM['axles'][0] + FORM['wheel']['arch'] + 0.06; both(box('signal', (wx, sideY(wx, belt(wx) - 0.12), belt(wx) - 0.12), (0.07, 0.012, 0.022), amber, 0.005))
         if 'grille' in LOOKS:
-            g = LOOKS['grille']; z0, z1 = span(g['low'], g['high'], nose - 0.02); n = 6 if WHO == 'suv' else 2
+            g = LOOKS['grille']; z0, z1 = span(g['low'], g['high'], nose - 0.02); n = {'suv': 6, 'pickup': 4}.get(WHO, 2)
             opening(g['y'] - 0.01, z0 + 0.008, z1 - 0.008, n, (0, n - 1))
         z0, z1 = span(LOOKS['intake']['low'], LOOKS['split'] - 0.06, nose - 0.02); opening(LOOKS['intake']['y'] - 0.01, z0 + 0.01, z1, 2, (), True)
     bpy.context.view_layer.update()

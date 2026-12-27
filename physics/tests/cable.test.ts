@@ -53,5 +53,5 @@ test('hooked to a door, it comes off; a car nobody touches is not changed by an 
   cables.move(0, { does: 'reel', way: 1 }); sim.controls({ ...NO_INPUT, brake: 1 }); run(8); t.diagnostic(`${sim.of(1).broken} beams broken, door ${sim.parts(1)[door - 1]}, moved ${(sim.of(1).x - 13).toFixed(1)} m, ${JSON.stringify(cables.state(0))}`); assert.ok(sim.parts(1)[door - 1] > 0 || Math.abs(sim.of(1).x - 13) > 1);
 });
 test('every vehicle has tow eyes low at both ends', () => {
-  for (const v of ['sedan', 'hatch', 'suv', 'sports', 'rally', 'truck', 'tank', 'limo', 'buggy']) { let c; try { c = carOf(v, 'basic'); } catch { continue; } const e = eyesOf(c), x = (l: number[]) => l.reduce((s, i) => s + c.nodes[i].pos[0], 0) / l.length; assert.ok(e.front.length > 1 && e.rear.length > 1, v); assert.ok(x(e.front) > 1 && x(e.rear) < -1, v); }
+  for (const v of ['sedan', 'hatch', 'suv', 'pickup', 'sports', 'rally', 'truck', 'tank', 'limo', 'buggy']) { let c; try { c = carOf(v, 'basic'); } catch { continue; } const e = eyesOf(c), x = (l: number[]) => l.reduce((s, i) => s + c.nodes[i].pos[0], 0) / l.length; assert.ok(e.front.length > 1 && e.rear.length > 1, v); assert.ok(x(e.front) > 1 && x(e.rear) < -1, v); }
 });

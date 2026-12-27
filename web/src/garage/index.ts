@@ -25,7 +25,7 @@ export function bodyOf(id: string): BodyMesh[] {
 export function carOf(id: string, build: Build): CarFile {
   if (!buildsOf(id).includes(build)) build = 'fine';
   const key = `${id} ${build}`; let c = cars.get(key);
-  if (!c) cars.set(key, c = id === 'tank' ? makeTank() : fitShell(id === 'truck' ? makeTruck() : isTrailer(id) ? makeTrailer(id) : makeCar(id, build), bodyOf(id), SPECIAL.includes(id)));
+  if (!c) cars.set(key, c = id === 'tank' ? makeTank() : fitShell(id === 'truck' ? makeTruck() : isTrailer(id) ? makeTrailer(id) : makeCar(id, build), bodyOf(id), SPECIAL.includes(id) || id === 'pickup'));
   return c;
 }
 /** Its outline from above: length, width, how far its middle lies ahead of the point it is placed by, and how much farther away a camera has to be than for the sedan. */
@@ -33,5 +33,5 @@ export function sizeOf(id = 'sedan') {
   if (id === 'tank') return { long: 7.2, wide: 3.56, ahead: 0.12, view: 1.9 };
   const t = TRAILERS[id]; if (t) return { long: t.long, wide: t.half * 2, ahead: 0, view: t.for === 'truck' ? 2.6 : 1.4 };
   const f = FORMS[id];
-  return f ? { long: f.halfLength * 2, wide: f.halfWidth * 2, ahead: 0, view: id === 'suv' ? 1.1 : 1 } : { long: 6.1, wide: 2.5, ahead: 0.25, view: 1.75 };
+  return f ? { long: f.halfLength * 2, wide: f.halfWidth * 2, ahead: 0, view: id === 'pickup' ? 1.15 : id === 'suv' ? 1.1 : 1 } : { long: 6.1, wide: 2.5, ahead: 0.25, view: 1.75 };
 }

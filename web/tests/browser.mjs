@@ -250,7 +250,7 @@ async function vehicleTest() {
   await settle(page, 0.3);
   await page.click('#menuClose');
   const run = () => page.evaluate(() => document.body.dataset.run), fresh = was => page.waitForFunction(r => document.body.dataset.run !== r, was);
-  for (const id of ['sports', 'hatch', 'rally', 'limo', 'suv', 'buggy', 'proto', 'truck']) {
+  for (const id of ['sports', 'hatch', 'rally', 'limo', 'suv', 'pickup', 'buggy', 'proto', 'truck']) {
     const was = await run(); await page.locator('[data-pick=vehicle]').selectOption(id); await fresh(was); await settle(page, 0.2);
     await page.screenshot({ path: `${out}/vehicle-${id}.png` });
   }

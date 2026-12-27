@@ -44,10 +44,10 @@ export function cabinOf(id: string, body: BodyMesh[]): Cabin {
 /** The measures of a car's inside, for those who sit in it. `toes`: where the floor rises ahead of the front seats; `back`: the end of the cabin. */
 export function roomOf(id: string) {
   if (id === 'truck') { const r = truckRoom(); return { ...r, roof: 3.5, toes: 3.02, back: 1.0 }; }
-  const r = carRoom(id), F = formOf(id); return { ...r, roof: F.roof.z - 0.03, toes: F.firewall + 0.1, back: Math.min(F.along(-1.2), F.base.back + 0.3) - 0.25 };
+  const r = carRoom(id), F = formOf(id); return { ...r, roof: F.roof.z - 0.03, toes: F.firewall + 0.1, back: F.bed ? F.behind : Math.min(F.behind, F.base.back + 0.3) - 0.25 };
 }
 function carRoom(id: string): Room {
-  const F = formOf(id), { along, belt, wider, roof, base } = F, floor = F.sill + 0.02, inside = (z: number) => floor + (z - 0.2) * (roof.z - floor) / 1.18;
+  const F = formOf(id), { inner: along, belt, wider, roof, base } = F, floor = F.sill + 0.02, inside = (z: number) => floor + (z - 0.2) * (roof.z - floor) / 1.18;
   const dash = F.firewall - 0.25, line = belt(dash) + 0.03, own = F.special, y = own ? own.seat.y : 0.35 + wider * 0.4, eyeZ = lerp(belt(0), roof.z, own?.open ? 0.64 : 0.56), eyeX = Math.min(along(-0.16), roof.front - 0.21), header: P = [roof.front + 0.035, y, roof.z - 0.052];
   return {
     id, part: 'body', truck: false, floor, half: own ? () => own.tub - 0.012 : x => F.halfWidthAt(x) - 0.088, belt, dash: { x: dash, top: line, low: Math.max(floor + 0.12, line - 0.4), ...(own && !own.open ? { reach: () => base.front - 0.08 } : {}) },
@@ -197,8 +197,8 @@ function build(R: Room, body: BodyMesh[]): Cabin {
   }
 
   if (!R.truck && !OWN) { // the sides that no door covers, over the wheel housings, the post between the doors, and the sills
-    const F = formOf(R.id), rear = F.doors[F.doors.length - 1].back, end = F.along(-1.2), arch = F.axles[1] + F.wheel.arch + 0.02, high = F.wheel.radius + F.wheel.arch + 0.04, inner = 0.45 + F.wider;
-    const xs = [end, ...(arch < rear - 0.03 ? [lerp(end, arch, 0.5), arch - 0.005, arch, lerp(arch, rear, 0.5)] : [lerp(end, rear, 0.5)]), rear + 0.02];
+    const F = formOf(R.id), rear = F.doors[F.doors.length - 1].back, end = F.behind, arch = F.axles[1] + F.wheel.arch + 0.02, high = F.wheel.radius + F.wheel.arch + 0.04, inner = 0.45 + F.wider;
+    const xs = [end, ...(arch > end && arch < rear - 0.03 ? [lerp(end, arch, 0.5), arch - 0.005, arch, lerp(arch, rear, 0.5)] : [lerp(end, rear, 0.5)]), rear + 0.02];
     for (const k of [1, -1]) {
       const wall = (x: number) => (x < arch ? inner : R.half(x)), rows: [number, (x: number) => P][] = [[0, x => [x, (R.half(x) + 0.03) * k, R.belt(x) + 0.018]], [0.05, x => [x, R.half(x) * k, R.belt(x) - 0.02]], [0.5, x => [x, R.half(x) * k, high]], [0.55, x => [x, wall(x) * k, high - 0.01]], [1, x => [x, wall(x) * k, R.floor]]];
       sheet(rows.map(([, at]) => xs.map(at)), 'soft', (i, j) => [j / (xs.length - 1), rows[i][0]], R.part, 1.05);
@@ -248,7 +248,7 @@ function build(R: Room, body: BodyMesh[]): Cabin {
       };
       for (let t = 0; t < from.idx.length; t += 3) { const q = from.idx.slice(t, t + 3); if (q.every(i => onDeck(from, i) && from.pos[i * 3] > front)) to.idx.push(...q.map(i => { if (!pick.has(i)) point(i); return pick.get(i)!; })); }
     }
-    const F = formOf(R.id), a = F.along(-1.2) + 0.01, b = F.base.back + 0.29; // the shelf behind the seats
+    const F = formOf(R.id), a = F.behind + 0.01, b = F.base.back + 0.29; // the shelf behind the seats
     if (a > b) sheet([a, b].map(x => range(-1, 1, 4).map(t => [x, t * (R.half(x) + 0.02), R.belt(x) + 0.008] as P)), 'soft', flat(2, 5));
   }
   function onDeck(m: BodyMesh, i: number) { const z = m.pos[i * 3 + 2] - R.belt(m.pos[i * 3]); return z > 0.0095 && z < 0.047; }
@@ -261,7 +261,7 @@ function build(R: Room, body: BodyMesh[]): Cabin {
     bare(m) {
       if (m.kind !== 'interior') return m.idx;
       if (R.truck || m.part !== 'body') return []; // the door panels take their place
-      const back = FORMS[R.id], shelf = formOf(R.id).along(-1.2) + 0.02;
+      const back = FORMS[R.id], shelf = formOf(R.id).behind + 0.02;
       return m.idx.filter((_, k) => { const q = [0, 1, 2].map(o => m.idx[k - k % 3 + o]); return q.every(i => onDeck(m, i) && m.pos[i * 3] < dx + 0.001) || q.every(i => m.pos[i * 3] < Math.max(shelf, back.base.back)); });
     },
   };

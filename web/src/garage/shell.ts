@@ -17,7 +17,7 @@ export function fitShell(car: CarFile, body: BodyMesh[], special = false): CarFi
       for (const m of points) if (m.part === n.part) for (let v = 0; v < m.pos.length; v += 3) {
         if (Math.abs(m.pos[v] - n.pos[0]) < d) d = Math.min(d, Math.hypot(m.pos[v] - n.pos[0], m.pos[v + 1] - n.pos[1], m.pos[v + 2] - n.pos[2]));
       }
-      if (special && Math.abs(n.pos[1]) > 0.55) d = Math.min(d, beside(n.pos[0], Math.sign(n.pos[1])) - Math.abs(n.pos[1])); // a waisted body: some points lie outside its skin
+      if (special && Math.abs(n.pos[1]) > 0.55) d = Math.min(d, beside(n.pos[0], Math.sign(n.pos[1])) - Math.abs(n.pos[1])); // a waisted body, or long flat sides without a corner nearby: some points would reach out of its skin
       shell = Math.max(shell, Math.round(d * 1000) / 1000);
       // The nose and tail stand far out in front of the structure. Another car must meet them there, not deep inside.
       // So this is measured straight ahead: the nearest skin may be the edge of the hood above.

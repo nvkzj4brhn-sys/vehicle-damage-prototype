@@ -25,7 +25,7 @@ export const EXTRAS = {
   hooks: { name: 'Tow points', of: [['none', 'Standard'], ['straps', 'Straps'], ['rings', 'Rings']] as Choice },
   whips: { name: 'Light whips', of: [['none', 'None'], ['two', 'Two', air(0, 0, 0.005)], ['flag', 'One with a flag', air(0, 0, 0.005)]] as Choice },
   snorkel: { name: 'Snorkel', of: [['none', 'None'], ['side', 'On the right', air(0, 0, 0.01)], ['both', 'On both sides', air(0, 0, 0.02)]] as Choice },
-  cargo: { name: 'On the back', of: [['none', 'Nothing'], ['spare', 'Spare wheel', air(0, 0, 0.01)], ['cans', 'Fuel cans', air(0, 0, 0.01)], ['rack', 'Rack with tools', air(0, 0, 0.02)]] as Choice },
+  cargo: { name: 'On the back', of: [['none', 'Nothing'], ['spare', 'Spare wheel', air(0, 0, 0.01)], ['cans', 'Fuel cans', air(0, 0, 0.01)], ['rack', 'Rack with tools', air(0, 0, 0.02)], ['hoop', 'Roll bar with lamps', air(0, 0, 0.04)], ['cover', 'Bed cover', air(0, 0, -0.02)], ['crates', 'Crates'], ['tools', 'Toolbox']] as Choice },
   nets: { name: 'Sides', of: [['none', 'Open'], ['nets', 'Window nets'], ['bars', 'Extra bars'], ['panels', 'Cloth panels', air(0, 0, 0.01)]] as Choice },
   glow: { name: 'Light under the car', of: [['none', 'None'], ['white', 'White'], ['blue', 'Blue'], ['red', 'Red'], ['green', 'Green'], ['purple', 'Purple'], ['orange', 'Orange']] as Choice },
   exhaust: { name: 'Exhaust tips', of: [['none', 'Standard'], ['two', 'Two'], ['four', 'Four'], ['big', 'Big bore'], ['middle', 'In the middle'], ['side', 'Side pipes']] as Choice },
@@ -99,9 +99,10 @@ const SPECIAL_PARTS: Record<string, Partial<Record<Extra, string[]>>> = {
   proto: { wing: ['gurney', 'second'], front: ['dives', 'pods'], glow: ['white', 'blue', 'red', 'green', 'purple', 'orange'] },
 };
 function optionsOfCar(id: string, k: Extra, of: Choice): Choice {
-  const F = FORMS[id]; if (k === 'cargo' || k === 'nets') return []; if (k === 'whips') return of; if (k === 'snorkel') return id === 'sports' || id === 'limo' ? [] : of;
+  const F = FORMS[id]; if (k === 'cargo') return F.bed ? of.filter(o => o[0] !== 'rack') : []; if (k === 'nets') return []; if (k === 'whips') return of; if (k === 'snorkel') return id === 'sports' || id === 'limo' ? [] : of;
   if (id === 'rally') return k === 'front' || k === 'sides' ? of : k === 'roof' ? of.filter(o => o[0] !== 'scoop') : k === 'rear' || k === 'hooks' || k === 'glow' || k === 'hold' ? of : [];
-  if (k === 'back') return F.lid.kind === 'gate' ? [] : of;
+  if (F.bed && k === 'wing') return []; // nothing to stand on
+  if (k === 'back') return F.lid.kind !== 'trunk' ? [] : of;
   if (id === 'limo') return k === 'exhaust' ? [] : k === 'hood' ? of.filter(o => o[0] !== 'blower') : of; // no engine to feed
   return of;
 }
@@ -323,6 +324,15 @@ function onCar(id: string, k: Extra, which: string, kind: string, body: BodyMesh
   if (k === 'hold') {
     const b = F.hood[1], px = b - 0.13, y = W * 0.5; if (which === 'pins') for (const x of [px]) { rod(g, 0.021, [x, y, deck(x, y) - 0.004], [x, y, deck(x, y) + 0.006], 'metal', 'hood'); rod(g, 0.007, [x, y, deck(x, y)], [x, y, deck(x, y) + 0.034], 'metal', 'hood'); rod(g, 0.0035, [x - 0.03, y, deck(x, y) + 0.018], [x + 0.03, y, deck(x, y) + 0.018], 'accent', 'hood'); }
     else grid(range(px - 0.16, b - 0.02, 5).map(x => [y - 0.022, y + 0.022].map((q): P => [x, q, deck(x, q) + 0.008])), () => ({ kind: 'plastic', part: 'hood' })), slab(px - 0.05, px - 0.02, y - 0.03, y + 0.03, deck(px, y), deck(px, y) + 0.016, 'hood', 0, 'metal');
+  }
+  if (k === 'cargo') { // in the load bed
+    const { from, floor, wall } = F.bed!, side = W - 0.085 - wall, rim = belt(from), put = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, as: string) => box(x0, x1, y0, y1, z0, z1, 0, as, 'body');
+    if (which === 'spare') g.grid(range(0, 2 * Math.PI, 28).map(q => [[0.02, 0.1], [0.2, 0.09], [0.23, 0.2], [0.355, 0.2], [0.38, 0.15], [0.38, 0.05], [0.355, 0]].map(([d, h]): P => [from - 0.46 + d * Math.cos(q), d * Math.sin(q), floor + 0.02 + h])), () => ({ kind: 'plastic', part: 'body' }), false);
+    if (which === 'cans') { put(from - 0.4, from - 0.06, 0.05, 0.22, floor, floor + 0.44, 'accent'); put(from - 0.4, from - 0.06, 0.27, 0.44, floor, floor + 0.44, 'accent'); for (const y of [0.09, 0.31]) put(from - 0.3, from - 0.16, y, y + 0.09, floor + 0.44, floor + 0.49, 'plastic'); }
+    if (which === 'tools') { put(from - 0.42, from - 0.05, 0, side - 0.02, floor + 0.12, rim + 0.05, 'metal'); put(from - 0.43, from - 0.04, 0, side, rim + 0.05, rim + 0.075, 'metal'); put(from - 0.445, from - 0.43, 0.3, 0.4, rim - 0.03, rim + 0.03, 'plastic'); }
+    if (which === 'crates') { put(from - 0.62, from - 0.06, 0.04, 0.6, floor, floor + 0.42, kind); for (const z of [0.03, 0.36]) put(from - 0.63, from - 0.05, 0.03, 0.61, floor + z, floor + z + 0.03, 'metal'); put(from - 1.62, from - 1.2, 0, 0.36, floor, floor + 0.3, 'accent'); put(from - 1.63, from - 1.19, 0, 0.37, floor + 0.3, floor + 0.33, 'plastic'); }
+    if (which === 'hoop') { const x = from - 0.1, y = side + 0.04, z = R.z + 0.03; rod(g, 0.032, [x, 0, z], [x, y - 0.16, z], 'metal', 'body'); rod(g, 0.032, [x, y - 0.16, z], [x, y, z - 0.18], 'metal', 'body'); rod(g, 0.032, [x, y, z - 0.18], [x, y, rim - 0.01], 'metal', 'body'); rod(g, 0.028, [x - 0.02, y - 0.03, z - 0.2], [x - 0.75, y, rim], 'metal', 'body'); for (const q of [0.2, 0.46]) lamp(g, 0.075, x + 0.07, q, z + 0.1, 'body'); }
+    if (which === 'cover') { const to = -L + 0.13; g.grid(range(to, from - 0.02, 12).map(x => [0, 0.5, 0.96, 1.02].map((t, i): P => [x, (F.halfWidthAt(Math.max(x, -L + 0.2)) - 0.06) * Math.min(t, 1), belt(x) + (i === 3 ? -0.02 : 0.03 - 0.012 * t)])), () => ({ kind, part: 'body' })); for (const x of [to + (from - to) / 3, to + (from - to) * 2 / 3]) put(x - 0.008, x + 0.008, 0, W - 0.14, belt(x) + 0.024, belt(x) + 0.034, 'metal'); }
   }
   if (k === 'banner') {
     const B = F.base, zb = belt(B.front), at = (t: number) => ({ x: R.front + (B.front - R.front) * t, z: R.z + (zb - R.z) * t, half: R.halfWidth + (B.halfWidth - R.halfWidth) * t - 0.07 });

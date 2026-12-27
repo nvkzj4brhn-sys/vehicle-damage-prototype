@@ -5,6 +5,7 @@ import hatch from '../../cars/hatch.look.json';
 import rally from '../../cars/rally.look.json';
 import limo from '../../cars/limo.look.json';
 import suv from '../../cars/suv.look.json';
+import pickup from '../../cars/pickup.look.json';
 import truck from '../../cars/truck.look.json';
 import sedanColor from './textures/body-color.webp';
 import sedanNormal from './textures/body-normal.webp';
@@ -24,6 +25,9 @@ import limoSurface from './textures/limo-surface.webp';
 import suvColor from './textures/suv-color.webp';
 import suvNormal from './textures/suv-normal.webp';
 import suvSurface from './textures/suv-surface.webp';
+import pickupColor from './textures/pickup-color.webp';
+import pickupNormal from './textures/pickup-normal.webp';
+import pickupSurface from './textures/pickup-surface.webp';
 import truckColor from './textures/truck-color.webp';
 import truckNormal from './textures/truck-normal.webp';
 import truckSurface from './textures/truck-surface.webp';
@@ -46,6 +50,7 @@ export const LOOKS: Record<string, Look> = {
   rally: { ...rally, color: rallyColor, normal: rallyNormal, surface: rallySurface }, // painted by tools/rally-textures.py
   limo: { ...limo, color: limoColor, normal: limoNormal, surface: limoSurface },
   suv: { ...suv, color: suvColor, normal: suvNormal, surface: suvSurface },
+  pickup: { ...pickup, color: pickupColor, normal: pickupNormal, surface: pickupSurface },
   truck: { ...truck, color: truckColor, normal: truckNormal, surface: truckSurface },
   tank: { ao: [], color: tankColor, normal: tankNormal, surface: tankSurface, repeat: true },
   ...Object.fromEntries(['buggy', 'proto'].map(id => [id, { ao: [], color: specialColor, normal: specialNormal, surface: specialSurface }])),

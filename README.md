@@ -2,7 +2,7 @@
 
 A browser-based car crash simulator. Damage comes from a node-beam (soft-body) physics simulation written in C++ and compiled to WebAssembly.
 
-**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a sedan, a sports car, a hatchback, an SUV, a dune buggy, a Le Mans hybrid, a large European cab-over truck or a tank with a working gun, each with its own body and its own structure of points and beams, that dent, crumple and crack their windows around walls, poles, a ramp and a parked second vehicle, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
+**Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a sedan, a sports car, a hatchback, an SUV, a pickup, a dune buggy, a Le Mans hybrid, a large European cab-over truck or a tank with a working gun, each with its own body and its own structure of points and beams, that dent, crumple and crack their windows around walls, poles, a ramp and a parked second vehicle, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
 
 Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park (and, pressed again, the city), X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
 
@@ -10,7 +10,7 @@ H switches between two kinds of handling, F opens the window "Driving forces" (b
 
 | Handling | What it is |
 | --- | --- |
-| Realistic (default) | Nine vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 450 hp sports car, a front-wheel drive hatchback, a 335 hp rally car, a 630 hp electric limousine, an all-wheel drive SUV, a 140 hp dune buggy, a Le Mans car with a 595 hp V8 and an electric motor, and a cab-over truck. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
+| Realistic (default) | Ten vehicles with real grip, weight transfer, suspension, engine and brakes: a sedan, a 450 hp sports car, a front-wheel drive hatchback, a 335 hp rally car, a 630 hp electric limousine, an all-wheel drive SUV, a 285 hp rear-wheel drive pickup, a 140 hp dune buggy, a Le Mans car with a 595 hp V8 and an electric motor, and a cab-over truck. Driver aids and automatic gears can be switched off. Nine kinds of ground in free drive; rain, snow and frost in the park |
 | Easy | Any of the vehicles with extra grip and power, and help with drifting. The table below describes it |
 
 [How the vehicle physics works, and how close it comes](docs/VEHICLE-PHYSICS.md). The numbers for driving are in `cars/vehicles.json`; the shapes and structures are in `web/src/garage`.
@@ -27,6 +27,7 @@ Pick one in the menu under Vehicles, for driving, for the crash tests and, one b
 | Rally car | 1.35 t | 4.04 m | 890 nodes, 4,868 beams |
 | Electric limousine | 2.45 t | 5.20 m | 864 nodes, 4,732 beams |
 | SUV | 2.05 t | 4.72 m | 890 nodes, 4,840 beams |
+| Pickup | 2.15 t | 5.36 m | 786 nodes, 4,139 beams |
 | Dune buggy | 0.82 t | 3.80 m | 692 nodes, 3,954 beams |
 | Le Mans hybrid | 1.08 t | 4.90 m | 778 nodes, 4,334 beams |
 | Truck | 8.1 t | 6.10 m | 648 nodes, 3,611 beams |
@@ -37,6 +38,8 @@ The truck is a two-axle tractor for semi-trailers: a ladder frame with cross-mem
 **Rally car.** A stripped hatchback with 335 hp on all four wheels, long soft suspension, a roll cage and gravel tires. The tires grip less than the sports car's on asphalt and far more than the others' on gravel, dirt and grass, and the soft springs take jumps and ruts. It never drives in the park's traffic.
 
 **Electric limousine.** 5.2 m long, with a motor on each axle: 630 hp together, full torque from standstill, one gear and no pause for shifting. It slows by itself when you let go of the gas. The battery lies in the floor, so the car is the heaviest of the passenger cars but its weight sits low: it leans little and is hard to tip over. If a crash tears off the front motor, the rear one still drives with up to 60% of the power. The battery itself is only weight: it does not run empty, get hot or burn. It never drives in the park's traffic.
+
+**Pickup.** Four doors, an open load bed and a 5.0-litre V8 that drives the rear wheels. The bed is hollow: its walls, its floor over the frame and its tailgate have points of their own, so a hit from behind folds the bed and leaves the cab alone. The tailgate hangs on two hinges at the bottom and falls open when its latches give. With little weight over the driven wheels the tail steps out easily in the wet; crates, a spare wheel, fuel cans, a toolbox, a cover or a roll bar for the bed are in the garage and weigh nothing. It never drives in the park's traffic.
 
 **Dune buggy.** An open tub with a cage of tubes, 140 hp behind the seats, big rear wheels and long, soft springs. No doors and no windows. The cage is strong: a rollover hardly bends it. The wheels stand free, so they are the first thing a crash tears off. It never drives in the park's traffic.
 

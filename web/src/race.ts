@@ -14,7 +14,7 @@ export const MOST_RIVALS = 11;
 /** Most opponents that are real at the same time. */
 export const REAL_RIVALS = 7;
 const REAL_IN_TOWN = 5; // where the traffic needs some too
-export const RACERS = ['sedan', 'hatch', 'suv', 'sports', 'rally', 'proto', 'buggy', 'limo', 'truck'];
+export const RACERS = ['sedan', 'hatch', 'suv', 'sports', 'rally', 'proto', 'buggy', 'limo', 'pickup', 'truck'];
 /** What the opponents' cars are tuned to. */
 export const CLASSES: { id: string; name: string; about: string; more: Upgrades }[] = [
   { id: 'stock', name: 'Standard', about: 'As they were built', more: {} },

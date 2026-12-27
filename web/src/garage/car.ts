@@ -8,6 +8,7 @@ import { formOf, wheelOf } from './forms.ts';
 export type Build = 'fine' | 'basic' | 'nodes' | 'zones' | 'both';
 export function makeCar(id: string, KIND: Build): CarFile {
   const CAR = formOf(id), { belt, halfWidthAt, roof: ROOF, scale: SCALE, wider: WIDER } = CAR, WIDE = CAR.halfWidth / 0.88;
+  const BED = CAR.bed, CAB = -0.76; // BED: a load bed begins behind this column
   const REAR = !!CAR.special?.mid, BACK = REAR ? -1 : 1, rises = CAR.special?.rises ?? (() => 0); // the engine at the rear: everything that holds it is the mirror image
   const DX = 0.3, MASS = CAR.mass, HUB_MASS = CAR.special?.hub ?? 7, G = 9.81;
   const YS = [0, 1, 2, 3, 4, 5].map(i => -0.8 + i * 0.32);
@@ -24,7 +25,7 @@ export function makeCar(id: string, KIND: Build): CarFile {
   function shape(x: number, y: number, z: number, form = CAR): number[] {
     const ROOF = form.roof;
     if (z > 1) { // roof
-      const t = (x + 1.35) / 1.8;
+      const t = form.bed ? (x + 0.75) / 1.2 : (x + 1.35) / 1.8;
       return [ROOF.back + 0.02 + t * (ROOF.front - ROOF.back - 0.04), y * 0.67 * (ROOF.halfWidth / 0.56), ROOF.z - 0.05];
     }
     // Keep the sides far enough inside the body to leave room for the doors and bumpers.
@@ -79,6 +80,7 @@ export function makeCar(id: string, KIND: Build): CarFile {
   }
 
   if (!FINE && CAR.id !== 'sedan') { const m = materials.arm; m.yield *= 1.7; m.break = r3(m.break! * 1.5); if (m.wear) m.wear = r3(m.wear * 1.5); materials.subframe.yield *= 1.3; } // bolted to fewer points, which take more each
+  if (CAR.bed) { materials.subframe.yield = Math.round(materials.subframe.yield * 1.6); materials.steering.yield *= 3; } // a ladder frame: without it the front wheels fold up into their arches once the nose is crushed
   // Many light points in a lid: with full stiffness they would be at the limit of what the time step can follow.
   if (DENSE && CAR.id !== 'sedan') for (const name of ['panel', 'latch', 'lidHinge'] as const) { const m = materials[name]; m.k = r3(m.k * 0.9); m.damping = r3(m.damping * 0.7); if (name === 'lidHinge') m.break = m.wear = 0.3; }
   const FOLD = 2.15; // makes up for the steeper braces between close layers: chosen so that both cars crush about equally far
@@ -96,12 +98,13 @@ export function makeCar(id: string, KIND: Build): CarFile {
 
   const hollow: number[][] = []; // where the engine sits, the lattice is empty
   for (const x of XS) for (const y of YS) for (const z of ZS) {
-    if (z > 0.85 && !(x > -1.6 && x < 0.7)) continue;
+    if (z > 0.85 && !(x > (BED ? CAB : -1.6) && x < 0.7)) continue;
+    if (BED && x < CAB && z > 0.7 && Math.abs(y) < (Math.abs(x + 1.35) < 0.31 ? 0.4 : 0.7)) continue; // open above: only the side walls and the housings of the wheels
     if (Math.abs(Math.abs(x) - 1.35) < 0.29 && Math.abs(y) > 0.7 && z < 0.75) continue; // wheel wells
     if (BACK * x > 1.1 && BACK * x < 1.6 && Math.abs(y) < 0.45 && z > 0.45 && z < 0.75) { hollow.push([column(x), Math.round((y + 0.8) / 0.32), 1]); continue; }
     const mount = (CAR.special ? Math.abs(x) : x) > 1 && Math.abs(x) < 1.7 && Math.abs(y) < 0.2 && z < 0.75 ? 2 : 1; // the subframe that carries the front suspension
     const tower = isTower(x, y, z);
-    add(x, y, z, 'body', x > 0.751 ? 'front' : x < -1.3 ? 'rear' : 'cabin', mount * (z < 0.3 ? 1.7 : z > 0.85 ? 0.6 : 1) * (tower ? (CAR.special ? 5.5 : x > 0 ? 2.4 : 1) : thick(x))); // heavy floor, light roof
+    add(x, y, z, 'body', x > 0.751 ? 'front' : x < (BED ? CAB : -1.3) ? 'rear' : 'cabin', mount * (z < 0.3 ? 1.7 : z > 0.85 ? 0.6 : 1) * (tower ? (CAR.special ? 5.5 : x > 0 ? 2.4 : 1) : thick(x))); // heavy floor, light roof
   }
   const PANEL = DENSE ? 3 : FINE ? 2 : 1, PANEL_K = DENSE ? 0.4 : 0.7, PANEL_DAMPING = DENSE ? 0.25 : 0.45; // how much finer the panels are, and what that leaves for each beam: their nodes are lighter
   const PLATE = 0.25, PLATE_YIELD = 2; // reach of the reinforcement around hinges, latches and mounts, metres, and its strength
@@ -135,7 +138,8 @@ export function makeCar(id: string, KIND: Build): CarFile {
     const zone = (['front', 'rear', 'cabin'] as const).find(z => zones.includes(z))!;
     const [rail, wide, up] = [step[1] + step[2] === 0, step[1], step[2]], at0 = A, outerSide = [A, B].every(p => Math.abs(p[1]) > 0.6);
     const middle = (A[0] + B[0]) / 2, level = cell[i][2];
-    const stage = zone === 'front' && rail && level === 1 && Math.abs(Math.abs(at0[1]) - 0.48) < 0.01 ? (middle > 1.65 ? 'crashBox' : 'rail')
+    const stage = BED && zone === 'rear' && rail && level < 2 && Math.abs(Math.abs(at0[1]) - 0.48) < 0.01 ? 'rail' // the frame under the bed
+      : zone === 'front' && rail && level === 1 && Math.abs(Math.abs(at0[1]) - 0.48) < 0.01 ? (middle > 1.65 ? 'crashBox' : 'rail')
       : cell[i][0] === cell[j][0] && Math.abs(XS[cell[i][0]] - 0.75) < 0.01 && Math.max(at0[2], B[2]) < 1 ? 'firewall'
       : zone === 'cabin' && up === 1 && !wide && !step[0] && Math.max(cell[i][2], cell[j][2]) === 3 ? 'pillar'
       : zone === 'cabin' && outerSide && ((rail && level === 0) || (up === 1 && !wide && !step[0] && Math.max(cell[i][2], cell[j][2]) < 3 && Math.abs(middle + 0.15) < 0.01)) ? 'sill' : undefined;
@@ -203,6 +207,12 @@ export function makeCar(id: string, KIND: Build): CarFile {
       const at = (x: number, y: number, z: number) => grid.get([i + x, y, z].join())!;
       for (const z of [0, 1]) square([at(0, out, z), at(span, out, z), at(span, out, z + 1), at(0, out, z + 1)], [0, sy, 0]);
       square([at(0, inner, 0), at(span, inner, 0), at(span, out, 0), at(0, out, 0)], [0, 0, -1]);
+    }
+    if (BED) for (const [out, inner, sy] of [[0, 1, -1], [5, 4, 1]]) { // the bed: its side walls, and the housings of the wheels
+      const at = (x: number, y: number, z: number) => grid.get([x, y, z].join())!, [a, b] = [wells[0], wells[0] + span], back = column(CAB + 0.01);
+      for (let x = 0; x < back; x++) if (x < a || x >= b) square([at(x, out, 1), at(x + 1, out, 1), at(x + 1, out, 2), at(x, out, 2)], [0, sy, 0]);
+      for (let x = a; x < b; x++) { square([at(x, inner, 1), at(x + 1, inner, 1), at(x + 1, inner, 2), at(x, inner, 2)], [0, -sy, 0]); }
+      square([at(a, inner, 2), at(b, inner, 2), at(b, out, 2), at(a, out, 2)], [0, 0, 1]);
     }
     for (const c of [...cell, ...hollow]) if (filled(c)) for (const axis of [0, 1, 2]) for (const by of [-1, 1])
       if (!filled(next(c, axis, by)) && !well(next(c, axis, by))) {
@@ -275,7 +285,7 @@ export function makeCar(id: string, KIND: Build): CarFile {
   function crease(id: string, [x, , z]: number[]) {
     const { hood, lid, levels } = CAR, low = z - levels[1];
     if (id === 'hood') return Math.abs(x - (hood[0] + hood[1]) / 2 - 0.01) < 0.1 ? 0.8 : 1.1;
-    if (id === 'trunk') return lid.kind === 'gate' ? 1 : Math.abs(x - (lid.range[0] + lid.range[1]) / 2 + 0.005) < 0.07 ? 0.8 : 1.3;
+    if (id === 'trunk') return lid.kind !== 'trunk' ? 1 : Math.abs(x - (lid.range[0] + lid.range[1]) / 2 + 0.005) < 0.07 ? 0.8 : 1.3;
     if (id.startsWith('door')) return Math.abs(low) < 0.09 ? 1.15 : low > 0.1 && low < 0.3 ? 0.8 : 1;
     return 1;
   }
@@ -294,10 +304,10 @@ export function makeCar(id: string, KIND: Build): CarFile {
       const slope = split([0, 0.5, 1], PANEL).map(t => from.map((p, i) => p.map((v, k) => v + (to[i][k] - v) * t) as P3)), face = split([0, 1], PANEL).slice(1).map(t => to.map((p, i) => p.map((v, k) => v + (low[i][k] - v) * t) as P3));
       return [...slope, ...face];
     };
-    const isGate = lid.kind === 'gate';
-    const trunk = panel('trunk', lid.label, isGate ? gate() : split([start - 0.03, (start + end) / 2 - 0.005, end + 0.02], start - end < 0.5 ? Math.min(2, PANEL) : PANEL).map(x => ys.map(y => top(x, y))), isGate ? [0.043, 0, -0.013] : [0, 0, -0.045], PANEL_KG.trunk, 'panel', [], PANEL);
+    const isGate = lid.kind === 'gate', drop = split([0, 1], PANEL).map(t => ys.map(y => tail(y, lid.low + 0.03 + t * (belt(end) - lid.low - 0.05)))); // drop: from its hinges below up
+    const trunk = panel('trunk', lid.label, lid.kind === 'drop' ? drop : isGate ? gate() : split([start - 0.03, (start + end) / 2 - 0.005, end + 0.02], start - end < 0.5 ? Math.min(2, PANEL) : PANEL).map(x => ys.map(y => top(x, y))), lid.kind === 'drop' ? [0.045, 0, 0] : isGate ? [0.043, 0, -0.013] : [0, 0, -0.045], PANEL_KG.trunk, 'panel', [], PANEL);
     trunk.pin(trunk.outer[0][0], 'right hinge', 'lidHinge'); trunk.pin(trunk.outer[0][trunk.side], 'left hinge', 'lidHinge');
-    trunk.pin(trunk.outer[trunk.last][trunk.side / 3], 'latch', 'latch'); trunk.pin(trunk.outer[trunk.last][trunk.side / 3 * 2], 'latch', 'latch');
+    const [one, two] = lid.kind === 'drop' ? [0, trunk.side] : [trunk.side / 3, trunk.side / 3 * 2]; trunk.pin(trunk.outer[trunk.last][one], 'latch', 'latch'); trunk.pin(trunk.outer[trunk.last][two], 'latch', 'latch');
   }
   for (const [side, sy] of [['L', 1], ['R', -1]] as const) for (const d of CAR.doors) {
     const [a, b] = [d.front - 0.04, d.back + 0.04], xs = a - b > 1.1 ? [a, a + (b - a) / 3, a + (b - a) * 2 / 3, b] : [a, Math.round((a + b) * 25) / 50, b]; // long doors get more points

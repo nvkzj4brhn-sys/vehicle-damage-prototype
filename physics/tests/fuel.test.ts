@@ -15,7 +15,7 @@ const drive = (setup?: Setup, kmh = 0) => Sim.create(mine, flat, kmh, DT, false,
 function cruise(sim: Sim, kmh: number, seconds: number) { let more = 0; for (let k = 0; k < seconds * 20; k++) { const v = sim.stats().forward * 3.6, e = (kmh - v) * 0.15; more = Math.max(0, Math.min(0.6, more + e * 0.02)); sim.controls({ ...NO_INPUT, gas: Math.max(0, Math.min(1, e + more)) }); sim.step(100); } }
 
 test('a steady 100 km/h uses about what such a car really uses, and more at full gas', async t => {
-  const LIKELY: Record<string, [number, number]> = { sedan: [4.5, 9], sports: [6, 13], hatch: [3.5, 8], suv: [6, 13], rally: [5, 12], buggy: [4, 11], proto: [6, 22], truck: [17, 42], limo: [13, 27] }; // L, or kWh, per 100 km
+  const LIKELY: Record<string, [number, number]> = { sedan: [4.5, 9], sports: [6, 13], hatch: [3.5, 8], suv: [6, 13], pickup: [6, 15], rally: [5, 12], buggy: [4, 11], proto: [6, 22], truck: [17, 42], limo: [13, 27] }; // L, or kWh, per 100 km
   for (const [name, setup, top] of [['realistic', real, 1], ['easy', undefined, 1.6]] as const) {
     const sim = await drive(setup, KIND === 'truck' ? 80 : 95), at = KIND === 'truck' ? 80 : 100; sim.fuel(true); cruise(sim, at, 8); const a = sim.stats(), x = sim.of(0).x; cruise(sim, at, 8); const b = sim.stats(), used = (a.fuel - b.fuel) / (sim.of(0).x - x) * 1e5, [low, high] = LIKELY[KIND];
     t.diagnostic(`${name}: ${used.toFixed(1)} ${tank.electric ? 'kWh' : 'L'} per 100 km at ${(b.forward * 3.6).toFixed(0)} km/h, the gauge says ${(b.sips / b.forward * 1e5).toFixed(1)}`); assert.ok(used > low / top && used < high * top, used.toFixed(1)); assert.ok(b.drips === 0);
@@ -53,6 +53,6 @@ test('with fuel the car moves and bends to the last bit as without', async () =>
 });
 
 test('every vehicle but the armored one has a tank, inside its body, and one of its own fuel', () => {
-  for (const id of ['sedan', 'sports', 'hatch', 'suv', 'rally', 'buggy', 'proto', 'limo', 'truck']) { const q = tankOf(id)!; assert.ok(q.size >= 40 && q.joule > (id === 'limo' ? 3e6 : 8e6) && vehicleOf(id), id); assert.equal(q.electric, id === 'limo'); } assert.equal(tankOf('tank'), undefined); assert.equal(tankOf('truck')!.fuel, 'Diesel');
+  for (const id of ['sedan', 'sports', 'hatch', 'suv', 'pickup', 'rally', 'buggy', 'proto', 'limo', 'truck']) { const q = tankOf(id)!; assert.ok(q.size >= 40 && q.joule > (id === 'limo' ? 3e6 : 8e6) && vehicleOf(id), id); assert.equal(q.electric, id === 'limo'); } assert.equal(tankOf('tank'), undefined); assert.equal(tankOf('truck')!.fuel, 'Diesel');
   const { at, half } = placeOfTank(mine), body = mine.nodes.filter(n => n.part === 'body').map(n => n.pos); for (const k of [0, 1, 2]) { assert.ok(at[k] - half[k] > Math.min(...body.map(p => p[k])) - 0.05 && at[k] + half[k] < Math.max(...body.map(p => p[k])) + 0.05, `${k}`); }
 });

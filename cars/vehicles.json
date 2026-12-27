@@ -60,6 +60,18 @@
     "air": { "drag": 0.62, "liftF": -0.12, "liftR": -0.12 }
   },
   {
+    "id": "pickup", "name": "Pickup", "about": "Rear-wheel drive with a load bed, 5.0 V8, 285 hp, light at the back",
+    "body": { "mass": 2150, "front": 0.54, "cog": 0.5, "lift": 0, "track": 0, "camberF": 0, "camberR": 0, "toeF": 0.5, "toeR": 0.8, "carriers": [1, 1.5] },
+    "suspension": { "springF": 37000, "springR": 39000, "progressF": 700000, "progressR": 800000, "compressF": 3500, "compressR": 3500, "reboundF": 6400, "reboundR": 6200, "barF": 32000, "barR": 14000 },
+    "tires": { "gripF": 1.15, "gripR": 1.23, "slide": 0.9, "loadSense": 0.07, "loadRef": 5270, "treadF": 1.35, "treadR": 1.55, "loose": 1 },
+    "engine": { "torque": [190, 390, 470, 485, 475, 460, 410, 330], "idle": 650, "redline": 5600, "flywheel": 0.26, "clutch": 850, "engineBrake": 85 },
+    "gearbox": { "gear": [3.9, 2.5, 1.8, 1.35, 1.0, 0.82, 0.68], "reverse": 3.6, "final": 3.3, "shiftTime": 0.25 },
+    "drive": { "driveF": 0, "preF": 0, "preR": 60, "preC": 0, "rampF": 0, "rampR": 0.2, "rampC": 0 },
+    "brakes": { "brakes": 18500, "brakeF": 0.68, "handbrake": 4600 },
+    "steering": { "steerMax": 0.61, "steerTime": 0.22, "ackermann": 0.7 },
+    "air": { "drag": 0.7, "liftF": -0.1, "liftR": -0.1 }
+  },
+  {
     "id": "limo", "name": "Electric limousine", "about": "Two motors on all four wheels, 630 hp, 2.45 tonnes, the battery low in the floor", "electric": true,
     "body": { "mass": 2450, "front": 0.49, "cog": 0.42, "lift": 0, "track": 0, "camberF": -0.5, "camberR": -1, "toeF": 0.2, "toeR": 0.6, "carriers": [1, 1.5] },
     "suspension": { "springF": 46000, "springR": 48000, "progressF": 800000, "progressR": 800000, "compressF": 3900, "compressR": 4000, "reboundF": 7000, "reboundR": 7200, "barF": 30000, "barR": 22000 },
