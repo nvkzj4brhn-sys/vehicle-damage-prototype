@@ -258,6 +258,22 @@ Race opponents on the race track or on the closed roads of the nature park: in t
 
 `web/src/courses.ts` holds the courses, racing lines and speeds, `web/src/race.ts` the drivers, `web/src/raceview.ts` the windows, `web/src/courseview.ts` the gates and arrow boards.
 
+## Demolition derby
+
+A round arena, 54 m across, with 1 to 7 computer drivers. Whoever does not get 1.5 m away within 10 s is out (6 s after the first four minutes), and the last one left wins. There are no repairs. You choose how many there are, how boldly they drive and which cars they have.
+
+Every car is a complete soft body like yours, with its own engine, cooling and tires, so they break down for the same reasons: a torn radiator and an overheated engine, a flat tire, a bent wheel. The computer drivers look for somebody near and in line, take a run-up, hit, back off and come again, also backwards. The rules and the drivers are in `web/src/derby.ts`, without any graphics; `derby.test.ts` lets them fight until one is left.
+
+Measured on the development machine (one core), as a share of real time, on average and in the worst tenth of a second:
+
+| Cars | Fine | Basic |
+| --- | --- | --- |
+| 4 | 52%, 85% | 26%, 54% |
+| 6 | 78%, 188% | 40%, 69% |
+| 8 | 118%, 233% | about 50%, 115% |
+
+So four are the default. With more, or on a slower device, the game takes the basic cars by itself, which bend less finely.
+
 ## Two players
 
 In the menu under **Play with a friend**, each on their own computer.
@@ -265,7 +281,7 @@ In the menu under **Play with a friend**, each on their own computer.
 1. One of the two presses **Host a game** and sends the other one the code or the link.
 2. The other one enters the code, or opens the link and presses **Join**.
 
-The host's computer calculates both cars, the guest's only draws them. Both can drive any car, realistic or easy, with their own tuning, and crash into each other. The host chooses the place: free drive, the nature park, the race track or the drag strip. **R** repairs both cars and puts them next to whoever pressed it.
+The host's computer calculates both cars, the guest's only draws them. Both can drive any car, realistic or easy, with their own tuning, and crash into each other. The host chooses the place: free drive, the nature park, the race track, the drag strip or the derby. **R** repairs both cars and puts them next to whoever pressed it.
 
 Things to know:
 
@@ -278,6 +294,8 @@ Things to know:
 How it works: `web/src/net.ts` (the line), `web/src/stream.ts` (pictures: places as quarter millimetres, 30 times a second and allowed to get lost; damage: only what has changed, never lost), `web/src/duo.ts` (who tells whom what). `physics/tests/duo.test.ts` compares both drivers' cars and the guest's picture with the real one; `node web/tests/browser.mjs duo` plays with two browsers.
 
 The host can also start a **race for two**: on the drag strip, on the race track over 1 to 10 laps, or on the streets of the nature park. The countdown waits until the other computer has built the landscape and shows the cars. Both get the same lights, the same clocks and the same result, and either can ask for another run. A repair during a race puts both cars back on the road where each of them was, and the clock goes on.
+
+In the **demolition derby** both of you fight in one arena, against up to six computer drivers. Every further car needs more upload: about 1 Mbit/s each.
 
 The guest sees everything a little later (the way over the network and the smoothing of the picture, together mostly 0.1 to 0.2 s), and what they do arrives later, too. On the drag strip, where hundredths count, their clock is set back by just that, so both have the same chance; the winner is whoever is ahead after this correction (`Drag.lag`). On the race track the start does not depend on it, because one can hold the gas down before.
 

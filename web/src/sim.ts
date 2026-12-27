@@ -103,7 +103,7 @@ export class Sim {
     this.partCount = car.parts.length;
     const free = preset.cars?.length ?? (preset.other ? 2 : 1); this.carCount = free + tows.length; // trailers come last
     for (let k = 0; k < this.carCount; k++) {
-      const c = k >= free ? tows[k - free].car : k ? (k === 1 && rival && rival !== 'easy' ? adapt(others[0] ?? plain, vehicleOf(rival.vehicle), rival.more) : others[k - 1] ?? plain) : car; this.cars.push(c);
+      const c = k >= free ? tows[k - free].car : k ? (k === 1 && rival && rival !== 'easy' ? adapt(others[0] ?? plain, vehicleOf(rival.vehicle), rival.more) : preset.derby && k > (rival ? 1 : 0) ? adapt(others[k - 1], vehicleOf(others[k - 1].name)) : others[k - 1] ?? plain) : car; this.cars.push(c);
       this.nodeAt.push(this.nodeAt[k] + c.nodes.length); this.beamAt.push(this.beamAt[k] + c.beams.length + c.struts.length); this.partAt.push(this.partAt[k] + c.parts.length + 1); // each car's list of parts starts with its body
     }
     const [, second] = this.cars; if (this.carCount < 2) rival = undefined; else if (rival && second.tank) rival = 'easy'; const mate = rival === 'easy' ? undefined : rival; // the second car's own setup
@@ -125,10 +125,10 @@ export class Sim {
     } else if (preset.cars) {
       preset.cars.forEach((c, k) => {
         load(p, this.cars[k], turn(this.cars[k], c.heading), c.x, c.y);
-        p._sim_velocity(k, c.speed / 3.6 * Math.cos(c.way), c.speed / 3.6 * Math.sin(c.way), 0); p._sim_rolls(k, +c.rolls);
+        if (preset.derby) { p._sim_controls(k, 0, 0, 0, 1); return; } p._sim_velocity(k, c.speed / 3.6 * Math.cos(c.way), c.speed / 3.6 * Math.sin(c.way), 0); p._sim_rolls(k, +c.rolls);
       });
       tow(preset.cars.map((c, k) => turn(this.cars[k], c.heading).map(([x, y, z]) => [x + c.x, y + c.y, z])), k => { const c = preset.cars![k]; return [c.speed / 3.6 * Math.cos(c.way), c.speed / 3.6 * Math.sin(c.way), 0]; });
-      p._sim_each();
+      if (!preset.derby) p._sim_each();
     } else if (preset.drag) { // side by side, each with its nose at the line
       [car, second].forEach((c, k) => { const at = turn(c, 0); load(p, c, at, -Math.max(...at.map(n => n[0])) - 0.15, k ? -LANE : LANE); p._sim_controls(k, 0, 0, 0, 1); });
     } else if (preset.other) {
@@ -164,7 +164,7 @@ export class Sim {
     for (const q of preset.people ?? []) standAt(p, q.x, q.y, q.yaw);
     this.dummyCount = this.aboard.reduce((a, b) => a + b, 0) + (preset.people?.length ?? 0);
     if (land && preset.park) for (const f of roadside(land).fixtures) { p._sim_group(); this.erect(p, f); this.fixed += f.pieces.length; } // after everything else that is made of pieces
-    this.setups[1] = mate;
+    this.setups[1] = mate; if (preset.derby) this.cars.forEach((c, k) => { if (k > (rival ? 1 : 0)) this.setups[k] = trafficSetup(c.name); });
     this.cars.forEach((c, k) => {
       const mine = this.setups[k];
       if (mine) {
@@ -177,7 +177,7 @@ export class Sim {
       }
     });
     this.slots.forEach(({ vehicle, setup: s }, i) => { this.tune(this.carCount + i, s ?? trafficSetup(vehicle)); p._sim_by_angle(this.carCount + i); });
-    if (preset.drive) { for (const i of radiator(car)) p._sim_cooler(0, i); if (rival) for (const i of radiator(second)) p._sim_cooler(1, this.beamAt[1] + i); }
+    if (preset.drive) { for (const i of radiator(car)) p._sim_cooler(0, i); if (rival) for (const i of radiator(second)) p._sim_cooler(1, this.beamAt[1] + i); if (preset.derby) this.cars.forEach((c, k) => { if (k > (rival ? 1 : 0)) for (const i of radiator(c)) p._sim_cooler(k, this.beamAt[k] + i); }); }
     if (preset.drag && !preset.duo) p._sim_by_angle(1);
     p._sim_start();
     this.slots.forEach((_, i) => p._sim_away(this.carCount + i));

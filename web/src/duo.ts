@@ -9,15 +9,17 @@ import { LOCK, VEHICLES, vehicleOf, type Setup } from './vehicles.ts';
 import type { MateMove, Snapshot, ToWorker } from './worker.ts';
 import { LENGTHS } from './drag.ts';
 import { COURSES } from './courses.ts';
+import { MOST_DERBY } from './derby.ts';
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, RULES = 3; // RULES: goes up when the two sides would no longer understand each other
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, RULES = 4; // RULES: goes up when the two sides would no longer understand each other
 /** Where two can play. */
-export const FOR_TWO = ['drive', 'park', 'track', 'drag'];
+export const FOR_TWO = ['drive', 'park', 'track', 'drag', 'derby'];
 /** One player's car. `easy`: they want the easy handling. On the drag strip that does not count. */
 export interface Player { vehicle: string; setup: Setup; easy?: boolean; color?: string }
 /** A race for two. `anew`: it starts from the beginning with this run; else only the cars were repaired. */
-export interface Game { course?: string; laps?: number; length?: number; anew?: boolean }
-export interface Run { preset: string; run: number; vehicles: [string, string]; build: Build; players: [Player, Player]; ground: number; game: Game }
+/** `bold`: how the computer drives in the derby. */
+export interface Game { bold?: number; course?: string; laps?: number; length?: number; anew?: boolean }
+export interface Run { preset: string; run: number; vehicles: string[]; build: Build; players: [Player, Player]; ground: number; game: Game }
 export interface DuoHooks {
   me(): Player; wishes(): MateMove[];
   /** Host: start again with both cars; `by`: 1 if the guest asked for it, `anew`: and wants the race from the start. */ restart(by: number, anew?: boolean): void;
@@ -36,7 +38,7 @@ export function setupOf(vehicle: string, s: any): Setup {
   const a = s?.air, air = a && { front: num(a.front, -3, 6) ?? 0, rear: num(a.rear, -3, 6) ?? 0, drag: num(a.drag, -0.5, 3) ?? 0 };
   return { vehicle, aids: s?.aids === 'abs' || s?.aids === 'none' ? s.aids : 'all', manual: !!s?.manual, front: num(s?.front, 0, 1), lock: num(s?.lock, LOCK.least, LOCK.most), more: cleaned(vehicleOf(vehicle), s?.more), air: air || undefined };
 }
-export const sizesOf = (vehicles: string[], build: Build): Sizes => { const c = vehicles.map(v => carOf(v, build)); return { nodes: [c[0].nodes.length, c[1].nodes.length], beams: [c[0].beams.length + c[0].struts.length, c[1].beams.length + c[1].struts.length] }; };
+export const sizesOf = (vehicles: string[], build: Build): Sizes => { const c = vehicles.map(v => carOf(v, build)); return { nodes: c.map(c => c.nodes.length), beams: c.map(c => c.beams.length + c.struts.length) }; };
 
 export class Duo {
   role?: 'host' | 'guest'; friend: Player = { vehicle: 'sedan', setup: { vehicle: 'sedan' } as Setup };
@@ -96,8 +98,8 @@ export class Duo {
   // ---- host
   /** Every snapshot goes through here. */
   forward(s: Snapshot, preset: string, ground: number) {
-    if (this.role !== 'host' || !s.mate || s.vehicles.length !== 2) return;
-    if (!this.sender || this.sender.run !== s.run) { const sizes = sizesOf(s.vehicles, s.build); this.sender = new Sender(s.run, sizes); this.link!.sendSure({ type: 'run', preset, run: s.run, vehicles: s.vehicles, build: s.build, players: [this.hooks.me(), this.friend], ground, sizes, game: this.game }); this.game = { ...this.game, anew: false }; }
+    if (this.role !== 'host' || !s.mate || s.vehicles.length < 2) return;
+    if (!this.sender || this.sender.run !== s.run) { const sizes = sizesOf(s.vehicles, s.build); this.sender = new Sender(s.run, sizes, s.vehicles.length > 2 ? 50 : 32); this.link!.sendSure({ type: 'run', preset, run: s.run, vehicles: s.vehicles, build: s.build, players: [this.hooks.me(), this.friend], ground, sizes, game: this.game }); this.game = { ...this.game, anew: false }; }
     const { quick, sure } = this.sender.take(s, performance.now()); if (sure) this.link!.sendRaw(sure); if (quick) this.link!.sendQuick(quick);
   }
   ground(kind: number) { if (this.role === 'host') this.link!.sendSure({ type: 'ground', kind }); }
@@ -108,10 +110,10 @@ export class Duo {
   /** Another car or setup, or just once more. */
   again(anew = false) { this.link?.sendSure({ type: 'me', me: this.hooks.me(), anew }); }
   private begin(o: any) {
-    const known = (v: unknown) => VEHICLES.some(q => q.id === v), v = o.vehicles; if (!FOR_TWO.includes(o.preset) || !Array.isArray(v) || v.length !== 2 || !v.every(known) || !['fine', 'basic', 'nodes', 'zones', 'both'].includes(o.build)) return;
+    const known = (v: unknown) => VEHICLES.some(q => q.id === v), v = o.vehicles; if (!FOR_TWO.includes(o.preset) || !Array.isArray(v) || v.length < 2 || v.length > (o.preset === 'derby' ? MOST_DERBY : 2) || !v.every(known) || !['fine', 'basic', 'nodes', 'zones', 'both'].includes(o.build)) return;
     const z = sizesOf(v, o.build); if (JSON.stringify(z) !== JSON.stringify(o.sizes)) return this.link!.end('The two of you have different versions of the game. Reload the page on both computers.');
     const p = [playerOf(o.players?.[0]), playerOf(o.players?.[1])]; this.friend = p[0]; this.receiver = new Receiver(Number(o.run) || 0, z);
-    this.run = { preset: o.preset, run: ++this.count, vehicles: [v[1], v[0]], build: o.build, players: [p[1], p[0]], ground: num(o.ground, 0, 8) ?? 0, game: { course: COURSES.find(c => c.id === o.game?.course)?.id, laps: Math.round(num(o.game?.laps, 1, 10) ?? 1), length: LENGTHS.find(l => l[0] === o.game?.length)?.[0], anew: !!o.game?.anew } }; this.shown = false; this.theirs = Number(o.run) || 0; this.hooks.begin(this.run);
+    this.run = { preset: o.preset, run: ++this.count, vehicles: [v[1], v[0], ...v.slice(2)], build: o.build, players: [p[1], p[0]], ground: num(o.ground, 0, 8) ?? 0, game: { bold: num(o.game?.bold, 0, 1), course: COURSES.find(c => c.id === o.game?.course)?.id, laps: Math.round(num(o.game?.laps, 1, 10) ?? 1), length: LENGTHS.find(l => l[0] === o.game?.length)?.[0], anew: !!o.game?.anew } }; this.shown = false; this.theirs = Number(o.run) || 0; this.hooks.begin(this.run);
   }
   private picture(b: ArrayBuffer) { const r = this.run, s = r && this.receiver?.picture(b, { run: 0, vehicles: r.vehicles, build: r.build }); if (s && this.hooks.snapshot(s) && !this.shown) { this.shown = true; this.link!.sendSure({ type: 'ready', run: this.theirs, delay: this.hooks.delay() }); } }
 }

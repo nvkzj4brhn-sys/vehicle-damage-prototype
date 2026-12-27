@@ -27,6 +27,8 @@ import { groundAt, HALF, WATER, type Land } from './land.ts';
 import { buildYard, yardAt } from './yard.ts';
 import { drawYard, type YardView } from './yardview.ts';
 import { StripView } from './stripview.ts';
+import { ArenaView } from './arenaview.ts';
+import { ARENA } from './derby.ts';
 import { HAZE, Nature, seeThrough } from './nature.ts';
 import { ForceView, ImpactView } from './forces.ts';
 import { IMPACT, type Forces } from './sim.ts';
@@ -494,6 +496,7 @@ export class Scene {
   private park = false;       // driving in the nature park
   private view1 = 1;          // how much farther away the camera has to be for this car than for the sedan
   private climb = 0;          // how steeply the car goes up, smoothed, for the chase camera
+  private arena?: ArenaView;
   private lab!: { floor: THREE.Mesh; environment: THREE.Texture; fog: THREE.Fog; sky: THREE.Color };
   private trails = false;     // a crash test that wanders off: the camera moves along
   private spread = 1;         // how much farther back it stands because the cars have moved apart
@@ -810,7 +813,7 @@ export class Scene {
     const add = (m: THREE.Mesh, x: number, y: number, z: number, yaw = 0) => {
       m.position.set(x, y, z); m.rotation.z = yaw; m.castShadow = m.receiveShadow = true; m.renderOrder = ORDER.obstacles; this.obstacles.add(m);
     };
-    for (const b of p.drag ? [] : p.boxes) { // the strip draws its own walls
+    for (const b of p.drag || p.derby ? [] : p.boxes) { // the strip and the arena draw their own walls
       add(new THREE.Mesh(new THREE.BoxGeometry(b.halfX * 2, b.halfY * 2, b.height), swap(solids.concrete)), b.x, b.y, b.height / 2, b.yaw);
       for (const side of p.center ? [1, -1] : [1]) {
         const face = new THREE.Mesh(repeat(new THREE.PlaneGeometry(b.halfY * 2, 0.4), b.halfY * 2 / 0.4, 1), swap(solids.stripes));
@@ -878,9 +881,11 @@ export class Scene {
     this.eye = p.camera; this.aim = p.aim ?? [0, 0]; this.look3 = 0; this.hits = [];
     Object.assign(this.controls, { maxDistance: this.center ? 260 : 80, mouseButtons: { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }, touches: { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN } });
     this.driving = !!p.drive; this.trails = !p.drive && (!!p.other || !!p.tumble);
-    this.labMarks.visible = !p.drive && !p.center; this.driveMarks.visible = (!!p.drive && !p.park && !p.drag) || this.center; this.laneMarks.visible = !!p.drive && !p.park && !p.drag;
+    this.labMarks.visible = !p.drive && !p.center; const plain = !!p.drive && !p.park && !p.drag && !p.derby; this.driveMarks.visible = plain || this.center; this.laneMarks.visible = plain;
     if (p.drag && !this.strip) { this.strip = new StripView(402.34, ORDER.marks, ORDER.obstacles); this.world.add(this.strip.group); this.warm = Math.max(this.warm, 1); }
     if (this.strip) this.strip.group.visible = !!p.drag;
+    if (p.derby && !this.arena) { this.arena = new ArenaView(ORDER.marks, ORDER.obstacles); this.world.add(this.arena.group); this.warm = Math.max(this.warm, 1); }
+    if (this.arena) this.arena.group.visible = !!p.derby; this.lab.floor.visible = !p.park && !p.derby; // the arena brings its own ground
     if (p.yard && !this.yard) { this.yard = drawYard(buildYard(), ORDER.obstacles, ORDER.marks); this.world.add(this.yard.group); this.warm = Math.max(this.warm, 1); }
     if (this.yard) this.yard.group.visible = !!p.yard;
     if (!this.driving || !this.sided || this.camera1 !== 'free' || this.flying) this.resetCamera(); // in the garage one keeps looking at what one changes
@@ -1047,7 +1052,7 @@ export class Scene {
     const { nature, lab, sun } = this, wide = on || this.center, half = wide ? 46 : 22;
     for (const o of this.natures) if (o) o.group.visible = on && o === nature;
     this.showCrowd();
-    lab.floor.visible = !on;
+    lab.floor.visible = !on && !this.preset?.derby;
     this.scene.environment = on && nature ? nature.environment : lab.environment;
     this.scene.environmentIntensity = on ? 0.55 : 0.38;
     this.scene.fog = on ? new THREE.Fog(HAZE, 120, 3400) : this.center ? new THREE.Fog(lab.fog.color, 260, 790) : this.preset?.drag ? new THREE.Fog(lab.fog.color, 250, 1400) : lab.fog; lab.floor.position.x = this.preset?.drag ? 1000 : 0;
@@ -1540,6 +1545,7 @@ export class Scene {
     this.camera.position.copy(this.carAt).addScaledVector(dir, -far); this.camera.position.y += 2.1 * Math.max(this.view1, this.towed);
     this.controls.target.copy(this.carAt).addScaledVector(dir, 1.5); this.controls.target.y += (Math.max(this.view1, this.towed) - 1) * 0.9;
     if (this.preset?.drag) { this.camera.position.addScaledVector(dir, -3.4); this.camera.position.y += 0.9; const side = this.carAt.z > 0.8 ? -1 : 1; this.camera.position.z += 2.9 * side; this.controls.target.z += 2.5 * side; } // both lanes in the picture
+    if (this.preset?.derby) { const p = this.camera.position, r = Math.hypot(p.x, p.z), most = ARENA - 0.7; if (r > most) { p.x *= most / r; p.z *= most / r; p.y += Math.min(3, (r - most) * 0.4); } } // never behind the wall
     if (armed && this.wanted) this.controls.target.y += this.wanted.up * 0.75 * far; // up and down with the mouse
     if (this.preset?.yard) { // up the rocks it goes along too
       const high = yardAt(buildYard(), this.carAt.x, -this.carAt.z)[0] > 0.4 ? Math.max(-0.4, Math.min(0.4, this.rise * Math.max(0, dir.dot(this.carDir)))) : 0;

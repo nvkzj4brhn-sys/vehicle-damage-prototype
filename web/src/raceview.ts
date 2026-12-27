@@ -13,7 +13,7 @@ const ABOUT = (a: number) => (a < 15 ? 'They leave room and wait for a straight 
 const nth = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 export const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 
-export interface RaceHooks { open(): void; button(text: string, go: () => void, id: string, about?: string): HTMLButtonElement; go(setup: RaceSetup, course: CourseDef): void; /** The other player in a game for two. */ friend(): Rival | undefined; leave(): void; mine(): { vehicle: string; more?: Upgrades } }
+export interface RaceHooks { open(): void; button(text: string, go: () => void, id: string, about?: string): HTMLButtonElement; go(setup: RaceSetup, course: CourseDef): void; /** The other player in a game for two. */ friend(): Rival | undefined; /** The buttons under the result, when it was not a race but the derby. */ other(what: 'again' | 'open' | 'leave'): boolean; leave(): void; mine(): { vehicle: string; more?: Upgrades } }
 export class RaceView {
   wish: Wish = { course: 'circuit', count: 5, aggression: 50, cars: ['sedan', 'sports', 'rally'], tuning: 'stock', laps: 3, place: 'last' };
   private hooks: RaceHooks; private box = $<HTMLDialogElement>('raceSetup'); private setup?: RaceSetup; private course?: CourseDef; private rows: { row: HTMLElement; place: HTMLElement; dot: HTMLElement; name: HTMLElement; gap: HTMLElement }[] = []; private shown = 0; private told = false; private goUntil = 0;
@@ -31,7 +31,7 @@ export class RaceView {
     for (const [id, key] of [['raceCount', 'count'], ['raceBold', 'aggression'], ['raceLaps', 'laps']] as const) { const i = $<HTMLInputElement>(id); i.oninput = () => this.set({ [key]: Number(i.value) }); }
     $<HTMLInputElement>('raceCount').max = String(MOST_RIVALS);
     $('raceGo').onclick = () => this.start(); $('raceCancel').onclick = () => this.box.close(); this.box.onclick = e => { if (e.target === this.box) this.box.close(); };
-    $('raceAgain').onclick = () => this.start(); $('raceOther').onclick = () => hooks.open(); for (const b of document.querySelectorAll<HTMLElement>('.raceLeave')) b.onclick = () => { b.blur(); hooks.leave(); };
+    $('raceAgain').onclick = () => { if (!hooks.other('again')) this.start(); }; $('raceOther').onclick = () => { if (!hooks.other('open')) hooks.open(); }; for (const b of document.querySelectorAll<HTMLElement>('.raceLeave')) b.onclick = () => { b.blur(); if (!hooks.other('leave')) hooks.leave(); };
     for (const b of document.querySelectorAll<HTMLElement>('.raceOpen')) b.onclick = () => { b.blur(); hooks.open(); };
     this.show();
   }
@@ -54,7 +54,7 @@ export class RaceView {
   /** A race is about to begin, or none any more. */
   begin(setup?: RaceSetup) {
     this.setup = setup; this.course = COURSES.find(c => c.id === setup?.course); this.told = false; this.goUntil = 0; $('raceEnd').hidden = true; $('count').textContent = ''; document.body.classList.toggle('racing', !!setup); document.body.dataset.race = setup ? 'grid' : '';
-    const list = $('standings'); this.rows = []; list.replaceChildren(); if (!setup) return;
+    const list = $('standings'); this.rows = []; list.replaceChildren(); if (!setup) return; $('raceAgain').textContent = 'Race again'; $('raceOther').textContent = 'Change the race';
     for (let k = 0; k <= setup.rivals.length; k++) { const row = document.createElement('li'), [place, dot, name, gap] = ['b', 'i', 'span', 'em'].map(t => row.appendChild(document.createElement(t))); this.rows.push({ row, place, dot, name, gap }); list.append(row); }
   }
   private nameOf(who: number) { return who < 0 ? 'You' : this.setup!.rivals[who].name; }

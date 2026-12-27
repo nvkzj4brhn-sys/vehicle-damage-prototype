@@ -31,6 +31,8 @@ export interface Preset {
   drag?: boolean;
   /** The crash test center: these cars and nothing else, each with its own place, direction (radians) and speed (km/h). */
   cars?: CarDef[];
+  /** The demolition derby: all of `cars` are driven, see derby.ts. */
+  derby?: boolean;
   center?: boolean;
   /** Trailers, and the place in the list of cars of the one that pulls each. They come after all the cars. */
   tows?: { behind: number; trailer: string }[];
@@ -68,6 +70,7 @@ export const PRESETS: Preset[] = [
   { id: 'park', name: 'Nature park', about: 'Highway, winding hill roads, dirt roads and forest', drive: true, park: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [], other: { x: 0, y: 0, heading: 0 } },
   { id: 'track', name: 'Race track', about: '3.5 km with twelve corners, hills, curbs, gravel traps and a lap clock', drive: true, park: true, race: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [] },
   { id: 'center', name: 'Crash test center', about: 'An empty space: place cars and obstacles, choose directions and speeds, and see what happens', center: true, speed: 0, heading: 0, gap: 0, camera: [0, -14, 7], boxes: [], poles: [], ramps: [], cars: [] },
+  { id: 'derby', name: 'Demolition derby', about: 'A round arena: the last car that still moves wins', drive: true, derby: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [], cars: [] },
   { id: 'drag', name: 'Drag strip', about: 'Two cars side by side: race the computer, or let it drive both and compare engines', drive: true, drag: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], other: { x: 0, y: 0, heading: 0 }, poles: [],
     boxes: [1, -1].map(side => ({ x: (STRIP.from + STRIP.to) / 2, y: side * (STRIP.wall + 0.3), halfX: (STRIP.to - STRIP.from) / 2, halfY: 0.3, height: 1, yaw: 0 })) },
 ];
