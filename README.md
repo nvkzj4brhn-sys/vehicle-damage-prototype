@@ -6,7 +6,7 @@ A browser-based car crash simulator. Damage comes from a node-beam (soft-body) p
 
 Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park (and, pressed again, the city), X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound.
 
-H switches between two kinds of handling, F opens the window "Driving forces" and I the window "Impact forces", G opens the garage, where there is also the way into the engine workshop: driven wheels (FWD, RWD, AWD with adjustable share), the largest steering angle (15 to 55 degrees), tuning, upgrades, body parts and paint. It is remembered for each car and works with realistic handling. The "Braking power" slider in the side panel and the menu goes from 25 to 200% and works with both kinds of handling, also while driving.
+H switches between two kinds of handling, F opens the window "Driving forces" (beside a gas pump it fills the tank) and I the window "Impact forces", G opens the garage, where there is also the way into the engine workshop: driven wheels (FWD, RWD, AWD with adjustable share), the largest steering angle (15 to 55 degrees), tuning, upgrades, body parts and paint. It is remembered for each car and works with realistic handling. The "Braking power" slider in the side panel and the menu goes from 25 to 200% and works with both kinds of handling, also while driving.
 
 | Handling | What it is |
 | --- | --- |

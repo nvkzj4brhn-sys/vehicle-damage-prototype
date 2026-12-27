@@ -569,13 +569,14 @@ void World::sleepOrWake() {
       for (const Part& p : parts) if (p.car == int(o) && close(p)) alone = false;
     if (alone && pieceNear(c.bounds, kWheelReach)) alone = false;
     if (alone && !movers.empty() && moverNear(c.bounds, 2)) alone = false;
-    if (!alone) { c.asleep = false; c.stillFor = 0; continue; }
+    if (!alone || (c.fuels && (c.fills > 0 || c.drips > 0))) { c.asleep = false; c.stillFor = 0; continue; }  // fuel runs in or out only while it is awake
     if (c.asleep) continue;
     double kinetic = 0;
     for (int i = c.firstNode; i < c.endNode; i++) kinetic += 0.5 * nodes[i].mass * dot(vel[i], vel[i]);
     for (const Wheel& w : c.wheels) kinetic += 0.5 * w.inertia * w.spin * w.spin;
-    c.stillFor = kinetic < kStillEnergy * c.heft * c.heft && c.controls.gas == 0 ? c.stillFor + kPairSteps * stepDt_ : 0;
-    if (c.stillFor < kStillTime) continue;
+    const bool idle = c.controls.gas == 0 && !(c.manned && (c.controls.brake > 0 || c.controls.steer != 0));
+    c.stillFor = kinetic < kStillEnergy * c.heft * c.heft && idle ? c.stillFor + kPairSteps * stepDt_ : 0;
+    if (c.stillFor < (c.manned ? 5 : 1) * kStillTime) continue;
     c.asleep = true;
     for (int i = c.firstNode; i < c.endNode; i++) vel[i] = {};
     for (Wheel& w : c.wheels) w.spin = 0;

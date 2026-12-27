@@ -22,6 +22,7 @@ import type { Riders, Window } from './dummies.ts';
 
 /** `vehicles`: what each car is, the player's first. */
 export type ToWorker =
+  // `left`: what is in the tank at the start, for tests
   | { type: 'start'; left?: number; preset: string; vehicles: string[]; speed: number; run: number; detail: Detail; structure?: Structure; setup?: Setup; ground?: number; at?: Place; here?: boolean; layout?: Pick<Preset, 'cars' | 'boxes' | 'poles' | 'ramps' | 'breakables' | 'people'>; riders?: Riders; tows?: Preset['tows']; race?: RaceSetup; drag?: DragSetup; derby?: DerbySetup; duo?: { setup?: Setup; by: number } } // duo: the second car has a driver too, set up like this, else with the easy handling; `by`: with `here`, whose place counts // race: against these opponents; with `here` the one going on is not started again.  here: repair the car on the nearest road instead of going back to the start
   | { type: 'rate'; rate: number }       // 1 = real time, 0 = paused
   | { type: 'autoSlow'; on: boolean }
@@ -194,7 +195,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       const pit = data.derby && chosen.derby ? new Derby(data.derby) : undefined; if (pit) for (const k of pit.robots) { next.byAngle(k); next.suffers(breakdowns, k); } if (pit && data.duo) pit.waits = true;
       if (chosen.drive) { next.ground(data.ground ?? 0); next.brakes(brakes); next.suffers(breakdowns); }
       if (chosen.drive && !next2 && !strip && !pit) { next.fuel(fuel.on, fuel.haste); if (data.duo) next.fuel(mateWish.fuel.on, mateWish.fuel.haste, 1); if (data.left !== undefined) for (const k of data.duo ? [0, 1] : [0]) next.drain(data.left, k); } filling.fill(false); pumps.fill(-1);
-      if (data.duo) { next.brakes(mateWish.brakes, 1); next.suffers(mateWish.breakdowns, 1); next.smooth(mateWish.smooth, 1); next.command(1, mateWish.controls); }
+      if (data.duo) { next.manned(1); next.brakes(mateWish.brakes, 1); next.suffers(mateWish.breakdowns, 1); next.smooth(mateWish.smooth, 1); next.command(1, mateWish.controls); }
       if (mine !== run) return;
       race = next2; raced = key; drag = strip; derby = pit; duo = !!data.duo; cables = chosen.drive && !race && !drag && !derby ? new Cables(next, duo ? 2 : 1) : undefined; mateTrigger = false;
       if (crowded(chosen) && !race) {

@@ -295,6 +295,8 @@ export class Sim {
   smooth(how: boolean | 'mouse', car = 0) { this.p._sim_smooth(car, how === 'mouse' ? 2 : +how); }
   /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
   controls(c: Controls) { this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(0, +!!c.boost); }
+  /** Somebody else sits in this car: when it stands and sleeps, each of their pedals wakes it, not only the gas. */
+  manned(car: number) { this.p._sim_manned(car); }
   /** The same for any car; one that steers `byAngle` is told the angle of its front wheels, rad. */
   command(car: number, c: Controls) { this.p._sim_controls(car, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(car, +!!c.boost); }
   byAngle(car: number) { this.p._sim_by_angle(car); }

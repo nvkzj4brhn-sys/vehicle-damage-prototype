@@ -270,7 +270,7 @@ struct Car {
   bool tracked = false, dead = false;      // a tank; and its engine has been shot
   Track tracks[2]; std::vector<Motor> motors; Gun gun;  // left and right; the turret, then the gun
   bool asleep = false;     // standing still with nothing near: skipped until something comes close
-  double stillFor = 0;
+  double stillFor = 0; bool manned = false;  // by the second player: every pedal and the steering wheel wake it
   bool blasted = false; double blastedAt = 0;  // by a shell
   int firstTriangle = 0, splinters = 0; double pierced = 0;  // holes from the last burst; J of splinters that went into its engine
   struct Post { int post, beam; }; std::vector<Post> nearPosts;  // the beams that could touch a pole before the next search

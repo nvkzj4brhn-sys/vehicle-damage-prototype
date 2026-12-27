@@ -6,6 +6,7 @@ import { DT, NO_INPUT, Sim, type Controls } from '../../web/src/sim.ts';
 import { bundle, moveOf, packFast, Receiver, Sender, unbundle, unpackFast, type Sizes } from '../../web/src/stream.ts';
 import type { Snapshot } from '../../web/src/worker.ts';
 import type { Setup } from '../../web/src/vehicles.ts';
+import { tankOf } from '../../web/src/fuel.ts';
 import { carFor, KIND } from './which.ts';
 import { Drag } from '../../web/src/drag.ts';
 import { Race } from '../../web/src/race.ts';
@@ -20,6 +21,13 @@ for (const easy of [false, true]) test(`both drivers have the same car, ${easy ?
   go(NO_INPUT, 0.3); go(gas, 3); go({ ...gas, gas: 0.5, steer: 0.4 }, 1.5); const turning = [0, 1].map(c => sim.stats(undefined, undefined, false, c)); go({ ...NO_INPUT, brake: 1 }, 0.5); const [a, b] = [sim.of(0), sim.of(1)]; t.diagnostic(`${(speed(a) * 3.6).toFixed(1)} and ${(speed(b) * 3.6).toFixed(1)} km/h`);
   assert.ok(speed(a) > 3); assert.ok(Math.abs(speed(a) - speed(b)) < 0.1 + 0.015 * speed(a)); assert.ok(Math.abs(a.x - start[0].x - (b.x - start[1].x)) < 2 && Math.abs(a.y - start[0].y - (b.y - start[1].y)) < 2);
   const mine = sim.stats(), theirs = sim.stats(undefined, undefined, false, 1); if (turning[0].gear === turning[1].gear) assert.ok(Math.abs(turning[0].rpm - turning[1].rpm) < 60 + 0.1 * turning[0].rpm); assert.ok(Math.abs(theirs.spin0 - sim.spins()[4]) < 1e-5 && Math.abs(theirs.spin4 - sim.spins()[0]) < 1e-5);
+});
+test('the second car wakes up for every pedal, not only for the gas', { skip: KIND === 'tank' && 'it never stands quite still' }, async () => {
+  for (const easy of [false, true]) {
+    const sim = await make(easy, { x: 0, y: -40, heading: 0 }, KIND), rest = (c = NO_INPUT) => { sim.command(1, c); for (let k = 0; k < 60 && !sim.asleep(1); k++) sim.step(400); assert.ok(sim.asleep(1)); }; sim.manned(1); sim.controls(NO_INPUT);
+    rest({ ...NO_INPUT, handbrake: 1 }); rest(); const at = sim.of(1); sim.command(1, { ...NO_INPUT, brake: 1 }); sim.controls({ ...NO_INPUT, brake: 1 }); const from = sim.of(0).x; sim.step(6000); const [a, b] = [from - sim.of(0).x, at.x - sim.of(1).x]; assert.ok(b > 3 && Math.abs(a - b) < 0.15 * a, `${a.toFixed(1)} and ${b.toFixed(1)} m backwards`);
+    sim.command(1, NO_INPUT); sim.controls(NO_INPUT); sim.step(6000); rest({ ...NO_INPUT, handbrake: 1 }); sim.command(1, { ...NO_INPUT, steer: 1, handbrake: 1 }); assert.ok(!sim.asleep(1)); sim.step(2000); assert.ok(!sim.asleep(1));
+  }
 });
 test('one drives the realistic, the other the easy way', async () => {
   const sim = await Sim.create(carFor(KIND), flat(beside), 0, DT, false, undefined, undefined, setup(KIND), [carFor('sedan')], undefined, undefined, 'easy'); sim.controls(NO_INPUT); sim.command(1, gas); sim.step(4000); assert.ok(speed(sim.of(1)) > 8); assert.ok(speed(sim.of(0)) < 0.5);
@@ -59,6 +67,11 @@ test('each has a tank of their own, and the guest hears how both stand at the pu
   const s = { ...look(sim, 1e12), fuel: [{ drips: 0.123456, pump: -1, on: false }, { drips: 0, pump: 14, on: true }] }, out = send.take(s, 0); get.change(unbundle(out.sure!)); const p = get.picture(out.quick!, { run: 3, vehicles: ['sedan', KIND], build: 'fine' })!;
   assert.deepEqual(p.fuel, [{ drips: 0, pump: 14, on: true }, { drips: 0.1235, pump: -1, on: false }]); assert.ok(Math.abs(p.stats.fuel - b) < 1e-3); sim.step(100); assert.equal(get.picture(send.take(look(sim, 1e12 + 100), 100).quick!, { run: 3, vehicles: [], build: 'fine' })!.fuel, undefined);
   assert.deepEqual(moveOf({ type: 'fuel', on: 1, haste: 1e9 }), { type: 'fuel', on: true, haste: 30 }); assert.deepEqual(moveOf({ type: 'fill', on: true, x: 1 }), { type: 'fill', on: true });
+});
+test('the second car sleeps while it stands, and still fills up, leaks and shows how full it is', { skip: KIND === 'tank' && 'no tank for fuel' }, async t => {
+  const sim = await make(false, { x: 0, y: -40, heading: 0 }, KIND), left = () => sim.stats(undefined, undefined, false, 1).fuel, full = tankOf(KIND)!.size, rest = () => { for (let k = 0; k < 40 && !sim.asleep(1); k++) sim.step(400); assert.ok(sim.asleep(1)); };
+  rest(); sim.fuel(true, 1, 1); sim.drain(1e9, 1); assert.equal(left(), full, 'switched on, it is full and not more'); rest(); sim.drain(10, 1); rest(); sim.fill(5, 1); sim.step(4000); assert.ok(Math.abs(left() - 20) < 0.3, `${left()}`); sim.fill(0, 1); rest(); assert.ok(left() > 19.5);
+  const hit = await make(false, { x: 14, y: 0, heading: 0 }, KIND); hit.fuel(true, 1, 1); hit.push(38, 0); hit.step(16000); const rate = hit.stats(undefined, undefined, false, 1).drips, was = hit.stats(undefined, undefined, false, 1).fuel; hit.step(6000); const lost = was - hit.stats(undefined, undefined, false, 1).fuel; t.diagnostic(`${(rate * 60).toFixed(1)} L a minute, asleep: ${hit.asleep(1)}`); if (rate) assert.ok(Math.abs(lost / 3 / rate - 1) < 0.2, `${lost}`);
 });
 test('nonsense from the other side does no harm', () => {
   const z: Sizes = { nodes: [3, 4], beams: [5, 5] }; for (const n of [0, 1, 20, 300, 5000]) { const b = new Uint8Array(n).map((_, i) => (i ? (i * 73) % 256 : 1)); assert.equal(unpackFast(b.buffer, z), undefined); b[0] = 2; assert.equal(unbundle(b.buffer), undefined); }

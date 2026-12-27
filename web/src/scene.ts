@@ -1451,7 +1451,7 @@ export class Scene {
   }
   /** What has run out lies on the ground. From every state of the physics, not only those that are drawn. */
   layFuel(s: { stats: { time: number }; pos: Float32Array; fuel?: (FuelState | undefined)[] }) {
-    let from = 0; for (let k = 0; k < 2 && k < this.count; k++) { const car = this.cars[k]?.model.car; if (!car) break; if (!car.tank) { const [x, y, z] = this.leakOf(car, s.pos, from); this.spill.lay(`c${k}`, '', s.stats.time, x, y, z, s.fuel?.[k]?.drips ?? 0, (px, py, pz) => this.groundHeight(px, py, pz)); } from += car.nodes.length * 3; }
+    let from = 0; for (let k = 0; k < 2 && k < this.count; k++) { const car = this.cars[k]?.model.car; if (!car) break; const rate = s.fuel?.[k]?.drips ?? 0, [x, y, z] = rate ? this.leakOf(car, s.pos, from) : [0, 0, 0]; this.spill.lay(`c${k}`, '', s.stats.time, x, y, z, rate, (px, py, pz) => this.groundHeight(px, py, pz)); from += car.nodes.length * 3; }
     this.spill.flush();
   }
   /** Drops in the air and hoses, after `update`. */

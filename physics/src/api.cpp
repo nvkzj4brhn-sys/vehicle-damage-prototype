@@ -1,5 +1,6 @@
 // C interface used by the browser and the tests. One world at a time.
 #include <emscripten/emscripten.h>
+#include <algorithm>
 #include <memory>
 #include "world.h"
 
@@ -107,9 +108,11 @@ API void sim_each() { w->coasting = w->each = true; }
 API void sim_rolls(int car, int on) { w->cars[car].rolls = on; }
 API void sim_ice() { w->ice = true; }
 API void sim_controls(int car, double gas, double brake, double steer, double hand) {
-  w->cars[car].controls = {gas, brake, steer, hand};
-  if (gas > 0 && w->cars[car].asleep) { w->cars[car].asleep = false; w->cars[car].stillFor = 0; }
+  Car& c = w->cars[car]; const bool news = c.manned && (gas != c.controls.gas || brake != c.controls.brake || steer != c.controls.steer || hand != c.controls.handbrake);
+  c.controls = {gas, brake, steer, hand};
+  if (gas > 0 || news) { if (c.asleep || news) c.stillFor = 0; c.asleep = false; }
 }
+API void sim_manned(int car) { w->cars[car].manned = true; }
 API void sim_boost(int car, int on) { w->cars[car].drive.more = on; }
 API const char* sim_tune_names() { return kTuneNames; }
 // One number of the car's tune, by its place in that list.
@@ -158,11 +161,11 @@ API double* sim_hole_list(int from) {
 // Fuel: on or off, L the tank holds (kWh of a battery), work of a litre in J, how many times faster than real it is used up, and how much its metal bears. It starts full.
 API void sim_fuel(int car, int on, double tank, double joule, double haste, double tough, int electric) {
   Car& c = w->cars[car]; if (c.tank != tank) c.fuel = tank;
-  c.fuels = on && !c.tracked && tank > 0; c.tank = tank; c.joule = joule; c.haste = haste; c.tough = tough; c.electric = electric; c.work = 0;
+  c.fuels = on && !c.tracked && tank > 0; c.tank = tank; c.joule = joule; c.haste = haste; c.tough = tough; c.electric = electric; c.work = 0; c.asleep = false; c.stillFor = 0;
 }
 API void sim_tank_beam(int car, int beam) { w->cars[car].tankBeams.push_back(beam); }
-API void sim_fill(int car, double rate) { w->cars[car].fills = rate; }  // L/s
-API void sim_drain(int car, double left) { w->cars[car].fuel = left; }  // for tests
+API void sim_fill(int car, double rate) { Car& c = w->cars[car]; c.fills = rate; if (rate > 0) { c.asleep = false; c.stillFor = 0; } }  // L/s
+API void sim_drain(int car, double left) { Car& c = w->cars[car]; c.fuel = std::clamp(left, 0.0, c.tank); c.asleep = false; c.stillFor = 0; }  // what is in it, at most what it holds
 API void sim_cooler(int car, int beam) { w->cars[car].cooler.push_back(beam); }
 API void sim_puncture(int car, int wheel) { w->cars[car].wheels[wheel].hiss = 1.6; }  // for tests
 API void sim_push(int car, int on) { w->cars[car].pushing = on; }
