@@ -1,5 +1,6 @@
 // A game for two over a direct line: who calculates, who watches, what each tells the other, and the window in which they meet.
 // One computer, the host's, calculates both cars. The guest's draws the pictures it is sent and sends back what its driver does.
+import { cast, cleanMix } from './fleet.ts';
 import { carOf } from './structures.ts';
 import type { Build } from './garage/index.ts';
 import { codeIn, Link, newCode, spaced } from './net.ts';
@@ -11,14 +12,14 @@ import { LENGTHS } from './drag.ts';
 import { COURSES } from './courses.ts';
 import { MOST_DERBY } from './derby.ts';
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, RULES = 12; // RULES: goes up when the two sides would no longer understand each other
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, RULES = 13; // RULES: goes up when the two sides would no longer understand each other
 /** Where two can play. */
 export const FOR_TWO = ['drive', 'park', 'city', 'track', 'drag', 'derby'];
 /** One player's car. `easy`: they want the easy handling. On the drag strip that does not count. */
 export interface Player { vehicle: string; setup: Setup; easy?: boolean; color?: string }
 /** A race for two. `anew`: it starts from the beginning with this run; else only the cars were repaired. */
 /** `bold`: how the computer drives in the derby. */
-export interface Game { bold?: number; course?: string; laps?: number; length?: number; anew?: boolean }
+export interface Game { bold?: number; course?: string; laps?: number; length?: number; /** Which kinds of vehicles drive in the traffic. */ mix?: number[]; anew?: boolean }
 export interface Run { preset: string; run: number; vehicles: string[]; build: Build; players: [Player, Player]; ground: number; game: Game }
 export interface DuoHooks {
   me(): Player; wishes(): MateMove[];
@@ -112,8 +113,8 @@ export class Duo {
   private begin(o: any) {
     const known = (v: unknown) => VEHICLES.some(q => q.id === v), v = o.vehicles; if (!FOR_TWO.includes(o.preset) || !Array.isArray(v) || v.length < 2 || v.length > (o.preset === 'derby' ? MOST_DERBY : 2) || !v.every(known) || !['fine', 'basic', 'nodes', 'zones', 'both'].includes(o.build)) return;
     const z = sizesOf(v, o.build); if (JSON.stringify(z) !== JSON.stringify(o.sizes)) return this.link!.end('The two of you have different versions of the game. Reload the page on both computers.');
-    const p = [playerOf(o.players?.[0]), playerOf(o.players?.[1])]; this.friend = p[0]; this.receiver = new Receiver(Number(o.run) || 0, z);
-    this.run = { preset: o.preset, run: ++this.count, vehicles: [v[1], v[0], ...v.slice(2)], build: o.build, players: [p[1], p[0]], ground: num(o.ground, 0, 8) ?? 0, game: { bold: num(o.game?.bold, 0, 1), course: COURSES.find(c => c.id === o.game?.course)?.id, laps: Math.round(num(o.game?.laps, 1, 10) ?? 1), length: LENGTHS.find(l => l[0] === o.game?.length)?.[0], anew: !!o.game?.anew } }; this.shown = false; this.theirs = Number(o.run) || 0; this.hooks.begin(this.run);
+    const p = [playerOf(o.players?.[0]), playerOf(o.players?.[1])]; this.friend = p[0]; cast(cleanMix(o.game?.mix)); this.receiver = new Receiver(Number(o.run) || 0, z);
+    this.run = { preset: o.preset, run: ++this.count, vehicles: [v[1], v[0], ...v.slice(2)], build: o.build, players: [p[1], p[0]], ground: num(o.ground, 0, 8) ?? 0, game: { bold: num(o.game?.bold, 0, 1), course: COURSES.find(c => c.id === o.game?.course)?.id, laps: Math.round(num(o.game?.laps, 1, 10) ?? 1), length: LENGTHS.find(l => l[0] === o.game?.length)?.[0], mix: cleanMix(o.game?.mix), anew: !!o.game?.anew } }; this.shown = false; this.theirs = Number(o.run) || 0; this.hooks.begin(this.run);
   }
   private picture(b: ArrayBuffer) { const r = this.run, s = r && this.receiver?.picture(b, { run: 0, vehicles: r.vehicles, build: r.build }); if (s && this.hooks.snapshot(s) && !this.shown) { this.shown = true; this.link!.sendSure({ type: 'ready', run: this.theirs, delay: this.hooks.delay() }); } }
 }

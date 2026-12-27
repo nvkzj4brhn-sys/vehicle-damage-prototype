@@ -10,7 +10,10 @@ const PX = 256;
 /** The front of a sign. Black on white in a red triangle, or a white arrow head on red. */
 function face(kind: SignKind): THREE.Texture {
   const c = document.createElement('canvas'); c.width = c.height = PX; const g = c.getContext('2d')!;
-  if (kind.startsWith('arrow')) {
+  if (kind === 'bus') { // a white bus on blue
+    g.fillStyle = '#f4f2ec'; g.fillRect(0, 0, PX, PX); g.fillStyle = '#1d4f9e'; g.fillRect(12, 12, PX - 24, PX - 24); g.fillStyle = '#f4f2ec'; g.beginPath(); g.roundRect(40, 74, 176, 100, 14); g.fill();
+    g.fillStyle = '#1d4f9e'; for (let k = 0; k < 4; k++) g.fillRect(52 + k * 40, 88, 32, 34); g.fillStyle = '#f4f2ec'; for (const x of [84, 172]) { g.beginPath(); g.arc(x, 178, 19, 0, 7); g.fill(); g.lineWidth = 6; g.strokeStyle = '#1d4f9e'; g.stroke(); }
+  } else if (kind.startsWith('arrow')) {
     g.fillStyle = '#c4161c'; g.fillRect(0, 0, PX, PX); g.fillStyle = '#f4f2ec'; if (kind === 'arrowRight') { g.translate(PX, 0); g.scale(-1, 1); }
     g.beginPath(); for (const [x, y] of [[150, 14], [226, 14], [122, 128], [226, 242], [150, 242], [38, 128]]) g.lineTo(x, y); g.fill();
   } else {
@@ -52,7 +55,7 @@ export class RoadsideView {
           : def.shape === 'post' ? kind('post', same(d => d.shape === 'post'), () => [[shapes.post, steel]], d => [1, 1, d.half[2]])
           : i === 0 ? kind('pole', same(d => !!d.round), () => [[new THREE.CylinderGeometry(1, 1, 2, 8).rotateX(Math.PI / 2), steel]], d => [d.half[0], d.half[0], d.half[2]])
           : kind(f.sign!.kind, () => fixtures.filter(o => o.sign?.kind === f.sign!.kind).length, () => {
-            const map = face(f.sign!.kind), board = f.sign!.kind.startsWith('arrow'), front = new THREE.MeshStandardMaterial({ map, roughness: 0.55, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0.12, side: board ? THREE.DoubleSide : THREE.FrontSide }); // an arrow board points the same way for those who come from behind it
+            const map = face(f.sign!.kind), board = f.sign!.kind.startsWith('arrow') || f.sign!.kind === 'bus', front = new THREE.MeshStandardMaterial({ map, roughness: 0.55, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0.12, side: board ? THREE.DoubleSide : THREE.FrontSide }); // an arrow board points the same way for those who come from behind it
             return board ? [[plate(true), front]] : [[plate(false), front], [plate(false), back]];
           }, d => [d.half[0], d.half[1], d.half[2]]);
         this.pieces.push({ def, look });

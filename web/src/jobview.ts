@@ -19,8 +19,8 @@ const ball = (x: number, y: number, z: number, a: number, b: number, c: number, 
 const block = (x: number, y: number, z: number, a: number, b: number, c: number, color: string) => painted(new THREE.BoxGeometry(a, b, c).translate(x, y, z), color);
 
 /** A person who looks along x: the body, and the limbs that swing, each around its own joint. */
-interface Person { body: THREE.BufferGeometry; limbs: { at: number[]; shape: THREE.BufferGeometry; way: number; arm: boolean }[] }
-function person(look: number): Person {
+export interface Person { body: THREE.BufferGeometry; limbs: { at: number[]; shape: THREE.BufferGeometry; way: number; arm: boolean }[] }
+export function person(look: number): Person {
   const pick = <T,>(l: T[], k: number) => l[Math.floor(dice(look, k) * l.length)], top = pick(TOPS, 1), legs = pick(LEGS, 2), skin = pick(SKIN, 3), hair = pick(HAIR, 4), short = dice(look, 5) < 0.4, skirt = dice(look, 6) < 0.25, bag = dice(look, 7) < 0.45, long = dice(look, 8) < 0.45, body: THREE.BufferGeometry[] = [];
   body.push(painted(new THREE.CylinderGeometry(0.175, 0.145, 0.44, 14).rotateX(Math.PI / 2).scale(0.68, 1.06, 1).translate(0, 0, 1.18), top), ball(0, 0, 1.4, 0.125, 0.2, 0.075, top), ball(0, 0, 0.95, 0.125, 0.165, 0.1, skirt ? top : legs));
   if (skirt) body.push(painted(new THREE.CylinderGeometry(0.14, 0.215, 0.42, 14).rotateX(Math.PI / 2).scale(0.85, 1, 1).translate(0, 0, 0.78), top));

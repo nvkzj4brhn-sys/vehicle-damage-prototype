@@ -1,6 +1,7 @@
 // What the guest of a game for two needs to see of a town: the traffic, the trains and gates, the lights, the parked cars that were hit. It travels with the pictures of stream.ts.
 // A real traffic car has some 460 points. They are not sent: both sides keep its shape, and a picture says where it is, how it is turned, and which points have moved within it, mostly those of the wheels.
-import { KINDS, SLOT_KINDS } from './fleet.ts';
+import { SLOT_KINDS } from './fleet.ts';
+import { VISIT } from './busstops.ts';
 import { PACK, WHITE } from './traffic.ts';
 import { BEAT } from './signals.ts';
 import type { Chase } from './police.ts';
@@ -14,7 +15,7 @@ const AGAIN = 100, BENT = 1e-3;       // ms between two shapes of a car, and the
 const FAR = 1e5;                      // m: where traffic goes that is too far away to be told
 /** What must arrive: a car that has become real, its new shape, and its bent beams. `n`: the number of the shape. */
 export interface SlotChange { slot: number; n: number; use?: string; paint?: number; shape?: Float32Array; beams?: Uint16Array; strain?: Float32Array }
-export interface TownChange { empty?: Uint16Array; police?: Chase; posted?: number; slots?: SlotChange[] }
+export interface TownChange { empty?: Uint16Array; police?: Chase; posted?: number; /** Who is at the bus stops, see busstops.ts. */ visits?: Float64Array; slots?: SlotChange[] }
 interface Known { use: string; n: number; at: number; shape: Float32Array; turn: number[]; strain?: Float32Array }
 
 /** The matrix of a turn x, y, z, w. */
@@ -35,7 +36,7 @@ export function fit(shape: Float32Array, pos: Float32Array, turn: number[]): num
 }
 
 export class TownSender {
-  private known = new Map<number, Known>(); private count = 0; private empty = ''; private police = ''; private posted = -1;
+  private known = new Map<number, Known>(); private count = 0; private empty = ''; private police = ''; private posted = -1; private visits = new Float64Array(0);
   /** `guest`: where the guest is. */
   take(s: Snapshot, guest: number[], now: number): { quick: Uint8Array; sure?: TownChange } {
     const cars = s.traffic!, n = cars.length / PACK, sure: TownChange = {}, near: { s: SlotState; k: Known; at: number[]; moved: number[]; by: number[] }[] = [];
@@ -58,6 +59,7 @@ export class TownSender {
     if (slots.length) sure.slots = slots;
     const empty = s.empty?.join() ?? ''; if (empty !== this.empty) { this.empty = empty; sure.empty = Uint16Array.from(s.empty ?? []); }
     const p = s.mate?.police, police = p && { ...p, time: Math.floor(p.time), left: Math.ceil(p.left) }, text = JSON.stringify(police) ?? ''; if (text !== this.police) { this.police = text; sure.police = police; }
+    const visits = s.visits ?? new Float64Array(0); if (visits.length !== this.visits.length || visits.some((v, i) => Math.abs(v - this.visits[i]) > 0.15)) this.visits = sure.visits = visits.slice();
     const posted = s.mate?.posted ?? 0; if (posted !== this.posted) this.posted = sure.posted = posted;
 
     const rail = s.rail, v = new DataView(new ArrayBuffer(8 + 1 + (rail ? rail.trains.length * 9 + 1 + rail.gates.length * 2 : 0) + 12 + 2 + n * 22 + 1 + near.reduce((l, q) => l + 37 + q.moved.length * 8, 0))); let o = 0;
@@ -66,7 +68,8 @@ export class TownSender {
     f(gx); f(gy); f(gz); v.setUint16(o, n, true); o += 2; const real = new Set(near.map(q => q.s.slot));
     for (let c = 0; c < cars.length; c += PACK) {
       const dx = cars[c] - gx, dy = cars[c + 1] - gy, d = Math.max(Math.abs(dx), Math.abs(dy)), far = !(d < 800), rough = d > FINE, m = rough ? 40 : 100, lamps = cars[c + 17];
-      byte(cars[c + 16] | cars[c + 15] << 3 | +rough << 5 | +far << 6 | (!far && lamps ? 128 : 0)); if (far) continue; if (lamps) byte(lamps | Math.floor(((s.stats.time - cars[c + 18]) / BEAT % 1 + 1) % 1 * 32) << 3); // and how far the beat is
+      // Eight kinds, and whether it is police: 1 or 2. As the police only drive the first kind, 3 stands for eight more kinds.
+      byte(cars[c + 16] & 7 | (cars[c + 16] > 7 ? 3 : cars[c + 15]) << 3 | +rough << 5 | +far << 6 | (!far && lamps ? 128 : 0)); if (far) continue; if (lamps) byte(lamps | Math.floor(((s.stats.time - cars[c + 18]) / BEAT % 1 + 1) % 1 * 32) << 3); // and how far the beat is
       v.setUint8(o++, cars[c + 12] & 255); byte(cars[c + 14]); v.setInt8(o++, real.has(cars[c + 11]) ? cars[c + 11] : -1); i16(dx * m); i16(dy * m); i16((cars[c + 2] - gz) * 100);
       v.setUint16(o, Math.round(Math.atan2(cars[c + 4], cars[c + 3]) / (2 * Math.PI) * 65536) & 65535, true); o += 2; i16(cars[c + 5] * 32000); i16(cars[c + 6] * 32000); i16(cars[c + 7] * 32000); turn8(cars[c + 9]); v.setInt8(o++, Math.max(-127, Math.min(127, Math.round(cars[c + 10] * 120))));
     }
@@ -75,19 +78,19 @@ export class TownSender {
       byte(q.slot); byte(k.n); byte(+q.asleep); at.forEach(f); k.turn.forEach(x => i16(x * 32767)); for (let i = 0; i < 4; i++) turn8(q.spin[i] ?? 0); for (let i = 0; i < 4; i++) byte((q.skids?.[i] ?? 0) * 20);
       v.setUint16(o, moved.length, true); o += 2; moved.forEach((i, j) => { v.setUint16(o, i, true); o += 2; for (let a = 0; a < 3; a++) i16(by[j * 3 + a] / UNIT); });
     }
-    return { quick: new Uint8Array(v.buffer, 0, o), sure: slots.length || sure.empty || 'police' in sure || 'posted' in sure ? sure : undefined };
+    return { quick: new Uint8Array(v.buffer, 0, o), sure: slots.length || sure.empty || 'police' in sure || 'posted' in sure || sure.visits ? sure : undefined };
   }
 }
 
-export type TownPicture = Pick<Snapshot, 'traffic' | 'slots' | 'rail' | 'time' | 'empty' | 'police' | 'posted'>;
+export type TownPicture = Pick<Snapshot, 'traffic' | 'slots' | 'rail' | 'time' | 'empty' | 'police' | 'posted' | 'visits'>;
 interface Shape { n: number; shape: Float32Array }
 export class TownReceiver {
-  private slots = new Map<number, { use: string; paint: number; shapes: Shape[]; strain: Float32Array; last?: SlotState; at: number }>(); private count = 0; private empty: number[] = []; private police?: Chase; private posted = 0;
+  private slots = new Map<number, { use: string; paint: number; shapes: Shape[]; strain: Float32Array; last?: SlotState; at: number }>(); private count = 0; private empty: number[] = []; private police?: Chase; private posted = 0; private visits?: Float64Array;
   private nodes: number[]; private beams: number[];
   /** Points and beams of the car in every slot. */
   constructor(nodes: number[], beams: number[]) { this.nodes = nodes; this.beams = beams; }
   change(t: TownChange) {
-    if (!t || typeof t !== 'object') return; if (t.empty instanceof Uint16Array) this.empty = [...t.empty]; if ('police' in t) this.police = chaseOf(t.police); if ('posted' in t) this.posted = Math.max(0, Math.min(200, Math.round(Number(t.posted)) || 0));
+    if (!t || typeof t !== 'object') return; if (t.empty instanceof Uint16Array) this.empty = [...t.empty]; if ('police' in t) this.police = chaseOf(t.police); if (t.visits instanceof Float64Array && t.visits.length % VISIT === 0 && t.visits.length < 40 * VISIT && !t.visits.some(Number.isNaN)) this.visits = t.visits.length ? t.visits : undefined; if ('posted' in t) this.posted = Math.max(0, Math.min(200, Math.round(Number(t.posted)) || 0));
     for (const c of Array.isArray(t.slots) ? t.slots.slice(0, SLOT_KINDS.length) : []) {
       const size = this.nodes[c?.slot] * 3; if (!size) continue; let k = this.slots.get(c.slot);
       if (typeof c.use === 'string') this.slots.set(c.slot, k = { use: c.use.slice(0, 40), paint: Math.max(0, Math.min(WHITE, Math.round(Number(c.paint)) || 0)), shapes: [], strain: new Float32Array(this.beams[c.slot]), at: 0 }); if (!k) continue;
@@ -101,7 +104,7 @@ export class TownReceiver {
     const time = v.getFloat64(o, true); o += 8; if (!Number.isFinite(time)) throw new Error('time'); let rail: RailState | undefined; const trains = byte(); if (trains) { rail = { trains: Array.from({ length: trains }, () => ({ x: f(), v: f(), horn: !!byte() })), gates: [] }; if (trains !== TRAINS.length || v.getUint8(o) !== GATES) throw new Error('trains'); for (let n = byte(); n > 0; n--) rail.gates.push({ on: !!byte(), angle: byte() / 100 }); }
     const g = [f(), f(), f()], n = v.getUint16(o, true); o += 2; const cars = new Float32Array(n * PACK), slotOf = new Map<number, number>();
     for (let k = 0, c = 0; k < n; k++, c += PACK) {
-      const bits = byte(); if ((bits & 7) >= KINDS.length) throw new Error('kind'); cars[c + 16] = bits & 7; cars[c + 15] = bits >> 3 & 3; cars[c + 11] = -1; cars[c + 3] = cars[c + 8] = 1; if (bits & 64) { cars[c] = g[0] + FAR; cars[c + 1] = g[1] + FAR; continue; } if (bits & 128) { const q = byte(); cars[c + 17] = q & 7; cars[c + 18] = now - (q >> 3) / 32 * BEAT; }
+      const bits = byte(), more = (bits >> 3 & 3) === 3, kind = (bits & 7) + (more ? 8 : 0); if (!SLOT_KINDS.includes(kind)) throw new Error('kind'); cars[c + 16] = kind; cars[c + 15] = more ? 0 : bits >> 3 & 3; cars[c + 11] = -1; cars[c + 3] = cars[c + 8] = 1; if (bits & 64) { cars[c] = g[0] + FAR; cars[c + 1] = g[1] + FAR; continue; } if (bits & 128) { const q = byte(); cars[c + 17] = q & 7; cars[c + 18] = now - (q >> 3) / 32 * BEAT; }
       const m = bits & 32 ? 40 : 100; cars[c + 12] = byte(); cars[c + 14] = byte(); const slot = v.getInt8(o++); if (slot >= 0) slotOf.set(slot, c); cars[c] = g[0] + i16() / m; cars[c + 1] = g[1] + i16() / m; cars[c + 2] = g[2] + i16() / 100;
       const way = v.getUint16(o, true) / 65536 * 2 * Math.PI, rise = i16b(v, o + 2), x = i16b(v, o + 4), y = i16b(v, o + 6), flat = Math.sqrt(Math.max(0, 1 - rise * rise)); o += 8; cars[c + 3] = Math.cos(way) * flat; cars[c + 4] = Math.sin(way) * flat; cars[c + 5] = rise; cars[c + 6] = x; cars[c + 7] = y; cars[c + 8] = Math.sqrt(Math.max(0, 1 - x * x - y * y)); cars[c + 9] = turn8(); cars[c + 10] = v.getInt8(o++) / 120;
     }
@@ -118,7 +121,7 @@ export class TownReceiver {
       o = end; if (!s) continue; slots.push(s); const c = slotOf.get(slot); if (c !== undefined) cars[c + 11] = slot; // else it still glides
     }
     if (from + o !== b.byteLength) throw new Error('length');
-    return { traffic: cars, slots, rail, time, empty: this.empty, police: this.police, posted: this.posted };
+    return { traffic: cars, slots, rail, time, empty: this.empty, police: this.police, posted: this.posted, visits: this.visits };
   }
 }
 const i16b = (v: DataView, o: number) => v.getInt16(o, true) / 32000;

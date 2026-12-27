@@ -22,7 +22,7 @@ export interface Stop {
 }
 
 /** What is needed from the traffic. */
-type Roads = Pick<Traffic, 'cars' | 'dice'> & { lane(c: Driver, road: number, i: number, dir: number, fast: boolean): [number, number, number, number]; add(c: Driver, x: number, y: number, road: number, way: number, z?: number, most?: number): void; heavy(c: Driver): boolean; paceOn(kind: number): number };
+type Roads = Pick<Traffic, 'cars' | 'dice'> & { lane(c: Driver, road: number, i: number, dir: number, fast: boolean): [number, number, number, number]; add(c: Driver, x: number, y: number, road: number, way: number, z?: number, most?: number): void; heavy(c: Driver): boolean; paceOn(kind: number): number; line(c: Driver, road: number): boolean; passes(c: Driver): void };
 interface Exit { meeting?: Meeting; dir: number; turn: number; weight: number; right: boolean; slant: number }
 
 export class CityWays {
@@ -54,7 +54,7 @@ export class CityWays {
     for (const m of this.city.meetings[e.road]) { const d = ahead(m.i); if (d <= 0) continue; if (d < far) { far = d; meet = [m]; } else if (d === far) meet.push(m); }
     for (const o of this.over.get(e.road) ?? []) { const d = ahead(o.i); if (d > 0 && d < far) { far = d; rails = o.k; } }
     const humps = this.slow.get(e.road), nose = c.type.shape.nose, tail = c.type.shape.tail, last = () => c.d[c.d.length - 1];
-    const walk = (steps: number) => { for (let k = 0; k < steps; k++) { e.i += e.dir; if (r.closed) e.i = (e.i + round) % round; const [x, y] = T.lane(c, e.road, e.i, e.dir, e.fast), i = Math.min(Math.max(e.i, 0), n - 1); T.add(c, x, y, e.road, e.dir, p[i * 3 + 2], humps?.some(h => Math.abs(h - e.i) < 3) ? 4.6 : 99); } };
+    const walk = (steps: number) => { for (let k = 0; k < steps; k++) { e.i += e.dir; if (r.closed) e.i = (e.i + round) % round; const [x, y] = T.lane(c, e.road, e.i, e.dir, e.fast), i = Math.min(Math.max(e.i, 0), n - 1); T.add(c, x, y, e.road, e.dir, p[i * 3 + 2], humps?.some(h => Math.abs(h - e.i) < 3) ? 4.6 : 99); T.passes(c); } };
     if (!c.d.length) { walk(1); return; }
     if (far > 42) { walk(Math.min(20, far - 41)); return; }
     const node = e.i + e.dir * far, k = ((r.closed ? (node + round) % round : node)) * 3, q = Math.min(Math.max(k / 3 + 1, 1), n - 1) * 3, step = Math.hypot(p[q] - p[q - 3], p[q + 1] - p[q - 2]) || 2, x = p[k], y = p[k + 1];
@@ -92,7 +92,7 @@ export class CityWays {
       const [, , ux, uy] = T.lane(c, m.other, o.closed ? m.j : Math.min(Math.max(m.j + dir * 5, 1), n - 2), dir, false), cross = hx * uy - hy * ux, along = hx * ux + hy * uy, ring = e.road === 0 || m.other === 0;
       if (ring ? along < 0.7 || e.fast : along < -0.78) continue;
       const left = cross > 0; if (wide(r.kind) && !ends && !ring && left !== e.fast) continue;
-      all.push({ meeting: m, dir, turn: ring ? 0 : left ? 1 : -1, weight: (LIKED[o.kind] ?? 0.5) * (left ? 0.8 : 1) * (T.heavy(c) && (o.kind === HOME || o.kind === STREET) ? 0.05 : 1) * (wide(r.kind) && ends && left !== e.fast ? 0.02 : 1), right: !left && !ring, slant: Math.max(0.6, Math.abs(cross)) });
+      all.push({ meeting: m, dir, turn: ring ? 0 : left ? 1 : -1, weight: (LIKED[o.kind] ?? 0.5) * (left ? 0.8 : 1) * (T.heavy(c) && (o.kind === HOME || o.kind === STREET) ? 0.05 : 1) * (T.line(c, m.other) ? 1 : 0.02) * (wide(r.kind) && ends && left !== e.fast ? 0.02 : 1), right: !left && !ring, slant: Math.max(0.6, Math.abs(cross)) });
     }
     if (!all.length) return { dir: e.dir, turn: 0, weight: 1, right: false, slant: 1 };
     let left = T.dice() * all.reduce((s, a) => s + a.weight, 0); return all.find(a => (left -= a.weight) <= 0) ?? all[0];
@@ -140,6 +140,7 @@ export class CityWays {
       }
       if (!q || (o.on[o.near] === s.road && q.road === s.road && q.hx * s.hx + q.hy * s.hy > 0.8)) continue; // not on their way, or right behind or before this car
       const inside = o.at > q.at + 1; if (inside && !q.clear) continue; // waits in the middle
+      if (v < 0.3 && o.blocked?.car === c) continue; // stands because of this one: each would wait for the other
       if (!inside) {
         if (s.light >= 0) { if (!turning || q.turn > 0 || q.hx * s.hx + q.hy * s.hy > -0.7 || !(q.go || lightAt(this.city.lights[q.light], q.group, this.time) === 0)) continue; }
         else { // who comes first: by the signs, then those going straight on before those turning left, then whoever has waited longer

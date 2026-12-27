@@ -41,11 +41,13 @@ export const raceSlots = (rivals: Rival[]): SlotCar[] => rivals.map(r => ({ vehi
 /** What makes two opponents' cars stand the same way: these need to be settled only once. */
 export const buildOf = (r: Rival) => r.vehicle + JSON.stringify(setupOf(r).more ?? {});
 
+/** How much room a car needs on a course. Those with a shape of their own are taken for sedans, as the opponents have learned it. */
+const sizeFor = (vehicle: string) => shapeOf(['pickup', 'bus', 'firetruck', 'limo', 'rally', 'buggy', 'proto'].includes(vehicle) ? 'sedan' : vehicle);
 /** What a car can do, from its numbers for the physics. */
 export function ableOf(vehicle: string, more?: Upgrades): Able {
   const v = vehicleOf(vehicle), t = tuneOf(v, { aids: 'all', manual: false, more }), kg = v.body.mass * (1 + (more?.weight ?? 0) / 100), G = 9.81;
   const grip = Math.min(t.gripF, t.gripR), tip = v.body.cog > 0.8 ? 0.55 : 9, hold = Math.min(grip * 0.86, tip) * G, drive = t.driveF > 0 && t.driveF < 1 ? 1 : t.driveF ? 0.55 : 0.68;
-  return { bend: hold, stop: Math.min(grip * 0.8 * G, 1.2 * t.brakes / kg / shapeOf(vehicle).radius, tip * 1.3 * G), go: Math.min(grip * drive * 0.9 * G, v.body.mass > 5000 ? 2.6 : 99), power: power(v, more ?? {}) * 735.5 * 0.68 / kg, drag: (t.drag + 0.05) / kg, top: Math.min(more?.engine === 'turbo' ? 74 : 95, t.redline * 0.985 * Math.PI / 30 / (t.final * t[`gear${t.gears}`]) * shapeOf(vehicle).radius), loose: clamp(t.loose, 0, 1), press: Math.max(0, -(t.liftF + t.liftR)) * grip * 0.8 / kg };
+  return { bend: hold, stop: Math.min(grip * 0.8 * G, 1.2 * t.brakes / kg / sizeFor(vehicle).radius, tip * 1.3 * G), go: Math.min(grip * drive * 0.9 * G, v.body.mass > 5000 ? 2.6 : 99), power: power(v, more ?? {}) * 735.5 * 0.68 / kg, drag: (t.drag + 0.05) / kg, top: Math.min(more?.engine === 'turbo' ? 74 : 95, t.redline * 0.985 * Math.PI / 30 / (t.final * t[`gear${t.gears}`]) * sizeFor(vehicle).radius), loose: clamp(t.loose, 0, 1), press: Math.max(0, -(t.liftF + t.liftR)) * grip * 0.8 / kg };
 }
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 const GRIP: Record<number, number> = { 0: 1, 1: 0.72, 7: 0.34, 8: 0.13 }; // on wet, snowy and icy roads, see GROUNDS
@@ -57,7 +59,7 @@ export class Racer {
   slot = -1; real = 0; replaced = 0; paint = 0; kind = 0; pz = 0; waited = 0; shove = 0; // the last three only in the city: how high it is, s it has stood behind others, and s it pushes them out of the way
   fast: Float64Array; calm: Float64Array;                            // speeds on the racing line and along the middle of the road
   skill = 1; done = 0; jammed = false; out = false; slide = 0; hurt = false; stuck = 0; back = 0; tries = 0; flat = 0; bold = 0; near = -1; brakes = 0; passing = 0; want = 0; calmFor = 0; aim = 0; up = 1; red = 0; // the last: s its brake lights will still be on
-  constructor(rival: Rival, able: Able, more: number, fast: Float64Array, calm: Float64Array) { this.rival = rival; this.shape = shapeOf(rival.vehicle); this.able = able; this.more = more; this.fast = fast; this.calm = calm; }
+  constructor(rival: Rival, able: Able, more: number, fast: Float64Array, calm: Float64Array) { this.rival = rival; this.shape = sizeFor(rival.vehicle); this.able = able; this.more = more; this.fast = fast; this.calm = calm; }
 }
 /** Whoever is on the road, in the course's own measures. */
 interface One { s: number; e: number; v: number; vs: number; shape: Shape; who?: Racer; ve: number }
@@ -86,7 +88,7 @@ export class Race {
   /** `settled`: for each opponent, node places of its car standing on level ground, see `settle` in traffic.ts. `base`: how many cars of the traffic come before theirs in the physics. */
   constructor(course: Course, land: Land, setup: RaceSetup, settled: Float32Array[], vehicle = 'sedan', seed = 7, base = 0) {
     this.open = !!course.def.city; this.base = base; if (this.open) { this.near = new Nearby(course); this.limit = REAL_IN_TOWN; }
-    this.course = course; this.land = land; this.setup = setup; this.settled = settled; this.seed = seed; this.me.shape = shapeOf(vehicle);
+    this.course = course; this.land = land; this.setup = setup; this.settled = settled; this.seed = seed; this.me.shape = sizeFor(vehicle);
     this.frames = setup.rivals.map((r, k) => { const { car } = raceSlots([r])[0], [f, b] = [car.frame.front, car.frame.back].map(id => car.nodes.findIndex(n => n.id === id) * 3), s = settled[k]; return { at: f, on: (s[f] + s[b]) / 2, left: (s[f + 1] + s[b + 1]) / 2 }; });
     const builds = [...new Set(setup.rivals.map(r => r.vehicle))];
     this.racers = setup.rivals.map((r, i) => {

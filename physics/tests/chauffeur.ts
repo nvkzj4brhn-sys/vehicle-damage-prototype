@@ -12,7 +12,7 @@ import { settle, Traffic } from '../../web/src/traffic.ts';
 import { WaterCannon } from '../../web/src/water.ts';
 
 const city = PRESETS.find(p => p.city)!, alone = { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, OFF: Record<number, number> = { [STREET]: 1.7, [HOME]: 1.9, [AVENUE]: 5.05, [BOULEVARD]: 7.55 };
-let land: Land | undefined, settled: Float32Array[] | undefined, streets: Streets | undefined;
+let land: Land | undefined, settled: (Float32Array | undefined)[] | undefined, streets: Streets | undefined;
 export interface Shift { sim: Sim; job: Job; fire: Fire; water?: WaterCannon; cables: Cables; traffic: Traffic; streets: Streets; land: Land; me(): { x: number; y: number; hx: number; hy: number; v: number }; go(seconds: number, c?: Partial<Controls>): void; drive(until: () => boolean, most: number, style?: Style): boolean; strays: Map<Stray, Traffic['strays'][number]> }
 /** `brisk`: m/s on a straight road; `late`: how hard it brakes, m/s2. */
 export interface Style { brisk?: number; late?: number; /** m from a car to stop. */ stop?: number; each?: (c: Partial<Controls>) => Partial<Controls> }
@@ -20,7 +20,7 @@ export interface Style { brisk?: number; late?: number; /** m from a car to stop
 export async function begin(kind: JobKind, vehicle: string, seed: number, at?: Place, trailer?: string): Promise<Shift> {
   settled ??= await settle((c, v) => Sim.create(c, alone, 0, DT, false, undefined, undefined, trafficSetup(v))); if (!land) { await Sim.create(carOf(vehicle, 'basic'), city, 0); land = parkLand(2)!; } streets ??= new Streets(land);
   const preset = { ...city, tows: trailer ? [{ behind: 0, trailer }] : [] } as Preset, sim = await Sim.create(carOf(vehicle, 'basic'), preset, 0, DT, false, at, slotCars(), { vehicle, aids: 'all', manual: false }, [], undefined, trailer ? [{ behind: 0, car: carOf(trailer, 'basic') }] : []);
-  const traffic = new Traffic(land, settled, seed), fire = new Fire(seed), cables = new Cables(sim, 1), job = new Job(kind, land, vehicle, seed, streets), water = vehicle === 'firetruck' ? new WaterCannon() : undefined, strays = new Map<Stray, Traffic['strays'][number]>(), start = at ?? land.start; traffic.restart(start.x, start.y); traffic.setCount(0, undefined, 60); sim.smooth(true);
+  const traffic = new Traffic(land, settled!, seed), fire = new Fire(seed), cables = new Cables(sim, 1), job = new Job(kind, land, vehicle, seed, streets), water = vehicle === 'firetruck' ? new WaterCannon() : undefined, strays = new Map<Stray, Traffic['strays'][number]>(), start = at ?? land.start; traffic.restart(start.x, start.y); traffic.setCount(0, undefined, 60); sim.smooth(true);
   function* cars(): Generator<Fuelled> { for (let i = 0; i < SLOT_KINDS.length; i++) { const c = traffic.slotOf(i); if (c) { const file = sim.fileOf(sim.carCount + i); yield { car: sim.carCount + i, key: `t${c.id}-${c.replaced}-${c.real}`, vehicle: file.name, file }; } } }
   const me = () => { const o = sim.of(0), l = Math.hypot(o.hx, o.hy) || 1; return { x: o.x, y: o.y, hx: o.hx / l, hy: o.hy / l, v: (o.vx * o.hx + o.vy * o.hy) / l }; }; let route: number[] = [];
   const go = (seconds: number, c: Partial<Controls> = {}) => {

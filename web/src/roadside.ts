@@ -1,10 +1,10 @@
 // What stands beside the roads of the nature park: warning signs ahead of sharp bends and crests, arrow boards around the outside of bends, and
 // guardrails where the ground falls away. Worked out from the roads themselves, the same for the physics and for the picture.
 import { railAlong, type BondDef, type LinkDef, type PieceDef } from './breakable.ts';
-import { CELL, groundAt, HALF, HALF_WIDTH, HIGHWAY, SIDE, TRACK, TREE_CELL, TREE_SIDE, type Land, type Road } from './land.ts';
+import { ASPHALT, CELL, groundAt, HALF, HALF_WIDTH, HIGHWAY, SIDE, TRACK, TREE_CELL, TREE_SIDE, type Land, type Road } from './land.ts';
 
-/** `left`, `right`: a bend that way; `twistLeft`: several, the first to the left; `crest`: the road beyond cannot be seen; `arrowLeft`: a board that shows which way it goes on. */
-export type SignKind = 'left' | 'right' | 'twistLeft' | 'twistRight' | 'crest' | 'arrowLeft' | 'arrowRight';
+/** `left`, `right`: a bend that way; `twistLeft`: several, the first to the left; `crest`: the road beyond cannot be seen; `arrowLeft`: a board that shows which way it goes on; `bus`: buses stop here. */
+export type SignKind = 'left' | 'right' | 'twistLeft' | 'twistRight' | 'crest' | 'arrowLeft' | 'arrowRight' | 'bus';
 /** `yaw`: the way its front looks. `up`: the middle of its plate, above the ground at its foot. */
 export interface Sign { kind: SignKind; x: number; y: number; z: number; yaw: number; up: number; road: string }
 /** One thing that sleeps until a car comes near. `sign`: what is on its second piece. */
@@ -18,6 +18,7 @@ const CREST = 260, RISE = 0.055;      // the radius of a crest that hides what i
 const AHEAD = [0, 70, 45, 0];         // m from a sign to what it warns of, by sort of road
 export const RAIL_OFF = 0.95;         // m from the edge of the road
 const PLATE = 0.45, BOARD = 0.36, POLE = 0.03;
+const STOPS = 520, ROOM = 16, EVEN = 90; // m along the country road from one bus stop to the next; m a bus needs before and after it; and how straight the road is there, m of radius
 
 const known = new WeakMap<Land, Roadside>();
 export function roadside(land: Land): Roadside { let r = known.get(land); if (!r) known.set(land, r = build(land)); return r; }
@@ -97,13 +98,23 @@ function build(land: Land): Roadside {
       for (const t of tops) if (t.rise > RISE) { const i = (t.from + t.to) >> 1; crests.push({ road, at: i }); warn('crest', i, 1); warn('crest', i, -1); }
     }
   }
+  // ---- bus stops along the country roads, where they are straight and there is room to stand: one on each side
+  for (const road of land.roads) {
+    if (road.kind !== ASPHALT) continue; const p = road.points, n = p.length / 3, half = HALF_WIDTH[road.kind], at = (i: number) => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], way = (i: number) => Math.atan2(p[i * 3 + 4] - p[i * 3 - 2], p[i * 3 + 3] - p[i * 3 - 3]);
+    const good = (i: number, dir: number) => {
+      const reach = ROOM / 2 + 4; if (i < reach + 12 || i > n - reach - 13) return false;
+      for (let k = i - reach; k <= i + reach; k += 3) { const [x, y, z] = at(k), h = way(k), t = Math.abs(angle(way(k + 3) - way(k - 3))) / 12; if (t > 1 / EVEN || land.roads.some(o => o !== road && nearer(o, x, y, 14 + HALF_WIDTH[o.kind]))) return false; if (Math.abs(k - i) < 5) for (const m of [half + 0.6, half + 1.6, half + 2.4]) { const sx = x + Math.sin(h) * m * dir, sy = y - Math.cos(h) * m * dir; if (Math.abs(height(sx, sy) - z) > 0.7 || firm(sx, sy) > 75 || branches(land, sx, sy) || rails.some(r => r.line.some(q => Math.hypot(q[0] - sx, q[1] - sy) < 2))) return false; } }
+      return true;
+    };
+    for (const dir of [1, -1]) { let last = -1e9; for (let i = 0; i < n; i++) { const k = dir > 0 ? i : n - 1 - i; if (i - last < STOPS / 2 || !good(k, dir)) continue; last = i; const h = way(k), m = half + 1.35, x = at(k)[0] + Math.sin(h) * m * dir, y = at(k)[1] - Math.cos(h) * m * dir; if (signs.some(s => Math.hypot(s.x - x, s.y - y) < 12)) { last = i - STOPS / 2 + 12; continue; } signs.push({ kind: 'bus', x, y, z: height(x, y), yaw: h + (dir > 0 ? Math.PI : 0), up: 2.2, road: road.name }); } }
+  }
   const fixtures: Fixture[] = [...rails.map(r => railAlong(r.line, height)), ...signs.map(post)];
   return { bends, crests, signs, rails, fixtures };
 }
 
 /** A sign on a steel tube that shears off at its foot, as such posts are made to. The plate is its second piece. */
 function post(s: Sign): Fixture {
-  const board = s.kind.startsWith('arrow'), size = board ? BOARD : PLATE, h = (s.up + size) / 2, c = Math.cos(s.yaw), n = Math.sin(s.yaw), out = POLE + 0.012;
+  const board = s.kind.startsWith('arrow') || s.kind === 'bus', size = board ? BOARD : PLATE, h = (s.up + size) / 2, c = Math.cos(s.yaw), n = Math.sin(s.yaw), out = POLE + 0.012;
   const pole: PieceDef = { at: [s.x, s.y, s.z + h], half: [POLE, POLE, h], yaw: s.yaw, ground: s.z, mass: 2.6 * 2 * h, stuff: 'steel', round: true }, plate: PieceDef = { at: [s.x + c * out, s.y + n * out, s.z + s.up], half: [0.01, size, size], yaw: s.yaw, ground: s.z, mass: board ? 2.5 : 3, stuff: 'steel' };
   return { sign: s, pieces: [pole, plate], links: [], bonds: [{ a: 0, b: -1, at: [s.x, s.y, s.z], u: [0.07 * c, 0.07 * n, 0], v: [-0.07 * n, 0.07 * c, 0], strength: 5000 }, { a: 0, b: 1, at: [s.x + c * POLE, s.y + n * POLE, s.z + s.up], u: [-0.05 * n, 0.05 * c, 0], v: [0, 0, size * 0.6], strength: 1200 }] };
 }
@@ -120,3 +131,4 @@ function onRoad(land: Land, own: Road, x: number, y: number) {
   for (const r of land.roads) { const p = r.points, near = HALF_WIDTH[r.kind] + (r === own ? 0.3 : 1.2); for (let i = 0; i < p.length; i += 3) if (Math.abs(p[i] - x) < near && Math.abs(p[i + 1] - y) < near && Math.hypot(p[i] - x, p[i + 1] - y) < near) return true; }
   return false;
 }
+function nearer(r: Road, x: number, y: number, than: number) { const p = r.points; for (let i = 0; i < p.length; i += 3) if (Math.abs(p[i] - x) < than && Math.abs(p[i + 1] - y) < than && Math.hypot(p[i] - x, p[i + 1] - y) < than) return true; return false; }

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { levelAt, lightAt } from '../../web/src/city.ts';
 import { RAIL_Y, TRACKS } from '../../web/src/cityplan.ts';
 import { propsOf } from '../../web/src/cityprops.ts';
-import { KINDS, slotCars } from '../../web/src/fleet.ts';
+import { slotCars, USUAL } from '../../web/src/fleet.ts';
 import { crownAt, HALF, HALF_WIDTH, HIGHWAY, TREE_CELL, TREE_SIDE } from '../../web/src/land.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { Railway, TRAINS } from '../../web/src/rail.ts';
@@ -84,8 +84,8 @@ test('every driver blinks in time and on the right side before turning off, and 
 });
 
 test('the traffic stays around the player, some of it on the way towards them', t => {
-  const { traffic, step } = streets(-600, -6, 60, 7) as ReturnType<typeof streets>, me = (x: number) => { (traffic as unknown as { me: object }).me = { x, y: -6, hx: 1, hy: 0 }; }; let near = 0, n = 0;
-  for (let k = 0; k < 6000; k++) { const x = -600 + k * 0.14; me(x); step(); if (k > 2000 && k % 50 === 0) { n++; near += traffic.cars.filter(c => Math.hypot(c.px - x, c.py + 6) < 200).length; } }
+  let near = 0, n = 0;
+  for (const seed of [7, 8, 9]) { const { traffic, step } = streets(-600, -6, 60, seed), me = (x: number) => { (traffic as unknown as { me: object }).me = { x, y: -6, hx: 1, hy: 0 }; }; for (let k = 0; k < 6000; k++) { const x = -600 + k * 0.14; me(x); step(); if (k > 2000 && k % 50 === 0) { n++; near += traffic.cars.filter(c => Math.hypot(c.px - x, c.py + 6) < 200).length; } } }
   t.diagnostic(`${(near / n).toFixed(1)} of 60 cars within 200 m`); assert.ok(near / n > 3);
 });
 
@@ -123,7 +123,7 @@ test('lamp posts and barriers of crossings give way to a car', async t => {
 
 test('all vehicles are part of the traffic, trucks keep out of the suburbs', () => {
   const { traffic, step } = streets(0, 0, 150, 9), seen = new Set<number>(); let wrong = 0; for (let k = 0; k < 3000; k++) { step(); if (k % 100 === 0) for (const c of traffic.cars) { seen.add(c.kind); if (traffic.heavy(c) && land.roads[c.on[c.near]].kind === 5) wrong++; } }
-  assert.equal(seen.size, KINDS.length); assert.ok(wrong < 30, `${wrong}`); assert.ok(HALF_WIDTH.length === 9);
+  assert.deepEqual([...seen].sort(), USUAL); assert.ok(wrong < 30, `${wrong}`); assert.ok(HALF_WIDTH.length === 9);
 });
 
 test('no car appears or vanishes where the player can see it, however fast they go', { skip: KIND !== 'sedan' && 'one car is enough' }, async t => {

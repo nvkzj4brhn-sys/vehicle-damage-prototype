@@ -32,7 +32,7 @@ const FLAT: Record<string, string> = { paint: '#d0d0d0', trim: '#2a2c2e', plate:
 
 export class Crowd {
   readonly group = new THREE.Group();
-  private kinds: Flock[];
+  private kinds: (Flock | undefined)[] = [];
   private colors: THREE.Color[];
   private at = new Float32Array(0); private count = 0;
   /** Smaller on slow devices. */
@@ -40,7 +40,7 @@ export class Crowd {
   /** For coarse copies. */
   readonly plain: THREE.MeshLambertMaterial;
   /** The coarse copy of every kind. */
-  shapes() { return this.kinds.map(k => k.far.geometry); }
+  shapes() { return this.kinds.map(k => k?.far.geometry); }
 
   /** The time of the picture, s, and what draws the glow around lamps. */
   clock = 0; glow?: Glow;
@@ -51,11 +51,15 @@ export class Crowd {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 tint; attribute vec4 look; varying vec3 vLook;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLook = mix(look.rgb, look.rgb * tint, look.a);');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLook;').replace('#include <map_fragment>', 'diffuseColor.rgb *= vLook;');
     };
-    const amber = amberGlass(); this.kinds = looks.map(k => {
+    looks.forEach((l, k) => this.put(k, l));
+  }
+  private amber = amberGlass();
+  knows(kind: number) { return !!this.kinds[kind]; }
+  /** Another kind that may be shown from now on. */
+  put(kind: number, k: KindLook) {
       const tint = tints(NEAR_MOST), tintFar = tints(FARS), coarse = simplify(k.pieces.filter(p => FLAT[p.kind]), k.places, k.tires); coarse.setAttribute('tint', tintFar);
       for (const p of k.pieces) if (p.kind === 'paint') p.geometry.setAttribute('tint', tint);
-      return { ...k, tint, tintFar, nears: 0, fars: 0, lits: [0, 0, 0], lit: [...k.lamps.amber.map(g => this.add(g, amber, NEAR_MOST, 1, false)), this.add(k.lamps.red?.geometry ?? k.lamps.amber[0], redGlass(k.lamps.red?.map ?? null), NEAR_MOST, 1, false)], near: k.pieces.map(p => this.add(p.geometry, p.material, NEAR_MOST, p.order, p.shadow)), rims: k.wheels.map(w => this.add(w.geometry, w.material, NEAR_MOST * w.on.length, 1, false)), far: this.add(coarse, m, FARS, 1, false) };
-    });
+      this.kinds[kind] = { ...k, tint, tintFar, nears: 0, fars: 0, lits: [0, 0, 0], lit: [...k.lamps.amber.map(g => this.add(g, this.amber, NEAR_MOST, 1, false)), this.add(k.lamps.red?.geometry ?? k.lamps.amber[0], redGlass(k.lamps.red?.map ?? null), NEAR_MOST, 1, false)], near: k.pieces.map(p => this.add(p.geometry, p.material, NEAR_MOST, p.order, p.shadow)), rims: k.wheels.map(w => this.add(w.geometry, w.material, NEAR_MOST * w.on.length, 1, false)), far: this.add(coarse, this.plain, FARS, 1, false) };
   }
   private add(g: THREE.BufferGeometry, m: THREE.Material, most: number, order: number, shadow: boolean) {
     const mesh = new THREE.InstancedMesh(g, m, most);
@@ -91,11 +95,11 @@ export class Crowd {
     const list: { p: Float32Array; o: number; d: number }[] = [];
     for (const p of parked?.length ? [this.at, parked] : [this.at]) for (let k = 0, n = p === this.at ? this.count : p.length / PACK; k < n; k++) { const o = k * PACK, ax = p[o] - x, ay = p[o + 1] - y; if (p[o + 11] >= 0) continue; const d = Math.hypot(ax, ay); if (d > 2600 || (d > 60 && ax * dx + ay * dy < d * 0.3)) continue; list.push({ p, o, d }); }
     list.sort((a, b) => a.d - b.d);
-    const spot = new THREE.Vector3(), way = new THREE.Vector3(); let near = 0, still = 0; for (const f of this.kinds) { f.nears = f.fars = 0; f.lits.fill(0); }
+    const spot = new THREE.Vector3(), way = new THREE.Vector3(); let near = 0, still = 0; for (const f of this.kinds) if (f) { f.nears = f.fars = 0; f.lits.fill(0); }
     for (const { p, o, d } of list) {
       X.set(p[o + 3], p[o + 4], p[o + 5]).normalize(); Z.set(p[o + 6], p[o + 7], p[o + 8]); Y.crossVectors(Z, X).normalize(); Z.crossVectors(X, Y);
       M.makeBasis(X, Y, Z).setPosition(p[o], p[o + 1], p[o + 2]);
-      const c = this.colors[p[o + 14]] ?? this.colors[0], f = this.kinds[p[o + 16]];
+      const c = this.colors[p[o + 14]] ?? this.colors[0], f = this.kinds[p[o + 16]]; if (!f) continue;
       const code = p === parked ? 0 : p[o + 17], red = code > 3, [left, right] = sides(code & 3 && alight({ way: code & 3, since: p[o + 18] }, this.clock) ? code & 3 : 0), lit = [left, right, red], shines = left || right || red;
       if (p === parked ? d < this.reach * 0.6 && still < STILL_MOST && near < NEAR_MOST : d < this.reach && near < NEAR_MOST) {
         const n = f.nears++; near++; if (p === parked) still++;
@@ -109,7 +113,7 @@ export class Crowd {
       if (shines && this.glow) for (const s of f.lamps.spots) { if (!(red && s.back) && !lit[s.side]) continue; spot.copy(s.at).applyMatrix4(M); way.copy(s.way).transformDirection(M); if (red && s.back) this.glow(spot, way, true, d); if (lit[s.side]) this.glow(spot, way, false, d); }
     }
     const show = (m: THREE.InstancedMesh, n: number) => { m.count = n; m.visible = n > 0; if (n) sendFirst(m.instanceMatrix, n); };
-    for (const f of this.kinds) {
+    for (const f of this.kinds) if (f) {
       for (const m of f.near) show(m, f.nears); f.lit.forEach((m, k) => show(m, f.lits[k]));
       f.rims.forEach((m, k) => show(m, f.nears * f.wheels[k].on.length));
       show(f.far, f.fars); if (f.nears) sendFirst(f.tint, f.nears); if (f.fars) sendFirst(f.tintFar, f.fars);

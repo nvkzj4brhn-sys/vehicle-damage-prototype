@@ -4,7 +4,7 @@
 // Whoever is not near that path finds it through the network of roads. All of them are ordinary cars, driven through their pedals.
 import { BOULEVARD, CELL, groundAt, HALF, HALF_WIDTH, HIGHWAY, isSoft, SIDE, TRACK, type Land } from './land.ts';
 import { fits, PARKED } from './cityways.ts';
-import { fleet, type Shape } from './fleet.ts';
+import { kindOf, type Shape } from './fleet.ts';
 import type { Sim } from './sim.ts';
 import type { Driver, Thing, Traffic } from './traffic.ts';
 
@@ -224,7 +224,7 @@ export class Police {
   // --- Parked cars, in the city --------------------------------------------------------------------------------------------
   /** Those within `far` metres: the ones still where they were parked, and with `all` also those that something has touched (`things` has them anyway). */
   private rows(x: number, y: number, far: number, all = false): Thing[] {
-    const w = this.traffic.ways; if (!w) return []; const out = w.parking.near(x, y, far, k => fleet()[k].shape);
+    const w = this.traffic.ways; if (!w) return []; const out = w.parking.near(x, y, far, k => kindOf(k).shape);
     if (all) for (const c of this.traffic.parked) if (Math.hypot(c.px - x, c.py - y) < far) out.push({ x: c.px, y: c.py, z: c.pz, vx: 0, vy: 0, hx: c.hx, hy: c.hy, shape: c.type.shape, car: c, id: -1 });
     return out;
   }
@@ -368,7 +368,7 @@ export class Police {
       this.front = !this.front; const far = Math.max(160, this.me.v * 8), at = this.hidden(this.front ? far : 110, this.front ? far + 160 : 220, this.front ? 1 : -1); if (at < 0) { this.call = 0.5; return; }
       const n = this.next[at], [x, y, z] = this.point(at), [bx, by] = this.point(n), l = Math.hypot(bx - x, by - y) || 1, way = this.front ? -1 : 1, hx = (bx - x) / l * way, hy = (by - y) / l * way;
       const kind = this.land.roads[this.road[at]].kind, side = MIDDLE[kind];
-      if (!this.room(x + hy * side, y - hx * side, hx, hy, fleet()[0].shape, 0.4)) { this.call = 0.5; return; }
+      if (!this.room(x + hy * side, y - hx * side, hx, hy, kindOf(0).shape, 0.4)) { this.call = 0.5; return; }
       near = this.traffic.hire(); Object.assign(near, { px: x + hy * side, py: y - hx * side, pz: z, hx, hy, v: this.front ? Math.max(8, this.me.v * 0.6) : 22 });
     }
     this.enlist(near); if (this.units().length > 1) this.say('Support is on its way');
@@ -400,7 +400,7 @@ export class Police {
     }
     if (this.level < 3 || this.tired || (this.wait -= h) > 0 || this.unseen > 0 || m.v < 12 || m.off > HALF_WIDTH[this.kind()] || this.kind() === TRACK) return;
     const [tx, ty] = this.direction(m.node), way = tx * m.dx + ty * m.dy > 0 ? 1 : -1; if (Math.abs(tx * m.dx + ty * m.dy) < 0.7) return;
-    this.wait = 3; let at = -1, how: number[][] = []; const highway = this.kind() === HIGHWAY || this.kind() === BOULEVARD, car = fleet()[0].shape;
+    this.wait = 3; let at = -1, how: number[][] = []; const highway = this.kind() === HIGHWAY || this.kind() === BOULEVARD, car = kindOf(0).shape;
     // Each car: m to the left of the middle, its angle, m further on. Between two rows of parked cars they stand one behind the other.
     const ways = highway ? [[[-8.2, 1.25, 0], [-3.6, -1.25, 0]]] : [[[-2.05, 1.25, 0], [2.05, -1.25, 0]], [[-0.85, 1.15, -2.3], [0.85, -1.15, 2.3]]];
     const put = (n: number, [left, turn, on]: number[]) => { const [x, y, z] = this.point(n), [ux, uy] = this.direction(n).map(v => v * way), cs = Math.cos(turn), sn = Math.sin(turn); return { px: x - uy * left + ux * on, py: y + ux * left + uy * on, pz: z, hx: ux * cs - uy * sn, hy: uy * cs + ux * sn }; };

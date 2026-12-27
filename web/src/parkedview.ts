@@ -24,7 +24,7 @@ export class ParkedView {
       const c = colors[parkedPaint(k, PAINTS.length)]; this.tints.set([c.r, c.g, c.b], k * 3); this.cells.at(x, y).push(k); counts[parkedKind(k)]++;
     }
     const shapes = crowd.shapes(), most = (i: number, k: number) => Math.min(counts[k], i ? 2600 : 420);
-    this.levels = [0, 1].map(i => shapes.slice(0, KINDS).map((g, k) => { const own = i ? outline(g) : coarser(g, 0.2), tint = new THREE.InstancedBufferAttribute(new Float32Array(most(i, k) * 3), 3).setUsage(THREE.DynamicDrawUsage); own.setAttribute('tint', tint); return { mesh: this.add(own, crowd.plain, most(i, k), 1), tint, count: 0 }; }));
+    this.levels = [0, 1].map(i => shapes.slice(0, KINDS).map((q, k) => { const g = q!, own = i ? outline(g) : coarser(g, 0.2), tint = new THREE.InstancedBufferAttribute(new Float32Array(most(i, k) * 3), 3).setUsage(THREE.DynamicDrawUsage); own.setAttribute('tint', tint); return { mesh: this.add(own, crowd.plain, most(i, k), 1), tint, count: 0 }; }));
     // A soft dark patch below each, so that they stand on the ground.
     const c = document.createElement('canvas'); c.width = 64; c.height = 32; const g = c.getContext('2d')!, d = g.createImageData(64, 32); for (let j = 0; j < 32; j++) for (let i = 0; i < 64; i++) { const u = Math.max(0, Math.abs(i - 31.5) / 32 - 0.72) / 0.28, v = Math.max(0, Math.abs(j - 15.5) / 16 - 0.55) / 0.45; d.data[(j * 64 + i) * 4 + 3] = 190 * Math.max(0, 1 - Math.hypot(u, v)) ** 1.3; } g.putImageData(d, 0, 0);
     this.shade = this.add(new THREE.PlaneGeometry(5.1, 2.35).translate(0, 0, 0.02), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }), 1400, 4.4);

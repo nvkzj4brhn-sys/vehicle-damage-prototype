@@ -6,11 +6,12 @@ import { HALF_WIDTH, HIGHWAY, TRACK, type Land } from '../../web/src/land.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { DT, NO_INPUT, parkLand, Sim, trafficSetup, type CarFile, type Controls, type Place } from '../../web/src/sim.ts';
 import { KIND, TRUCK, WIDER } from './which.ts';
-import { KINDS, SEDAN, slotCars, TRUCK as LORRY } from '../../web/src/fleet.ts';
+import { BUS, cast, kindOf, KINDS, SEDAN, slotCars, USUAL } from '../../web/src/fleet.ts';
 import { PACK, REAL, settle, Traffic } from '../../web/src/traffic.ts';
 
 const read = (f: string): CarFile => JSON.parse(readFileSync(new URL(`../../cars/${f}.json`, import.meta.url), 'utf8'));
 const mine = read(process.env.CAR ?? 'sedan'), park = PRESETS.find(p => p.park)!;
+cast(KINDS.map((_, k) => k)); // every kind there is stands ready; those that drive by themselves are the usual ones
 const settled = await settle((c, vehicle) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0, DT, false, undefined, undefined, trafficSetup(vehicle)));
 await Sim.create(mine, park, 0);
 const land: Land = parkLand()!;
@@ -42,13 +43,13 @@ test('100 cars of all kinds drive for two minutes: on the road, without touching
       for (let j = 0; j < i; j++) { const o = traffic.cars[j]; if (Math.hypot(o.px - c.px, o.py - c.py) < 6) closest = Math.min(closest, between(c, o)); }
       if (k % 2000 === 0) {
         let off = 1e9; for (const r of land.roads) for (let q = 0; q < r.points.length; q += 3) off = Math.min(off, Math.hypot(r.points[q] - c.px, r.points[q + 1] - c.py) - HALF_WIDTH[r.kind]);
-        assert.ok(off < (c.kind === LORRY ? 2 : 1.5), `${off.toFixed(1)} m beside ${n}`);
+        assert.ok(off < (c.type.heavy ? 2 : 1.5), `${off.toFixed(1)} m beside ${n}`);
         if (name(c).kind === TRACK) assert.ok(!traffic.cars.some(o => o !== c && name(o) === name(c) && o.way[o.near] !== c.way[c.near] && o.way[o.near] && o.on[o.near + 5] === c.on[c.near] && c.on[c.near + 5] === c.on[c.near]), 'two ways on a track');
       }
     });
   }
   const km = [...way.values()].map(v => v / 1000), kinds = KINDS.map((_, k) => traffic.cars.filter(c => c.kind === k).length);
-  t.diagnostic(KINDS.map((k, i) => `${kinds[i]} ${k}`).join(', ')); assert.ok(kinds.every(n => n > 0) && kinds[LORRY] < 25);
+  t.diagnostic(KINDS.map((k, i) => `${kinds[i]} ${k}`).join(', ')); assert.ok(kinds.every((n, k) => n > 0 === USUAL.includes(k)) && traffic.cars.filter(c => c.type.heavy).length < 35);
   t.diagnostic(`closest ${closest.toFixed(2)} m, each drove ${Math.min(...km).toFixed(1)} to ${Math.max(...km).toFixed(1)} km, ${changes} turns onto another road, ${used.size} roads used`);
   assert.ok(closest > -0.15); assert.ok(Math.min(...km) > 0.4); assert.ok(changes > 20 && used.size > 8);
 });
@@ -116,7 +117,7 @@ test('after a light bump some drive on and others pull up slowly', async t => {
 
 test('nothing jumps when a car of any kind becomes real or glides again', async t => {
   for (const [only, id] of KINDS.entries()) {
-    const { t: traffic, c } = single(1, 1, only), sim = await start(near(c, 90, Math.PI, only === LORRY ? 3.7 : 3.5)); // the player waits in the other lane
+    const { t: traffic, c } = single(1, 1, only), sim = await start(near(c, 90, Math.PI, kindOf(only).heavy ? 3.7 : 3.5)); // the player waits in the other lane
     let jump = 0, was = [c.px, c.py, c.slot, c.v], switches = 0, before = traffic.pack(), aside = 0, slow = 1;
     run(sim, traffic, 14, () => {
       if (c.slot !== was[2]) switches++;
@@ -132,15 +133,16 @@ test('nothing jumps when a car of any kind becomes real or glides again', async 
 
 test('every kind stops or steers around a standing player, and is wrecked head-on', async t => {
   for (const [only, id] of KINDS.entries()) {
-    for (const kind of [HIGHWAY, 1]) {
+    const wide = only === BUS ? 1 : HIGHWAY; // buses keep to the roads with bus stops
+    for (const kind of [...new Set([wide, 1])]) {
       const { t: traffic, c } = single(kind, 1, only), way = wayOf(c), sim = await start(near(c, 150));
       let passed = false, most = 0; run(sim, traffic, 24, () => { const q = drive(sim, c, way, 0, 0, { gas: 0, handbrake: 1 }); passed ||= q.ahead > 7; if (c.slot >= 0 && !c.hurt) most = Math.max(most, -c.acc); });
       t.diagnostic(`${id} on ${name(c).name}: ${passed ? 'passed' : 'waits'}, braked with ${most.toFixed(1)} m/s2`);
       assert.ok(!c.hurt && !sim.of(0).touched && passed);
     }
-    const { t: traffic, c } = single(HIGHWAY, 1, only), sim = await start(near(c, 60, Math.PI), 70); sim.controls({ ...NO_INPUT, gas: 0.5 }); run(sim, traffic, 5);
+    const { t: traffic, c } = single(wide, 1, only), sim = await start(near(c, 60, Math.PI), 70); sim.controls({ ...NO_INPUT, gas: 0.5 }); run(sim, traffic, 5);
     const w = sim.where(c.slot), s = sim.stats(); t.diagnostic(`${id} head-on: ${w.broken} beams broken, the player's car dented by ${(s.dent * 100).toFixed(0)} cm`);
-    assert.ok(c.hit > 0 && w.peakG > (only === LORRY ? 2 : 8) && s.dent > 0.1); assert.ok(Math.abs(s.error / s.startEnergy) < 0.05);
+    assert.ok(c.hit > 0 && w.peakG > (kindOf(only).heavy ? 2 : 8) && s.dent > 0.1); assert.ok(Math.abs(s.error / s.startEnergy) < 0.05);
   }
 });
 
@@ -163,9 +165,9 @@ test('a head-on crash wrecks both cars, and the wreck is as good as new once it 
   const w = sim.where(c.slot), s = sim.stats(), strain = Math.max(...sim.slot(c.slot).strain);
   t.diagnostic(`dent ${(s.dent * 100).toFixed(0)} cm, broken ${s.brokenBeams} and ${w.broken}, energy off by ${(s.error / s.startEnergy * 100).toFixed(2)}%`);
   assert.ok(c.real === 1 && c.wreck && c.hit > 0); assert.ok(s.dent > 0.15 && w.peakG > 8 && strain > 0.1); assert.ok(Math.abs(s.error / s.startEnergy) < 0.03);
-  const slot = c.slot; sim.put(slot, settled[SEDAN].map((v, i) => v + (i % 3 === 2 ? 100 : 0)), [20, 0, 0], 0);
+  const slot = c.slot; sim.put(slot, settled[SEDAN]!.map((v, i) => v + (i % 3 === 2 ? 100 : 0)), [20, 0, 0], 0);
   const again = sim.slot(slot), at = sim.where(slot);
-  assert.ok(again.strain.every(v => v === 0) && again.pos.every((v, i) => Math.abs(v - settled[SEDAN][i] - (i % 3 === 2 ? 100 : 0)) < 1e-3)); assert.ok(!at.touched && at.broken === 0 && Math.abs(at.vx - 20) < 1e-6);
+  assert.ok(again.strain.every(v => v === 0) && again.pos.every((v, i) => Math.abs(v - settled[SEDAN]![i] - (i % 3 === 2 ? 100 : 0)) < 1e-3)); assert.ok(!at.touched && at.broken === 0 && Math.abs(at.vx - 20) < 1e-6);
 });
 
 test('the number of cars can change at any time', async () => {

@@ -1,7 +1,7 @@
 // The city for two: traffic and police look after both cars, and the guest sees the same streets as the host.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fleet, slotCars, SLOT_KINDS } from '../../web/src/fleet.ts';
+import { cast, kindOf, KINDS, slotCars, SLOT_KINDS, USUAL } from '../../web/src/fleet.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { BEAT } from '../../web/src/signals.ts';
 import { Railway } from '../../web/src/rail.ts';
@@ -32,13 +32,13 @@ function look({ sim, traffic, rail }: Awaited<ReturnType<typeof two>>, at: numbe
 }
 
 test('a turned and dented shape is found again', () => {
-  const car = fleet()[0].car, shape = Float32Array.from(car.nodes.flatMap(n => n.pos)), q = [0.2, -0.5, 0.6, 0.4], l = Math.hypot(...q), R = matrix(q.map(v => v / l)), at = [812.4, -300.2, 51.5], pos = shape.map((_, i) => { const o = i - i % 3, k = i % 3; return at[k] + R[k * 3] * shape[o] + R[k * 3 + 1] * shape[o + 1] + R[k * 3 + 2] * shape[o + 2]; });
+  const car = kindOf(0).car, shape = Float32Array.from(car.nodes.flatMap(n => n.pos)), q = [0.2, -0.5, 0.6, 0.4], l = Math.hypot(...q), R = matrix(q.map(v => v / l)), at = [812.4, -300.2, 51.5], pos = shape.map((_, i) => { const o = i - i % 3, k = i % 3; return at[k] + R[k * 3] * shape[o] + R[k * 3 + 1] * shape[o + 1] + R[k * 3 + 2] * shape[o + 2]; });
   const turn = [0, 0, 0, 1], found = fit(shape, pos, turn), S = matrix(turn); assert.ok(Math.hypot(...found.map((v, k) => v - at[k])) < 1e-3, found.join()); assert.ok(R.every((v, k) => Math.abs(v - S[k]) < 1e-3));
 });
 
 test('nonsense about the town does no harm', () => {
-  const cars = fleet(), get = new TownReceiver(SLOT_KINDS.map(k => cars[k].car.nodes.length), SLOT_KINDS.map(k => cars[k].car.beams.length)), say = (c: unknown) => get.change(c as TownChange);
-  for (const c of [null, 7, 'x', {}, { slots: 'no', empty: [1], police: 3 }, { slots: [null, 4, { slot: 99 }, { slot: 'length', use: 'x' }, { slot: 0, use: 5 }, { slot: 1, use: 'a', paint: NaN, shape: new Float32Array(3), beams: new Uint16Array(4), strain: new Float32Array(2) }, { slot: 2, use: 'b', n: 1, shape: new Float32Array(cars[SLOT_KINDS[2]].car.nodes.length * 3).fill(NaN), beams: Uint16Array.of(65535), strain: Float32Array.of(NaN) }] }, { police: { state: 'dance' } }, { police: { state: 'chase', level: Infinity, note: {}, limit: 'x' } }]) say(c);
+  const get = new TownReceiver(SLOT_KINDS.map(k => kindOf(k).car.nodes.length), SLOT_KINDS.map(k => kindOf(k).car.beams.length)), say = (c: unknown) => get.change(c as TownChange);
+  for (const c of [null, 7, 'x', {}, { slots: 'no', empty: [1], police: 3 }, { slots: [null, 4, { slot: 99 }, { slot: 'length', use: 'x' }, { slot: 0, use: 5 }, { slot: 1, use: 'a', paint: NaN, shape: new Float32Array(3), beams: new Uint16Array(4), strain: new Float32Array(2) }, { slot: 2, use: 'b', n: 1, shape: new Float32Array(kindOf(SLOT_KINDS[2]).car.nodes.length * 3).fill(NaN), beams: Uint16Array.of(65535), strain: Float32Array.of(NaN) }] }, { police: { state: 'dance' } }, { police: { state: 'chase', level: Infinity, note: {}, limit: 'x' } }]) say(c);
   for (const n of [0, 1, 9, 40, 400, 5000]) for (const k of [0, 1, 73, 255]) assert.throws(() => get.picture(new Uint8Array(n).map((_, i) => (i * k) % 256).buffer, 0), `${n} ${k}`);
 });
 
@@ -71,4 +71,18 @@ test('the guest sees the same streets: traffic, dented cars, trains, lights, wha
   }
   const dent = g.sim.stats(undefined, undefined, false, 1).dent; t.diagnostic(`dent ${dent.toFixed(2)} m, ${n} pictures, ${(quick / 7 / 125000).toFixed(2)} Mbit/s and at most ${(big / 1000).toFixed(1)} kB each, ${(sure / 7000).toFixed(0)} kB/s for certain; traffic ${(away * 100).toFixed(1)} cm off, real cars ${(off * 1000).toFixed(1)} mm, up to ${most} of them, missing ${missing} times, beams ${bent.toFixed(4)}`);
   assert.ok(blinks > 100); assert.ok(dent > 0.03 && most >= 2); assert.ok(away < 0.05 && off < 0.006 && missing <= 4 && bent < 0.0011);
+});
+
+test('the guest sees whatever vehicles the host has chosen, and the people at the bus stops', async t => {
+  const all = KINDS.map((_, k) => k); cast(all); const every = await settle((c, vehicle) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0, DT, false, undefined, undefined, trafficSetup(vehicle)));
+  const a = lane(4, 0.5), sim = await Sim.create(carFor(KIND), { ...preset, duo: true, other: { ...a, y: a.y + 14, put: true } }, 0, DT, false, a, slotCars(), setup, [carFor('sedan')], undefined, undefined, { ...setup, vehicle: 'sedan' }), traffic = new Traffic(land, every, 5), rail = new Railway(city, 5);
+  traffic.players = 2; traffic.mix = all; traffic.ways!.closed = k => rail.closed(k); const h = traffic.stops.halts[20]; traffic.restart(h.x, h.y); traffic.setCount(90, sim, 60);
+  const z: Sizes = { nodes: [0, 1].map(k => sim.cars[k].nodes.length), beams: [0, 1].map(k => sim.cars[k].beams.length + sim.cars[k].struts.length) }, send = new Sender(7, z), get = new Receiver(7, z), seen = new Set<number>(); let stops = 0;
+  for (let i = 0; i < 40; i++) {
+    for (let k = 0; k < 25; k++) { traffic.ways!.time += 0.01; traffic.step(0.01); } sim.step(20); const time = i * 0.25, s: Snapshot = { ...look({ sim, traffic, rail } as Awaited<ReturnType<typeof two>>, 1e12 + i * 250), visits: traffic.visits([h, sim.of(1)], time) }, out = send.take(s, i * 250);
+    if (out.sure) get.change(unbundle(out.sure)); if (!out.quick) continue; const p = get.picture(out.quick, { run: 3, vehicles: [], build: 'fine' })!; assert.ok(p, `picture at ${i}`);
+    for (let o = 0; o < s.traffic!.length; o += PACK) { assert.equal(p.traffic![o + 16], s.traffic![o + 16]); if (!s.traffic![o + 15]) seen.add(p.traffic![o + 16]); }
+    assert.equal(p.visits?.length, s.visits?.length); s.visits?.forEach((v, k) => { assert.ok(v === p.visits![k] || Math.abs(v - p.visits![k]) < 0.16); stops++; });
+  }
+  cast(USUAL); t.diagnostic(`${seen.size} kinds of vehicles, ${stops / 10} times somebody at a stop`); assert.ok(seen.size > 9 && [...seen].some(k => k > 7) && stops > 0);
 });

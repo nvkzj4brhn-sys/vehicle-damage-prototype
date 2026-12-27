@@ -20,6 +20,8 @@ import { WaterView } from './waterview.ts';
 import { arrowShape, lampLook, SignalView } from './signalview.ts';
 import { alight, sides, type Signal } from './signals.ts';
 import { JobView } from './jobview.ts';
+import { StopView } from './stopview.ts';
+import type { Bump } from './busstops.ts';
 import type { JobState } from './jobs.ts';
 import { hasCannon, type WaterState } from './water.ts';
 import { CANNON } from './garage/firetruck.ts';
@@ -69,7 +71,7 @@ import { caliper, numbered, plate, sponsors } from './garage/marks.ts';
 import { SHEET, SHEET_SIZE } from './garage/sheet.ts';
 import { rimOf } from './garage/wheels.ts';
 import { FORMS, formOf } from './garage/forms.ts';
-import { fleet, KINDS, SEDAN, SLOT_KINDS } from './fleet.ts';
+import { kindOf, KINDS, MOST_SLOTS, SEDAN, SLOT_KINDS } from './fleet.ts';
 import { COATS, type Rival } from './race.ts';
 import type { Course, Post } from './courses.ts';
 import { drawCourse } from './courseview.ts';
@@ -407,7 +409,7 @@ function outsideOf(vehicle: string) {
 function makeMaterials() {
   const all = baseMaterials(), out = { ...all };
   for (const k in all) if (!k.startsWith('paint') && k !== 'cracked') { out[k + 'T'] = all[k].clone(); } // traffic is drawn in another way, so it has its own
-  for (const k of ['paintT', ...SLOT_KINDS.map((_, i) => 'slot' + i), ...COATS.map((_, i) => 'rival' + i)]) { const m = out[k] = all.paint.clone(); m.color.set('#ffffff'); m.onBeforeCompile = k === 'paintT' ? policed : chipped; }
+  for (const k of ['paintT', ...Array.from({ length: MOST_SLOTS }, (_, i) => 'slot' + i), ...COATS.map((_, i) => 'rival' + i)]) { const m = out[k] = all.paint.clone(); m.color.set('#ffffff'); m.onBeforeCompile = k === 'paintT' ? policed : chipped; }
   const cop = out.police = all.paint.clone(); cop.color.set('#e9ebec'); cop.onBeforeCompile = policed;
   return out;
 }
@@ -562,7 +564,7 @@ export class Scene {
     this.scene.environmentIntensity = 0.38;
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world); this.world.add(this.crew.group);
-    this.world.add(this.obstacles, this.tireMarks.mesh, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group, this.water.group, this.work.group, this.signals.group);
+    this.world.add(this.obstacles, this.tireMarks.mesh, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group, this.water.group, this.work.group, this.queues.group, this.signals.group);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
@@ -939,24 +941,22 @@ export class Scene {
   /** The park has been built; from now on it can be shown. */
   /** Starts loading what is needed to show this vehicle. */
   expect(vehicle: string) { carOf(vehicle, 'basic'); outsideOf(vehicle); }
-  /** Gets the traffic ready to be drawn. `settled`: for every kind, node places of an undamaged car on level ground. */
-  setTraffic(settled: Float32Array[]) {
-    if (this.town) return; // the same cars on every map
-    this.real = [];
-    const swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m), makers = fleet().map(({ car }, k) => this.kit({ vehicle: KINDS[k], car }).makeWheel);
-    SLOT_KINDS.forEach((kind, i) => {
-      const { car } = fleet()[kind], model = { vehicle: KINDS[kind], car }, paint = this.materials['slot' + i];
-      const groups = car.wheels.map((_, k) => { const g = makers[kind](k); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; });
-      this.repaint(paint, this.kit(model).maps);
-      const c = this.makeCar(model, paint, groups);
-      this.real.push(c); this.showReal(c, false);
+  /** Gets the traffic ready to be drawn, or other kinds of vehicles than before: those that were there already are kept. `settled`: for every kind that may drive, node places of an undamaged car on level ground. */
+  setTraffic(settled: (Float32Array | undefined)[]) {
+    const swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m), kinds = [...new Set(SLOT_KINDS)], makers = new Map(kinds.map(k => [k, this.kit({ vehicle: KINDS[k], car: kindOf(k).car }).makeWheel])), nth = new Map<number, number>();
+    for (const c of this.town?.real ?? []) { c.use = undefined; this.showReal(c, false); }
+    const real = SLOT_KINDS.map((kind, i) => {
+      const { car } = kindOf(kind), model = { vehicle: KINDS[kind], car }, paint = this.materials['slot' + i], n = nth.get(kind) ?? 0, all = this.stable.get(kind) ?? this.stable.set(kind, []).get(kind)!; nth.set(kind, n + 1); this.repaint(paint, this.kit(model).maps);
+      if (!all[n]) { const groups = car.wheels.map((_, k) => { const g = makers.get(kind)!(k); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; }); all[n] = this.makeCar(model, paint, groups); this.showReal(all[n], false); }
+      return all[n];
     });
-    this.town = { real: this.real, crowd: new Crowd(KINDS.map((id, k) => this.lookOf(id, fleet()[k].car, this.real[SLOT_KINDS.indexOf(k)], settled[k], makers[k]))) };
-    this.world.add(this.town.crowd.group);
-    this.bars = new LightBars(fleet()[SEDAN].car, settled[SEDAN]); this.world.add(this.bars.group); if (this.field) this.real = this.field.real; this.showCrowd();
-    if (this.preset) for (const r of this.real) r.skin.setObstacles(this.preset, this.park ? this.land : undefined);
+    const crowd = this.town?.crowd ?? new Crowd([]); if (!this.town) this.world.add(crowd.group);
+    for (const k of kinds) if (!crowd.knows(k)) crowd.put(k, this.lookOf(KINDS[k], kindOf(k).car, real[SLOT_KINDS.indexOf(k)], settled[k]!, makers.get(k)!));
+    this.town = { real, crowd }; this.roofs = []; if (!this.bars) { this.bars = new LightBars(kindOf(SEDAN).car, settled[SEDAN]!); this.world.add(this.bars.group); }
+    this.showCrowd(); if (this.preset) for (const r of real) r.skin.setObstacles(this.preset, this.park ? this.land : undefined);
     this.styled = undefined; this.setView(this.view); this.warm = Math.max(this.warm, 1);
   }
+  private stable = new Map<number, CarView[]>(); // every real car that has ever been needed, by kind
   /** The skin of a real car, standing still, is the shape of all gliding ones: nothing jumps when one becomes real. */
   private lookOf(vehicle: string, car: CarFile, c: CarView, settled: Float32Array, makeWheel: Kit['makeWheel']): KindLook {
     const { maps } = this.kit({ vehicle, car }), swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
@@ -1006,7 +1006,7 @@ export class Scene {
     const n = this.second ? this.field!.real.length * PACK : 0, part = (t: Float32Array | undefined, last: boolean) => t && (last ? t.subarray(Math.max(0, t.length - n)) : n ? t.subarray(0, Math.max(0, t.length - n)) : t), none = new Float32Array(0), { first } = this;
     this.crowd.set(part(a?.traffic, false), part(b.traffic, false) ?? none, u); this.second?.set(part(a?.traffic, true), part(b.traffic, true) ?? none, u);
     this.real.forEach((c, i) => {
-      const s = b.slots.find(s => s.slot === i);
+      const s = b.slots.find(s => s.slot === i && s.pos.length === c.model.car.nodes.length * 3); // or of other kinds of vehicles than those on the way
       this.roofs[i] = undefined;
       if (!s) { if (c.use) { c.use = undefined; this.showReal(c, false); } return; }
       if (c.use !== s.use) { // another car: whole again, in its own paint
@@ -1583,7 +1583,14 @@ export class Scene {
     for (const q of [this.crowd, this.second]) if (q?.group.visible) { q.clock = t; q.glow = this.signals.glow; for (const l of q.lamps()) { const c = this.real[l.slot]; if (!c?.body.visible || (this.charred.get(c) ?? 0) > 0.35) continue; const [left, right] = sides(alight(l, t) ? l.way : 0); if (left || right || l.red) list.push({ car: c, left, right, red: l.red, trailer: false }); } }
     const { x, y, z } = this.camera.position; this.signals.update(list, [x, -z, y]); return !!s?.[0] && alight(s[0], t) && !((this.charred.get(this.cars[0]) ?? 0) > 0.35);
   }
-  private work = new JobView();
+  private work = new JobView(); private queues = new StopView();
+  /** The people at the bus stops at `t`, s. `vx`, `vy`: how fast the player's car goes. `job`: what somebody works on, who have people of their own. */
+  setStops(visits: Float64Array | undefined, t: number, vx: number, vy: number, now: number, job?: JobState) {
+    if (!this.land || !this.park) return; const { x, y, z } = this.camera.position, cars: Bump[] = [];
+    if (visits) { this.middles.forEach((m, k) => { const c = this.cars[k]; if (!c) return; const s = sizeOf(c.model.vehicle); cars.push({ x: m[0], y: m[1], hx: m[3], hy: m[4], vx: k ? 0 : vx, vy: k ? 0 : vy, long: s.long + 0.6, wide: s.wide }); }); if (this.crowd?.group.visible) for (const m of this.crowd.motors('a', x, -z)) if (m.slot >= 0 && m.vehicle !== 'bus') { const s = sizeOf(m.vehicle); cars.push({ x: m.x, y: m.y, hx: m.hx, hy: m.hy, vx: 0, vy: 0, long: s.long, wide: s.wide }); } }
+    this.queues.update(this.land, visits, t, cars, [x, -z, y], now, (px, py, pz) => this.groundHeight(px, py, pz), job?.kind === 'bus' ? job.bay && [job.bay.x, job.bay.y] : undefined);
+  }
+  get waiting() { return this.queues.count; }
   /** What a job shows: where to stop, and who waits there. `now`: ms. */
   setJob(s: JobState | undefined, pos: Float32Array, now: number) { const { x, y, z } = this.camera.position; this.work.update(s, [x, -z, y], [pos[0], pos[1], pos[2]], now, (px, py, pz) => this.groundHeight(px, py, pz)); }
   private triad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) { const x = b.clone().sub(a).normalize(), z = x.clone().cross(c.clone().sub(a)).normalize(); return new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z).setPosition(a); }

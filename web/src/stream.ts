@@ -9,7 +9,7 @@ import type { FuelState } from './stations.ts';
 import type { RaceState } from './race.ts';
 import type { WaterState } from './water.ts';
 import type { Signal } from './signals.ts';
-import { fleet, SLOT_KINDS } from './fleet.ts';
+import { kindOf, SLOT_KINDS } from './fleet.ts';
 import { BODY, lean, POOL, swapped } from './fire.ts';
 import { TownReceiver, TownSender, type TownChange, type TownPicture } from './townstream.ts';
 
@@ -122,7 +122,7 @@ const joined = (l: Float64Array[]) => { const out = new Float64Array(l.reduce((n
 
 /** The guest's end: puts whole snapshots together again, with the guest's own car first, so that everything else works as if it were calculated here. */
 export class Receiver {
-  private strain: Float32Array; private parts: number[][]; private impacts: Float64Array; private stirred?: Float32Array; private place = new Map<number, number>(); private town = new TownReceiver(SLOT_KINDS.map(k => fleet()[k].car.nodes.length), SLOT_KINDS.map(k => fleet()[k].car.beams.length + fleet()[k].car.struts.length)); private shots: Float64Array[] = []; private holes: Float64Array[] = []; private ready = false; private last = -Infinity;
+  private strain: Float32Array; private parts: number[][]; private impacts: Float64Array; private stirred?: Float32Array; private place = new Map<number, number>(); private town = new TownReceiver(SLOT_KINDS.map(k => kindOf(k).car.nodes.length), SLOT_KINDS.map(k => kindOf(k).car.beams.length + kindOf(k).car.struts.length)); private shots: Float64Array[] = []; private holes: Float64Array[] = []; private ready = false; private last = -Infinity;
   private run: number; private z: Sizes; private turn: number[]; // turn: the guest's order
   constructor(run: number, z: Sizes) { this.run = run & 65535; this.z = z; this.strain = new Float32Array(sum(z.beams)); this.turn = z.nodes.map((_, k) => (k < 2 ? 1 - k : k)); this.parts = z.nodes.map(() => []); this.impacts = new Float64Array(z.nodes.length * IMPACT); }
   change(c: Change) {
