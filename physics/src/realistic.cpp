@@ -199,6 +199,7 @@ void World::realForces(Car& car, double dt) {
   const double rubbing = t.engineBrake * (0.35 + 0.65 * drive.omega / redline);
   double torque = drive.health > 0 ? (full + rubbing) * throttle * drive.health - rubbing : -rubbing;
   if (drive.health > 0 && drive.omega < idle) torque = std::max(torque, (idle - drive.omega) * 4 * car.heft + rubbing * 0.1);
+  if (car.fuels) car.work += (car.electric ? torque : std::max(0.0, torque + rubbing)) * drive.omega * dt;  // an electric motor also takes back what it brakes
   // Clutch: open while shifting and at a standstill. Moving off, it lets through more the faster the engine turns.
   const double turns = std::fabs(input), launch = idle + 0.3 * (redline - idle) * std::max(0.3, car.gas);
   double grab = drive.gear == 0 || drive.shiftTimer > 0 ? 0 : turns > 1.15 * idle ? 1 : car.gas > 0.02 ? std::clamp((drive.omega - idle) / (launch - idle), 0.0, 1.0) : 0;

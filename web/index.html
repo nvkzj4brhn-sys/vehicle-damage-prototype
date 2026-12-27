@@ -98,11 +98,11 @@ body.flying #windows{top:84px}#windows button{pointer-events:auto}#holes p{margi
 #windows th{font-weight:500;color:var(--soft);text-align:right;padding:0 0 2px 10px}#windows tbody th{text-align:left;padding-left:0}#windows td{text-align:right;font-weight:700;padding-left:10px}#windows dl{grid-template-columns:repeat(7,auto);margin-top:6px;gap:2px 14px}#windows dd{font-size:18px}
 #windows p{margin:6px 0 0;display:flex;align-items:center;gap:5px;flex-wrap:wrap}#windows i{width:12px;height:12px;border-radius:50%;margin-left:8px}#windows i:first-child{margin-left:0}
 @media(max-width:640px){#windows,body.park #windows{left:6px;right:6px;top:6px}#windows section{font-size:12px;overflow:hidden}body.park #windows{top:116px}#windows p:not(#dummySays){display:none}#dummies{font-size:12px!important;width:250px}#dummies tbody tr:not(.most),#dummies thead,#dummies td:nth-child(3),#dummies td:nth-child(4){display:none}#windows dl{grid-template-columns:repeat(4,auto)}}
-#limit{position:absolute;right:14px;top:226px;width:58px;height:58px;border-radius:50%;background:#fff;border:7px solid var(--red);font-size:21px;font-weight:700;line-height:44px;text-align:center;font-variant-numeric:tabular-nums}#limit.over{background:var(--hi)}#limit[hidden],#police[hidden]{display:none}
+#limit{position:absolute;right:14px;top:226px;width:58px;height:58px;border-radius:50%;background:#fff;border:7px solid var(--red);font-size:21px;font-weight:700;line-height:44px;text-align:center;font-variant-numeric:tabular-nums}#limit.over{background:var(--hi)}#limit[hidden],#police[hidden],#gasSays[hidden]{display:none}#gasSays{position:absolute;right:14px;top:290px;padding:3px 9px;border-radius:4px;background:#fffffff0;font-size:15px;font-weight:600}#gasSays.full{background:var(--hi)}
 #police{position:absolute;left:16px;top:14px;display:flex;align-items:stretch;gap:0;background:var(--ink);color:#fff;border-radius:4px;overflow:hidden;max-width:calc(100% - 246px)}#police p{margin:0;padding:8px 14px 9px 12px}#police b{display:block;font-size:22px;line-height:1.1}#police span{font-size:15px}
 #police i{width:12px;background:#d8261c}#police i+i{background:#0b63ce}#police.on i{animation:blink .7s steps(1) infinite}#police.on i+i{animation-delay:-.35s}@keyframes blink{50%{opacity:.15}}#police em{align-self:center;font-style:normal;letter-spacing:3px;padding-right:12px;color:var(--hi)}
 body.wanted:not(.flying) #hint{display:none}body.wanted.flying #hint{top:84px}body.wanted #windows{top:84px}
-@media(max-width:640px){#limit{top:128px;width:44px;height:44px;border-width:5px;line-height:34px;font-size:16px}#police{left:8px;top:8px;max-width:calc(100% - 134px)}#police b{font-size:18px}#police em{display:none}}
+@media(max-width:640px){#gasSays{right:8px;top:176px;font-size:13px}#limit{top:128px;width:44px;height:44px;border-width:5px;line-height:34px;font-size:16px}#police{left:8px;top:8px;max-width:calc(100% - 134px)}#police b{font-size:18px}#police em{display:none}}
 @media(prefers-reduced-motion:reduce){#police.on i{animation:none}}
 #replay{grid-column:1/-1}#tape{display:none;position:absolute;inset:auto 14px 14px;background:#f4f2ecf2;border:2px solid var(--ink);border-radius:4px;padding:8px 12px 10px}body.replaying #tape{display:block}body.replaying :is(#status,#pedals,#wheel,#stuck){display:none!important}
 #track{position:relative;padding-top:8px}#track i{position:absolute;top:0;width:3px;height:12px;margin-left:-1.5px;background:var(--red);border-radius:1px}#track input{display:block}
@@ -172,7 +172,7 @@ body.strip #dragSays:not(:empty){display:block}#dragSays{position:absolute;left:
   <p id="note" role="status"></p>
   <p id="count" role="status"></p><p id="raceSays" role="status"></p>
   <section id="raceEnd" hidden aria-labelledby="raceResult"><h2 id="raceResult"></h2><p id="raceSummary"></p><table><tbody id="raceTable"></tbody></table><div class="set"><button id="raceAgain" type="button">Race again</button><button id="raceOther" type="button">Change the race</button><button class="raceLeave" type="button">Free drive</button></div></section>
-  <div id="limit" role="img" aria-label="Speed limit" hidden></div>
+  <div id="limit" role="img" aria-label="Speed limit" hidden></div><div id="gasSays" hidden></div>
   <div id="police" role="status" hidden><i></i><i></i><p><b></b><span></span></p><em aria-hidden="true"></em></div>
   <div id="slide" aria-hidden="true"><i id="slideAt"></i></div>
   <svg id="wheel" viewBox="-60 -60 120 120" aria-hidden="true"><g id="rim"><g class="back"><circle r="48"/><path d="M-48 0H48M0 0V48"/></g><circle r="48"/><path d="M-48 0H48M0 0V48"/><path class="top" d="M-12.4 -46.4A48 48 0 0 1 12.4 -46.4"/></g></svg>
@@ -275,6 +275,7 @@ body.strip #dragSays:not(:empty){display:block}#dragSays{position:absolute;left:
   <div class="set"><button id="camera" class="running" type="button">Switch camera</button><button id="fly" class="park" type="button" aria-pressed="false">Free camera</button><button class="mute" type="button">Sound on</button></div>
   <section class="driving"><h2>Camera</h2><div class="set" id="cameras"></div></section>
   <section class="driving"><h2>Steering</h2><div class="set" id="steering"></div></section>
+  <section class="driving"><h2>Gas pedal (W)</h2><div class="set" id="gasWay"></div></section>
   <section><h2>Car structure</h2><div class="set structure"></div><p class="structureAbout"></p></section>
   <section><h2>Crash detail</h2><div class="set" id="detail"></div><p class="only">Counts for the current structure only.</p></section>
   <section><h2>Graphics</h2><div class="set" id="quality"></div></section>
@@ -315,6 +316,7 @@ body.strip #dragSays:not(:empty){display:block}#dragSays{position:absolute;left:
   <button class="tuneOpen" type="button">Garage: tuning, upgrades, body parts, paint</button>
   <button class="savedOpen" type="button">My cars: save, load, send to a friend</button>
   <h2>Steering</h2><div class="set" id="steeringMenu"></div>
+  <h2>Gas pedal (W)</h2><div class="set" id="gasWayMenu"></div>
   <div class="slide brakes"><label>Braking power<output>100%, standard</output></label><input type="range" min="25" max="200" step="5" value="100" aria-label="Braking power"></div>
   <label class="check"><input class="breakdowns" type="checkbox" checked> Breakdowns: a hard hit can make the engine overheat or a tire go flat</label>
   <div class="traffic"><label>Traffic in the nature park and the city<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving around you"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></div>

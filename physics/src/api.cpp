@@ -155,6 +155,14 @@ API double* sim_hole_list(int from) {
     for (double v : {h.time, double(h.car), double(h.triangle - first), h.u, h.v, h.wayU, h.wayV, h.wayN, h.size, double(h.kind), h.at.x, h.at.y, h.at.z, h.born, h.from.x, h.from.y, h.from.z, 0.0}) out.push_back(v); }
   out.push_back(0); return out.data();
 }
+// Fuel: on or off, L the tank holds (kWh of a battery), work of a litre in J, how many times faster than real it is used up, and how much its metal bears. It starts full.
+API void sim_fuel(int car, int on, double tank, double joule, double haste, double tough, int electric) {
+  Car& c = w->cars[car]; if (c.tank != tank) c.fuel = tank;
+  c.fuels = on && !c.tracked && tank > 0; c.tank = tank; c.joule = joule; c.haste = haste; c.tough = tough; c.electric = electric; c.work = 0;
+}
+API void sim_tank_beam(int car, int beam) { w->cars[car].tankBeams.push_back(beam); }
+API void sim_fill(int car, double rate) { w->cars[car].fills = rate; }  // L/s
+API void sim_drain(int car, double left) { w->cars[car].fuel = left; }  // for tests
 API void sim_cooler(int car, int beam) { w->cars[car].cooler.push_back(beam); }
 API void sim_puncture(int car, int wheel) { w->cars[car].wheels[wheel].hiss = 1.6; }  // for tests
 API void sim_push(int car, int on) { w->cars[car].pushing = on; }
@@ -355,5 +363,6 @@ API double* sim_stats(int all, int mine_) {
   for (int k = 0; k < 4; k++) stats[n++] = k < int(car.wheels.size()) ? car.wheels[k].askew * 57.3 : 0;
   stats[n++] = car.drive.boost;
   stats[n++] = car.drive.charge; stats[n++] = car.drive.motor / 1000; stats[n++] = car.drive.bottle;
+  stats[n++] = car.fuels ? car.fuel : -1; stats[n++] = car.drips; stats[n++] = car.sips;
   return stats;
 }

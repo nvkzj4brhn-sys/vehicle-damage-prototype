@@ -12,6 +12,7 @@ import { DECK, FINE, levelAt } from './city.ts';
 import { RAIL_Y } from './cityplan.ts';
 import { propsOf } from './cityprops.ts';
 import { middles, TRAINS, type Railway } from './rail.ts';
+import { aroundTank, tankOf } from './fuel.ts';
 import { board, EACH, stand as standAt, type Riders, type Window } from './dummies.ts';
 import { mapOf, LANE, type Preset } from './presets.ts';
 import { adapt, stopOf, tuneOf, VEHICLES, vehicleOf, type Setup } from './vehicles.ts';
@@ -51,10 +52,10 @@ export interface CarFile {
 
 export const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 'startEnergy', 'kinetic', 'stored',
   'plastic', 'damping', 'fracture', 'friction', 'error',
-  'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'skid', 'wheel', 'heat', 'water', 'leak', 'cooked', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7', 'air0', 'air1', 'air2', 'air3', 'askew0', 'askew1', 'askew2', 'askew3', 'boost', 'charge', 'motor', 'nitro'] as const;
+  'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'skid', 'wheel', 'heat', 'water', 'leak', 'cooked', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7', 'air0', 'air1', 'air2', 'air3', 'askew0', 'askew1', 'askew2', 'askew3', 'boost', 'charge', 'motor', 'nitro', 'fuel', 'drips', 'sips'] as const;
 export type Stats = Record<(typeof STATS)[number], number> & { dent: number; otherDent: number };
 
-export interface Controls { gas: number; brake: number; steer: number; handbrake: number; /** Nitrous, or all of a hybrid's motor. */ boost?: number }
+export interface Controls { gas: number; brake: number; steer: number; handbrake: number; /** Nitrous, or all of a hybrid's motor. */ boost?: number; /** 1: only as fast as is posted, see limiter.ts. */ limit?: number }
 export const NO_INPUT: Controls = { gas: 0, brake: 0, steer: 0, handbrake: 0 };
 
 /** Speeds in m/s; `hitAt` is the time of the first hit in s, -1 before; `change` the most that hits have changed its velocity within 0.15 s. */
@@ -265,6 +266,17 @@ export class Sim {
   brakes(power: number, car = 0) { this.p._sim_brakes(car, power); }
   /** Whether the player's car can overheat and get flat tires. Off unless asked for: crash tests, traffic and police do without. */
   suffers(on: boolean, car = 0) { this.p._sim_suffers(car, +on); }
+  /** Whether the car needs fuel (or its battery), and how many times faster than in reality it is used up. Off unless asked for. It starts with a full tank. */
+  fuel(on: boolean, haste = 1, car = 0) {
+    const c = this.cars[car], t = tankOf(c.name, this.setups[car]?.more?.own); if (!t) return;
+    if (!this.tanked.has(car)) { this.tanked.add(car); for (const i of aroundTank(c)) this.p._sim_tank_beam(car, (this.beamAt[car] ?? 0) + i); }
+    this.p._sim_fuel(car, +on, t.size, t.joule, haste, t.tough, +t.electric);
+  }
+  private tanked = new Set<number>();
+  /** Puts fuel in, L/s; 0 stops. */
+  fill(rate: number, car = 0) { this.p._sim_fill(car, rate); }
+  /** Leaves only so much in the tank. For tests. */
+  drain(left: number, car = 0) { this.p._sim_drain(car, left); }
   /** Lets the air out of one of the player's tires. For tests. */
   puncture(wheel: number) { this.p._sim_puncture(0, wheel); }
   /** One gear up (1) or down (-1), with manual shifting. */

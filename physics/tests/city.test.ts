@@ -100,3 +100,21 @@ test('all vehicles are part of the traffic, trucks keep out of the suburbs', () 
   const { traffic, step } = streets(0, 0, 150, 9), seen = new Set<number>(); let wrong = 0; for (let k = 0; k < 3000; k++) { step(); if (k % 100 === 0) for (const c of traffic.cars) { seen.add(c.kind); if (traffic.heavy(c) && land.roads[c.on[c.near]].kind === 5) wrong++; } }
   assert.equal(seen.size, KINDS.length); assert.ok(wrong < 30, `${wrong}`); assert.ok(HALF_WIDTH.length === 9);
 });
+
+test('no car appears or vanishes where the player can see it, however fast they go', { skip: KIND !== 'sedan' && 'one car is enough' }, async t => {
+  // The player is a point that runs along the road; everything else is as in the game.
+  for (const [kmh, count, kind] of [[230, 60, 0], [150, 120, 0], [60, 60, 7]]) {
+    const road = kind ? land.roads.filter(r => r.kind === kind).sort((a, b) => b.points.length - a.points.length)[0] : land.roads[0], P = road.points, n = P.length / 3 - 1, v = kmh / 3.6, me = { x: 0, y: 0, z: 0, vx: 0, vy: 0, hx: 1, hy: 0 }; let i = 6, on = 0;
+    const move = (d: number) => { for (on += d; ;) { const a = i * 3, b = (i + 1) * 3, l = Math.hypot(P[b] - P[a], P[b + 1] - P[a + 1]); if (on > l && i < n - 2) { on -= l; i++; continue; } const hx = (P[b] - P[a]) / l, hy = (P[b + 1] - P[a + 1]) / l; Object.assign(me, { x: P[a] + hx * on + 4 * hy, y: P[a + 1] + hy * on - 4 * hx, z: P[a + 2], vx: v * hx, vy: v * hy, hx, hy }); return i < n - 3; } }; move(0);
+    const sim = await start({ x: 0, y: 0, heading: 0 }, 0, true), eye = new Proxy(sim, { get: (s: any, k) => (k === 'of' ? () => me : k === 'heightOf' ? () => me.z + 0.3 : typeof s[k] === 'function' ? s[k].bind(s) : s[k]) }) as Sim;
+    const { traffic } = streets(me.x, me.y, count, 3, eye), was = new Map(traffic.cars.map(c => [c, [c.replaced, c.px, c.py]])); let near = 1e9, ahead = 1e9, news = 0, around = 0, looks = 0;
+    const look = (x: number, y: number) => { const dx = x - me.x, dy = y - me.y, d = Math.hypot(dx, dy); near = Math.min(near, d); if (dx * me.hx + dy * me.hy > 0.62 * d) ahead = Math.min(ahead, d); };
+    for (let k = 0; k < 4000 && move(v / 100); k++) {
+      traffic.ways!.time += 0.01; traffic.step(0.01, eye);
+      for (const c of traffic.cars) { const w = was.get(c); if (!w || w[0] !== c.replaced || c.off) { if (!c.off) { news++; look(c.px, c.py); } if (w && w[1] < 1e5) look(w[1], w[2]); } was.set(c, [c.replaced, c.px, c.py]); }
+      if (k % 50 === 0 && k > 1000) { looks++; around += traffic.cars.filter(c => Math.hypot(c.px - me.x, c.py - me.y) < 600).length; }
+    }
+    t.diagnostic(`${kmh} km/h: ${news} cars appeared, none closer than ${near.toFixed(0)} m, ahead none closer than ${ahead.toFixed(0)} m; ${(around / looks).toFixed(0)} of ${count} within 600 m`);
+    assert.ok(near > 280 && ahead > (kmh > 100 ? 640 : 480), `${kmh} km/h: ${near.toFixed(0)}, ${ahead.toFixed(0)}`); assert.ok(around / looks > count * 0.4); assert.equal(traffic.lost, 0);
+  }
+});

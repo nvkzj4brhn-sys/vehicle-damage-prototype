@@ -245,6 +245,12 @@ struct Car {
   bool suffers = false;
   std::vector<int> cooler;          // beams around the radiator
   double leak = 0, water = 1, heat = 90, cooked = 0;  // 0..1 how torn the radiator is; share of the water left; engine, degrees Celsius; 1 = seized
+  // Fuel, if wanted. An electric car has its battery there: then all of it counts in kWh, and nothing can run out of it.
+  bool fuels = false, electric = false;
+  double tank = 0, fuel = 0, joule = 1;                // L it holds; L in it; work that a litre does inside the engine, friction included, J
+  double haste = 1, work = 0, sips = 0;                // how many times faster than real it is used up; J since the last look; L/s really used, smoothed
+  double hole = 0, tough = 1, drips = 0, fills = 0;     // m2; how much more the tank bears than an ordinary one; L/s running out; L/s that a pump puts in
+  std::vector<int> tankBeams;                          // the metal around it
   Impact felt;
   Vec3 hit, filtered;      // force from obstacles and other cars, now and smoothed; ramps don't count
   double peakG = 0;        // peak of the smoothed force / weight
@@ -475,6 +481,7 @@ class World {
   void steerWheels(Car& c, const double* angle, bool coasting);
   void engineHealth(Car& c, double dt);
   void coolEngine(Car& c, double dt);
+  void useFuel(Car& c, double dt);
   void checkWheels(Car& c, double dt);
   Surface surfaceIn(int ground, double firm) const;
   /** How deep a tire sinks into the gravel beside the race track, 0 to 1. */

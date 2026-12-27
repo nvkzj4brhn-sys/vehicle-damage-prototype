@@ -12,6 +12,7 @@ const WALLS = 4;                                          // m: grid of what can
 const TOLERANCE = 12;                                    // km/h
 export const PATROLS = 5;                                // cars on patrol, all within NEAR metres of the player
 const NEAR = 900, SEES = 170, KEEPS = 260;               // m: how far they notice speeding, and how far they can follow with their eyes
+const OPEN = 480;                                        // m from the player from which a police car may appear in plain view
 const STEP = 2, TRAIL = 220, AHEAD = 60;                 // m between points, and how many points are kept
 const HEAT = [0, 14, 38, 85];                            // seconds of chase until the next level
 const CARS = [1, 2, 3, 4];                               // chasing at once, by level
@@ -77,6 +78,8 @@ export class Police {
     if (k !== this.who) return { state: 'calm', level: 0, time: 0, units: 0, left: 0, limit: r, note: '' };
     return { state: this.state, level: this.level, time: this.time, units: this.units().length, left: Math.max(0, this.patience() - this.unseen), limit: r, note: this.noteFor > 0 ? this.note : '' };
   }
+  /** km/h where player `k` is, 0 off the roads. */
+  posted(k: number) { return this.reportOf(k).limit; }
   private cops() { return this.traffic.cars.filter(c => c.cop); }
   private units() { return this.traffic.cars.filter(c => c.cop?.job === 'chase' && !c.wreck); }
   private kind(m = this.me) { return this.land.roads[this.road[m.node]].kind; }
@@ -323,7 +326,7 @@ export class Police {
     for (const c of this.cops()) { const d = Math.hypot(c.px - this.me.x, c.py - this.me.y); if (c.cop!.job === 'patrol' && !c.wreck && d < best) { best = d; near = c; } }
     if (!near) {
       // By turns from the front, where it lets the player catch up, and from behind.
-      this.front = !this.front; const at = this.hidden(this.front ? 160 : 110, this.front ? 320 : 220, this.front ? 1 : -1); if (at < 0) return;
+      this.front = !this.front; const far = Math.max(160, this.me.v * 8), at = this.hidden(this.front ? far : 110, this.front ? far + 160 : 220, this.front ? 1 : -1); if (at < 0) { this.call = 0.5; return; }
       const n = this.next[at], [x, y, z] = this.point(at), [bx, by] = this.point(n), l = Math.hypot(bx - x, by - y) || 1, way = this.front ? -1 : 1, hx = (bx - x) / l * way, hy = (by - y) / l * way;
       const kind = this.land.roads[this.road[at]].kind, side = MIDDLE[kind];
       near = this.traffic.hire(); Object.assign(near, { px: x + hy * side, py: y - hx * side, pz: z, hx, hy, v: this.front ? Math.max(8, this.me.v * 0.6) : 22 });
@@ -341,7 +344,7 @@ export class Police {
       const [a, b] = this.point(q), e = Math.hypot(a - this.me.x, b - this.me.y);
       if (((a - this.me.x) * this.me.dx + (b - this.me.y) * this.me.dy) * side < e * 0.3 && this.me.v > 5) continue;
       if (s * STEP < from || e < from * 0.75 || this.traffic.cars.some(c => Math.hypot(c.px - a, c.py - b) < 25)) continue;
-      at = q; if (!this.open(a, b, this.me.x, this.me.y) || (d > 0 && k > 45)) return q;
+      if (!this.open(a, b, this.me.x, this.me.y)) return q; if (side < 0 || e > OPEN) { at = q; if (d > 0 && k > 45) return q; } // ahead and in plain view only as a dot
     }
     return at;
   }
@@ -357,7 +360,7 @@ export class Police {
     if (this.level < 3 || this.tired || (this.wait -= h) > 0 || this.unseen > 0 || m.v < 12 || m.off > HALF_WIDTH[this.kind()] || this.kind() === TRACK) return;
     const [tx, ty] = this.direction(m.node), way = tx * m.dx + ty * m.dy > 0 ? 1 : -1; if (Math.abs(tx * m.dx + ty * m.dy) < 0.7) return;
     this.wait = 3; let at = -1;
-    for (let q = Math.ceil(Math.max(190, m.v * 7) / STEP); q < 230; q += 6) { const n = this.along(m.node, way * q), [x, y] = this.point(n); if (n === this.along(m.node, way * (q + 8))) break; if (Math.hypot(x - m.x, y - m.y) < 150) continue; at = n; if (!this.open(x, y, m.x, m.y)) break; }
+    for (let q = Math.ceil(Math.max(190, m.v * 7) / STEP); q < 230 + Math.max(0, m.v - 25) * 3; q += 6) { const n = this.along(m.node, way * q), [x, y] = this.point(n); if (n === this.along(m.node, way * (q + 8))) break; if (Math.hypot(x - m.x, y - m.y) < 150) continue; at = n; if (!this.open(x, y, m.x, m.y)) break; }
     if (at < 0) return;
     const [x, y, z] = this.point(at), [ux, uy] = this.direction(at).map(v => v * way), highway = this.kind() === HIGHWAY || this.kind() === BOULEVARD;
     if (this.traffic.cars.some(c => Math.hypot(c.px - x, c.py - y) < 16)) return;

@@ -223,6 +223,7 @@ void World::hurt(Car& c, Vec3 at, Vec3 way, double mass, double energy) {
   double along;
   if (mass > 0.015) for (int i = c.firstBeam; i < c.endBeam; i++) if (Beam& b = beams[i]; b.alive && beside((pos[b.a] + pos[b.b]) * 0.5, along) < kBeamCut && std::fabs(along) < 0.2) breakBeam(b);
   for (int i : c.cooler) if (beside((pos[beams[i].a] + pos[beams[i].b]) * 0.5, along) < 0.12 && along > 0 && along < 1.2) { c.leak = std::min(1.0, c.leak + 0.12 + 6 * std::cbrt(mass)); break; }
+  if (c.fuels) for (int i : c.tankBeams) if (beside((pos[beams[i].a] + pos[beams[i].b]) * 0.5, along) < 0.1 && along > 0 && along < 1.2) { c.hole = std::min(8e-4, c.hole + 2e-5 + 3e-4 * std::cbrt(mass)); break; }
   for (int q = c.body; q < c.endPart; q++) if (parts[q].isBlock) {
     Vec3 mid{}; for (int i : parts[q].nodes) mid = mid + pos[i] * (1.0 / parts[q].nodes.size());
     if (beside(mid, along) < 0.32 && along > 0 && along < 2.5 && (c.pierced += energy) > kStall * c.heft) c.dead = true;

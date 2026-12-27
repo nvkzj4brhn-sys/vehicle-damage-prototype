@@ -8,7 +8,8 @@ import { GarageView } from './garageview.ts';
 import { anew, cleaned, electric } from './upgrades.ts';
 import { blendAngle, mixed } from './crowd.ts';
 import { DamageMap } from './damage.ts';
-import { mapOf, PRESETS, type Preset } from './presets.ts';
+import { crowded, mapOf, PRESETS, type Preset } from './presets.ts';
+import { GasPedal } from './limiter.ts';
 import { drawCityChart } from './citychart.ts';
 import { Planner } from './planner.ts';
 import { Scene, type View, type Quality, SEATS } from './scene.ts';
@@ -275,6 +276,9 @@ function start() {
   const setQuality = (q: Quality) => { quality = q; scene.setQuality(q); try { localStorage.setItem('graphics', q); } catch { /* private window */ } sync(); };
   $('quality').append(...(['auto', 'full', 'simple'] as Quality[]).map(q => button({ auto: 'Auto', full: 'Full', simple: 'Simple' }[q], () => setQuality(q), q)));
   const byMouse = () => steering === 'mouse' || steering === 'slide';
+  let gasWay: 'full' | 'limit' = 'full'; try { if (localStorage.getItem('gas') === 'limit') gasWay = 'limit'; } catch { /* private window */ }
+  const setGas = (how: 'full' | 'limit') => { gasWay = how; taps.full = false; steerCar(); try { localStorage.setItem('gas', how); } catch { /* private window */ } sync(); };
+  for (const id of ['gasWay', 'gasWayMenu']) $(id).append(button('Full power', () => setGas('full'), 'full', id === 'gasWay' ? '' : 'Hold W: all the engine has'), button('Speed limit first', () => setGas('limit'), 'limit', id === 'gasWay' ? '' : 'Hold W: keeps the posted limit. Tap W twice: full power. Tap once: the limit again'));
   const setSteering = (how: Steering) => { steering = how; hand.grab = -1; hand.turn = hand.goal = 0; hand.keys = false; send({ type: 'smooth', how: byMouse() ? 'mouse' : how === 'smooth' }); steerCar(); try { localStorage.setItem('steering', how); } catch { /* private window */ } sync(); };
   for (const id of ['steering', 'steeringMenu']) $(id).append(button('Direct', () => setSteering('direct'), 'direct', id === 'steering' ? '' : 'The wheels turn at once'), button('Smooth', () => setSteering('smooth'), 'smooth', id === 'steering' ? '' : 'The keys turn a steering wheel'), button('Mouse left/right', () => setSteering('slide'), 'slide', id === 'steering' ? '' : 'Just move the mouse to the side'), button('Mouse wheel', () => setSteering('mouse'), 'mouse', id === 'steering' ? '' : 'Grab the wheel and turn it'));
   send({ type: 'smooth', how: byMouse() ? 'mouse' : steering === 'smooth' });
@@ -649,8 +653,10 @@ function start() {
   /** What the boost key works on: nitrous, or a hybrid's motor. */
   const extraPower = () => { const v = vehicleOf(vehicles[0]), on = !!preset.drive && real(), more = moreNow(); return { nitro: on && !!more?.nitro, motor: on && !!v.hybrid && more?.hybrid !== 'off' }; }, boosts = () => { const p = extraPower(); return p.nitro || p.motor; };
   let sent = JSON.stringify(NO_INPUT);
-  const steerCar = () => {
-    const c: Controls = { gas: +held.gas, brake: +held.brake, steer: byMouse() && !aim.on ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand, ...(held.boost && boosts() ? { boost: 1 } : {}) };
+  const taps = new GasPedal(), gasAims = () => gasWay === 'limit' && crowded(preset) && !race && !!preset.drive; // where nothing is posted, W is what it always was
+  const steerCar = (at = performance.now()) => { // at: when the key was really pressed, however late the page gets to it
+    taps.press(held.gas, at);
+    const c: Controls = { gas: +held.gas, brake: +held.brake, steer: byMouse() && !aim.on ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand, ...(held.boost && boosts() ? { boost: 1 } : {}), ...(gasAims() && !taps.full ? { limit: 1 } : {}) };
     if (JSON.stringify(c) !== sent) { sent = JSON.stringify(c); send({ type: 'controls', controls: c }); }
   };
   // Steering with the mouse: grab the wheel on the screen and turn it around its middle. Let go, it springs back.
@@ -728,13 +734,13 @@ function start() {
   view3d.addEventListener('wheel', e => {
     if (armed() && (scene.seated || aim.on) && !scene.flying) { e.preventDefault(); if (e.timeStamp - rolled > 90) { rolled = e.timeStamp; zoom(e.deltaY < 0 ? 1 : -1); } return; } // a touchpad sends many small ones
     if (!scene.flying) return; e.preventDefault(); air.pace = Math.max(3, Math.min(120, air.pace * Math.exp(-Math.sign(e.deltaY) * 0.2))); }, { passive: false });
-  const release = () => { pull(0); air.keys.clear(); air.fast = false; letGo(); for (const k in held) held[k as keyof typeof held] = false; steerCar(); point(performance.now()); };
+  const release = () => { taps.drop(); pull(0); air.keys.clear(); air.fast = false; letGo(); for (const k in held) held[k as keyof typeof held] = false; steerCar(); point(performance.now()); };
   const key = (e: KeyboardEvent, down: boolean) => {
     if (e.key === 'Shift') air.fast = down;
     const reel = e.code === 'Period' ? 1 : e.code === 'Comma' ? -1 : 0; if (reel && canCable()) { if (!down) { if (cable.way === reel) pull(0); } else if (!e.repeat && !menu.open && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|SELECT)$/.test((e.target as HTMLElement).tagName)) pull(reel); return; }
     if (!down) { // letting go always counts, also while the menu is open or after another test was chosen
       const all = [KEYS[e.code], AIMS[e.code]].filter(k => k && held[k]);
-      if (!air.keys.delete(e.code) && all.length) { for (const k of all) held[k] = false; steerCar(); point(performance.now()); if (preset.drive && !menu.open) e.preventDefault(); }
+      if (!air.keys.delete(e.code) && all.length) { for (const k of all) held[k] = false; steerCar(e.timeStamp); point(performance.now()); if (preset.drive && !menu.open) e.preventDefault(); }
       return;
     }
     if (scene.flying && AIR[e.code] && !menu.open && !e.ctrlKey && !e.metaKey && !e.altKey) { if (/^(INPUT|SELECT)$/.test((e.target as HTMLElement).tagName)) (e.target as HTMLElement).blur(); e.preventDefault(); air.keys.add(e.code); return; }
@@ -742,15 +748,15 @@ function start() {
     if (!k || replay || !preset.drive || e.ctrlKey || e.metaKey || e.altKey) return;
     if (menu.open) { if (e.repeat || !/^Key/.test(e.code)) return; menu.close(); } // W A S D drive off; arrows and Space work the menu
     e.preventDefault(); // Space would press the focused button, arrows would scroll or move the slider
-    held[k] = true; steerCar(); point(performance.now());
+    held[k] = true; steerCar(e.timeStamp); point(performance.now());
   };
   addEventListener('keydown', e => key(e, true));
   addEventListener('keyup', e => key(e, false));
   addEventListener('blur', () => { release(); letAim(); });
   for (const b of document.querySelectorAll<HTMLElement>('#pedals button,#aimPads button,#fire')) {
     const k = b.dataset.k as keyof typeof held;
-    b.onpointerdown = e => { b.setPointerCapture(e.pointerId); held[k] = true; steerCar(); point(performance.now()); };
-    b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => { held[k] = false; steerCar(); point(performance.now()); };
+    b.onpointerdown = e => { b.setPointerCapture(e.pointerId); held[k] = true; steerCar(e.timeStamp); point(performance.now()); };
+    b.onpointerup = b.onpointercancel = b.onlostpointercapture = e => { held[k] = false; steerCar(e.timeStamp); point(performance.now()); };
     b.oncontextmenu = e => e.preventDefault();
   }
 
@@ -762,7 +768,7 @@ function start() {
     document.body.classList.toggle('seated', scene.seated); document.body.classList.toggle('tank', armed());
     for (const b of $('cameras').children) if (/seat|hood/.test((b as HTMLElement).dataset.v!)) b.textContent = (b as HTMLElement).dataset.v === 'seat' ? (armed() ? 'Gunner’s sight' : 'Driver’s seat') : armed() ? 'Commander' : 'Hood';
     $('stabilizer').textContent = `Stabilizer ${stable ? 'on' : 'off'}`; $('stabilizer').setAttribute('aria-pressed', String(stable)); $('mouseAim').textContent = `Mouse aim ${mousing ? 'on' : 'off'}`; $('mouseAim').setAttribute('aria-pressed', String(mousing)); $('zoom').textContent = scene.seated ? `Zoom ${scene.zoom}×` : 'Sight';
-    for (const id of ['steering', 'steeringMenu']) press(id, steering);
+    for (const id of ['steering', 'steeringMenu']) press(id, steering); for (const id of ['gasWay', 'gasWayMenu']) press(id, gasWay);
     document.body.classList.toggle('smooth', steering !== 'direct'); document.body.classList.toggle('mouse', steering === 'mouse'); document.body.classList.toggle('slide', steering === 'slide');
     scene.setLift(replay ? 0.1 : steering === 'mouse' && preset.drive && !matchMedia('(pointer:coarse)').matches ? 0.1 : 0);
     $('replay').textContent = replay ? 'Close the replay' : 'Replay'; $('replay').setAttribute('aria-pressed', String(!!replay)); if (replay) { $('tapePlay').textContent = replay.playing ? 'Pause' : 'Play'; speeds.value = String(replay.speed); }
@@ -836,7 +842,7 @@ function start() {
       if (charts[here()] && preset.park && now - placed > 45) { placed = now; safely(() => place(pos)); if (preset.race) safely(showLaps); }
       if (now - shown > 90) { shown = now; safely(() => readout(b)); }
     }
-    flyOn(now); aimMouse(Math.min(0.1, (now - pointedAt) / 1000)); point(now); markSight();
+    if (taps.tick(now)) steerCar(); flyOn(now); aimMouse(Math.min(0.1, (now - pointedAt) / 1000)); point(now); markSight();
     scene.setCables(b?.cables, before?.cables, between0); scene.render(now); showAim(); safely(showCable);
   }
 
@@ -990,7 +996,8 @@ function start() {
   /** The speed limit, and what the police are doing. */
   function showChase(s: Snapshot) {
     const p = s.police, box = $('police'), sign = $('limit'), kmh = Math.hypot(s.stats.vx, s.stats.vy) * 3.6, on = !!p && p.state !== 'calm';
-    sign.hidden = !p?.limit; if (p?.limit) { sign.textContent = String(p.limit); sign.setAttribute('aria-label', `Speed limit ${p.limit}`); sign.classList.toggle('over', kmh > p.limit + 5); }
+    const aims = gasAims(), top = p?.limit || (aims ? s.posted : 0) || 0, way = $('gasSays'); way.hidden = !aims || !!replay; if (aims) { const says = taps.full ? 'Full power' : 'To the limit'; if (way.textContent !== says) { way.textContent = says; way.title = taps.full ? 'Tap W once: it keeps to the limit again' : 'Tap W twice: full power'; } way.classList.toggle('full', taps.full); document.body.dataset.gas = taps.full ? 'full' : 'limit'; } else delete document.body.dataset.gas;
+    sign.hidden = !top; if (top) { sign.textContent = String(top); sign.setAttribute('aria-label', `Speed limit ${top}`); sign.classList.toggle('over', kmh > top + 5); }
     document.body.classList.toggle('wanted', on); document.body.dataset.police = p?.state ?? 'off'; box.hidden = !on;
     if (!p || !on) return;
     box.classList.toggle('on', p.state !== 'away');

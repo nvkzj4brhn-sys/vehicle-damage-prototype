@@ -41,6 +41,7 @@ constexpr double kRollingResistance = 0.012;
 constexpr double kTrackGrip[] = {1, 0.88, 0.92, 0.97, 0.78, 0.98, 0.8, 0.62, 0.3};
 constexpr double kSoftGrip = 0.62, kSoftDrag = 5;  // grip kept, and extra rolling resistance, on the softest ground
 constexpr double kDrowned = 0.35;       // m of water above the car's floor that stop the engine
+constexpr double kTearsFrom = 0.008, kTearsFull = 0.1, kHole = 8e-4, kDeep = 0.25, kSputters = 0.6;  // lasting bends in the metal around the tank: backing into a wall at 40 km/h makes a small leak; the largest hole, m2; how deep a full tank is, m; L with which the pump draws air now and then
 constexpr double kLeakFrom = 0.022, kLeakFull = 0.1, kDrains = 25;  // bending of the metal around the radiator; s until it is empty
 constexpr double kSeizes = 126;        // degrees from which an engine is ruined
 constexpr double kBurst = 0.06, kBurstDown = 0.18, kFlatRadius = 0.2, kFlatGrip = 0.4, kFlatTread = 0.6, kFlatDrag = 0.2, kTireHalfWidth = 0.08, kSteerPlay = 0.24, kSteerStop = 60000, kSteerDamp = 100, kFlatPull = 0.013;  // m a tire may be pressed in by an obstacle, and by the ground after a jump; what a flat one loses, how much harder it rolls, and rad by which it drags the steering to its side
@@ -195,6 +196,20 @@ void World::coolEngine(Car& car, double dt) {
   drive.health *= car.cooked >= 1 ? 0 : (1 - 0.5 * car.cooked) * std::clamp(1 - (car.heat - 115) / 28, 0.4, 1.0);
 }
 
+// What the engine has done since the last look is taken from the tank, and what runs out through a hole.
+void World::useFuel(Car& car, double dt) {
+  double strain = 0;
+  for (int i : car.tankBeams) strain += beams[i].alive ? std::min(std::fabs(strainOf(i)), 0.4) : 0.4;
+  if (!car.tankBeams.empty()) car.hole = std::max(car.hole, kHole * std::clamp((strain / car.tankBeams.size() / car.tough - kTearsFrom) / kTearsFull, 0.0, 1.0));
+  const double used = car.work / car.joule; car.work = 0;
+  car.sips += (used / dt - car.sips) * std::min(1.0, dt / 0.5);
+  car.drips = car.fuel > 0 ? 1000 * 0.6 * car.hole * std::sqrt(2 * 9.81 * kDeep * std::max(0.02, car.fuel / car.tank)) : 0;  // Torricelli
+  car.fuel = std::clamp(car.fuel + dt * (car.fills - car.drips) - used * car.haste, 0.0, car.tank);
+  if (car.fuel <= (car.electric ? 5e-4 * car.tank : 0)) car.drive.health = 0;
+  else if (car.electric) car.drive.health *= std::min(1.0, 0.15 + car.fuel / (0.03 * car.tank));  // a nearly empty battery gives less
+  else if (car.fuel < kSputters && std::sin(time * 17) + std::sin(time * 7.3) > 1.6 * car.fuel / kSputters - 0.4) car.drive.health = 0;
+}
+
 void World::engineHealth(Car& car, double dt) {
   Drivetrain& drive = car.drive;
   if (terrain && pos[car.frameFront].z < terrain->water - kDrowned) car.drowned = true;
@@ -203,6 +218,7 @@ void World::engineHealth(Car& car, double dt) {
     for (int i : car.engineBeams) strain += beams[i].alive ? std::min(strainOf(i), 0.5) : 1;
     drive.health = car.drowned || car.dead ? 0 : car.spare + (1 - car.spare) * std::clamp(1 - (strain / car.engineBeams.size() - 0.03) / 0.9, 0.0, 1.0);
     if (car.suffers) { coolEngine(car, dt * 40); checkWheels(car, dt * 40); }
+    if (car.fuels) useFuel(car, dt * 40);
   }
 }
 
@@ -333,6 +349,10 @@ void World::vehicleForces(Car& car, double dt) {
   double pull = 1 - kCornerCut * std::fabs(c.steer) * (1 - car.drift) * std::clamp((car.forwardSpeed - 5) / 5, 0.0, 1.0);
   double crank = drive.shiftTimer > 0 || coasting ? 0
       : throttle > 0 ? pull * kPower * car.power * engineTorque(rpm) * throttle * drive.health : rollsFree(car) ? 0 : -kEngineBraking * car.heft * std::min(1.0, std::fabs(spin) / 10);
+  if (car.fuels) {
+    const double turns = rpm / 9.5493, rubs = car.electric ? 0 : kEngineBraking * car.heft * (0.35 + 0.65 * rpm / 6800);
+    if (car.electric || throttle > 0 || speed < 2) car.work += (std::max(crank, car.electric ? -1e9 : 0.0) + (drive.health > 0 ? rubs : 0)) * turns * dt;  // coasting in gear needs none
+  }
   double axle = driven ? crank * std::fabs(ratio()) * kEfficiency / driven : 0;
   double direction = throttle > 0 ? (drive.gear > 0 ? 1 : -1) : (spin >= 0 ? 1 : -1);
 
