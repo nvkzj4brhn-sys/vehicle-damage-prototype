@@ -261,6 +261,12 @@ export function buildLand(map = 0): Land {
   return { height, firm, woods, trees, treeKind, treeHeight, tiles, roads, buildings, walls, race, map, start, parked };
 }
 
+/** How far the branches of a tree 1 m high reach out at a height of `h`, as nature.ts draws them. */
+export function crownAt(kind: number, h: number): number {
+  if (kind === ROCK) return h < 1 ? 0.9 : 0; const from = [0.16, 0.5, 0.3, 0.26][kind]; if (h < from || h > 1) return 0;
+  if (kind === SPRUCE) return 0.24 * (1 - (h - from) / (1 - from)) ** 0.85;
+  const u = (h - (from + 1) / 2) / ((1 - from) / 2 + 0.06); return Math.abs(u) < 1 ? [0, 0.28, 0.27, 0.46][kind] * Math.sqrt(1 - u * u) : 0;
+}
 /** Woods, single trees and rocks, wherever `clear`, the distance to the nearest road, leaves room. */
 export function plant({ height, woods, trees, treeKind, treeHeight }: Pick<Land, 'height' | 'woods' | 'trees' | 'treeKind' | 'treeHeight'>, clear: Float32Array, race: boolean) {
   const forest = (x: number, y: number) => 0.62 + 1.5 * noise(x / 330 + 50, y / 330) + 0.7 * noise(x / 95, y / 95 + 70); // over 0.5: woods

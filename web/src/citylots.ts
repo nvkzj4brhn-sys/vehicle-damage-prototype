@@ -133,7 +133,10 @@ export class Contents {
       let wide = core ? this.between(27, 44) : this.between(17, 32); if (r.x1 - x - wide < 16) wide = r.x1 - x;
       const p = { x0: x, y0, x1: x + wide, y1 }, luck = this.rnd(), oy = face || (this.rnd() < 0.5 ? 1 : -1); x += wide;
       if (wide > 17 && y1 - y0 > 24 && luck < (core ? 0.09 : 0.2)) { // a small parking lot between the houses
-        const q = { x0: p.x0 + 0.5, y0: p.y0 + 0.5, x1: p.x1 - 0.5, y1: p.y1 - 0.5 }, lanes = this.lot(q, 'y', false, 0.72, false); for (const lane of lanes) this.drive(lane, oy > 0 ? q.y1 : q.y0, 0, oy, 3); continue;
+        const all = [this.parts, this.rounds, this.patches, this.things, this.stalls, this.isles, this.trees], had = all.map(a => a.length);
+        const q = { x0: p.x0 + 0.5, y0: p.y0 + 0.5, x1: p.x1 - 0.5, y1: p.y1 - 0.5 }, lanes = this.lot(q, 'y', false, 0.72, false);
+        if (wide > 23.5 && p.x1 < 560 && this.stations.every(s => Math.hypot(s[0] - x, s[1] - y0) > 330)) { all.forEach((a, k) => { a.length = had[k]; }); const seed = this.seed; this.small(q, oy); this.seed = seed; continue; } // some of them are gas stations; the rest of the city stays as it was
+        for (const lane of lanes) this.drive(lane, oy > 0 ? q.y1 : q.y0, 0, oy, 3); continue;
       }
       if (luck > 0.95) { this.square(p); continue; }
       if (core && luck > 0.86 && wide > 27) { this.box({ x0: p.x0 + 0.4, y0: p.y0 + 0.4, x1: p.x1 - 0.4, y1: p.y1 - 0.4 }, 0, 3.1 * Math.round(this.between(4, 7)), LOOK.garage, '#a9a69d'); continue; }
@@ -190,6 +193,15 @@ export class Contents {
     this.drive(x0, (lot.y0 + lot.y1) / 2 + 0, -1, 0, 3.8, GROUND.lot, 40); this.drive(x1, (lot.y0 + lot.y1) / 2, 1, 0, 3.8, GROUND.lot, 40); this.drive(x0, y(7), -1, 0, 3.4); this.drive(x1, y(7), 1, 0, 3.4);
     for (let k = 0; k < 3; k++) this.thing('dumpster', store.x0 + 6 + k * 4, y(9.6), 0);
     for (let x = x0 + 5; x < x1 - 4; x += 11) { this.tree(x, up > 0 ? r.y0 + 2 : r.y1 - 2, BIRCH, this.between(6, 8)); this.tree(x, up > 0 ? r.y1 - 0.9 : r.y0 + 0.9, PINE, this.between(7, 10)); }
+  }
+  private stations: [number, number][] = [];
+  /** A gas station that fits between two houses: two isles under a roof, in at one side and out at the other. */
+  private small(r: Rect, face: number) {
+    this.rect(GROUND.concrete, r, { lift: 0.004 }); const cx = (r.x0 + r.x1) / 2, edge = face > 0 ? r.y1 : r.y0, cy = edge - face * 12; this.stations.push([cx, cy]);
+    this.box({ x0: cx - 8.6, x1: cx + 8.6, y0: cy - 5.5, y1: cy + 5.5 }, 5, 5.8, LOOK.store, '#c0392b', false, false); this.block({ x: cx, y: cy, hx: 9, hy: 6, yaw: 0 });
+    for (const dx of [-3.6, 3.6]) { this.isles.push({ rim: roundRect({ x0: cx + dx - 0.6, x1: cx + dx + 0.6, y0: cy - 3.6, y1: cy + 3.6 }, 0.5), base: CURB, top: CURB + 0.11, kind: GROUND.concrete }); for (const dy of [-2, 2]) this.thing('pump', cx + dx, cy + dy, 0, CURB + 0.11); this.thing('canopypost', cx + dx, cy, 0, CURB + 0.11); }
+    const back = face > 0 ? r.y0 : r.y1, deep = Math.min(7, Math.abs(back - cy) - 11.5); if (deep > 3) this.box({ x0: cx - 7, x1: cx + 7, y0: Math.min(back + face * 0.5, back + face * deep), y1: Math.max(back + face * 0.5, back + face * deep) }, 0, 3.9, LOOK.store, '#dcd6c8');
+    this.thing('pricesign', r.x0 + 1.3, edge - face * 1.6, face * HALF_PI); this.drive(cx - 7.4, edge, 0, face, 3); this.drive(cx + 7.4, edge, 0, face, 3);
   }
   private fuel(r: Rect, face: number) {
     this.rect(GROUND.concrete, r, { lift: 0.004 }); const cx = (r.x0 + r.x1) / 2 - 6, cy = (r.y0 + r.y1) / 2 + face * 3, edge = face > 0 ? r.y1 : r.y0;
@@ -307,7 +319,7 @@ export class Contents {
     for (const e of plan.edges) {
       const st = plan.streets[e.street], { half, verge, id } = st.sort, A = plan.nodes[e.a.node].arms[e.a.arm], B = plan.nodes[e.b.node].arms[e.b.arm], lo = e.from + A.mouth, hi = e.to - B.mouth, long = hi - lo, m = place(st, (lo + hi) / 2, 0), urban = m.x > -664 && m.y < 400 && m.y > -480 && m.x < 664, home = m.y > 520 || m.x < -664, core = urban && Math.hypot(m.x * 0.8, m.y + 60) < 330, works = m.y < -600; if (id === 4 || long < 8) continue;
       const open = (side: number, s: number, room: number) => s > lo + (A.crossing ? 6 : 3) && s < hi - (B.crossing ? 6 : 3) && !e.drops[side > 0 ? 0 : 1].some(d => s > d.from - room && s < d.to + room);
-      const post = (kind: string, s: number, side: number, off: number, a = 0, b = 0, text?: string, room = 1, turn = 0) => { if (!open(side, s, room)) return false; const p = place(st, s, side * (half + off)); if (near(p.x, p.y, 1.1) || (kind === 'lamp' && this.overhead(p.x, p.y) < 3)) return false; this.thing(kind, p.x, p.y, Math.atan2(-p.ny * side, -p.nx * side) + turn, CURB, a, b, text); return true; };
+      const post = (kind: string, s: number, side: number, off: number, a = 0, b = 0, text?: string, room = 1, turn = 0) => { if (!open(side, s, room)) return false; const p = place(st, s, side * (half + off)); if (near(p.x, p.y, 1.1) || ((kind === 'lamp' || kind === 'utility') && this.overhead(p.x, p.y) < 3)) return false; this.thing(kind, p.x, p.y, Math.atan2(-p.ny * side, -p.nx * side) + turn, CURB, a, b, text); return true; };
       const gap = id === 0 ? 34 : id === 1 ? 32 : id === 2 ? 30 : 38, n = Math.max(1, Math.round(long / gap));
       for (let k = 0; k < n; k++) for (const side of id <= 1 ? [1, -1] : [k % 2 ? 1 : -1]) { const s = lo + (k + 0.5) * long / n; for (const o of [0, 2, -2, 4, -4, 6, -6]) if (post(id === 3 ? 'homelamp' : 'lamp', s + o, side, 0.7, id <= 1 ? 2.6 : 1.6)) break; }
       // Trees in the strip between curb and pavement.

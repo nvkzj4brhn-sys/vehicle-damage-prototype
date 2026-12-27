@@ -1,5 +1,5 @@
 // Builds the city: the ground with its curbs, the streets for the traffic, what is solid, and what is drawn. Everything comes from the plan in cityplan.ts and citylots.ts.
-import { CELL, HALF, HIGHWAY, noise, plant, RAMP, SIDE, TREE_CELL, TREE_SIDE, type Land, type Road } from './land.ts';
+import { CELL, crownAt, HALF, HIGHWAY, noise, plant, RAMP, SIDE, TREE_CELL, TREE_SIDE, type Land, type Road } from './land.ts';
 import { BED, CURB, FOOT, HUMP, place, Plan, PORTAL, RAIL_Y, RAMP_HALF, relief, RING_HALF, SUNK, TRACKS, WALL, type Rim } from './cityplan.ts';
 import { Contents, GROUND, within, type Isle, type Part, type Roof, type Round, type Thing } from './citylots.ts';
 import { drawGround, type Chunk } from './citymesh.ts';
@@ -102,6 +102,15 @@ export function buildCity(): Land {
   const trees = new Float32Array(TREE_SIDE * TREE_SIDE * 3), treeKind = new Uint8Array(TREE_SIDE * TREE_SIDE), treeHeight = new Float32Array(TREE_SIDE * TREE_SIDE);
   plant({ height, woods, trees, treeKind, treeHeight }, clear, false);
   for (const t of contents.trees) { const q = Math.floor((t.y + HALF) / TREE_CELL) * TREE_SIDE + Math.floor((t.x + HALF) / TREE_CELL); trees.set([t.x, t.y, 0.05 + t.tall * [0.0145, 0.0145, 0.011, 0.018][t.kind]], q * 3); treeKind[q] = t.kind; treeHeight[q] = t.tall; }
+  // Nothing grows through the highway or a ramp, from under the bridge to above a truck: neither a trunk nor a branch.
+  const fell = (x: number, y: number, z: number, half: number) => {
+    for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) {
+      const q = (Math.floor((y + HALF) / TREE_CELL) + b) * TREE_SIDE + Math.floor((x + HALF) / TREE_CELL) + a; if (!(trees[q * 3 + 2] > 0)) continue;
+      const far = Math.hypot(trees[q * 3] - x, trees[q * 3 + 1] - y) - half - 0.6, tall = treeHeight[q], foot = far < 9 ? flat(trees[q * 3], trees[q * 3 + 1]) : 0; if (far >= 9) continue;
+      for (let up = z - 1.6; up < z + 5; up += 0.6) { const h = (up - foot) / tall; if (h > 1 || (up < foot && z + 5 < foot)) break; if (Math.max(trees[q * 3 + 2], tall * crownAt(treeKind[q], Math.max(0, h))) > far) { trees.fill(0, q * 3, q * 3 + 3); break; } }
+    }
+  };
+  for (const p of ring.pts) fell(p[0], p[1], p[2], RING_HALF); for (const r of plan.ramps) for (const p of r.pts) fell(p.x, p.y, p.z, RAMP_HALF);
 
   // The hills are drawn everywhere; under the city they are lowered, or they would show through.
   const drawn = height.slice(); for (let o = 0; o < drawn.length; o++) if (out[o] <= 0) drawn[o] -= clamp(0.9 + deep[o] / 14, 0.9, 6);
@@ -109,7 +118,7 @@ export function buildCity(): Land {
   for (let i = 0; i < SIDE; i++) if (Math.abs(i * CELL - HALF) < PORTAL + 9) for (const y of [-6, -4, -2, 0, 2, 4, 6]) { const o = at(i * CELL - HALF, RAIL_Y + y); if (out[o] > 0) drawn[o] -= Math.abs(y) > 5 ? 0.3 : 0.9; }
   const full = contents.stalls.filter(s => s.full), stalls = new Float32Array(full.length * 4); full.forEach((s, i) => stalls.set([s.x, s.y, ground(s.x, s.y) + s.up, s.yaw], i * 4));
   const first = plan.streets.findIndex(s => s.name === 'Fourth Street'), st = place(plan.streets[first], 335, -1.65), start = { x: st.x, y: st.y, heading: Math.PI / 2 }, parked = { ...start };
-  const city: City = { detail, decks: decks.list, solids, lights, crossings, meetings, signals: Object.fromEntries(plan.nodes.flatMap((n, k) => n.arms.flatMap((a, i) => (a.stop === 3 ? [[k * 8 + i, [n.light, a.light]]] : [])))), humps: humps.map(h => ({ road: where[h.street], i: Math.round(h.s / plan.streets[h.street].step) })), stalls, parts: contents.parts, roofs: contents.roofs, rounds: contents.rounds, things: contents.things, columns, names: plan.streets.map(s => s.name), chunks, outline, elev: decks.elev, shady: contents.trees.map(t => [t.x, t.y, t.tall]), blocks: contents.fills.map(f => ({ poly: f.poly, kind: f.kind })) };
+  const city: City = { detail, decks: decks.list, solids, lights, crossings, meetings, signals: Object.fromEntries(plan.nodes.flatMap((n, k) => n.arms.flatMap((a, i) => (a.stop === 3 ? [[k * 8 + i, [n.light, a.light]]] : [])))), humps: humps.map(h => ({ road: where[h.street], i: Math.round(h.s / plan.streets[h.street].step) })), stalls, parts: contents.parts, roofs: contents.roofs, rounds: contents.rounds, things: contents.things, columns, names: plan.streets.map(s => s.name), chunks, outline, elev: decks.elev, shady: contents.trees.filter(t => trees[(Math.floor((t.y + HALF) / TREE_CELL) * TREE_SIDE + Math.floor((t.x + HALF) / TREE_CELL)) * 3 + 2] > 0).map(t => [t.x, t.y, t.tall]), blocks: contents.fills.map(f => ({ poly: f.poly, kind: f.kind })) };
   return { height, firm, woods, trees, treeKind, treeHeight, tiles: new Map(), roads, buildings: [], walls: [], race: false, map: 2, start, parked, city, drawn };
 }
 

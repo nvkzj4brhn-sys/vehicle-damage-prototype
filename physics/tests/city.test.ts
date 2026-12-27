@@ -6,7 +6,7 @@ import { levelAt, lightAt } from '../../web/src/city.ts';
 import { RAIL_Y, TRACKS } from '../../web/src/cityplan.ts';
 import { propsOf } from '../../web/src/cityprops.ts';
 import { KINDS, slotCars } from '../../web/src/fleet.ts';
-import { HALF_WIDTH, HIGHWAY } from '../../web/src/land.ts';
+import { crownAt, HALF, HALF_WIDTH, HIGHWAY, TREE_CELL, TREE_SIDE } from '../../web/src/land.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { Railway, TRAINS } from '../../web/src/rail.ts';
 import { DT, NO_INPUT, parkLand, Sim, trafficSetup, type CarFile, type Controls, type Place } from '../../web/src/sim.ts';
@@ -40,6 +40,16 @@ test('no building stands on a street, and every road lies on the ground or on a 
     if (i % 27 === 0) for (const p of city.parts) if (Math.abs(p.x - x) < 90 && Math.abs(p.y - y) < 90 && p.low + ground < z + 4) { const c = Math.cos(p.yaw), s = Math.sin(p.yaw), u = Math.abs((x - p.x) * c + (y - p.y) * s), v = Math.abs((y - p.y) * c - (x - p.x) * s); if (p.h > 1) assert.ok(u > p.hx || v > p.hy, `a building on ${r.name} at ${x.toFixed(0)}, ${y.toFixed(0)}`); }
   }
   assert.ok(high > 50, 'some of it on bridges');
+});
+
+test('no tree grows through the highway or its ramps, and the rest of the woods is still there', { skip: KIND !== 'sedan' && 'one car is enough' }, t => {
+  const near = new Map<number, number[]>(); let all = 0, bad = 0; for (let q = 0; q < land.treeKind.length; q++) if (land.trees[q * 3 + 2] > 0) all++;
+  for (const r of land.roads) if (r.kind === HIGHWAY || r.kind === 8) for (let i = 0; i < r.points.length; i += 3) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) {
+    const [x, y, z] = [r.points[i], r.points[i + 1], r.points[i + 2]], q = (Math.floor((y + HALF) / TREE_CELL) + b) * TREE_SIDE + Math.floor((x + HALF) / TREE_CELL) + a; if (!(land.trees[q * 3 + 2] > 0)) continue;
+    const [tx, ty] = [land.trees[q * 3], land.trees[q * 3 + 1]], far = Math.hypot(tx - x, ty - y) - (r.kind === HIGHWAY ? 11.2 : 3.5), foot = levelAt(land, tx, ty, -1e9), tall = land.treeHeight[q]; if (far > 8) continue;
+    for (let h = Math.max(0, z - 1.2 - foot); h < Math.min(tall, z + 4.5 - foot); h += 0.5) if (Math.max(land.trees[q * 3 + 2], tall * crownAt(land.treeKind[q], h / tall)) > far + 0.2) { near.set(q, [tx, ty, far]); break; }
+  }
+  bad = near.size; t.diagnostic(`${all} trees, ${bad} in the way${[...near.values()].slice(0, 5).map(v => ` ${v.map(n => n.toFixed(0)).join()}`).join(';')}`); assert.equal(bad, 0); assert.ok(all > 125000);
 });
 
 test('two minutes of traffic: nobody drives through red or into a closed crossing, hardly anybody touches', t => {
