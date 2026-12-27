@@ -163,7 +163,18 @@ API void sim_fuel(int car, int on, double tank, double joule, double haste, doub
   Car& c = w->cars[car]; if (c.tank != tank) c.fuel = tank;
   c.fuels = on && !c.tracked && tank > 0; c.tank = tank; c.joule = joule; c.haste = haste; c.tough = tough; c.electric = electric; c.work = 0; c.asleep = false; c.stillFor = 0;
 }
-API void sim_tank_beam(int car, int beam) { w->cars[car].tankBeams.push_back(beam); }
+// What a fire needs to know about a car: hole in the tank, m2, also of one that is not filled; L/s running out; L left (-1: no fuel wanted); degrees of the engine; whether it runs; height of its middle.
+API double* sim_tinder(int car, double tough) {
+  const Car& c = w->cars[car]; static double out[6]; out[0] = std::max(c.hole, w->tornTank(c, tough)); out[1] = c.fuels ? c.drips : 0; out[2] = c.fuels ? c.fuel : -1; out[3] = c.heat; out[4] = c.drive.health; out[5] = (w->pos[c.frameFront].z + w->pos[c.frameBack].z) * 0.5; return out;
+}
+// What a fire does to a car: how much of its engine is ruined, 0..1, which tires burst (bits), and how large the hole in its tank has become.
+API void sim_sway(double hold, double mean) { w->swayHold = hold; w->swayMean = mean; }
+API void sim_firmness(double times) { w->firmness = times; }
+API void sim_burn(int car, double engine, int tires, double hole) {
+  Car& c = w->cars[car]; c.burnt = std::max(c.burnt, engine); if (c.fuels) c.hole = std::max(c.hole, hole);
+  for (size_t k = 0; k < c.wheels.size(); k++) if (tires >> k & 1 && c.wheels[k].air > 0) { c.wheels[k].air = std::max(0.0, c.wheels[k].air - 0.05); c.asleep = false; c.stillFor = 0; }  // called 20 times a second
+}
+API void sim_tank_beam(int car, int beam) { w->tankBeam(car, beam); }
 API void sim_fill(int car, double rate) { Car& c = w->cars[car]; c.fills = rate; if (rate > 0) { c.asleep = false; c.stillFor = 0; } }  // L/s
 API void sim_drain(int car, double left) { Car& c = w->cars[car]; c.fuel = std::clamp(left, 0.0, c.tank); c.asleep = false; c.stillFor = 0; }  // what is in it, at most what it holds
 API void sim_cooler(int car, int beam) { w->cars[car].cooler.push_back(beam); }

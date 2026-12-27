@@ -148,7 +148,7 @@ Slow is right: 8 to 10 km/h, and look where the wheels go. `web/src/crawl.ts` la
 In free drive and the nature park every vehicle carries a cable with a winch. Press **Enter** (or **Hook on the cable** in the panel), point at something within 40 m and click or tap it; **Enter** again takes the nearest thing. It holds on to other cars, traffic, trailers, single doors and lids, trees, poles, rocks, barriers, barrels and the ground itself. Hold **full stop** to pull in and **comma** to let out; **Enter** lets go.
 
 - A cable only pulls. Hooked to a loose thing the winch brings it here while your car stands braked with chocks under its wheels; hooked to something fixed it pulls you there, also out of the rock park.
-- A towed car rolls freely. Give gas and it follows.
+- A towed car rolls freely, with someone at its wheel: it steers after the cable and brakes as much as it takes to keep it tight. The cable gives way softly at first, like a recovery rope, and only gets stiff after 30 cm. So it follows evenly on and off the gas, through bends and when you brake, instead of being snatched along. Towed backwards, it is not steered.
 - The winch pulls with 4.6 t, more in heavy vehicles (65 % of their weight). Beyond that it stalls. The cable snaps at 2.7 times that: a hard jerk does it.
 - It pulls at the structure of the car. Hooked to a door, the door comes off.
 - In a game for two, both have one, and you can tow each other. Loose barrels and barriers are left out there.
@@ -167,7 +167,7 @@ What breaks stays broken until you repair the car (R). A panel at the lower left
 | --- | --- | --- |
 | Radiator leaks | A hit bends the metal around it, for a sedan from about 20 km/h into a wall | The water runs out within half a minute to a few minutes, with steam from the hood. Without water and flat out, the engine loses power after about a minute and is then ruined; driven gently it lasts |
 | Flat tire | A wheel is pushed hard against a pole, a block or a wall, its suspension tears, or a very hard landing | The corner drops by 6 to 10 cm, the car pulls to that side, brakes itself a little and grips less |
-| Bent wheel | The metal that holds it is bent by more than 4 degrees | The car pulls to one side. This comes from the bent structure itself; the panel only names the wheel |
+| Bent wheel | A crash, a kerb or a hard landing bends the metal that holds it by more than 4 degrees. Driving alone never does, however hard you brake, steer or drift | The car pulls to one side. This comes from the bent structure itself; the panel only names the wheel |
 
 Only the player's car breaks down like this, not traffic, police or the cars of the crash tests. The code is `coolEngine`, `checkWheels` and the tire part of `tireForces` in `physics/src/vehicle.cpp`, the words are in `web/src/faults.ts`, the steam in `web/src/steam.ts`. The heat is a simple balance of gas, engine speed, water and wind, not a model of a real cooling system.
 
@@ -178,12 +178,21 @@ In free driving (test area, nature park, city, race track without opponents) eve
 - **The gauge** is at the lower right of the picture. The panel shows what is left, what the car really uses per 100 km and how far that lasts. A sedan needs about 8 L at 100 km/h, a truck 35 L of diesel, the electric limousine 24 kWh; full gas several times as much. An engine from the workshop uses its own fuel, so one on methanol empties the tank twice as fast.
 - **Empty.** With the last half liter the engine sputters, then it stops and the car rolls out. An electric car first loses power. **Repair (R)** also fills the tank.
 - **Leaks.** The tank hangs under the floor in front of the rear axle; you see it when the car lies on its roof. When the metal around it is bent, it tears: backing into a wall at 50 km/h costs a sedan about 13 L a minute, at 100 km/h about 60 L. A hit at the front does nothing to it. Splinters from the armored tank's shells make holes too. Racing cars have tougher tanks. What runs out leaves a wet trail on the road and a puddle where you stop, also in the replay.
+- **Other cars leak too** when they are hit in the city or the nature park: traffic, police and parked cars, from the tank when the metal around it bends, or from a fuel line after a hard hit from any side (their speed has to change by some 9 to 25 km/h at once). They can burn like your own.
 - **Gas stations.** The city has 17, shown on the small map as green signs; when you run low the nearest one turns yellow and stays at the edge of the map. Stop beside a pump, within about 4 m, and press **F** or the button. It stops by itself when the tank is full or you drive off. The electric limousine charges there. A pump that has been knocked over gives nothing.
 - **Two players** each have their own tank and their own setting, and the other one sees the trail and the hose.
 
-**What it does not do.** Spilled fuel does not burn and is not slippery, a full tank is not heavier than an empty one, and pumps are about six times as quick as real ones. Traffic and police never need fuel.
+**What it does not do.** Spilled fuel is not slippery, a full tank is not heavier than an empty one, and pumps are about six times as quick as real ones. Traffic and police never need fuel.
 
-The physics is `useFuel` in `physics/src/vehicle.cpp`: the work the engine does, divided by what a liter gives, and an outflow after Torricelli through a hole that grows with the bent metal. `web/src/fuel.ts` holds the tanks, `web/src/stations.ts` the pumps, `web/src/fuelpanel.ts` the gauge and the box at the pump, `web/src/fuelview.ts` trail, drops and hose. `physics/tests/fuel.test.ts` and `physics/tests/stations.test.ts` check it.
+### Fire
+
+Fuel that runs out of a torn tank can be lit: by sparks from the crash or from scraping metal, by a hot engine, by a shell, or by a fire nearby. Flames run back along the trail at about 3 m/s, puddles burn as fast as gasoline really does (about 0.075 liters a second on a square meter), and a car needs about ten seconds until it is all in flames. Its paint blackens in patches, the windows burst, the tires blow one after the other, the end with the tank first, and the engine dies. After about two minutes only a burnt-out shell is left. A car that stands right beside it catches fire as well. Driving into deep water puts a fire out. Diesel is much harder to light than gasoline. The electric limousine smokes first, and only after a very hard crash. **Repair** (R) gives you a new car, as always.
+
+**Leaks catch fire** under the fuel switch says how often: never, rarely as in reality (about one torn tank in thirty), sometimes (about two in five, as it is set), or nearly always. For two players the choice of the one who invited counts.
+
+These are simple rules (`web/src/fire.ts`), not a simulation of heat and gas: there is no explosion, metal does not get weaker as it heats, houses and trees do not burn, and the people in a car are not affected. The physics only learns that engine and tires fail and that the hole in the tank grows (`sim_burn`); without a leak nothing changes. `web/src/fireview.ts` draws flames, smoke and scorched ground from the time alone, so slow motion and the replay show the same. There is no fire where there is no fuel: crash tests, races, the drag strip and the derby.
+
+The physics of the fuel is `useFuel` in `physics/src/vehicle.cpp`: the work the engine does, divided by what a liter gives, and an outflow after Torricelli through a hole that grows with the bent metal. `web/src/fuel.ts` holds the tanks, `web/src/stations.ts` the pumps, `web/src/fuelpanel.ts` the gauge and the box at the pump, `web/src/fuelview.ts` trail, drops and hose. `physics/tests/fuel.test.ts` and `physics/tests/stations.test.ts` check it.
 
 ## Impact forces
 
@@ -495,6 +504,7 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 | `web/src/police.ts`, `web/src/patrol.ts` | Police: patrols and chases; their markings and lights |
 | `web/src/garage/cabin.ts`, `web/src/garage/sheet.ts`, `tools/cabin.py` | The interiors: their shapes, where each picture lies on the sheet, and the script that paints it (Python with numpy and Pillow, no Blender) |
 | `web/src/fuel.ts`, `web/src/stations.ts`, `web/src/fuelpanel.ts`, `web/src/fuelview.ts` | Fuel: tanks, gas stations, the gauge, and trail and hose |
+| `web/src/fire.ts`, `web/src/fireview.ts` | Fire: what lights fuel and how a car burns out, and how it looks |
 | `web/src/limiter.ts` | The gas pedal that keeps to the posted speed: what taps mean, and the gas and brakes it gives |
 | `web/src/traffic.ts`, `web/src/crowd.ts` | The traffic in the park: its drivers, and how many cars are drawn at once |
 | `web/src/fleet.ts` | Which cars drive in the traffic: how many of each kind, how big they are and how people drive them |

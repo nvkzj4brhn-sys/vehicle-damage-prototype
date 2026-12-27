@@ -9,7 +9,7 @@ export class Spill {
   readonly group = new THREE.Group(); private mesh: THREE.Mesh; private drops: THREE.Points;
   private pos = new Float32Array(MOST * 12); private look = new Float32Array(MOST * 16); // look: -1 to 1 across and along, when it began, when it was as wide as it is
   private next = 0; private used = 0; private low = MOST; private high = -1; private ends = new Map<string, { x: number; y: number; z: number; edge?: number[]; time: number; key: string }>(); private spots = new Map<string, Spot>();
-  private base = 0; private last = 0; private uniforms = { now: { value: 0 } }; private at = new Float32Array(DROPS * 2 * 3);
+  private base = 0; private last = 0; private uniforms = { now: { value: 0 } }; private at = new Float32Array(DROPS * 6 * 3);
   constructor(order: number) {
     const g = new THREE.BufferGeometry(), index = new Uint16Array(MOST * 6); for (let i = 0; i < MOST; i++) index.set([0, 1, 2, 2, 1, 3].map(k => k + i * 4), i * 6);
     g.setIndex(new THREE.BufferAttribute(index, 1)); g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('look', new THREE.BufferAttribute(this.look, 4).setUsage(THREE.DynamicDrawUsage)); g.setDrawRange(0, 0);
@@ -64,7 +64,7 @@ export class Spill {
   }
   /** The drops in the air at this moment: always the same for the same time, so the replay shows them too. */
   fall(time: number, tanks: { at: number[]; rate: number; floor: number }[]) {
-    let n = 0; for (const { at, rate, floor } of tanks) {
+    let n = 0; for (const { at, rate, floor } of tanks.slice(-6)) { // the players' own come last
       const many = Math.min(DROPS, Math.ceil(6 + rate * 60)), high = Math.max(0.02, at[2] - floor), last = Math.sqrt(2 * high / 9.81), beat = Math.max(last * 1.05, 0.12);
       for (let i = 0; i < many; i++) { const u = (time / beat + i * 0.618) % 1, s = u * beat, turn = Math.floor(time / beat + i * 0.618) * 2.4 + i; if (s > last) continue; const off = 0.012 + 0.05 * s; this.at.set([at[0] + Math.cos(turn) * off, at[1] + Math.sin(turn) * off, at[2] - 4.905 * s * s], n * 3); n++; }
     }

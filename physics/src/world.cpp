@@ -14,6 +14,7 @@ constexpr double kHardening = 0.8;        // yield force gain at 100% permanent 
 // Steel gives way more easily when bent slowly: the share of its yield force it keeps then, what a very fast hit adds, and the
 // rate (lengths per second) halfway. At the 56 km/h of most crash tests this comes to about 1.
 constexpr float kSlowYield = 0.8f, kFastYield = 0.35f, kHalfRate = 8;
+constexpr double kApartFor = 0.3, kBlow = 1, kWeakFor = 1, kCrooked = 0.07;  // s without any touch until the next one is a new blow; g of a push that is one; s that metal gives way as usual after it; rad
 constexpr double kDensifyAt = 0.3;        // fraction of original length where a beam is fully crushed
 constexpr double kDensifyStiffness = 1.5e6;
 constexpr double kBuckles = 1500, kBuckled = 0.3;  // N on one point per car's heft; what the beams there still hold
@@ -880,6 +881,7 @@ void World::packBeams() {
       q.stiffness[k] = float(b.stiffness); q.softness[k] = float(1 / b.stiffness); q.damping[k] = float(b.damping); q.yield[k] = float(b.yieldForce);
       q.rest[k] = float(b.restLength); q.strain[k] = float(b.strain); q.perLength[k] = float(1 / b.originalLength);
       q.longest[k] = float(b.originalLength * (1 + b.maxStretch)); q.wear[k] = float(b.wear);
+      const Part &p1 = parts[partOf_[b.a]], &p2 = parts[partOf_[b.b]]; q.bears[k] = !c.tracked && (p1.isBody || p1.isWheel || p1.isBlock || p1.isHull) && (p2.isBody || p2.isWheel || p2.isBlock || p2.isHull);
       q.crushed[k] = float(kDensifyAt * b.originalLength); q.squash[k] = float(densifyStiffness(nodes[b.a].mass, nodes[b.b].mass));
     }
     c.endQuad = int(quads_.size());
@@ -895,6 +897,7 @@ void World::beamForces(const Car& c, double dt) {
   }
   const f4 one{1, 1, 1, 1}, none{};
   f4 plastic{}, damped{};
+  const float more = float(c.firm - 1);
   auto turn = [](f4 (&m)[4]) {  // rows to columns
     f4 a = __builtin_shufflevector(m[0], m[1], 0, 4, 1, 5), b = __builtin_shufflevector(m[2], m[3], 0, 4, 1, 5);
     f4 c = __builtin_shufflevector(m[0], m[1], 2, 6, 3, 7), d = __builtin_shufflevector(m[2], m[3], 2, 6, 3, 7);
@@ -915,7 +918,7 @@ void World::beamForces(const Car& c, double dt) {
     auto gone = len > q.longest;
     if (__builtin_reduce_or(__builtin_elementwise_abs(f) > q.yield * float(kSlowYield * 0.9999))) {  // most never come near: below this none can bend for good
       const f4 pace = __builtin_elementwise_abs(rate) * q.perLength;
-      const f4 most = q.yield * (one + float(kHardening) * least(q.strain, one)) * (kSlowYield + kFastYield * pace / (pace + kHalfRate));
+      const f4 most = q.yield * (one + more * q.bears) * (one + float(kHardening) * least(q.strain, one)) * (kSlowYield + kFastYield * pace / (pace + kHalfRate));
       const f4 held = most4(least(f, most), -most);
       const f4 slip = (f - held) * q.softness, bent = __builtin_elementwise_abs(slip);  // permanent: the rest length follows
       q.rest += slip; q.strain += bent * q.perLength;
@@ -929,7 +932,7 @@ void World::beamForces(const Car& c, double dt) {
     f4 g = (f + drag) * inv, lost = 0.5f * (drag + q.drag) * rate;
     q.drag = drag;
     if (__builtin_reduce_or(gone)) for (int k = 0; k < 4; k++) {
-      if (!(len[k] > q.longest[k] || q.strain[k] > q.wear[k])) continue;
+      if (!(len[k] > q.longest[k] + (more > 0 ? more * q.bears[k] * (q.longest[k] - 1 / q.perLength[k]) : 0) || q.strain[k] > q.wear[k])) continue;
       Beam& b = beams[q.beam[k]];
       breakBeam(b);
       if (b.joint >= 0) for (Beam& o : beams) if (o.alive && o.joint == b.joint) breakBeam(o);
@@ -950,7 +953,7 @@ void World::specialForces(const Car& c, double dt) {
     Vec3 d = pos[b.b] - pos[b.a];
     double len = std::sqrt(dot(d, d)), inv = 1 / len;
     double f = b.stiffness * (len - b.restLength - b.actuation);
-    double fy = b.yieldForce * (1 + kHardening * std::min(b.strain, 1.0));
+    double fy = b.yieldForce * (1 + kHardening * std::min(b.strain, 1.0)) * c.firm;
     if (std::fabs(f) > fy) {  // permanent deformation: move the rest length until force == yield
       double sign = f > 0 ? 1 : -1, slip = (std::fabs(f) - fy) / b.stiffness;
       b.restLength += sign * slip;
@@ -959,7 +962,7 @@ void World::specialForces(const Car& c, double dt) {
       e_.plastic += fy * slip;
     }
     // Steering lengthens the rod on purpose; only stretch beyond that is damage.
-    if (len - b.actuation > b.originalLength * (1 + b.maxStretch) || b.strain > b.wear) {
+    if (len - b.actuation > b.originalLength * (1 + b.maxStretch * c.firm) || b.strain > b.wear) {
       breakBeam(b);
       if (b.joint >= 0) for (Beam& o : beams) if (o.alive && o.joint == b.joint) breakBeam(o);
       continue;
@@ -1191,6 +1194,14 @@ void World::feel(Car& c, Vec3 f, Vec3 at, bool road) {
   m.raw[a < 0 ? 0 : 1] += std::fabs(a); m.raw[l < 0 ? 2 : 3] += std::fabs(l); m.raw[u < 0 ? 4 : 5] += std::fabs(u);
   m.sum = m.sum + f; m.where = m.where + at * much; m.weight += much;
 }
+// Something that is hit counts from the first touch, and as long as it goes on with some force. The road only does when the car
+// comes down on it: a low nose that scrapes along under the brakes does not weaken a car.
+void World::brace(Car& c) {
+  if (dot(c.hit, c.hit) > 1) { if (time - c.metAt > kApartFor) c.knockedAt = time; c.metAt = time; }
+  if (c.felt.weight > 0 && length(c.felt.push) > kBlow * c.mass * kGravity) c.knockedAt = time;
+  bool crooked = false; for (const Wheel& w : c.wheels) crooked |= std::fabs(w.askew) > kCrooked;  // what holds a wheel that a crash has bent stays weak
+  c.firm = c.tracked || crooked || time - c.knockedAt < kWeakFor ? 1 : firmness;
+}
 void World::aim(Car& c) {
   Impact& m = c.felt;
   m.axis[0] = unit(pos[c.frameFront] - pos[c.frameBack]);
@@ -1252,7 +1263,7 @@ void World::step(double dt) {
     c.filtered.x += (c.hit.x - c.filtered.x) * blend;
     c.filtered.y += (c.hit.y - c.filtered.y) * blend;
     c.peakG = std::max(c.peakG, length(c.filtered) / (c.mass * kGravity));
-    impactStep(c, dt, blend);
+    brace(c); impactStep(c, dt, blend);
     if (dot(c.hit, c.hit) > 1) {
       if (!c.touched) { c.touchedAt = time; c.before = velocityOf(c); }
       c.touched = true; if (impactTime < 0) impactTime = time;

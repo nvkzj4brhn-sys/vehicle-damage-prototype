@@ -1,12 +1,13 @@
 // Runs the physics in the background at its own pace and posts snapshots to the page.
-import { follow } from './shells.ts';
+import { DID, follow } from './shells.ts';
 import { carOf, type Build, type Structure } from './structures.ts';
 import { crowded, mapOf, PRESETS, type Preset } from './presets.ts';
 import { Limiter } from './limiter.ts';
 import { pourOf, tankOf } from './fuel.ts';
+import { Fire, type Ease, type Fuelled } from './fire.ts';
 import { HALT, Stations, type FuelState } from './stations.ts';
 import { Railway, type RailState } from './rail.ts';
-import { nearestRoad, type Land } from './land.ts';
+import { nearestRoad, WATER, type Land } from './land.ts';
 import { slotCars, SLOT_KINDS } from './fleet.ts';
 import { MOST, REAL, settle, Traffic } from './traffic.ts';
 import { Cables, type Cable, type CableMove } from './cable.ts';
@@ -31,6 +32,7 @@ export type ToWorker =
   | { type: 'smooth'; how: boolean | 'mouse' }
   | { type: 'brakes'; power: number } // of the player's foot brake, 1 is standard
   | { type: 'breakdowns'; on: boolean } // of the player's car: overheating and flat tires
+  | { type: 'fire'; ease: Ease } // how easily fuel that runs out is lit
   | { type: 'fuel'; on: boolean; haste: number } // whether the player's car needs fuel, and how many times faster than in reality it is used up
   | { type: 'fill'; on: boolean }        // the pump beside the player's car
   | { type: 'aids' } & Omit<Setup, 'vehicle'>
@@ -56,6 +58,7 @@ export interface Snapshot {
   dummies?: Float32Array; aboard?: number[]; panes?: Window[]; // see dummies.ts: all their numbers, how many sit in each car, and the windows they broke
   cables?: (Cable | undefined)[]; // of the first and the second driver
   fuel?: (FuelState | undefined)[]; // the same
+  flames?: Float32Array; leaks?: Float32Array; // see `pack` and `leaks` in fire.ts
   hitched?: boolean[]; // whether each trailer still hangs on its car
   impacts: Float64Array; forces?: Forces; traffic?: Float32Array; slots: SlotState[]; police?: Chase; race?: RaceState; drag?: DragState; derby?: DerbyState; posted?: number; mate?: { stats: Stats; forces?: Forces; race?: RaceState; police?: Chase; posted?: number }; // mate: the same seen from the second car, if somebody drives it
  
@@ -106,13 +109,20 @@ function tanks(at: number) {
   if (!sim!.armed) return {};
   const look = !!preset?.drive && at - pointedAt > AIM_EVERY, all = Array.from({ length: sim!.carCount }, (_, c) => sim!.tank(look && c <= +duo, c)); if (look) pointedAt = at;
   for (let c = 0; c <= +duo; c++) { const mine = all[c], was = pointed[c]; if (mine) { if (look) pointed[c] = mine; else if (was) mine.set(was.subarray(9), 9); } }
-  const { shells } = sim!.shells(); return { tanks: all, fire: shells.length ? shells : undefined, shots: sim!.shotsSince(), holes: sim!.holesSince() };
+  const { shells } = sim!.shells(); return { tanks: all, fire: shells.length ? shells : undefined, shots: shotsNow(), holes: sim!.holesSince() };
 }
+/** Shells that have struck light the fuel there. */
+function shotsNow() { const l = sim!.shotsSince(); if (fuel.on && thirsty()) for (let i = 0; l && i < l.length; i += 8) if (l[i + 1] !== DID.fired && l[i + 1] !== DID.firedDart) fire.blast(l[i + 2], l[i + 3], l[i + 4]); return l; }
 // ---- fuel. Only for driving freely: a race, the strip and the derby are over before a tank is empty.
-let fuel = { on: true, haste: 10 }, stations: Stations | undefined; const filling = [false, false], pumps = [-1, -1];
+let fuel = { on: true, haste: 10 }, fire = new Fire(), ease: Ease = 'sometimes', stations: Stations | undefined; const filling = [false, false], pumps = [-1, -1];
 const thirsty = () => !!sim && !!preset?.drive && !race && !drag && !derby;
 const refuel = (w: { on: boolean; haste: number }, car: number) => { if (!thirsty()) return; const had = sim!.stats(undefined, undefined, false, car).fuel >= 0; sim!.fuel(w.on, w.haste, car); if (w.on && !had) sim!.drain(1e9, car); }; // switched on, it starts full
 const pour = (car: number, on: boolean) => { filling[car] = on; sim!.fill(on ? pourOf(tankOf(vehicles[car])!) : 0, car); };
+/** Everybody whose car has a tank: the players, and traffic that is made of beams at the moment. */
+function* fuelled(): Generator<Fuelled> {
+  for (let k = 0; k < sim!.carCount; k++) { if (k === 1 && duo && !mateWish.fuel.on) continue; const file = sim!.fileOf(k); yield { car: k, key: `c${k}`, vehicle: file.name, file }; }
+  if (busy() && traffic) for (let i = 0; i < TOWN; i++) { const c = traffic.slotOf(i); if (c) { const file = sim!.fileOf(sim!.carCount + i); yield { car: sim!.carCount + i, key: `t${c.id}-${c.replaced}-${c.real}`, vehicle: file.name, file }; } }
+}
 /** How this car stands with its fuel, and whether the pump goes on. */
 function fuelOf(car: number, pos: Float32Array, s: Stats, stirred?: Float32Array): FuelState | undefined {
   if (s.fuel < 0) return; const file = carOf(vehicles[car], build), size = tankOf(vehicles[car])!.size;
@@ -132,7 +142,7 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   if (cars) moving.push(cars.buffer);
   if (theirs) for (let i = 0; i < TOWN; i++) real(i, traffic!.slotOf(i), ''); if (field) for (let i = 0; i < race!.racers.length; i++) real(theirs ? TOWN + i : i, race!.slotOf(i), 'race');
   const other = duo ? sim!.stats(pos, strain, false, 1) : undefined, stirred = sim!.stirred(), fuels = thirsty() ? [fuelOf(0, pos, stats, stirred), other && fuelOf(1, pos, other, stirred)] : [];
-  const msg: Snapshot = { ...tanks(at), vehicles, fuel: fuels.some(Boolean) ? fuels : undefined, mate: other ? { stats: other, forces: sim!.forces(1), race: race?.mate && race.stateOf(1), police: cars && police && !race ? traffic!.police.reportOf(1) : undefined, posted: posted(1) } : undefined, posted: posted(0), race: race?.state, drag: drag?.state, derby: derby?.state, cables: cables && [cables.state(0), duo ? cables.state(1) : undefined], police: theirs && police ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred, dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, ...(preset?.city && rail && traffic?.ways && { rail: rail.state, time: traffic.ways.time, empty: [...traffic.ways.parking.moved] }), type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), skids: sim!.skids(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
+  const msg: Snapshot = { ...tanks(at), vehicles, fuel: fuels.some(Boolean) ? fuels : undefined, flames: thirsty() && fuel.on ? fire.pack() : undefined, leaks: thirsty() && fuel.on ? fire.leaks() : undefined, mate: other ? { stats: other, forces: sim!.forces(1), race: race?.mate && race.stateOf(1), police: cars && police && !race ? traffic!.police.reportOf(1) : undefined, posted: posted(1) } : undefined, posted: posted(0), race: race?.state, drag: drag?.state, derby: derby?.state, cables: cables && [cables.state(0), duo ? cables.state(1) : undefined], police: theirs && police ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred, dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, ...(preset?.city && rail && traffic?.ways && { rail: rail.state, time: traffic.ways.time, empty: [...traffic.ways.parking.moved] }), type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), skids: sim!.skids(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 
@@ -148,7 +158,8 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   else if (data.type === 'police') { police = data.on; if (busy()) traffic?.setPolice(police ? PATROLS : 0, sim); }
   else if (data.type === 'brakes') { brakes = data.power; if (preset?.drive) sim?.brakes(brakes); }
   else if (data.type === 'breakdowns') { breakdowns = data.on; if (preset?.drive) sim?.suffers(breakdowns); }
-  else if (data.type === 'fuel') { fuel = data; refuel(fuel, 0); }
+  else if (data.type === 'fuel') { fuel = data; refuel(fuel, 0); if (!fuel.on) { fire = new Fire(Date.now()); fire.ease = ease; } }
+  else if (data.type === 'fire') fire.ease = ease = data.ease;
   else if (data.type === 'fill') { if (thirsty()) pour(0, data.on && pumps[0] >= 0); }
   else if (data.type === 'aids') sim?.aids(data);
   else if (data.type === 'ground') { sim?.ground(data.kind); traffic?.weather(data.kind); race?.weather(data.kind); }
@@ -196,7 +207,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       const strip = data.drag && chosen.drag ? new Drag(data.drag) : undefined; if (strip?.setup.auto) next.byAngle(0); if (strip && data.duo) strip.waits = true;
       const pit = data.derby && chosen.derby ? new Derby(data.derby) : undefined; if (pit) for (const k of pit.robots) { next.byAngle(k); next.suffers(breakdowns, k); } if (pit && data.duo) pit.waits = true;
       if (chosen.drive) { next.ground(data.ground ?? 0); next.brakes(brakes); next.suffers(breakdowns); }
-      if (chosen.drive && !next2 && !strip && !pit) { next.fuel(fuel.on, fuel.haste); if (data.duo) next.fuel(mateWish.fuel.on, mateWish.fuel.haste, 1); if (data.left !== undefined) for (const k of data.duo ? [0, 1] : [0]) next.drain(data.left, k); } filling.fill(false); pumps.fill(-1);
+      if (chosen.drive && !next2 && !strip && !pit) { next.fuel(fuel.on, fuel.haste); if (data.duo) next.fuel(mateWish.fuel.on, mateWish.fuel.haste, 1); if (data.left !== undefined) for (const k of data.duo ? [0, 1] : [0]) next.drain(data.left, k); } filling.fill(false); pumps.fill(-1); fire = new Fire(Date.now()); fire.ease = ease; if (chosen.park && !mapOf(chosen)) fire.water = z => z < WATER - 0.1;
       if (data.duo) { next.manned(1); next.brakes(mateWish.brakes, 1); next.suffers(mateWish.breakdowns, 1); next.smooth(mateWish.smooth, 1); next.command(1, mateWish.controls); }
       if (mine !== run) return;
       race = next2; raced = key; drag = strip; derby = pit; duo = !!data.duo; cables = chosen.drive && !race && !drag && !derby ? new Cables(next, duo ? 2 : 1) : undefined; mateTrigger = false;
@@ -261,6 +272,7 @@ setInterval(() => {
         sim.step(Math.min(j, finely)); const left = k - some + Math.max(0, j - finely);
         if (left && finely === FINELY) { const p = performance.now(); stamp = Math.max(stamp, now - (pace.owed + left) * DT * 1000 / current); post(stamp, current, load, pace.behind); posting += performance.now() - p; }
       }
+      if (fuel.on && thirsty()) fire.step(some * DT, sim, fuelled);
       if (race && !race.open) { race.step(some * DT, sim); steer(); } else if (drag) { const was = drag.state.phase; drag.step(some * DT, sim); if (was !== drag.state.phase) steer(); } else if (derby) { const was = derby.state.phase, n = derby.state.cars.filter(c => c.out).length; derby.step(some * DT, sim); if (was !== derby.state.phase || n !== derby.state.cars.filter(c => c.out).length) steer(); } else if (traffic && busy()) { if (controls.limit || (duo && mateWish.controls.limit)) { since = some * DT; steer(); since = 0; } const t = traffic; if (race) { t.guests = race.things; t.racing = race.time > 0; t.most = Math.max(3, REAL + 1 - race.reals); } if (t.ways) t.ways.time += some * DT; t.step(some * DT, sim); if (preset?.city && rail) { rail.step(some * DT, (y, a, b) => t.onTrack(y, a, b, sim)); sim.railway(rail); } if (race) { race.around = t.things.filter(o => o.car); race.step(some * DT, sim); hunt(race, t.police); steer(); } }
     }
     if (trigger || mateTrigger) { trigger = mateTrigger = false; aim(); }

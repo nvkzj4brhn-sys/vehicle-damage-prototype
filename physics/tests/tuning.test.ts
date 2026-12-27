@@ -8,7 +8,7 @@ import { adapt, tuneOf, vehicleOf, type Tuning } from '../../web/src/vehicles.ts
 import { anew, cleaned, PARTS, power, SLIDERS, type Upgrades } from '../../web/src/upgrades.ts';
 
 const TANK = KIND === 'tank', V = vehicleOf(KIND), TRUCK = KIND === 'truck';
-const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], yard: false, other: undefined };
+const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], breakables: [], yard: false, other: undefined };
 async function make(more?: Upgrades, speed = 0, tuning: Tuning = {}, ground = 0, aids: 'all' | 'none' = 'all') {
   const s = await Sim.create(carFor(KIND), flat, speed, DT, false, undefined, undefined, { vehicle: KIND, aids, manual: false, ...tuning, more });
   s.ground(ground); s.step(speed ? 600 : 2000); return s;
@@ -107,6 +107,17 @@ test('wheel angles, spacers, rear springs, brakes, cage, gears and wing', { skip
   if (!TRUCK) { const at = (u: Upgrades) => { const c = adapt(carFor(KIND), V, u), w = c.wheels[0], y = (id: string) => Math.abs(c.nodes.find(n => n.id === id)!.pos[1]); return (y(w.right) + y(w.left)) / 2; }; assert.ok(Math.abs(at({ spacers: 60 }) - at({}) - 0.06) < 0.01, `${at({ spacers: 60 }) - at({})}`); }
   const air = { front: 0, rear: 0.6, drag: 0.08 }, load = async (wing?: number) => { const f = (await make(wing ? { wing } : {}, TRUCK ? 80 : 160, { air })).forces(); return f[65] + f[85]; }, a = await load(), b = await load(200); t.diagnostic(`a steeper wing: ${(b - a).toFixed(0)} N more on the rear wheels`); assert.ok(b > a + (TRUCK ? 60 : 300));
   if (V.id === 'limo') assert.deepEqual(fits({ gearbox: 'race', spread: 80 }), {}); if (TRUCK) assert.deepEqual(fits({ camberF: -2, spacers: 20 }), {});
+});
+
+test('held in a bend at high speed it does not swing left and right, with keys, a steering wheel or the mouse', { skip: TANK || TRUCK || KIND === 'buggy' }, async t => {
+  const rows: string[] = [];
+  for (const aids of [undefined, 'none'] as const) for (const how of [false, true, 'mouse'] as const) for (const [kmh, steer] of how ? [[150, 1], [220, 0.5]] : [[150, 1], [220, 1]]) {
+    const s = await Sim.create(carFor(KIND), flat, kmh, DT, false, undefined, undefined, aids && { vehicle: KIND, aids, manual: false }), yaw: number[] = []; s.smooth(how);
+    for (let k = 0; k < 500; k++) { s.controls({ ...NO_INPUT, gas: Math.max(0, Math.min(1, (kmh / 3.6 - speed(s)) * 0.5 + 0.4)), steer: k > 40 ? steer : 0 }); s.step(20); yaw.push(s.forces()[8] * 57.3); }
+    const mean = (a: number, b: number) => yaw.slice(a, b).reduce((x, y) => x + y, 0) / (b - a), late: number[] = []; for (let k = 250; k < 440; k++) late.push(mean(k - 4, k + 5) - mean(k - 55, k + 55)); const swing = Math.sqrt(late.reduce((a, v) => a + v * v, 0) / late.length);
+    rows.push(`${aids ? 'realistic' : 'easy'} ${how || 'keys'} ${kmh}: ${swing.toFixed(1)} of ${mean(250, 500).toFixed(0)}`); assert.ok(swing < (KIND === 'limo' && kmh > 200 ? 4 : 2.6), rows.at(-1)); assert.ok(mean(250, 500) > 8, 'and it still turns');
+  }
+  t.diagnostic(`degrees a second it swings: ${rows.join('; ')}`);
 });
 
 test('at high speed it calms down after a tap of the steering wheel, also with a racing suspension', { skip: TANK || TRUCK }, async t => {

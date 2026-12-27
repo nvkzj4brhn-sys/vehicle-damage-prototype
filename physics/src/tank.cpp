@@ -334,6 +334,7 @@ World::Met World::aimed(const Car& car, Vec3& at) const {
 
 // A push on a car from a shell: speeds change at once, as it is over within a step.
 void World::kicked(Car& c, Vec3 at, Vec3 gained) {
+  knock(c);
   c.asleep = false; c.stillFor = 0;
   feel(c, gained * (1 / stepDt_), at);
 }

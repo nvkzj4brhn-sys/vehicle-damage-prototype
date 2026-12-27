@@ -269,10 +269,16 @@ export class Sim {
   /** Whether the car needs fuel (or its battery), and how many times faster than in reality it is used up. Off unless asked for. It starts with a full tank. */
   fuel(on: boolean, haste = 1, car = 0) {
     const c = this.cars[car], t = tankOf(c.name, this.setups[car]?.more?.own); if (!t) return;
-    if (!this.tanked.has(car)) { this.tanked.add(car); for (const i of aroundTank(c)) this.p._sim_tank_beam(car, (this.beamAt[car] ?? 0) + i); }
+    this.wrap(car);
     this.p._sim_fuel(car, +on, t.size, t.joule, haste, t.tough, +t.electric);
   }
   private tanked = new Set<number>();
+  /** Tells the physics which metal is around the tank of this car. */
+  private wrap(car: number) { if (this.tanked.has(car)) return; this.tanked.add(car); const first = car < this.carCount ? this.beamAt[car] ?? 0 : this.beamAt[this.carCount] + this.slotBeamAt[car - this.carCount]; for (const i of aroundTank(this.fileOf(car))) this.p._sim_tank_beam(car, first + i); }
+  /** What a fire needs to know about any car, see `sim_tinder` in physics/src/api.cpp. */
+  tinder(car: number, tough = 1) { this.wrap(car); const o = this.p._sim_tinder(car, (tankOf(this.fileOf(car).name)?.tough ?? 1) * tough) >> 3, w = this.p.HEAPF64; return { hole: w[o], drips: w[o + 1], fuel: w[o + 2], heat: w[o + 3], health: w[o + 4] }; }
+  /** What a fire does to a car: share of the engine it has ruined, tires that burst (bits), m2 of the hole in its tank. */
+  burn(car: number, engine: number, tires: number, hole: number) { this.p._sim_burn(car, engine, tires, hole); }
   /** Puts fuel in, L/s; 0 stops. */
   fill(rate: number, car = 0) { this.p._sim_fill(car, rate); }
   /** Leaves only so much in the tank. For tests. */
@@ -333,7 +339,7 @@ export class Sim {
   /** Where one of the cars is, by its place in the list, how it moves, and what has happened to it. */
   of(car: number) {
     const o = this.p._sim_where(car) >> 3, w = this.p.HEAPF64;
-    return { x: (w[o] + w[o + 3]) / 2, y: (w[o + 1] + w[o + 4]) / 2, hx: w[o] - w[o + 3], hy: w[o + 1] - w[o + 4], vx: w[o + 6], vy: w[o + 7], up: w[o + 9], touched: w[o + 10] > 0, peakG: w[o + 11], broken: w[o + 12], asleep: w[o + 13] > 0, hitAt: w[o + 14], hitSpeed: w[o + 15], change: w[o + 16], g: w[o + 17] };
+    return { x: (w[o] + w[o + 3]) / 2, y: (w[o + 1] + w[o + 4]) / 2, z: (w[o + 2] + w[o + 5]) / 2, hx: w[o] - w[o + 3], hy: w[o + 1] - w[o + 4], vx: w[o + 6], vy: w[o + 7], up: w[o + 9], touched: w[o + 10] > 0, peakG: w[o + 11], broken: w[o + 12], asleep: w[o + 13] > 0, hitAt: w[o + 14], hitSpeed: w[o + 15], change: w[o + 16], g: w[o + 17] };
   }
   /** For the crash test center: what has happened to each car. Dents are measured for one car at a time, as that takes longer. */
   reports(pos: Float32Array, strain: Float32Array): CarReport[] {

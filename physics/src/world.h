@@ -46,7 +46,7 @@ typedef float f4 __attribute__((vector_size(16)));
 struct Quad {
   int a[4], b[4];
   f4 stiffness, rest, damping, drag, yield, longest, crushed;   // read every step
-  f4 strain, wear, softness, perLength, squash; int beam[4];    // only while it bends or is crushed
+  f4 strain, wear, softness, perLength, squash, bears; int beam[4];    // only while it bends or is crushed
 };
 
 // Solid with flat faces standing on the ground (wall, block, ramp). A point is inside when dot(n, p) < d for all faces.
@@ -251,11 +251,14 @@ struct Car {
   double haste = 1, work = 0, sips = 0;                // how many times faster than real it is used up; J since the last look; L/s really used, smoothed
   double hole = 0, tough = 1, drips = 0, fills = 0;     // m2; how much more the tank bears than an ordinary one; L/s running out; L/s that a pump puts in
   std::vector<int> tankBeams;                          // the metal around it
+  double burnt = 0;                                    // 0..1: how much of its engine a fire has ruined
   Impact felt;
   Vec3 hit, filtered;      // force from obstacles and other cars, now and smoothed; ramps don't count
   double peakG = 0;        // peak of the smoothed force / weight
   double contact = 0;      // energy held in its contacts, kept while asleep
   bool touched = false;    // by an obstacle or another car
+  // What the tires do never bends a car: until something hits it, frame and suspension bear `firm` times as much.
+  double firm = 1, knockedAt = -9, metAt = -9;  // when something last struck it, and when it last touched anything but the road, s
   double touchedAt = -1;   // when that first happened, s
   Vec3 before{};           // its velocity then
   Vec3 pushed{}, earlier[30]{};  // how much hits have changed its velocity, without its own brakes, m/s; and the same over the last 0.15 s
@@ -266,6 +269,8 @@ struct Car {
   bool tumbles = false, drowned = false;
   int towedBy = -1, tows = -1;             // cars
   double towedAt = -9, firmAt = -9;        // when a cable last pulled it along, and when it last stood firm because its winch pulled something else
+  double turns = 0, usual = 0;             // how fast it turns, without the shaking, and on average lately, rad/s
+  double ledAt = -9, rein = 0, follow = 0; // when it last hung on a cable by its front with nobody driving; how hard it brakes then to keep the cable tight, and where it steers, rad
   double reach = 0;                        // m from its middle along which it is long and flat, 0 = like a car
   bool tracked = false, dead = false;      // a tank; and its engine has been shot
   Track tracks[2]; std::vector<Motor> motors; Gun gun;  // left and right; the turret, then the gun
@@ -392,6 +397,8 @@ class World {
   void step(double dt);
   Energy energy();
   const Energy& spent() const { return e_; }  // only what has been put in and used up so far
+  double tornTank(const Car& c, double tough) const;  // m2 of the hole that the bends in the metal around it make
+  void tankBeam(int car, int beam) { cars[car].tankBeams.push_back(beam); if (size_t(car) < newCars_.size()) newCars_[car].tankBeams.push_back(beam); }
   double strainOf(int beam) const { int l = lane_[beam]; return l < 0 ? beams[beam].strain : quads_[l / 4].strain[l % 4]; }
   double maxFrequency() const;  // highest natural frequency, rad/s; stable while dt < 2 / this
 
@@ -424,7 +431,8 @@ class World {
 
   bool each = false;                  // crash test center: that goes for every car by itself, as cars may be hit one after another
 
-  double time = 0;
+  double swayHold = 0.2, swayMean = 1;  // see unsway
+  double time = 0, firmness = 3;  // firmness: see Car::firm
   double impactTime = -1;  // first contact with an obstacle or another car, or -1
   int brokenBeams = 0;
 
@@ -436,6 +444,8 @@ class World {
   void startHitches();
   void ropeForces(double dt);
   bool rollsFree(const Car& c) const { return time - c.towedAt < 0.05; }
+  double unsway(Car& car, double dt, double hand = 1);
+  bool isLed(const Car& c) const { return time - c.ledAt < 0.05; }
   bool standsFirm(const Car& c) const { return time - c.firmAt < 0.05; }
   void hitchForces(double dt);
   void trailerForces(Car& c, double dt);
@@ -463,6 +473,8 @@ class World {
   void cookOff(Car& c);
   bool pierce(Shell& s, Vec3 at, int triangle, Vec3 n);
   void stepShells(double dt);
+  void knock(Car& c) { c.knockedAt = time; c.firm = 1; }
+  void brace(Car& c);
   void beamForces(const Car& c, double dt);
   void specialForces(const Car& c, double dt);
   void packBeams();

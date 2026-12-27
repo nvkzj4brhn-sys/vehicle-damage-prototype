@@ -4,6 +4,8 @@ import { DID } from './shells.ts';
 import { bellLoop, blast, cannon, clatterLoop, LINKS, burst, clank, crunch, engineLoop, FLAPS, flapLoop, railLoop, shatter, squealLoop, VOICES, type Voice } from './tones.ts';
 
 export class Sound {
+  /** How loud fires are where one looks from, 0 to 1. */
+  flames = 0;
   on: boolean;
   private ctx?: AudioContext;
   private nodes?: ReturnType<typeof build>;
@@ -43,7 +45,7 @@ export class Sound {
   /** The replay jumps: what happened in between makes no sound. */
   skipTo(s: Stats, glass: number) { this.last = s; this.glass = glass; }
 
-  hush() { const n = this.nodes; if (n) for (const g of [n.engine, n.road, n.wind, n.skid, n.scrub, n.crunch, n.scrape, n.siren, n.bell, n.blow, n.rolling, n.flap, n.steam, n.clatter]) g.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.04); }
+  hush() { const n = this.nodes; if (n) for (const g of [n.engine, n.road, n.wind, n.skid, n.scrub, n.crunch, n.scrape, n.siren, n.bell, n.blow, n.rolling, n.flap, n.steam, n.fire, n.crackle, n.clatter]) g.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.04); }
 
   /** Which car's engine is heard. */
   voice(vehicle: string) { this.vehicle = vehicle; if (this.nodes && this.nodes.running !== vehicle) this.nodes.motor(vehicle); }
@@ -115,6 +117,7 @@ export class Sound {
     const air = [s.air0, s.air1, s.air2, s.air3], flat = 1 - Math.min(...air), before = [was.air0, was.air1, was.air2, was.air3];
     if (air.some((a, k) => a < 1 && (before[k] ?? 1) === 1)) n.play(n.burst, 0.7, slow);
     to(n.flap.gain, flat * Math.min(0.5, speed / 22)); to(n.flapRate, Math.max(0.05, speed / 1.7 / FLAPS) * slow);
+    to(n.fire.gain, this.flames * 0.5, 0.15); to(n.crackle.gain, this.flames * (Math.random() < 0.3 ? 0.5 + 0.9 * Math.random() : 0.08), 0.012);
     to(n.steam.gain, driving && s.water > 0 && s.heat > 60 ? Math.min(0.05, 0.012 + s.leak * 0.045) * +(s.leak > 0) : 0, 0.2);
 
     // Bending and tearing metal is as loud as the power it swallows.
@@ -163,6 +166,7 @@ export function build(ctx: BaseAudioContext, vehicle: string) {
   const scrub = gain(0, out); noise.connect(filter('bandpass', 700, 0.8, scrub));
   const flap = gain(0, out), flapping = loop(clip(flapLoop(rate)), flap);
   const clatter = gain(0, out), links = loop(clip(clatterLoop(rate)), filter('lowpass', 3200, 0.4, clatter));
+  const fire = gain(0, out); noise.connect(filter('lowpass', 260, 0.4, fire)); const crackle = gain(0, out); noise.connect(filter('bandpass', 2300, 0.9, crackle)); // roars, and crackles
   const steam = gain(0, out); noise.connect(filter('highpass', 4200, 0.6, steam));
   const crunched = gain(0, out), grind = filter('bandpass', 400, 0.7, crunched); noise.connect(grind);
   const scrape = gain(0, out); noise.connect(filter('highpass', 2600, 0.7, scrape));
@@ -172,7 +176,7 @@ export function build(ctx: BaseAudioContext, vehicle: string) {
   const blow = gain(0, out), brass = filter('lowpass', 1700, 0.7, blow), pipes = [311, 370, 466, 554].map(f => osc('sawtooth', f, gain(0.24, brass)));
   let sounding = 0;
   return {
-    noise, engine, road, wind, skid, scrub, scrape, siren, bell, bellRate: bells.playbackRate, rolling, rollRate: rolls.playbackRate, blow, pipes, flap, steam, clatter, clatterRate: links.playbackRate, cannon: clip(cannon(rate)), blast: clip(blast(rate)), slowly, fast, motor, crunch: crunched, ear, wail: wail.frequency, wail2: wail2.frequency,
+    noise, engine, road, wind, skid, scrub, scrape, siren, bell, bellRate: bells.playbackRate, rolling, rollRate: rolls.playbackRate, blow, pipes, flap, steam, fire, crackle, clatter, clatterRate: links.playbackRate, cannon: clip(cannon(rate)), blast: clip(blast(rate)), slowly, fast, motor, crunch: crunched, ear, wail: wail.frequency, wail2: wail2.frequency,
     get running() { return running; }, get slowRate() { return motors[0].playbackRate; }, get fastRate() { return motors[1].playbackRate; },
     tone: low.frequency, squeal: squeal.playbackRate, flapRate: flapping.playbackRate, grind: grind.frequency,
     crunches: [1, 2, 3, 4].map(k => clip(crunch(rate, k))), clanks: [1, 2, 3].map(k => clip(clank(rate, k))), shatter: clip(shatter(rate)), burst: clip(burst(rate)),

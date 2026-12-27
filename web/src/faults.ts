@@ -22,7 +22,7 @@ export function faults(s: Stats, car: CarFile, parts: number[], on: boolean, tan
   else if (s.heat > 115) list.push('Overheating: ease off the gas.');
   else if (s.cooked > 0.15 && s.heat < 115) list.push(s.cooked > 0.6 ? 'Engine about to break: ease off.' : 'Engine rattles: parts are overloaded.');
   else if (s.leak > 0) list.push(s.water > 0 ? 'Radiator leaks: drive gently.' : 'No cooling water: drive gently.');
-  const flat = air.flatMap((a, k) => (a < 1 && bent[k] !== Infinity ? [name(k)] : [])), crooked = bent.flatMap((b, k) => (b > (car.name === 'buggy' ? 7 : BENT) && b !== Infinity ? [name(k)] : [])), gone = bent.flatMap((b, k) => (b === Infinity ? [name(k)] : []));
+  const flat = air.flatMap((a, k) => (a < 1 && bent[k] !== Infinity ? [name(k)] : [])), crooked = bent.flatMap((b, k) => (b > (['buggy', 'limo'].includes(car.name) ? 7 : BENT /* their arms give that much under full braking and spring back */) && b !== Infinity ? [name(k)] : [])), gone = bent.flatMap((b, k) => (b === Infinity ? [name(k)] : []));
   if (gone.length) list.push(`Wheel gone: ${gone.join(', ')}.`);
   if (flat.length) list.push(`Flat tire: ${flat.join(', ')}.`);
   if (crooked.length) list.push(`Bent wheel: ${crooked.join(', ')}.`);

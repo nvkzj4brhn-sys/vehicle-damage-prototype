@@ -268,7 +268,8 @@ body.strip #dragSays:not(:empty){display:block}#dragSays{position:absolute;left:
   <section class="slide brakes driving"><label>Braking power<output>100%, standard</output></label><input type="range" min="25" max="200" step="5" value="100" aria-label="Braking power"></section>
   <section class="driving"><label class="check"><input class="breakdowns" type="checkbox" checked> Breakdowns: overheating, flat tires</label>
     <label class="check"><input class="fuelOn" type="checkbox" checked> Fuel: the tank runs empty and can leak</label>
-    <label class="fuelHow">Used up<select class="fuelHaste" aria-label="How fast fuel is used up"><option value="1">As fast as in reality</option><option value="10">10 times faster</option><option value="30">30 times faster</option></select></label></section>
+    <label class="fuelHow">Used up<select class="fuelHaste" aria-label="How fast fuel is used up"><option value="1">As fast as in reality</option><option value="10">10 times faster</option><option value="30">30 times faster</option></select></label>
+    <label class="fuelHow">Leaks catch fire<select class="fireEase"><option value="never">Never</option><option value="rarely">Rarely, as in reality</option><option value="sometimes">Sometimes</option><option value="always">Nearly always</option></select></label></section>
   <section class="crew"><h2>Crash test dummies</h2><label class="check"><input class="crewOn" type="checkbox"> <span></span></label>
     <label>Dummies in each car<select class="crewCount"></select></label>
     <label class="check"><input class="crewBelts" type="checkbox"> Seat belts</label><label class="check"><input class="crewBags" type="checkbox"> Airbags</label></section>
@@ -333,6 +334,7 @@ body.strip #dragSays:not(:empty){display:block}#dragSays{position:absolute;left:
   <label class="check"><input class="breakdowns" type="checkbox" checked> Breakdowns: a hard hit can make the engine overheat or a tire go flat</label>
   <label class="check"><input class="fuelOn" type="checkbox" checked> Fuel: the tank runs empty, and a hard hit can tear it. The city has gas stations</label>
   <label class="fuelHow">Fuel is used up<select class="fuelHaste"><option value="1">As fast as in reality</option><option value="10">10 times faster</option><option value="30">30 times faster</option></select></label>
+  <label class="fuelHow">Leaking fuel catches fire<select class="fireEase"><option value="never">Never</option><option value="rarely">Rarely, as in reality</option><option value="sometimes">Sometimes</option><option value="always">Nearly always</option></select></label>
   <div class="traffic"><label>Traffic in the nature park and the city<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving around you"><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></div>
   <h2>One car</h2><div class="set" id="walls"></div>
   <h2>Two cars</h2><div class="set" id="others"></div>

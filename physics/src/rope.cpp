@@ -8,10 +8,16 @@
 namespace {
 constexpr double kStretch = 1.3e6;               // N per 1 = twice as long: a synthetic winch rope of 10 mm
 constexpr double kFast = 520, kSnug = 0.3;       // rad/s and share of critical damping it may have with the light ends it can hang on
+// Between two vehicles a stiff cable only jerks. Like a recovery rope it gives way softly at first and swallows the swing; it is stiff
+// only when it is stretched further than that.
+constexpr double kSwing = 7, kSwallow = 0.6, kSoft = 0.3;  // rad/s at which the two swing against each other, share of critical damping, m of soft stretch
+// In the car being towed someone sits at the wheel: steers after the cable, and brakes as much as it takes to keep it tight.
+constexpr double kRein = 0.5, kTighten = 0.8, kTightenMost = 0.3, kFollow = 2.5;  // pedal per m/s too fast; m/s per m of slack to win back, at most; times the angle to the cable
 constexpr double kShortest = 1.1, kLongest = 60; // m
 constexpr double kReel = 0.9, kSlack = 4, kOut = 1.5;  // m/s: without load, while it hangs loose, and letting out
 constexpr double kPulls = 400, kAfter = 0.7;     // N from which a car counts as being pulled, and s it still does afterwards
 constexpr double kGravity = 9.81;
+constexpr double kTears = 0.8;                    // times the car's weight from which the pull bends metal as a blow does; on a door or a lid any pull does
 constexpr double kChocks = 1.8;                  // times the car's weight that chocks under its wheels hold while its winch pulls something in
 constexpr double kApart = 1.6;                   // m from the others at which a node has been torn off and no longer holds the cable
 }
@@ -56,25 +62,27 @@ void World::ropeForces(double dt) {
     if (!r.held) continue;
     const Vec3 a = endOf(r.end[0]), b = endOf(r.end[1]), d = b - a; const double len = std::max(length(d), 1e-6); const Vec3 u = d * (1 / len);
     auto speed = [&](const Rope::End& e, Vec3 at) { Vec3 v{}; if (e.kind == 1) for (auto& [i, w] : e.at) v = v + vel[i] * w; else if (e.kind == 2 && !pieces[e.index].asleep) v = speedAt(pieces[e.index], at); return v; };
-    const double k = std::min(kStretch * r.strength / 1.2e5 / std::max(r.length, 2.0), kFast * kFast / give), c = 2 * kSnug * std::sqrt(k / give), x = len - r.length, rate = dot(speed(r.end[1], b) - speed(r.end[0], a), u);
+    double light = 1e-9; for (auto& e : r.end) light += e.kind == 1 ? 1 / cars[e.index].mass : e.kind == 2 ? 1 / pieces[e.index].mass : 0;
+    const double stiff = std::min(kStretch * r.strength / 1.2e5 / std::max(r.length, 2.0), kFast * kFast / give), k = std::min(stiff, kSwing * kSwing / light);
+    const double c = std::min(2 * kSwallow * std::sqrt(k / light), 2 * kSnug * kFast / give), x = len - r.length, past = std::max(0.0, x - kSoft), stored = x > 0 ? 0.5 * k * x * x + 0.5 * (stiff - k) * past * past : 0, rate = dot(speed(r.end[1], b) - speed(r.end[0], a), u);
     // The drum. Against a load it turns more slowly, and at the most it can pull it stands still; its brake holds.
-    const double tight = x > 0 ? k * x : 0;
+    const double tight = x > 0 ? k * x + (stiff - k) * past : 0;
     double turns = 0;
     if (r.reel > 0 && r.length > kShortest) turns = x < -0.25 ? -kSlack : -kReel * std::max(0.0, 1 - tight / r.most);
     else if (r.reel < 0 && r.length < kLongest) turns = kOut;
     r.stalled = r.reel > 0 && r.length > kShortest && tight > 0.93 * r.most;
     r.turning += (turns - r.turning) * std::min(1.0, dt * 12); if (r.turning < 0 && r.length <= kShortest) r.turning = 0;
     r.length += r.turning * dt;
-    const double f = x > 0 ? std::max(0.0, tight + c * std::min(1.0, x / 0.01) * (rate - r.turning)) : 0;
+    const double f = x > 0 ? std::max(0.0, tight + c * std::min(1.0, x / 0.05) * (rate - r.turning)) : 0;
     r.pull += (f - r.pull) * std::min(1.0, dt * 120);
-    if (x > 0) { e_.contact += 0.5 * k * x * x; e_.damping += (f - tight) * (rate - r.turning) * dt; e_.work -= f * r.turning * dt; }
-    if (r.pull > r.strength) { r.held = false; r.brokeAt = time; e_.fracture += 0.5 * k * x * x; continue; }
+    if (x > 0) { e_.contact += stored; e_.damping += (f - tight) * (rate - r.turning) * dt; e_.work -= f * r.turning * dt; }
+    if (r.pull > r.strength) { r.held = false; r.brokeAt = time; e_.fracture += stored; continue; }
     if (r.pull > kPulls) r.tightAt = time;
     const bool pulls = time - r.tightAt < kAfter || (r.reel > 0 && r.length > kShortest); const int far = r.end[1].kind;
     for (int s = 0; s < 2; s++) {
       Rope::End& e = r.end[s]; Vec3 push1 = u * (s ? -f : f);
       if (e.kind == 1) {
-        Car& car = cars[e.index]; const Controls& foot = car.controls;
+        Car& car = cars[e.index]; const Controls& foot = car.controls; if (r.pull > (parts[partOf_[e.at[0].first]].isBody ? kTears * car.mass * kGravity : kPulls)) knock(car);
         if (!s && far && r.reel > 0 && foot.gas == 0 && std::fabs(car.forwardSpeed) < 0.8) {
           const double flat = std::hypot(push1.x, push1.y), part = flat > 1e-9 ? std::min(1.0, kChocks * car.mass * kGravity / flat) : 0; const Vec3 held{push1.x * part, push1.y * part, 0};
           e_.work -= dot(held, speed(e, a)) * dt; push1 = push1 - held;
@@ -82,6 +90,12 @@ void World::ropeForces(double dt) {
         for (auto& [i, w] : e.at) push(i, push1 * w);
         if (pulls) { if (car.asleep) car.asleep = false; car.stillFor = 0; }
         // Pulled along, it rolls freely. The one with the winch does so only if it pulls itself to a fixed place; else its driver stands on the brake.
+        if (s && !foot.gas && !foot.brake && !foot.steer && !foot.handbrake && length(b - pos[car.frameBack]) > length(b - pos[car.frameFront])) {
+          const Vec3 nose = pos[car.frameFront] - pos[car.frameBack]; const double slack = std::max(0.0, -x), closing = r.turning - rate;
+          const double rein = std::clamp(kRein * (closing + std::min(kTightenMost, kTighten * slack)), 0.0, 1.0);
+          car.rein = car.ledAt < time - 0.05 ? 0 : car.rein + (rein - car.rein) * std::min(1.0, dt * 15); car.ledAt = time;
+          car.follow = kFollow * std::atan2(u.x * nose.y - u.y * nose.x, -(u.x * nose.x + u.y * nose.y));
+        }
         if (pulls && (s || far == 0)) car.towedAt = time; else if (!s && r.reel > 0) car.firmAt = time;
       } else if (e.kind == 2) {
         Piece& p = pieces[e.index];

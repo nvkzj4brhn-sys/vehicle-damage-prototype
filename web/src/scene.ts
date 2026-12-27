@@ -15,6 +15,8 @@ import { truckRim } from './rims.ts';
 import { Steam } from './steam.ts';
 import { TireMarks } from './marks.ts';
 import { Hose, Spill } from './fuelview.ts';
+import { FireView, type Burning } from './fireview.ts';
+import { BODY } from './fire.ts';
 import { slungTank } from './garage/slung.ts';
 import { placeOfTank } from './fuel.ts';
 import { inlets, Stations, type FuelState } from './stations.ts';
@@ -253,11 +255,12 @@ float wrinkled(vec3 p, float dot1) { // height in metres; dot1: what a dot of th
 }`;
 
 /** Paint that wrinkles where the metal is bent, and chips off where it is folded. For both the full and the simple material. */
-function chipped(s: { vertexShader: string; fragmentShader: string }) {
+function chipped(this: unknown, s: { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> }) {
+  const wears = (this as THREE.Material | undefined)?.userData; s.uniforms.char1 = wears ? (wears.char ??= { value: 0 }) : { value: 0 }; // how far a fire has burnt it, 0 to 1: each car's own
   const full = s.fragmentShader.includes('#include <roughnessmap_fragment>');
   const swap = (what: string, by: string) => { if (!s.fragmentShader.includes(what)) throw new Error(`three.js changed: ${what}`); s.fragmentShader = s.fragmentShader.replace(what, by); };
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float crush; varying float vCrush; varying vec3 vTint; varying vec3 vRest;\n#ifdef USE_INSTANCING\nattribute vec3 tint;\n#else\nattribute vec3 rest;\n#endif').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrush = crush; vTint = vec3(1.0);\n#ifdef USE_INSTANCING\nvTint = tint; vRest = position;\n#else\nvRest = rest;\n#endif');
-  swap('#include <common>', '#include <common>\nvarying float vCrush; varying vec3 vTint; varying vec3 vRest;' + WRINKLES);
+  swap('#include <common>', '#include <common>\nvarying float vCrush; varying vec3 vTint; varying vec3 vRest; uniform float char1;' + WRINKLES);
   // Folded metal loses its paint along the scratches: first a light primer edge, then bare steel.
   swap('#include <map_fragment>', `diffuseColor.rgb *= vTint; vec4 look = texture2D(map, vMapUv);
     diffuseColor.rgb = look.rgb * mix(vec3(1.0), diffuseColor.rgb, smoothstep(0.65, 0.95, look.a)); // handles and lamps keep their own colour
@@ -269,9 +272,13 @@ function chipped(s: { vertexShader: string; fragmentShader: string }) {
     diffuseColor.rgb *= 1.0 - 0.5 * bent * (1.0 - smoothstep(0.0, 0.3, crest / max(bent, 0.01))); // less light reaches the valleys
     float scratch = texture2D(aoMap, vAoMapUv).b, worn = clamp(folded * 1.3 + 0.3 * bent * smoothstep(0.7, 0.9, crest), 0.0, 0.8); // paint cracks along the crests first
     float primer = smoothstep(1.0 - worn, 1.05 - worn, scratch), bare = smoothstep(1.05 - worn, 1.12 - worn, scratch);
-    diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.34, 0.33, 0.31), primer * 0.85), vec3(0.42, 0.43, 0.45), bare);`);
-  if (full) swap('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, max(primer, bare));');
-  if (full) swap('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.75, bare);');
+    diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.34, 0.33, 0.31), primer * 0.85), vec3(0.42, 0.43, 0.45), bare);
+    // Burnt paint: it blisters and blackens in patches that grow together, and leaves grey ash and rust.
+    float scorched = 0.0; if (char1 > 0.0) { vec3 q = vRest * 3.1; float patchy = 0.5 + 0.22 * sin(q.x * 1.3 + 2.0 * sin(q.y + q.z)) + 0.16 * sin(q.z * 3.7 + q.x * 2.1 + 1.0) + 0.24 * (scratch - 0.5);
+      scorched = smoothstep(patchy - 0.12, patchy + 0.12, char1 * 1.35 - 0.12); vec3 ash = mix(vec3(0.016, 0.015, 0.014), mix(vec3(0.17, 0.16, 0.15), vec3(0.16, 0.075, 0.035), smoothstep(0.4, 0.75, scratch)), smoothstep(0.45, 0.95, patchy + scratch * 0.3) * 0.75 * char1);
+      diffuseColor.rgb = mix(diffuseColor.rgb, ash, scorched); }`);
+  if (full) swap('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, 0.5, max(primer, bare)), 1.0, scorched);');
+  if (full) swap('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.75, bare) * (1.0 - scorched);');
   // Crumpled metal has flat facets between sharp folds; smooth shading there looks like cloth.
   swap('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
     normal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), min(folded * 3.0, 0.85)));
@@ -285,8 +292,8 @@ function chipped(s: { vertexShader: string; fragmentShader: string }) {
 }
 
 /** The same with the markings of a police car: on all cars that wear this paint, or in a crowd on those with a tint below 0. */
-function policed(s: Parameters<typeof chipped>[0] & { uniforms: Record<string, THREE.IUniform> }) {
-  chipped(s); s.uniforms.livery = { value: livery() };
+function policed(this: unknown, s: Parameters<typeof chipped>[0]) {
+  chipped.call(this, s); s.uniforms.livery = { value: livery() };
   s.vertexShader = s.vertexShader.replace('varying float vCrush;', 'varying float vCrush; varying float vCop;')
     .replace('vTint = vec3(1.0);', 'vTint = vec3(1.0); vCop = 1.0;').replace('vTint = tint;', 'vCop = tint.r < 0.0 ? 1.0 : 0.0; vTint = tint.r < 0.0 ? vec3(0.81, 0.83, 0.84) : tint;');
   s.fragmentShader = s.fragmentShader.replace('varying float vCrush;', 'varying float vCrush; varying float vCop; uniform sampler2D livery;')
@@ -311,8 +318,8 @@ function refit(id: string, s: Style, uv: number[], shade: number[]) {
   return shade.flatMap((v, i) => { const x = uv[i * 2] * SHEET_SIZE[0], y = (1 - uv[i * 2 + 1]) * SHEET_SIZE[1]; for (const [name, k] of rooms) if (k) { const [X, Y, W, H] = SHEET[name]; if (x > X && x < X + W && y > Y && y < Y + H) return k.map(q => q * v); } return [v, v, v]; });
 }
 const LAMPS: Record<string, [string, string, number, boolean?]> = { yellow: ['#ffdc55', '#ffc21f', 0.55], blue: ['#cfe4ff', '#8fc0ff', 0.7], smoked: ['#43464b', '#ffffff', 0.03], covered: ['#dedac9', '#000000', 0, true] }, TAILS: typeof LAMPS = { smoked: ['#5c5253', '#ffffff', 0.05], bright: ['#ffffff', '#ffffff', 1.3] };
-function striped(s: Parameters<typeof policed>[0]) {
-  chipped(s); s.uniforms.stripeKind = stripes.kind; s.uniforms.stripeColor = stripes.color; s.uniforms.stripeAt = stripes.at; s.uniforms.paintFlip = stripes.flip; s.uniforms.plateAt = stripes.plate; s.uniforms.numberMap = stripes.number; s.uniforms.roofTint = wear.roof; s.uniforms.decalAt = wear.decals; s.uniforms.decalMap = wear.map; s.uniforms.rust = wear.rust;
+function striped(this: unknown, s: Parameters<typeof policed>[0]) {
+  chipped.call(this, s); s.uniforms.stripeKind = stripes.kind; s.uniforms.stripeColor = stripes.color; s.uniforms.stripeAt = stripes.at; s.uniforms.paintFlip = stripes.flip; s.uniforms.plateAt = stripes.plate; s.uniforms.numberMap = stripes.number; s.uniforms.roofTint = wear.roof; s.uniforms.decalAt = wear.decals; s.uniforms.decalMap = wear.map; s.uniforms.rust = wear.rust;
   s.vertexShader = s.vertexShader.replace('varying float vCrush;', 'varying float vCrush; attribute vec3 panel; varying vec3 vPanel;').replace('vCrush = crush;', 'vCrush = crush; vPanel = panel;');
   s.fragmentShader = s.fragmentShader.replace('varying float vCrush;', 'varying float vCrush; varying vec3 vPanel; uniform vec4 roofTint, decalAt; uniform sampler2D decalMap; uniform float rust; uniform float stripeKind, stripeAt, paintFlip; uniform vec3 stripeColor; uniform vec4 plateAt; uniform sampler2D numberMap;').replace('#include <emissivemap_fragment>', `if (paintFlip > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, stripeColor, (1.0 - max(primer, bare)) * smoothstep(0.65, 0.95, look.a) * smoothstep(0.12, 0.75, 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)))));
     #include <emissivemap_fragment>`)
@@ -338,8 +345,8 @@ function striped(s: Parameters<typeof policed>[0]) {
     vec4 look = texture2D`);
 }
 /** A tank's paint: three colours in large patches, dust below, and the colour the car has in this test only as a band around the turret and a ring on the gun. */
-function camouflaged(s: Parameters<typeof chipped>[0]) {
-  chipped(s);
+function camouflaged(this: unknown, s: Parameters<typeof chipped>[0]) {
+  chipped.call(this, s);
   s.fragmentShader = s.fragmentShader.replace('diffuseColor.rgb = look.rgb * mix(vec3(1.0), diffuseColor.rgb, smoothstep(0.65, 0.95, look.a));', `
     vec3 q = vRest + 0.35 * sin(vRest.yzx * 2.7 + 0.8) + 0.13 * sin(vRest.zxy * 7.3), own = diffuseColor.rgb;
     float one = sin(q.x * 1.35 + 0.7) + sin(q.y * 2.1 + q.z * 1.4) + 0.6 * sin(q.x * 2.3 - q.y * 1.7 + 2.0), two = sin(q.x * 1.7 - 2.1) + sin(q.y * 1.6 - q.z * 2.2 + 1.0) + 0.6 * sin(q.x * 2.9 + q.y * 2.4), edge = 0.02 + fwidth(one);
@@ -357,6 +364,7 @@ function simple(m: THREE.MeshStandardMaterial): THREE.Material {
     color: m.color.clone().multiplyScalar(shiny), map: m.map, aoMap: m.aoMap, vertexColors: m.vertexColors, emissive: m.emissive, emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity,
     side: m.side, transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite,
   });
+  s.userData.char = (m.userData.char ??= { value: 0 });
   if (m.onBeforeCompile === chipped || m.onBeforeCompile === policed || m.onBeforeCompile === camouflaged || m.onBeforeCompile === striped) s.onBeforeCompile = m.onBeforeCompile;
   return s;
 }
@@ -543,7 +551,7 @@ export class Scene {
     this.scene.environmentIntensity = 0.38;
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world); this.world.add(this.crew.group);
-    this.world.add(this.obstacles, this.tireMarks.mesh, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group);
+    this.world.add(this.obstacles, this.tireMarks.mesh, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
@@ -771,6 +779,7 @@ export class Scene {
   }
   private setSimple(on: boolean) {
     if (on === this.plain) return;
+    for (const c of [...this.charred.keys()]) this.blacken(c, 0);
     this.plain = on; this.sun.castShadow = !on; for (const o of this.natures) o?.setRich(!on);
     for (const c of [this.crowd, this.second]) if (c) c.reach = on ? 28 : 48;
     const swap = (m: THREE.Material) => this.twin(m);
@@ -887,7 +896,7 @@ export class Scene {
   }
 
   setPreset(p: Preset) {
-    if (this.preset?.id !== p.id || p.center) { this.tireMarks.clear(); this.spill.clear(); }
+    if (this.preset?.id !== p.id || p.center) { this.tireMarks.clear(); this.spill.clear(); this.fires.clear(); }
     this.center = !!p.center; this.focus = 0;
     this.place(p);
     this.setPark(!!p.park);
@@ -1225,7 +1234,7 @@ export class Scene {
 
   /** A fresh car: forget cracks and dents. */
   repair() {
-    this.tireMarks.again(); this.spill.again(); for (const h of this.hoses) h.hide();
+    this.tireMarks.again(); this.spill.again(); this.fires.again(); for (const h of this.hoses) h.hide();
     this.steam.clear(); this.air = [1, 1, 1, 1]; this.tanks = undefined;
     this.windows.clear(); this.last = undefined; this.hits = [];
     if (this.center && !this.look3) this.pan(this.aim[0] - this.seen[0], this.aim[1] - this.seen[1]);
@@ -1455,13 +1464,27 @@ export class Scene {
     const at = [0, 0, 0]; let low = Infinity; for (const i of l) { for (let k = 0; k < 3; k++) at[k] += pos[from + i * 3 + k] / l.length; low = Math.min(low, pos[from + i * 3 + 2]); } at[2] = Math.min(at[2], low + 0.04); return at;
   }
   /** What has run out lies on the ground. From every state of the physics, not only those that are drawn. */
-  layFuel(s: { stats: { time: number }; pos: Float32Array; fuel?: (FuelState | undefined)[] }) {
-    let from = 0; for (let k = 0; k < 2 && k < this.count; k++) { const car = this.cars[k]?.model.car; if (!car) break; const rate = s.fuel?.[k]?.drips ?? 0, [x, y, z] = rate ? this.leakOf(car, s.pos, from) : [0, 0, 0]; this.spill.lay(`c${k}`, '', s.stats.time, x, y, z, rate, (px, py, pz) => this.groundHeight(px, py, pz)); from += car.nodes.length * 3; }
+  layFuel(s: { stats: { time: number }; pos: Float32Array; fuel?: (FuelState | undefined)[]; leaks?: Float32Array; slots: SlotState[] }) {
+    const now = new Set<string>(); for (let i = 0; s.leaks && i < s.leaks.length; i += 2) { // everybody else who was hit
+      const k = s.leaks[i], slot = s.slots.find(o => o.slot === k - this.count), c = k < this.count ? this.cars[k] : this.real[k - this.count], pos = k < this.count ? s.pos : slot?.pos; if (!c || !pos) continue;
+      this.runsOut(c, k, pos).forEach(([x, y, z], side) => { const id = `o${k}${side ? 'r' : ''}`; now.add(id); this.spill.lay(id, slot?.use ?? '', s.stats.time, x, y, z, s.leaks![i + 1] / 2, (px, py, pz) => this.groundHeight(px, py, pz)); });
+    }
+    for (const id of this.leaking) if (!now.has(id)) this.spill.lay(id, '', s.stats.time, 0, 0, 0, 0, () => 0); this.leaking = now;
+    let from = 0; for (let k = 0; k < 2 && k < this.count; k++) { const car = this.cars[k]?.model.car; if (!car) break; const rate = s.fuel?.[k]?.drips ?? 0, [x, y, z] = rate ? this.leakOf(car, s.pos, from) : [0, 0, 0]; if (!now.has(`o${k}`)) this.spill.lay(`c${k}`, '', s.stats.time, x, y, z, rate, (px, py, pz) => this.groundHeight(px, py, pz)); from += car.nodes.length * 3; }
     this.spill.flush();
   }
-  /** Drops in the air and hoses, after `update`. */
-  setFuel(fuel: (FuelState | undefined)[] | undefined, time: number, pos: Float32Array) {
+  /** From a car that nobody drives here it runs out near both sides, where one sees it. */
+  private runsOut(c: CarView, k: number, pos: Float32Array) { const from = k < this.count ? this.offsetOf(k) : 0, at = this.leakOf(c.model.car, pos, from), [f, b] = c.frame, hx = pos[from + f] - pos[from + b], hy = pos[from + f + 1] - pos[from + b + 1], l = (Math.hypot(hx, hy) || 1) / 0.6, x = hy / l, y = hx / l; return [[at[0] - x, at[1] + y, at[2]], [at[0] + x, at[1] - y, at[2]]]; }
+  private leaking = new Set<string>();
+  /** Where the positions of this car begin. */
+  private offsetOf(k: number) { let from = 0; for (let i = 0; i < k; i++) from += this.cars[i].model.car.nodes.length * 3; return from; }
+  /** Drops in the air and hoses, after `update`. `others`: what cars lose that nobody drives here, see `leaks` in fire.ts. */
+  setFuel(fuel: (FuelState | undefined)[] | undefined, time: number, pos: Float32Array, others?: Float32Array) {
     const leaks: { at: number[]; rate: number; floor: number }[] = []; let from = 0;
+    for (let i = 0; others && i < others.length; i += 2) {
+      const k = others[i], c = k < this.count ? this.cars[k] : this.real[k - this.count], p = k < this.count ? pos : this.roofs[k - this.count]; if (!c || !p) continue;
+      for (const at of this.runsOut(c, k, p)) if (Math.hypot(at[0] - this.camera.position.x, at[1] + this.camera.position.z) < 45) leaks.push({ at, rate: others[i + 1] / 2, floor: this.groundHeight(at[0], at[1], at[2]) });
+    }
     for (let k = 0; k < 2 && k < this.count; k++) {
       const car = this.cars[k]?.model.car, f = fuel?.[k], hose = this.hoses[k]; if (!car) break;
       if (f && f.drips > 1e-5) { const at = this.leakOf(car, pos, from); leaks.push({ at, rate: f.drips, floor: this.groundHeight(at[0], at[1], at[2]) }); }
@@ -1473,6 +1496,35 @@ export class Scene {
     }
     this.spill.fall(time, leaks);
   }
+  // ---- fire, see fire.ts
+  private fires = new FireView(ORDER.marks + 0.45); private charred = new Map<CarView, number>(); private spots = new WeakMap<CarFile, number[]>();
+  private readonly ash = new THREE.MeshLambertMaterial({ color: '#1b1918', side: THREE.DoubleSide }); private readonly gone = new THREE.MeshBasicMaterial({ visible: false });
+  get flames() { return this.fires.loud; }
+  /** Places all over a car from which flames come, the nearest to the tank first. */
+  private spotsOf(car: CarFile) {
+    let l = this.spots.get(car); if (l) return l; const { at } = placeOfTank(car), all = car.nodes.map((n, i) => ({ i, p: n.pos, d: Math.hypot(...n.pos.map((v, k) => v - at[k])) })).filter((_, i) => !/^(wheel|engine|ballast)/.test(car.nodes[i].part)), far = (a: number[], b: number[]) => Math.hypot(...a.map((v, k) => v - b[k])), first = all.reduce((a, b) => (b.d < a.d ? b : a)), chosen = [first];
+    while (chosen.length < Math.min(17, all.length)) chosen.push(all.reduce((best, n) => { const d = Math.min(...chosen.map(c => far(c.p, n.p))); return d > best[1] ? [n, d] as [typeof n, number] : best; }, [all[0], -1] as [typeof first, number])[0]); // as far from each other as can be
+    this.spots.set(car, l = chosen.sort((a, b) => a.d - b.d).map(n => n.i)); return l;
+  }
+  /** Everything that burns, after `update` and `updateTraffic`. `pos`: of the player's cars. */
+  setFire(list: Float32Array | undefined, time: number, pos: Float32Array, vx: number, vy: number) {
+    const black = new Map<CarView, number>(), view = (k: number) => (k < this.count ? this.cars[k] : this.real[k - this.count]); if (list) for (let i = 0; i < list[0]; i++) { const c = view(list[1 + i * BODY]); if (c && list[3 + i * BODY] > 0) black.set(c, list[3 + i * BODY]); }
+    for (const c of [...this.charred.keys()]) if (!black.has(c)) this.blacken(c, 0); for (const [c, v] of black) this.blacken(c, v);
+    const { x, y, z } = this.camera.position; this.fires.update(list, time, k => {
+      const c = view(k); if (!c) return; const from = k < this.count ? this.offsetOf(k) : 0, p = k < this.count ? pos : this.roofs[k - this.count]; if (!p) return;
+      const { car } = c.model, spots = this.spotsOf(car).map(i => [p[from + i * 3], p[from + i * 3 + 1], p[from + i * 3 + 2]]), f = from + c.frame[0], b = from + c.frame[1]; return { spots, middle: [(p[f] + p[b]) / 2, (p[f + 1] + p[b + 1]) / 2, (p[f + 2] + p[b + 2]) / 2], v: k ? [0, 0] : [vx, vy] } satisfies Burning;
+    }, (px, py, pz) => this.groundHeight(px, py, pz + 0.5), [x, -z, y], this.renderer.domElement.height, this.plain);
+  }
+  /** Paint blackens little by little; windows burst, and everything else is ash after a while. 0: as it was. */
+  private blacken(c: CarView, v: number) {
+    if (v) this.charred.set(c, v); else this.charred.delete(c); const cop = this.materials.police;
+    c.meshes.forEach((m, i) => {
+      const kind = c.shape[i].kind; if (kind === 'anchor') return; const burnt = kind === 'glass' ? v > 0.3 && this.gone : kind === 'paint' ? m.material !== cop && m.userData.own !== cop ? false : v > 0.5 && this.ash : v > (kind === 'lamp' || kind === 'tail' ? 0.35 : 0.48) && this.ash;
+      if (kind === 'paint' && !burnt && m.material !== this.ash) { const u = (m.material as THREE.Material).userData; if (m.material !== cop) (u.char ??= { value: 0 }).value = v; } this.wearAsh(m, burnt || undefined);
+    });
+    for (const w of c.wheels) w.group.traverse(o => { if (o instanceof THREE.Mesh) this.wearAsh(o, v > 0.42 ? this.ash : undefined); });
+  }
+  private wearAsh(m: THREE.Mesh, burnt?: THREE.Material) { if (burnt) { if (m.material !== burnt) { m.userData.own = m.material; m.material = burnt; } } else if (m.userData.own) { if (m.material === this.ash || m.material === this.gone) m.material = m.userData.own; delete m.userData.own; } }
   private air = [1, 1, 1, 1];
   private cooler: { car?: CarFile; nodes: number[] } = { nodes: [] };
   /** What has broken down on the player's car, before `update`. */

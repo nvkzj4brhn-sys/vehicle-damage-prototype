@@ -44,6 +44,7 @@ constexpr double kDrowned = 0.35;       // m of water above the car's floor that
 constexpr double kTearsFrom = 0.008, kTearsFull = 0.1, kHole = 8e-4, kDeep = 0.25, kSputters = 0.6;  // lasting bends in the metal around the tank: backing into a wall at 40 km/h makes a small leak; the largest hole, m2; how deep a full tank is, m; L with which the pump draws air now and then
 constexpr double kLeakFrom = 0.022, kLeakFull = 0.1, kDrains = 25;  // bending of the metal around the radiator; s until it is empty
 constexpr double kSeizes = 126;        // degrees from which an engine is ruined
+constexpr double kLands = 6;               // times its share of the weight from which a wheel comes down hard enough to bend what holds it
 constexpr double kBurst = 0.06, kBurstDown = 0.18, kFlatRadius = 0.2, kFlatGrip = 0.4, kFlatTread = 0.6, kFlatDrag = 0.2, kTireHalfWidth = 0.08, kSteerPlay = 0.24, kSteerStop = 60000, kSteerDamp = 100, kFlatPull = 0.013;  // m a tire may be pressed in by an obstacle, and by the ground after a jump; what a flat one loses, how much harder it rolls, and rad by which it drags the steering to its side
 constexpr double kGears[] = {3.6, 2.1, 1.4, 1.05, 0.85};
 constexpr double kReverse = 3.5, kFinalDrive = 3.9, kEfficiency = 0.9, kUpshiftTime = 0.09, kDownshiftTime = 0.04;
@@ -56,6 +57,7 @@ constexpr double kRackForce = 11500, kRackGive = 0.012;  // N, m
 constexpr double kYawAid = 0.6;    // s
 constexpr double kYawSmooth = 25;   // 1/s
 constexpr double kCalm = 0.12;     // s, how hard the front wheels stop the turning when no steering key is held
+constexpr double kSwayFrom = 22, kSwayFull = 20, kSwaySmooth = 30, kTall = 1.5;  // m/s; 1/s, the shaking of the body must not get into it; tires, stops and steering that much stouter than a car's: a truck, which does not swing like that
 constexpr double kCalmUntil = 0.2;  // rad
 constexpr double kOwnWay = 0.35;   // share of the automatic countersteering held back while the player steers into a slide
 // Drifting. Holding the steering into a slide with the gas on keeps the car sideways at about this angle: the front wheels
@@ -139,6 +141,16 @@ void World::turnWheel(Car& car, double goal, double speed, double dt) {
   if (goal == 0 && std::fabs(car.wheel) < 0.004) car.wheel = 0;
 }
 
+// At speed a car that is steered abruptly swings on its tires like a pendulum, left and right, for seconds. Whoever sits at the wheel
+// stops that without thinking: a little less lock while the nose turns in faster than it did on average, a little more while it turns
+// back. It changes neither how far the car turns in a long bend nor a drift.
+double World::unsway(Car& car, double dt, double hand) {
+  if (car.byAngle || car.heft > kTall) return 0;
+  car.turns += (car.yaw - car.turns) * std::min(1.0, dt * kSwaySmooth); car.usual += (car.yaw - car.usual) * std::min(1.0, dt / swayMean);
+  if (car.drift > 0 || car.ready > 0 || car.controls.handbrake > 0 || car.shoved > 0) return 0;
+  return hand * swayHold * std::clamp((car.forwardSpeed - kSwayFrom) / kSwayFull, 0.0, 1.0) * (car.turns - car.usual);
+}
+
 // Turns the wheels by these angles, left and right, through their rods.
 void World::steerWheels(Car& car, const double* angle, bool slack) {
   for (int k = 0; k < int(car.wheels.size()); k++) if (Wheel& w = car.wheels[k]; w.steered) {
@@ -196,11 +208,15 @@ void World::coolEngine(Car& car, double dt) {
   drive.health *= car.cooked >= 1 ? 0 : (1 - 0.5 * car.cooked) * std::clamp(1 - (car.heat - 115) / 28, 0.4, 1.0);
 }
 
+double World::tornTank(const Car& car, double tough) const {
+  double strain = 0; if (car.tankBeams.empty()) return 0;
+  for (int i : car.tankBeams) strain += beams[i].alive ? std::min(std::fabs(strainOf(i)), 0.4) : 0.4;
+  return kHole * std::clamp((strain / car.tankBeams.size() / tough - kTearsFrom) / kTearsFull, 0.0, 1.0);
+}
+
 // What the engine has done since the last look is taken from the tank, and what runs out through a hole.
 void World::useFuel(Car& car, double dt) {
-  double strain = 0;
-  for (int i : car.tankBeams) strain += beams[i].alive ? std::min(std::fabs(strainOf(i)), 0.4) : 0.4;
-  if (!car.tankBeams.empty()) car.hole = std::max(car.hole, kHole * std::clamp((strain / car.tankBeams.size() / car.tough - kTearsFrom) / kTearsFull, 0.0, 1.0));
+  car.hole = std::max(car.hole, tornTank(car, car.tough));
   const double used = car.work / car.joule; car.work = 0;
   car.sips += (used / dt - car.sips) * std::min(1.0, dt / 0.5);
   car.drips = car.fuel > 0 ? 1000 * 0.6 * car.hole * std::sqrt(2 * 9.81 * kDeep * std::max(0.02, car.fuel / car.tank)) : 0;  // Torricelli
@@ -217,6 +233,7 @@ void World::engineHealth(Car& car, double dt) {
     double strain = 0;
     for (int i : car.engineBeams) strain += beams[i].alive ? std::min(strainOf(i), 0.5) : 1;
     drive.health = car.drowned || car.dead ? 0 : car.spare + (1 - car.spare) * std::clamp(1 - (strain / car.engineBeams.size() - 0.03) / 0.9, 0.0, 1.0);
+    if (car.burnt > 0) drive.health *= 1 - car.burnt;
     if (car.suffers) { coolEngine(car, dt * 40); checkWheels(car, dt * 40); }
     if (car.fuels) useFuel(car, dt * 40);
   }
@@ -248,6 +265,7 @@ void World::vehicleForces(Car& car, double dt) {
   if (drive.gear < 0 && c.gas > 0 && car.forwardSpeed > -0.5) drive.gear = 1;
   double throttle = drive.gear > 0 ? c.gas : c.brake, braking = drive.gear > 0 ? c.brake : c.gas;
   if (!coasting && throttle == 0 && braking == 0 && speed < 0.4 && !rollsFree(car)) braking = standsFirm(car) ? 1 : 0.6;  // hold still when parked
+  if (isLed(car) && !coasting) { braking = std::max(braking, car.rein); c.steer = std::clamp(car.follow / kDriving.steerMax, -1.0, 1.0); }
 
   if (car.lever == 0) car.pulledAt = speed;
   car.pulled = c.handbrake > 0 ? car.pulled + dt : 0;
@@ -294,6 +312,7 @@ void World::vehicleForces(Car& car, double dt) {
     double best = std::clamp(target, heading - most, heading + most);
     target = std::clamp(best * (1 - kOwnWay * slide), -feel.steerMax, feel.steerMax);
     if (c.steer == 0) target *= 1 - 0.7 * car.trip;  // nor does the steering catch such a skid by itself
+    target -= coasting ? 0 : unsway(car, dt, turned * turned);
     double was = car.slide;
     car.slide = std::fabs(heading);
     car.slideRate += ((car.slide - was) / dt - car.slideRate) * std::min(1.0, dt * 25);
@@ -514,7 +533,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     Vec3 d{hub.x - o.x, hub.y - o.y, 0};
     if (length(d) < o.radius + radius) touch(unit(d), length(d) - o.radius, true);
   }
-  w.load = load;
+  w.load = load; if (load > kLands * car.mass * 9.81 / double(car.wheels.size())) knock(car);
   if (car.suffers) {
     if (load > (normal.z < 0.5 ? kBurst : kBurstDown) * kTireStiffness * car.heft) w.hiss = 1.6;
     w.air = std::max(0.0, w.air - w.hiss * dt);

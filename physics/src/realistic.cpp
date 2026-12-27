@@ -13,6 +13,7 @@ constexpr double kHandLag = 0.5;   // a hand on the wheel already takes its time
 constexpr double kRoomGrows = 0.06, kRoomShrinks = 0.6;  // s
 constexpr double kFarthest = 62 * M_PI / 180;            // the inner front wheel; further, the steering rod would lose its hold
 constexpr double kWheelbaseLeast = 1.5;
+constexpr double kSwayReal = 2;  // times as firm a hand on the wheel as in the easy handling, whose tires find their way back sooner; light cars answer too sharply for that
 constexpr double kPedalRate = 12, kLeverRate = 8;        // 1/s: a foot, or a key, needs a moment
 constexpr double kClutchRate = 9;                       // 1/s, how fast the clutch closes
 constexpr double kTwistStiffness = 1500, kTwistDamping = 4;  // of the driveline seen from the gearbox input, N m/rad and N m s/rad
@@ -83,7 +84,7 @@ void World::realForces(Car& car, double dt) {
   auto isOn = [&](const Wheel& w) { for (int l : w.links) if (beams[l].alive) return true; return false; };
 
   // Pedals. With an automatic, the brake pedal selects reverse once the car has stopped, and the gas selects first again.
-  const Controls& c = car.controls;
+  Controls c = car.controls;
   const bool manual = t.manual > 0;
   if (!manual) {
     if (drive.gear > 0 && c.brake > 0 && c.gas == 0 && car.forwardSpeed < 0.5) drive.gear = -1;
@@ -93,6 +94,7 @@ void World::realForces(Car& car, double dt) {
   const bool back = !manual && drive.gear < 0;
   double gas = back ? c.brake : c.gas, brake = back ? c.gas : c.brake;
   if (!manual && gas == 0 && brake == 0 && speed < 0.4 && !rollsFree(car)) brake = standsFirm(car) ? 1 : 0.6;  // hold still when parked
+  if (isLed(car)) { brake = std::max(brake, car.rein); c.steer = std::clamp(car.follow / (car.byAngle ? 1 : t.steerMax), -1.0, 1.0); }
   car.gas = toward(car.gas, gas, kPedalRate * dt);
   car.brake = toward(car.brake, brake, (brake > car.brake ? kPedalRate : 2 * kPedalRate) * dt);
   car.lever = toward(car.lever, c.handbrake, kLeverRate * dt);
@@ -131,6 +133,7 @@ void World::realForces(Car& car, double dt) {
     if (over > 0 && (caught - goal) * side > 0) goal += (caught - goal) * over;
     goal = std::clamp(goal, -t.steerMax, t.steerMax);
   }
+  goal = std::clamp(goal - unsway(car, dt, wish * wish * (t.aimCalm > 0 ? 1 : kSwayReal)), -t.steerMax, t.steerMax);
   car.steer = car.aim = toward(car.steer, goal, std::max({useful, std::fabs(goal), 0.12}) / std::max(t.steerTime * (car.byHand ? kHandLag : 1), 0.02) * dt);
   const double wide = 0.5 * length(pos[car.wheels[0].left] - pos[car.wheels[1].right]), bend = std::tan(car.steer) / wheelbase;
   double angle[2];
