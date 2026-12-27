@@ -83,6 +83,7 @@ export function makeCar(id: string, KIND: Build): CarFile {
   if (CAR.bed) { materials.subframe.yield = Math.round(materials.subframe.yield * 1.6); materials.steering.yield *= 3; } // a ladder frame: without it the front wheels fold up into their arches once the nose is crushed
   // Many light points in a lid: with full stiffness they would be at the limit of what the time step can follow.
   if (DENSE && CAR.id !== 'sedan') for (const name of ['panel', 'latch', 'lidHinge'] as const) { const m = materials[name]; m.k = r3(m.k * 0.9); m.damping = r3(m.damping * 0.7); if (name === 'lidHinge') m.break = m.wear = 0.3; }
+  const LARGE = ['suv', 'pickup'].includes(CAR.id); if (LARGE && !FINE) materials.bumper.yield *= 1.5;
   const FOLD = 2.15; // makes up for the steeper braces between close layers: chosen so that both cars crush about equally far
   const nodes: { id: string; pos: number[]; mass: number; part: string; zone: Zone; radius: number }[] = [];
   const at = new Map<string, number>();
@@ -306,6 +307,8 @@ export function makeCar(id: string, KIND: Build): CarFile {
     };
     const isGate = lid.kind === 'gate', drop = split([0, 1], PANEL).map(t => ys.map(y => tail(y, lid.low + 0.03 + t * (belt(end) - lid.low - 0.05)))); // drop: from its hinges below up
     const trunk = panel('trunk', lid.label, lid.kind === 'drop' ? drop : isGate ? gate() : split([start - 0.03, (start + end) / 2 - 0.005, end + 0.02], start - end < 0.5 ? Math.min(2, PANEL) : PANEL).map(x => ys.map(y => top(x, y))), lid.kind === 'drop' ? [0.045, 0, 0] : isGate ? [0.043, 0, -0.013] : [0, 0, -0.045], PANEL_KG.trunk, 'panel', [], PANEL);
+    // Large lids are pressed stiffer: hard braking must not fold a long hood at its hinges, nor a tailgate across its middle.
+    if (LARGE) for (const [id, times] of [['hood', 2], ['trunk', lid.kind === 'drop' ? 4 : 3]] as const) for (const b of beams) if (b.material === 'panel' && nodes[+b.a.slice(1)].part === id && nodes[+b.b.slice(1)].part === id) b.yield = r3((b.yield ?? 1) * times);
     trunk.pin(trunk.outer[0][0], 'right hinge', 'lidHinge'); trunk.pin(trunk.outer[0][trunk.side], 'left hinge', 'lidHinge');
     const [one, two] = lid.kind === 'drop' ? [0, trunk.side] : [trunk.side / 3, trunk.side / 3 * 2]; trunk.pin(trunk.outer[trunk.last][one], 'latch', 'latch'); trunk.pin(trunk.outer[trunk.last][two], 'latch', 'latch');
   }

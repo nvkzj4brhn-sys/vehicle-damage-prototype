@@ -576,5 +576,6 @@ function dentMeter(car: CarFile) {
     const all = of(n => n.part === h), low = Math.min(...all.map(i => car.nodes[i].pos[2])) + 0.3, back = Math.min(...all.map(i => car.nodes[i].pos[0])), front = Math.max(...all.map(i => car.nodes[i].pos[0]));
     meters.push(meter(all, all.filter(i => car.nodes[i].pos[2] < low && car.nodes[i].pos[0] < (front + back) / 2 + 0.1), 0.25));
   }
-  return (pos: Float32Array, strain: Float32Array) => Math.max(...meters.map(m => m(pos, strain)));
+  // As long as no metal has bent anywhere, nothing is dented: a body gives a few centimeters under hard gas and braking, and comes back.
+  return (pos: Float32Array, strain: Float32Array) => { let whole = true; for (let k = 0; k < strain.length && whole; k++) if (Math.abs(strain[k]) > 0.03) whole = false; return whole ? 0 : Math.max(...meters.map(m => m(pos, strain))); };
 }
