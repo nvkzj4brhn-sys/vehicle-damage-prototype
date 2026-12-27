@@ -61,6 +61,7 @@ import { standing, type Window } from './dummies.ts';
 import { crowded, mapOf, type Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
+import type { Ear, Motor } from './others.ts';
 import { blendAngle, mixed, Crowd, type KindLook, type Piece, type WheelPiece } from './crowd.ts';
 import { carOf } from './garage/index.ts';
 import { EDGE_COLORS, extrasOf, GLASS, GLOWS, PANELS, TINTS, WALL_COLORS, WHEELWORK, type Style } from './garage/extras.ts';
@@ -979,7 +980,7 @@ export class Scene {
         wheels.push({ geometry: m.geometry, material: this.rims.get(from)!, on, at: all.map(l => l[i].matrixWorld.clone()) });
       });
     }
-    return { pieces, wheels, lamps, places: car.wheels.map(w => [0, 1, 2].map(k => (settled[at.get(w.right)! + k] + settled[at.get(w.left)! + k]) / 2)), tires: car.wheels };
+    return { vehicle, pieces, wheels, lamps, places: car.wheels.map(w => [0, 1, 2].map(k => (settled[at.get(w.right)! + k] + settled[at.get(w.left)! + k]) / 2)), tires: car.wheels };
   }
   private rims = new Map<THREE.Material, THREE.Material>(); // the wheels' materials once more, as traffic is drawn in another way
   private bars?: LightBars; private roofs: (Float32Array | undefined)[] = [];
@@ -1081,6 +1082,17 @@ export class Scene {
     let near = 0; if (this.crowd?.group.visible) for (const { p, on } of this.crowd.police()) if (on && Number.isFinite(p[0] + p[1])) near = Math.max(near, 1 - Math.hypot(p[0] - pos[0], p[1] - pos[1]) / 260);
     return near;
   }
+
+  private middles: number[][] = [];
+  /** Every other car whose engine may run: the traffic, opponents, and those of the cars on the list that somebody drives. `driven`: which these are. `brakes`: which brake. */
+  *motors(driven: number[], brakes?: boolean[]): Generator<Motor> {
+    const { x, y } = this.ear, burnt = (c?: CarView) => !!c && (this.charred.get(c) ?? 0) > 0.35;
+    for (const k of driven) { const m = this.middles[k], c = this.cars[k]; if (m && c) yield { key: `car${k}`, vehicle: c.model.vehicle, x: m[0], y: m[1], z: m[2], hx: m[3], hy: m[4], red: !!brakes?.[k], off: burnt(c) }; }
+    if (this.crowd?.group.visible) for (const m of this.crowd.motors('a', x, y)) yield { ...m, off: m.off || (m.slot >= 0 && burnt(this.real[m.slot])) };
+    if (this.second?.group.visible) for (const m of this.second.motors('b', x, y)) yield { ...m, off: m.off || (m.slot >= 0 && burnt(this.real[m.slot])) };
+  }
+  /** Where one listens: at the camera. */
+  get ear(): Ear { const p = this.camera.position, e = this.camera.matrixWorld.elements, l = Math.hypot(e[0], e[2]) || 1; return { x: p.x, y: -p.z, z: p.y, rx: e[0] / l, ry: -e[2] / l }; }
 
   /** What is to be heard of the railway, see Sound.rails. */
   rails(pos: Float32Array) {
@@ -1277,6 +1289,7 @@ export class Scene {
     for (const c of cars) { starts.push(starts.at(-1)! + c.model.car.nodes.length * 3); strains.push(strains.at(-1)! + c.beams.length); }
     if (starts.at(-1) !== pos.length) return; // of other cars
     const frame = cars.map((c, k) => c.frame.map(v => v + starts[k])), [f, b] = frame[Math.min(this.focus, this.count - 1)], before = this.carAt.clone(), faced = this.carDir.clone();
+    this.middles = frame.map(([f, b]) => { const x = pos[f] - pos[b], y = pos[f + 1] - pos[b + 1], l = Math.hypot(x, y) || 1; return [(pos[f] + pos[b]) / 2, (pos[f + 1] + pos[b + 1]) / 2, (pos[f + 2] + pos[b + 2]) / 2, x / l, y / l]; });
     this.view1 = sizeOf(cars[Math.min(this.focus, this.count - 1)].model.vehicle).view;
     this.carAt.set((pos[f] + pos[b]) / 2, 0.6 + Math.max(0, (pos[f + 2] + pos[b + 2]) / 2 - 0.2), -(pos[f + 1] + pos[b + 1]) / 2);
     this.carDir.set(pos[f] - pos[b], 0, -(pos[f + 1] - pos[b + 1]));

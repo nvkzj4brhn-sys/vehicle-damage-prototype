@@ -21,6 +21,7 @@ import { Planner } from './planner.ts';
 import { Scene, type View, type Quality, SEATS } from './scene.ts';
 import { IMPACT, NO_INPUT, type CarFile, type Controls } from './sim.ts';
 import { Sound } from './sound.ts';
+import { Others } from './others.ts';
 import { drop, lastShot, RELOAD, SHELLS, sightAngle, ZOOMS, shellsAt, ShotLog, T, tanksAt } from './shells.ts';
 import { faults } from './faults.ts';
 import { FuelPanel, isDry } from './fuelpanel.ts';
@@ -93,7 +94,7 @@ function start() {
   let replay: { t: number; playing: boolean; speed: number; jumped: boolean; shown?: { t: number; m: Moment } } | undefined, slow = 1 / 10;
   const ages: number[] = []; // how old the latest snapshots were on arrival. The physics has its own clock, which can drift from the page's.
   const pierced = new HoleLog(), shots = new ShotLog(); let told0 = -1; // up to when what shells have done has been heard
-  const sound = new Sound(), menu = $<HTMLDialogElement>('menu');
+  const others = new Others(), sound = new Sound(), menu = $<HTMLDialogElement>('menu');
   const stalk = new Stalk(); // of the indicators
   let maps: DamageMap[], roof: number, floor: number, nose = 0, tail = 0; // places in the list of positions
   /** Where the trailer of the car whose values are shown is in the list of cars, or -1. */
@@ -171,7 +172,7 @@ function start() {
     if (preset.derby && derby) { const list = wanted(), guest = duo?.role === 'guest'; derbyView.begin(derby, +guest, guest ? [list[1], list[0], ...list.slice(2)] : list); }
     if (preset.drag) { drag = dragView.make(); dragView.begin(drag); scene.strip?.setLength(drag.length); }
     if (!planner.editing) wear(wanted(), build);
-    scene.setCars(models()); scene.repair(); sound.reset(); shots.clear(); pierced.clear(); told0 = -1;
+    scene.setCars(models()); scene.repair(); sound.reset(); others.reset(); sound.learn([...KINDS, ...vehicles, ...race?.rivals.map(r => r.vehicle) ?? []]); shots.clear(); pierced.clear(); told0 = -1;
     if (!race && fielded) { fielded = false; scene.setField(); lead(lands[2]?.city?.lights ?? []); }
     if (race && !here) raceView.begin(race); if (duo?.role === 'host') duo.game = { bold: derby?.bold, course: race?.course, laps: race?.laps, length: drag?.length, anew: !here || duo.game.anew };
     if (preset.park && !preset.race && !lands[0] && !lands[2]) KINDS.forEach((id, k) => setTimeout(() => scene.expect(id), 60 + k * 30)); // the cars of the traffic, while the park is being built
@@ -875,7 +876,7 @@ function start() {
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
       if (paused || menu.open) safely(() => sound.hush());
-      else safely(() => { sound.tick(scene.seated && b.signals?.[0] ? lit : undefined, rate); sound.update(stats, !!preset.drive, pedal(snaps.at(-1)!), rate, scene.glassDamage); const own = stats && snaps.at(-1)!.water?.some(w => w?.lights === 2); sound.siren(own ? 1 : preset.park ? scene.siren(pos) : 0, rate, own); sound.rails(preset.city ? scene.rails(pos) : undefined, rate); });
+      else safely(() => { sound.tick(scene.seated && b.signals?.[0] ? lit : undefined, rate); sound.update(stats, !!preset.drive, pedal(snaps.at(-1)!), rate, scene.glassDamage); const own = stats && snaps.at(-1)!.water?.some(w => w?.lights === 2); sound.siren(own ? 1 : preset.park ? scene.siren(pos) : 0, rate, own); sound.rails(preset.city ? scene.rails(pos) : undefined, rate); engines(snaps.at(-1)!, time, rate); });
       if (byMouse() && preset.drive) turnHand(now);
       else if (steering === 'smooth' && preset.drive) $('rim').style.transform = `rotate(${(-120 * (was.wheel + (t.wheel - was.wheel) * u)).toFixed(1)}deg)`;
       if (charts[here()] && preset.park && now - placed > 45) { placed = now; safely(() => place(pos)); if (preset.race) safely(showLaps); }
@@ -894,6 +895,11 @@ function start() {
   }
   let drawn = 0, delay = DELAY, ready = -1, pictures = 0; // ready: the last run of which the page is known to draw pictures, and how many it had drawn before
   /** One picture of the replay. */
+  /** The engines of the others: the traffic, opponents, and the cars of this test that somebody else drives. */
+  function engines(s: Snapshot, t: number, rate: number) {
+    const driven = duo?.role ? [1] : [], n = vehicles.length - (preset.tows?.length ?? 0); if (drag) driven[0] = 1; if (s.derby) for (let k = 1; k < n; k++) if (s.derby.cars[k === 1 && duo?.role === 'guest' ? 0 : k]?.out === undefined) driven.push(k); // a guest sees their own car first
+    const list = others.hear(scene.motors([...new Set(driven)], s.brakes), scene.ear, t); sound.others(list, rate); const all = list.map(h => h.vehicle).join(' '); if (document.body.dataset.engines !== all) document.body.dataset.engines = all; // for the tests
+  }
   function again(now: number, dt: number) {
     const r = replay!;
     if (r.playing && !menu.open) { r.t += dt * r.speed; if (r.t >= tape.end) { r.t = tape.end; r.playing = false; sound.hush(); sync(); } }
@@ -915,7 +921,7 @@ function start() {
     scene.setWater(m.a, m.b, m.u, t.time, s.pos); sound.water = scene.spraying; scene.setJob(undefined, s.pos, now); jobs.show(undefined, true);
     const lit = scene.setSignals(m.b.signals, t.time, m.b.hitched, m.b.brakes);
     scene.setHoles(pierced, t.time);
-    safely(() => { sound.tick(r.playing && !r.jumped && !menu.open && scene.seated && m.b.signals?.[0] ? lit : undefined, r.speed); if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); const own = m.b.water?.some(w => w?.lights === 2); sound.siren(own ? 1 : preset.park ? scene.siren(s.pos) : 0, r.speed, own); sound.rails(preset.city ? scene.rails(s.pos) : undefined, r.speed); } });
+    safely(() => { sound.tick(r.playing && !r.jumped && !menu.open && scene.seated && m.b.signals?.[0] ? lit : undefined, r.speed); if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); const own = m.b.water?.some(w => w?.lights === 2); sound.siren(own ? 1 : preset.park ? scene.siren(s.pos) : 0, r.speed, own); sound.rails(preset.city ? scene.rails(s.pos) : undefined, r.speed); engines(m.b, t.time, r.speed); } });
     r.jumped = false;
     if (charts[here()] && preset.park && now - placed > 45) { placed = now; safely(() => place(s.pos)); }
     if (document.activeElement !== slide || r.playing) slide.value = String((r.t - tape.start) / (tape.length || 1));

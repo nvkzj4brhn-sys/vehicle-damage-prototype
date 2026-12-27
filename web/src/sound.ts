@@ -1,7 +1,14 @@
 // All sound is made here from the lists of samples in tones.ts and from noise, so there are no audio files to load.
 import type { Stats } from './sim.ts';
 import { DID } from './shells.ts';
+import { AT_ONCE, type Heard } from './others.ts';
 import { bellLoop, blast, cannon, clatterLoop, LINKS, burst, clank, crunch, engineLoop, FLAPS, flapLoop, railLoop, relayClick, shatter, squealLoop, VOICES, type Voice } from './tones.ts';
+
+/** Which of the two recordings of an engine is heard at `rpm`, 0 the slow one to 1 the fast one; how open it sounds; and how loud it is with that much gas. */
+function running(v: Voice, rpm: number, gas: number, most = 1.1) {
+  const [low, high] = v.at, rev = Math.max(rpm, 300), turning = Math.min(most, rev / high);
+  return { rev, mix: Math.min(1, Math.max(0, Math.log(rev / (low * 1.25)) / Math.log(high / low / 1.5))) * Math.PI / 2, tone: 320 + 900 * turning + gas * (900 + 3600 * turning), loud: rpm > 60 ? v.loud * (v.whine ? Math.min(1, rpm / 1500) * (0.05 + 0.16 * gas + 0.07 * turning) : 0.1 + 0.13 * gas + 0.08 * turning) : 0 };
+}
 
 export class Sound {
   /** How loud fires are where one looks from, 0 to 1. */
@@ -27,7 +34,7 @@ export class Sound {
 
   /** Building the sounds takes a moment, so do it while the menu is up and not during the first crash. */
   prepare() {
-    if (this.on && !this.ctx) try { this.ctx = new AudioContext(); this.nodes = build(this.ctx, this.vehicle); } catch { this.on = false; }
+    if (this.on && !this.ctx) try { this.ctx = new AudioContext(); this.nodes = build(this.ctx, this.vehicle); this.learn(this.due); } catch { this.on = false; }
   }
 
   /** Browsers only allow sound after a key press, click or touch: call this from one. */
@@ -48,7 +55,7 @@ export class Sound {
   /** The replay jumps: what happened in between makes no sound. */
   skipTo(s: Stats, glass: number) { this.last = s; this.glass = glass; }
 
-  hush() { const n = this.nodes; if (n) for (const g of [n.engine, n.road, n.wind, n.skid, n.scrub, n.crunch, n.scrape, n.siren, n.bell, n.blow, n.rolling, n.flap, n.steam, n.fire, n.crackle, n.clatter]) g.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.04); }
+  hush() { const n = this.nodes; if (n) for (const g of [n.engine, n.road, n.wind, n.skid, n.scrub, n.crunch, n.scrape, n.siren, n.bell, n.blow, n.rolling, n.flap, n.steam, n.fire, n.crackle, n.clatter, ...n.others.map(o => o.gain)]) g.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.04); }
 
   /** Which car's engine is heard. */
   voice(vehicle: string) { this.vehicle = vehicle; if (this.nodes && this.nodes.running !== vehicle) this.nodes.motor(vehicle); }
@@ -59,6 +66,19 @@ export class Sound {
     this.voice(name); const n = this.nodes; if (!n || !this.on) return; const v = VOICES[n.running], [low, high] = v.at, t = this.ctx!.currentTime, to = (p: AudioParam, x: number) => p.setTargetAtTime(x, t, 0.03), rev = Math.max(rpm, 300), mix = Math.min(1, Math.max(0, Math.log(rev / (low * 1.25)) / Math.log(high / low / 1.5))), turning = Math.min(1.3, rev / high);
     this.inside(false); to(n.slowRate, rev / low); to(n.fastRate, rev / high); to(n.slowly.gain, Math.cos(mix * Math.PI / 2)); to(n.fast.gain, Math.sin(mix * Math.PI / 2)); to(n.tone, 320 + 900 * turning + gas * (900 + 3600 * turning)); to(n.engine.gain, rpm > 60 ? v.loud * (0.1 + 0.13 * gas + 0.08 * turning) : 0);
   }
+  /** The engines of other cars, see others.ts: once per picture, those that are to be heard now. */
+  others(list: Heard[], rate: number) {
+    const n = this.nodes; if (!n || !this.on || rate === 0) return; const t = this.ctx!.currentTime, slow = Math.max(0.35, rate ** 0.4), to = (p: AudioParam, x: number, ease = 0.04) => p.setTargetAtTime(x, t, ease);
+    for (const o of n.others) if (o.key && !list.some(h => h.key === o.key)) { o.key = ''; o.free = t + 0.3; to(o.gain.gain, 0, 0.06); }
+    for (const h of list) {
+      let o = n.others.find(o => o.key === h.key); const fresh = !o; if (!o) { o = n.others.find(o => !o.key && o.free <= t); if (!o) continue; o.key = h.key; n.voiced(o, h.vehicle); } // the one before it has to fade away first
+      const v = VOICES[o.running], r = running(v, h.rpm, h.gas), by = h.pitch * slow, set = (p: AudioParam, x: number) => (fresh ? p.setValueAtTime(x, t) : to(p, x));
+      set(o.rates[0], r.rev / v.at[0] * by); set(o.rates[1], r.rev / v.at[1] * by); set(o.slowly.gain, Math.cos(r.mix)); set(o.fast.gain, Math.sin(r.mix)); set(o.pan.pan, h.pan); set(o.tone, r.tone * slow * (0.45 + 0.55 * Math.sqrt(h.near))); to(o.gain.gain, r.loud * h.near * 1.8, 0.05);
+    }
+  }
+  /** Gets ready how these vehicles sound, one after the other: during the drive nothing should have to wait for it. */
+  learn(vehicles: string[]) { this.due = [...new Set([...this.due, ...vehicles])]; if (this.nodes) this.due.forEach((v, k) => setTimeout(() => this.nodes!.learn(v), 40 * k)); }
+  private due: string[] = [];
   /** Something in it breaks. */
   bang() { const n = this.nodes; if (!n || !this.on) return; n.thud(0.9, 1); n.play(n.crunches[1], 0.8, 0.9); n.play(n.clanks[0], 0.6, 0.8, 0.08); n.play(n.clanks[2], 0.5, 1, 0.3); }
   /** From the driver's seat everything outside sounds duller. */
@@ -162,6 +182,7 @@ export function build(ctx: BaseAudioContext, vehicle: string) {
 
   const engine = gain(0, out), low = filter('lowpass', 500, 0.8, engine), slowly = gain(1, low), fast = gain(0, low);
   const kept = new Map<string, AudioBuffer[]>(); let running = '', motors: AudioBufferSourceNode[] = [];
+  const known = new Map<string, AudioBuffer[]>(), learn = (of: string) => { const name = VOICES[of] ? of : 'sedan'; let b = known.get(name); if (!b) known.set(name, b = VOICES[name].at.map(rpm => clip(engineLoop(VOICES[name], rpm, rate)))); return b; }; // the vehicles as they come, for other cars
   const motor = (of: string) => {
     const name = VOICES[of] ? of : 'sedan'; if (name === running) return;
     let b = kept.get(name); if (kept.size > 24) kept.clear(); if (!b) kept.set(name, b = VOICES[name].at.map(rpm => clip(engineLoop(VOICES[name], rpm, rate))));
@@ -169,6 +190,9 @@ export function build(ctx: BaseAudioContext, vehicle: string) {
     motors = [loop(b[0], slowly), loop(b[1], fast)]; motors.forEach((m, i) => { m.playbackRate.value = rates[i] ?? 0.5; }); running = name;
   };
   motor(vehicle);
+  // Other cars: each heard from its side.
+  const others = Array.from({ length: AT_ONCE }, () => { const pan = ctx.createStereoPanner(); pan.connect(out); const g = gain(0, pan), low = filter('lowpass', 500, 0.8, g); return { key: '', free: 0, running: 'sedan', gain: g, pan, tone: low.frequency, slowly: gain(1, low), fast: gain(0, low), rates: [] as AudioParam[], loops: [] as AudioBufferSourceNode[] }; });
+  const voiced = (o: (typeof others)[number], of: string) => { const name = VOICES[of] ? of : 'sedan'; if (o.loops.length && o.running === name) return; for (const l of o.loops) { l.stop(); l.disconnect(); } const b = learn(name); o.loops = [loop(b[0], o.slowly), loop(b[1], o.fast)]; o.rates = o.loops.map(l => l.playbackRate); o.running = name; };
   const road = gain(0, out); noise.connect(filter('lowpass', 300, 0.5, road));
   const wind = gain(0, out); noise.connect(filter('bandpass', 850, 0.5, wind));
   const skid = gain(0, out), squeal = loop(clip(squealLoop(rate)), filter('lowpass', 3800, 0.5, skid));
@@ -185,7 +209,7 @@ export function build(ctx: BaseAudioContext, vehicle: string) {
   const blow = gain(0, out), brass = filter('lowpass', 1700, 0.7, blow), pipes = [311, 370, 466, 554].map(f => osc('sawtooth', f, gain(0.24, brass)));
   let sounding = 0;
   return {
-    noise, engine, road, wind, skid, scrub, scrape, siren, bell, bellRate: bells.playbackRate, rolling, rollRate: rolls.playbackRate, blow, pipes, flap, steam, fire, crackle, clatter, clatterRate: links.playbackRate, cannon: clip(cannon(rate)), blast: clip(blast(rate)), slowly, fast, motor, crunch: crunched, ear, wail: wail.frequency, wail2: wail2.frequency,
+    noise, engine, road, wind, skid, scrub, scrape, siren, bell, bellRate: bells.playbackRate, rolling, rollRate: rolls.playbackRate, blow, pipes, flap, steam, fire, crackle, clatter, clatterRate: links.playbackRate, cannon: clip(cannon(rate)), blast: clip(blast(rate)), slowly, fast, motor, others, voiced, learn, crunch: crunched, ear, wail: wail.frequency, wail2: wail2.frequency,
     get running() { return running; }, get slowRate() { return motors[0].playbackRate; }, get fastRate() { return motors[1].playbackRate; },
     tone: low.frequency, squeal: squeal.playbackRate, flapRate: flapping.playbackRate, grind: grind.frequency,
     crunches: [1, 2, 3, 4].map(k => clip(crunch(rate, k))), clanks: [1, 2, 3].map(k => clip(clank(rate, k))), shatter: clip(shatter(rate)), burst: clip(burst(rate)),

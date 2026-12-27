@@ -9,7 +9,7 @@ export interface Piece { kind: string; geometry: THREE.BufferGeometry; material:
 /** One mesh of the wheels `on` (0 to 3: front left, front right, rear left, rear right), and how it sits on each. */
 export interface WheelPiece { geometry: THREE.BufferGeometry; material: THREE.Material; on: number[]; at: THREE.Matrix4[] }
 /** How one kind of car looks. `places` and `tires`: of its four wheels. */
-export interface KindLook { pieces: Piece[]; wheels: WheelPiece[]; places: number[][]; tires: { radius: number; width: number }[]; lamps: LampLook }
+export interface KindLook { vehicle: string; pieces: Piece[]; wheels: WheelPiece[]; places: number[][]; tires: { radius: number; width: number }[]; lamps: LampLook }
 const FARS = MOST + 220;                      // room for coarse copies, also of parked cars nearby
 interface Flock extends KindLook { near: THREE.InstancedMesh[]; rims: THREE.InstancedMesh[]; far: THREE.InstancedMesh; tint: THREE.InstancedBufferAttribute; tintFar: THREE.InstancedBufferAttribute; nears: number; fars: number; lit: THREE.InstancedMesh[]; lits: number[] } // lit: the glass of the left and right indicators and the brake lights, where they are alight
 
@@ -80,6 +80,8 @@ export class Crowd {
   *spots() { for (let k = 0; k < this.count; k++) yield [this.at[k * PACK], this.at[k * PACK + 1], this.at[k * PACK + 15]]; }
   /** The real ones whose lamps are on: their slot, the way they blink and since when, and whether they brake. */
   *lamps() { for (let o = 0; o < this.count * PACK; o += PACK) if (this.at[o + 17] && this.at[o + 11] >= 0) yield { slot: this.at[o + 11], way: this.at[o + 17] & 3, since: this.at[o + 18], red: this.at[o + 17] > 3 }; }
+  /** Those within 160 m of x, y, as something to hear. `tag`: tells them from those of another crowd. Whoever is stranded and stands has switched the engine off, see others.ts. */
+  *motors(tag: string, x: number, y: number) { for (let k = 0, o = 0; k < this.count; k++, o += PACK) { const p = this.at; if (!(Math.abs(p[o] - x) + Math.abs(p[o + 1] - y) < 160)) continue; const l = Math.hypot(p[o + 3], p[o + 4]) || 1; yield { key: `${tag}${k}-${p[o + 12]}`, vehicle: this.kinds[p[o + 16]]?.vehicle ?? 'sedan', x: p[o], y: p[o + 1], z: p[o + 2], hx: p[o + 3] / l, hy: p[o + 4] / l, red: p[o + 17] > 3, off: (p[o + 17] & 3) === 3, slot: p[o + 11] }; } }
   /** Police cars: place, way ahead, way up, slot or -1, and whether the lights are on. */
   *police() { for (let o = 0; o < this.count * PACK; o += PACK) if (this.at[o + 15] > 0) yield { p: this.at.subarray(o, o + 9), slot: this.at[o + 11], on: this.at[o + 15] > 1 }; }
 
