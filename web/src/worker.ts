@@ -135,7 +135,7 @@ function work(dt: number) {
   if (job!.kind === 'fire' && fire.ease === 'never') fire.ease = 'rarely'; const hitched = s.hitched();
   job!.step(dt, { sim: s, fire, held: cables?.holds(0) ?? -1, unhook: () => cables?.drop(0), trailer: hitched.length ? hitched[0] : undefined, strand: (at, turn, dice) => { const c = t.strand(at, turn, dice), stray: Stray = { x: c.px, y: c.py, car: -1 }; strays.set(stray, c); return stray; }, forget: q => { const c = strays.get(q); if (c) c.gone = true; strays.delete(q); } });
 }
-const quit = () => { for (const c of strays.values()) c.gone = true; strays.clear(); job = undefined; fire.ease = ease; };
+const quit = () => { if (job && sim) for (let k = 0; k < sim.carCount; k++) sim.carry(k); for (const c of strays.values()) c.gone = true; strays.clear(); job = undefined; fire.ease = ease; };
 /** Whether fuel can burn: always while the fire brigade is needed. */
 const burns = () => thirsty() && (fuel.on || job?.kind === 'fire');
 const thirsty = () => !!sim && !!preset?.drive && !race && !drag && !derby;

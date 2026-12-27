@@ -62,6 +62,7 @@ export function makeCar(id: string, KIND: Build): CarFile {
     lidHinge: { k: 2e5, damping: 30, yield: 4000, break: FINE ? 0.1 : 0.25, wear: FINE ? 0.1 : 0.3 }, // hood and trunk: they fold up before the hinges tear, finer sheet more easily so that less pull gets there
     hinge: { k: 2e5, damping: 30, yield: 6000, break: 0.35, wear: 0.4 }, // doors: the latch pops first and the door swings open
     doorLatch: { k: 2e5, damping: 30, yield: 2600, break: 0.11 },
+    ...(CAR.id === 'pickup' && { gateLatch: { k: 2e5, damping: 30, yield: 7000, break: 0.3 } }), // it holds a tailgate up while the brakes shake a loaded bed
     seal: { k: 2e5, damping: 60, yield: 300, break: 2 }, // a shut door lies against its frame all around; that holds it in a bend, but not in a crash, and is gone once the latch springs
     latch: { k: 2e5, damping: 30, yield: 2600, break: 0.18 },
     mount: { k: 2e5, damping: 30, yield: 1800, break: 0.08 },
@@ -310,7 +311,7 @@ export function makeCar(id: string, KIND: Build): CarFile {
     // Large lids are pressed stiffer: hard braking must not fold a long hood at its hinges, nor a tailgate across its middle.
     if (LARGE) for (const [id, times] of [['hood', 2], ['trunk', lid.kind === 'drop' ? 4 : 3]] as const) for (const b of beams) if (b.material === 'panel' && nodes[+b.a.slice(1)].part === id && nodes[+b.b.slice(1)].part === id) b.yield = r3((b.yield ?? 1) * times);
     trunk.pin(trunk.outer[0][0], 'right hinge', 'lidHinge'); trunk.pin(trunk.outer[0][trunk.side], 'left hinge', 'lidHinge');
-    const [one, two] = lid.kind === 'drop' ? [0, trunk.side] : [trunk.side / 3, trunk.side / 3 * 2]; trunk.pin(trunk.outer[trunk.last][one], 'latch', 'latch'); trunk.pin(trunk.outer[trunk.last][two], 'latch', 'latch');
+    const [one, two, hold] = lid.kind === 'drop' ? [0, trunk.side, 'gateLatch'] as const : [trunk.side / 3, trunk.side / 3 * 2, 'latch'] as const; trunk.pin(trunk.outer[trunk.last][one], 'latch', hold); trunk.pin(trunk.outer[trunk.last][two], 'latch', hold);
   }
   for (const [side, sy] of [['L', 1], ['R', -1]] as const) for (const d of CAR.doors) {
     const [a, b] = [d.front - 0.04, d.back + 0.04], xs = a - b > 1.1 ? [a, a + (b - a) / 3, a + (b - a) * 2 / 3, b] : [a, Math.round((a + b) * 25) / 50, b]; // long doors get more points

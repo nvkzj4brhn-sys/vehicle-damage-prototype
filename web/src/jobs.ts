@@ -1,6 +1,7 @@
 // Jobs in the city: taxi, deliveries, towing broken cars, a bus line and the fire brigade. What there is to do next, whether it has been done, and how well. No graphics here: the picture is in jobview.ts.
 import type { Fire } from './fire.ts';
 import { AVENUE, BOULEVARD, HOME, STREET, type Land } from './land.ts';
+import { goods, heavy, rider, together, type Load } from './payload.ts';
 import { Guide, Streets, type From, type Spot, type Turn } from './route.ts';
 import type { Sim } from './sim.ts';
 
@@ -30,7 +31,8 @@ export interface World { sim: Sim; fire: Fire; strand(at: Spot, turn: number, di
 
 const STAND = 0.7, G = 9.81; // m/s: slower than this counts as standing
 const WIDE = [AVENUE, BOULEVARD], ANY = [STREET, HOME, AVENUE, BOULEVARD];
-const GOODS = ['tiles', 'bread', 'glass', 'furniture', 'fruit', 'books', 'paint', 'bicycles', 'washing machines', 'flowers', 'drinks', 'toys'], FOR = ['a bakery', 'a hardware store', 'a school', 'a hotel', 'a supermarket', 'a workshop', 'an office', 'a restaurant', 'a building site'];
+/** What there is to carry, and what a pallet of it weighs, kg. Those for cars are small ones. */
+const GOODS: [string, number][] = [['tiles', 1100], ['bread', 250], ['glass', 900], ['furniture', 300], ['fruit', 800], ['books', 900], ['paint', 850], ['bicycles', 250], ['washing machines', 500], ['flowers', 200], ['drinks', 950], ['toys', 250]], SMALL = 0.18, FOR = ['a bakery', 'a hardware store', 'a school', 'a hotel', 'a supermarket', 'a workshop', 'an office', 'a restaurant', 'a building site'];
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 /** How hard a ride has been so far. */
 class Ride { time = 0; rough = 0; hits = 0; worst = 0; rest = 0; fixed = 0; par = 60; private past: number[][] = [];
@@ -47,7 +49,7 @@ class Ride { time = 0; rough = 0; hits = 0; worst = 0; rest = 0; fixed = 0; par 
 
 export class Job {
   readonly state: JobState; readonly kind: JobKind; private streets: Streets; private guide: Guide; private seed: number; private phase = ''; private goal?: Spot; private reach = 2.4; private ride = new Ride(); private time = 0; private owed = 0; private looked = -9; private ids = 0; private rest = 0; private heavy: boolean; readonly vehicle: string;
-  private walkers: { f: Figure; to: number[]; from: number[]; gone: number; slip: number; aboard: boolean; wait: number }[] = []; private stray?: Stray; private began = -1; private calm = 0; private shelters: Spot[] = []; private seen: string[] = []; private aboard = 0; private off = 0; private goods = ''; private pallets = 0; private fired = 0;
+  private walkers: { f: Figure; to: number[]; from: number[]; gone: number; slip: number; aboard: boolean; wait: number }[] = []; private stray?: Stray; private began = -1; private calm = 0; private shelters: Spot[] = []; private seen: string[] = []; private riders: Load[] = []; private off = 0; private goods = ''; private pallets = 0; private each = 0; private fired = 0;
   constructor(kind: JobKind, land: Land, vehicle: string, seed: number, streets = new Streets(land)) {
     this.kind = kind; this.streets = streets; this.seed = seed >>> 0 || 1; this.vehicle = vehicle; this.heavy = ['truck', 'bus', 'firetruck'].includes(vehicle); this.state = { kind, title: '', says: '', far: 0, hold: 0, figures: [], done: 0, stars: 0 }; this.guide = new Guide(streets, this.heavy);
     if (kind === 'bus') for (const t of land.city!.things) if (t.kind === 'shelter') { const at = streets.nearest(t.x, t.y, t.up + 50); if (!at) continue; for (const dir of [1, -1]) { const s = streets.spot(at.road, at.i, dir); if (Math.hypot(s.walk[0] - t.x, s.walk[1] - t.y) < 5) this.shelters.push(s); } }
@@ -62,7 +64,7 @@ export class Job {
     this.owed += dt; if (this.owed < 0.05) return; const h = this.owed; this.owed = 0; this.time += h; const { sim } = w, s = this.state, o = sim.of(0), l = Math.hypot(o.hx, o.hy) || 1, me: From = { x: o.x, y: o.y, z: sim.heightOf(0), hx: o.hx / l, hy: o.hy / l }, speed = Math.hypot(o.vx, o.vy);
     if (!this.phase || (this.rest > 0 && (this.rest -= h) <= 0)) this.begin(w, me);
     if (this.rest <= 0) this[this.kind](h, w, me, speed);
-    this.people(h, me, o); s.figures = this.walkers.map(q => q.f); s.route = undefined;
+    this.lade(w); this.people(h, me, o); s.figures = this.walkers.map(q => q.f); s.route = undefined;
     // Where to go is looked at twice a second, and at once when there is a new goal.
     const to = this.goal; if (!to || this.rest > 0) { if (s.far || s.next) { s.route = []; s.far = 0; s.next = undefined; } return; }
     if (this.time - this.looked > 0.45) { this.looked = this.time; s.route = this.guide.look(me, to); s.far = this.guide.far; s.next = this.guide.next; }
@@ -79,12 +81,21 @@ export class Job {
   private finish(stars: number, title: string, text: string, pause = 4) {
     const s = this.state, n = Math.max(1, Math.min(5, Math.round(stars))); s.done++; s.stars += n; s.news = { id: s.done, stars: n, title, text }; s.bay = s.mark = undefined; s.left = undefined; s.hold = 0; s.says = ''; s.title = title; this.goal = undefined; this.rest = pause; this.ride = new Ride();
   }
+  /** How many pallets are on board: they go in and out one by one while one stands on the marks. */
+  private get loaded() { const n = Math.floor(this.state.hold * this.pallets); return !this.goal ? 0 : this.phase === 'load' ? n : this.pallets - n; }
+  /** Tells the physics what the vehicle and its trailer have to carry now. */
+  private lade(w: World) {
+    const { sim } = w; if (this.kind === 'taxi' || this.kind === 'bus') return sim.carry(0, together(this.riders));
+    if (this.kind === 'cargo') { const on = w.trailer === undefined ? 0 : sim.carCount - 1; sim.carry(on, this.loaded ? [goods(sim.fileOf(on), this.loaded, this.each)] : [], on > 0); }
+  }
+  /** Somebody gets in. */
+  private enters() { this.riders.push(rider(this.vehicle, 50 + Math.round(this.dice() * 45), this.dice())); }
   /** What a drive has been like, in words. `what`: that suffered in a crash. */
   private tale(r: Ride): string { const l = [clock(r.time), r.late > 0.2 ? 'late' : 'on time']; if (r.hits) l.push(r.hits > 1 ? `${r.hits} crashes` : 'one crash'); else l.push(r.rough > 0.45 ? 'a rough ride' : r.rough > 0.18 ? 'a little rough' : 'a smooth ride'); if (r.fixed) l.push('car repaired on the way'); return l.join(', '); }
   private begin(w: World, me: From) {
     this.rest = 0; const s = this.state; s.left = undefined; this.reach = 2.4;
     if (this.kind === 'taxi') { const to = this.streets.pick(me, s.done ? [150, 600] : [120, 320], ANY, () => this.dice()); this.go('fetch', to, `Pick up at ${to?.name}`, 'Stop on the yellow marks beside them', 15, me, 8, 25); if (to) this.person(to, 0); }
-    else if (this.kind === 'cargo') { this.pallets = this.heavy ? 4 + Math.floor(this.dice() * 5) : 2 + Math.floor(this.dice() * 2); this.goods = `${this.pallets} pallets of ${this.some(GOODS)}`; const to = this.streets.pick(me, s.done ? [200, 700] : [150, 450], this.heavy ? WIDE : [...WIDE, STREET], () => this.dice(), this.heavy); this.go('load', to, `Load ${this.goods}`, `${to?.name}. Stop on the yellow marks`, this.heavy ? 27 : 16, me, 7, 35); this.reach = 2.7; if (to) this.pile(to, 1); }
+    else if (this.kind === 'cargo') { this.pallets = this.heavy ? 4 + Math.floor(this.dice() * 5) : 2 + Math.floor(this.dice() * 2); const [what, kg] = this.some(GOODS); this.each = this.heavy ? kg : Math.round(kg * SMALL / 5) * 5; this.goods = `${this.pallets} pallets of ${what}, ${heavy(this.pallets * this.each)}`; const to = this.streets.pick(me, s.done ? [200, 700] : [150, 450], this.heavy ? WIDE : [...WIDE, STREET], () => this.dice(), this.heavy); this.go('load', to, `Load ${this.goods}`, `${to?.name}. Stop on the yellow marks`, this.heavy ? 27 : 16, me, 7, 35); this.reach = 2.7; if (to) this.pile(to, 1); }
     else if (this.kind === 'tow') { const to = this.streets.pick(me, s.done ? [200, 800] : [150, 450], [AVENUE, BOULEVARD, HOME], () => this.dice(), this.heavy); if (this.stray) w.forget(this.stray); this.stray = to && w.strand(to, 0.05 * (this.dice() - 0.5), this.dice()); const on = this.heavy ? 11 : 8.6, ahead = to && { ...to, x: to.x + Math.cos(to.heading) * on, y: to.y + Math.sin(to.heading) * on }; this.go('find', ahead, 'A car broke down', to?.name ?? '', this.heavy ? 13 : 7.5, me, 9, 30, to && [to.x, to.y, to.z + 2.2]); if (to) { this.person(to, 3); this.walkers.push(this.thing(2, 0, to.x - Math.cos(to.heading) * 11, to.y - Math.sin(to.heading) * 11, to.z, to.heading + Math.PI)); } }
     else if (this.kind === 'fire') { const to = this.streets.pick(me, s.done ? [400, 1200] : [300, 700], [...WIDE, STREET], () => this.dice(), this.heavy); if (this.stray) w.forget(this.stray); this.stray = to && w.strand(to, 0.6 * (this.dice() - 0.5), this.dice()); this.began = -1; this.calm = 0; this.go('drive', to, 'A car is on fire', `${to?.name}. Siren: O`, 0, me, 12, 20, to && [to.x, to.y, to.z + 2.6]); }
     else this.nextStop(me);
@@ -97,15 +108,15 @@ export class Job {
   private spoke = -9; private plain = '';
   protected taxi(h: number, w: World, me: From, speed: number) {
     if (this.phase === 'fetch') { if (!this.goal) return; const full = this.stands(me, speed, h, 3); for (const q of this.walkers) if (!q.aboard && q.gone < 0) q.wait = this.state.hold; if (!full) return;
-      for (const q of this.walkers) q.aboard = true; const to = this.streets.pick(me, [500, 1500], ANY, () => this.dice()); this.ride = new Ride(); this.go('ride', to, `To ${to?.name}`, '', 15, me, 8, 25); this.plain = this.state.says = 'Your passenger is in no hurry, but do not dawdle'; return; }
-    this.under(h, w, true); if (!this.stands(me, speed, h, 1.6)) return; const r = this.ride; this.leaves(me, this.goal!); this.finish(5.2 - r.late - Math.min(2, r.rough * 2.5) - r.hits * 0.7 - r.worst / 6 - r.fixed, 'Fare finished', this.tale(r));
+      for (const q of this.walkers) q.aboard = true; this.enters(); const to = this.streets.pick(me, [500, 1500], ANY, () => this.dice()); this.ride = new Ride(); this.go('ride', to, `To ${to?.name}`, '', 15, me, 8, 25); this.plain = this.state.says = 'Your passenger is in no hurry, but do not dawdle'; return; }
+    this.under(h, w, true); if (!this.stands(me, speed, h, 1.6)) return; const r = this.ride; this.riders.length = 0; this.leaves(me, this.goal!); this.finish(5.2 - r.late - Math.min(2, r.rough * 2.5) - r.hits * 0.7 - r.worst / 6 - r.fixed, 'Fare finished', this.tale(r));
   }
   protected cargo(h: number, w: World, me: From, speed: number) {
-    const ok = w.trailer !== false; if (this.phase === 'load') { if (!this.goal || !ok || !this.stands(me, speed, h, 5)) return; for (const q of this.walkers) q.gone = 0;
+    const ok = w.trailer !== false; if (this.phase === 'load') { if (!this.goal || !ok) return; const was = this.state.hold, all = this.stands(me, speed, h, 5), n = this.loaded; for (const q of this.walkers) if (q.f.what === 1 && q.gone < 0) q.f.count = this.pallets - n; if (was || this.state.hold) this.state.says = this.state.hold ? `${n} of ${this.pallets} on board` : `${this.goal.name}. Stop on the yellow marks`; if (!all) return; for (const q of this.walkers) q.gone = 0;
       const to = this.streets.pick(me, [600, 1900], this.heavy ? WIDE : [...WIDE, STREET], () => this.dice(), this.heavy); this.ride = new Ride(); this.go('bring', to, `Bring them to ${this.some(FOR)}`, `${to?.name}`, this.heavy ? 27 : 16, me, 7, 35); this.reach = 2.7; return; }
     const r = this.ride, last = w.sim.carCount - 1; this.under(h, w, false, w.trailer ? last : 0); const over = w.sim.of(w.trailer === undefined ? 0 : last).up < 0.5, left = over || !ok ? 0 : Math.max(0, Math.round(100 - r.hits * 6 - r.worst * 5 - r.rough * 8));
     this.state.says = !ok ? 'The trailer came off. Repair the truck (R) to go on' : `${this.goal?.name}. ${left}% of the goods are whole`; if (!ok) { this.state.hold = 0; return; }
-    if (!this.stands(me, speed, h, 5)) return; this.pile(this.goal!, left / 100); this.finish(5.2 - r.late - (100 - left) / 20 - r.fixed, 'Delivered', `${left}% of the goods whole, ${clock(r.time)}, ${r.late > 0.2 ? 'late' : 'on time'}${r.fixed ? ', repaired on the way' : ''}`);
+    const all = this.stands(me, speed, h, 5); if (this.state.hold) this.state.says = `${this.loaded} of ${this.pallets} still on board`; if (!all) return; this.pile(this.goal!, left / 100); this.finish(5.2 - r.late - (100 - left) / 20 - r.fixed, 'Delivered', `${left}% of the goods whole, ${clock(r.time)}, ${r.late > 0.2 ? 'late' : 'on time'}${r.fixed ? ', repaired on the way' : ''}`);
   }
   protected tow(h: number, w: World, me: From, speed: number) {
     const c = this.stray; if (!c || !this.goal) return; const near = Math.hypot(c.x - me.x, c.y - me.y), on = c.car >= 0 && w.held === c.car, s = this.state, r = this.ride;
@@ -121,13 +132,13 @@ export class Job {
   private home?: Spot; private bring = '';
   protected bus(h: number, w: World, me: From, speed: number) {
     const s = this.state, r = this.ride; this.under(h, w, true); if (!this.goal) return; const was = s.hold, all = this.stands(me, speed, h, 4.5); if (s.hold > 0 && !was) { for (let k = 0; k < this.off; k++) this.leaves(me, this.goal, k * 0.5); s.says = 'Doors open'; } for (const q of this.walkers) if (!q.aboard && q.gone < 0) q.wait = s.hold; if (s.hold > 0) { this.spoke = this.time; s.says = `${this.waiting} get on, ${this.off} get off`; }
-    if (!all) return; for (const q of this.walkers) if (q.gone < 0 && !q.aboard) q.aboard = true; const on = this.waiting; this.aboard += on - this.off; this.seen.push(this.goal.name); if (this.seen.length > 9) this.seen.shift();
+    if (!all) return; for (const q of this.walkers) if (q.gone < 0 && !q.aboard) q.aboard = true; const on = this.waiting; for (let k = 0; k < this.off; k++) this.riders.splice(Math.floor(this.dice() * this.riders.length), 1); for (let k = 0; k < on; k++) this.enters(); this.seen.push(this.goal.name); if (this.seen.length > 9) this.seen.shift();
     this.finish(5.2 - r.late - Math.min(2, r.rough * 2.5) - r.hits * 0.8 - r.worst / 6 - r.fixed, `${on} got on, ${this.off} got off`, this.tale(r), 0.05);
   }
   private waiting = 0;
   private nextStop(me: From) {
     const l = this.streets.within(me, this.shelters, [90, 1400], true).filter(o => !this.seen.includes(o.spot.name) && Math.hypot(o.spot.x - me.x, o.spot.y - me.y) > 80), want = this.state.done ? 430 : 260; l.sort((a, b) => Math.abs(a.far - want) - Math.abs(b.far - want)); const to = l[Math.floor(this.dice() * Math.min(3, l.length))]?.spot; if (!to) { this.seen.length = 0; return; }
-    const n = this.state.done; this.waiting = 1 + Math.floor(this.dice() * 5); this.off = Math.min(this.aboard, Math.floor(this.dice() * (1 + Math.min(5, this.aboard)))); this.go('stop', to, `Next stop: ${to.name.replace(/^\d+ /, '')}`, '', 21, me, 7, 30); this.plain = this.state.says = `${this.aboard} on board. Stop on the yellow marks${n ? '' : ' at the shelter'}`; this.ride = Object.assign(new Ride(), { par: this.ride.par }); for (let k = 0; k < this.waiting; k++) this.person(to, k);
+    const n = this.state.done; this.waiting = 1 + Math.floor(this.dice() * 5); const on = this.riders.length; this.off = Math.min(on, Math.floor(this.dice() * (1 + Math.min(5, on)))); this.go('stop', to, `Next stop: ${to.name.replace(/^\d+ /, '')}`, '', 21, me, 7, 30); this.plain = this.state.says = `${on ? `${on} on board, ${heavy(this.riders.reduce((a, r) => a + r.kg, 0))}` : 'Nobody on board yet'}. Stop on the yellow marks${n ? '' : ' at the shelter'}`; this.ride = Object.assign(new Ride(), { par: this.ride.par }); for (let k = 0; k < this.waiting; k++) this.person(to, k);
   }
   protected fire(h: number, w: World, me: From) {
     const c = this.stray, s = this.state; if (!c || !this.goal) return; const near = Math.hypot(c.x - me.x, c.y - me.y); this.ride.time += h; s.left = this.ride.par - this.ride.time; s.mark = [c.x, c.y, me.z + 2.4];

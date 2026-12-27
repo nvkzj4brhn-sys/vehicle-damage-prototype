@@ -126,7 +126,7 @@ export function makeTrailer(id: string): CarFile {
 
   // The load lies on the floor; what is still missing up to the full weight sits on the frame.
   const near2 = under.map(n => Math.exp(-(((nodes[n].pos[0] - t.loadAt) / (t.long * 0.3)) ** 2))), all = near2.reduce((a, b) => a + b);
-  under.forEach((n, i) => { nodes[n].mass = r3(nodes[n].mass + t.load * near2[i] / all); });
+  const load: [number, number][] = under.map((n, i) => { const own = nodes[n].mass; nodes[n].mass = r3(own + t.load * near2[i] / all); return [n, r3(Math.max(0, nodes[n].mass - Math.max(own, semi ? 30 : 3)))]; }); // what can be taken out: a point that weighs next to nothing would swing faster than the physics can follow
   const sum = () => nodes.reduce((s, n) => s + n.mass, 0), rest = (t.mass - t.axles.length * 10 * t.hub - sum()) / rails.length;
   if (rest < 0) throw new Error(`Trailer ${id}: ${-Math.round(rest * rails.length)} kg too heavy`);
   for (const i of rails) nodes[i].mass = r3(nodes[i].mass + rest);
@@ -152,7 +152,7 @@ export function makeTrailer(id: string): CarFile {
   const lead = FX.length - 1, tail = FX.reduce((best, x, i) => (Math.abs(x + FX[lead]) < Math.abs(FX[best] + FX[lead]) ? i : best), 0);
   return {
     name: id, heft: t.heft, grip: t.grip, materials, nodes, beams, surface, struts, wheels, parts, engine: [], frame: { front: 'n' + frame[lead][1][0], back: 'n' + frame[tail][1][0] },
-    trailer: { at: [t.hitch[0], 0, t.hitch[1]], nodes: coupling.map(i => 'n' + i), reach: Math.max(0, t.long / 2 - t.half), axle, semi },
+    trailer: { at: [t.hitch[0], 0, t.hitch[1]], nodes: coupling.map(i => 'n' + i), reach: Math.max(0, t.long / 2 - t.half), axle, semi, ...(id !== 'caravan' && { load }) }, // a caravan keeps its furniture
   };
 }
 

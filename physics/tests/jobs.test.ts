@@ -34,11 +34,12 @@ test('the way stays the same while one follows it, and is a new one after a wron
 
 test('a taxi ride: somebody waits, gets in, and is brought to the door', () => {
   const w = first, s = w.job.state; assert.match(s.title, /^Pick up at \d+ /); assert.equal(s.figures.length, 1); check('waits on the pavement', Math.abs(Math.hypot(s.figures[0].x - s.bay!.x, s.figures[0].y - s.bay!.y)) < 8, s.figures[0]);
-  check('picked up', w.drive(() => s.title.startsWith('To '), 90), s); assert.equal(s.done, 0); w.go(1); assert.equal(s.figures.length, 0, 'in the car'); check('there is a clock', s.left! > 30, s.left); check('fare done', w.drive(() => s.done > 0, 220), s); check('good stars', s.news!.stars >= 3, s.news); w.go(0.2); assert.equal(s.figures.length, 1, 'got out'); w.go(4.5); assert.match(s.title, /^Pick up at /, 'the next one');
+  check('picked up', w.drive(() => s.title.startsWith('To '), 90), s); assert.equal(s.done, 0); w.go(1); assert.equal(s.figures.length, 0, 'in the car'); const kg = w.sim.carried(0); check('weighs something', kg >= 50 && kg <= 95, kg); check('there is a clock', s.left! > 30, s.left); check('fare done', w.drive(() => s.done > 0, 220), s); check('good stars', s.news!.stars >= 3, s.news); w.go(0.2); assert.equal(s.figures.length, 1, 'got out'); w.go(0.8); assert.equal(w.sim.carried(0), 0, 'and is no longer carried'); w.go(4.5); assert.match(s.title, /^Pick up at /, 'the next one');
 });
 
 test('a delivery with the truck: what was loaded arrives whole, unless the trailer is hit or lost', async () => {
-  const w = await begin('cargo', 'truck', 5, undefined, 'semi'), s = w.job.state; const n = Number(/^Load (\d+) pallets/.exec(s.title)![1]); assert.equal(s.figures[0].what, 1); assert.equal(s.figures[0].count, n); check('loaded', w.drive(() => s.title.startsWith('Bring'), 120), s); check('delivered', w.drive(() => s.done > 0, 260), s); check('whole', s.news!.stars >= 4 && /^(100|9\d)%/.test(s.news!.text), s.news); assert.equal(s.figures.at(-1)!.what, 1, 'stands on the pavement');
+  const w = await begin('cargo', 'truck', 5, undefined, 'semi'), s = w.job.state; const n = Number(/^Load (\d+) pallets/.exec(s.title)![1]); assert.equal(s.figures[0].what, 1); assert.equal(s.figures[0].count, n); w.go(0.5); check('empty at first', w.sim.carried(1) < -2500, w.sim.carried(1)); const own = w.sim.carried(1), kg = 1000 * Number(/, ([\d.]+) t$/.exec(s.title)![1]);
+  let least = n; check('loaded', w.drive(() => { least = Math.min(least, s.figures[0]?.count ?? 0); return s.title.startsWith('Bring'); }, 120), s); check('one by one, from the pavement', least < 2, least); w.go(1); check('as heavy as it says', Math.abs(w.sim.carried(1) - own - kg) < 60, [w.sim.carried(1), own, kg]); check('delivered', w.drive(() => s.done > 0, 260), s); check('whole', s.news!.stars >= 4 && /^(100|9\d)%/.test(s.news!.text), s.news); assert.equal(s.figures.at(-1)!.what, 1, 'stands on the pavement'); w.go(1); check('empty again', Math.abs(w.sim.carried(1) - own) < 1, w.sim.carried(1)); assert.deepEqual(w.sim.hitched(), [true]);
 });
 
 test('tow service: past the broken car, cable on, and home on the cable', async () => {
@@ -49,7 +50,7 @@ test('tow service: past the broken car, cable on, and home on the cable', async 
 });
 
 test('a bus line: from stop to stop, people get on and off', async () => {
-  const w = await begin('bus', 'bus', 5), s = w.job.state; assert.match(s.title, /^Next stop: /); check('people wait', s.figures.length > 0, s.figures); const waiting = s.figures.length; check('two stops', w.drive(() => s.done > 1, 240, { brisk: 11, late: 1.5 }), s); check('stars', s.stars >= 7, s.stars); w.go(0.3); check('counts them', /^\d+ on board/.test(s.says) && waiting < 6, s.says);
+  const w = await begin('bus', 'bus', 5), s = w.job.state; assert.match(s.title, /^Next stop: /); check('people wait', s.figures.length > 0, s.figures); const waiting = s.figures.length; check('two stops', w.drive(() => s.done > 1, 240, { brisk: 11, late: 1.5 }), s); check('stars', s.stars >= 7, s.stars); w.go(0.3); check('counts them', /^\d+ on board, [\d.]+ (kg|t)\./.test(s.says) && waiting < 6, s.says); w.go(1); const [, on] = /^(\d+)/.exec(s.says)!, kg = w.sim.carried(0); check('and carries them', kg >= +on * 50 && kg <= +on * 95, [on, kg]);
 });
 
 test('fire brigade: the car burns once one is near, and the water saves it', async () => {
@@ -59,7 +60,7 @@ test('fire brigade: the car burns once one is near, and the water saves it', asy
 
 test('stars: late, hit, and repaired on the way each cost some', () => {
   const ride = (kind: JobKind, spoil: (k: number, me: { vx: number; hit: boolean }, j: Job) => void, slow = 1, vehicle = 'sedan', trailer?: { on: boolean }) => {
-    const me = { x: 131.7, y: -135, hx: 0, hy: 1, vx: 0, hit: false }, j = new Job(kind, land, vehicle, 11, streets), sim = { of: () => ({ ...me, vy: 0, up: 1, touched: me.hit, g: me.hit ? 1 : 0 }), heightOf: () => 52, carCount: 1, fileOf: () => ({}) } as unknown as Sim;
+    const me = { x: 131.7, y: -135, hx: 0, hy: 1, vx: 0, hit: false }, j = new Job(kind, land, vehicle, 11, streets), sim = { of: () => ({ ...me, vy: 0, up: 1, touched: me.hit, g: me.hit ? 1 : 0 }), heightOf: () => 52, carCount: 1, fileOf: () => ({ name: 'semi', nodes: [], wheels: [] }), carry() {} } as unknown as Sim;
     const world: World = { sim, fire: {} as World['fire'], held: -1, unhook() {}, strand: (): Stray => ({ x: 0, y: 0, car: -1 }), forget() {}, get trailer() { return trailer?.on; } }, go = (t: number) => { for (let k = 0; k < t / 0.05; k++) j.step(0.051, world); };
     go(0.2); Object.assign(me, { x: j.state.bay!.x, y: j.state.bay!.y }); go(6); const par = j.state.left!; for (let k = 0; k < 40; k++) { spoil(k, me, j); go(par * slow / 40); } Object.assign(me, { x: j.state.bay!.x, y: j.state.bay!.y, vx: 0, hit: false }); go(0.4); go(6); return j.state;
   };

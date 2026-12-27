@@ -14,6 +14,7 @@ import { propsOf } from './cityprops.ts';
 import { middles, TRAINS, type Railway } from './rail.ts';
 import { aroundTank, tankOf } from './fuel.ts';
 import { board, EACH, stand as standAt, type Riders, type Window } from './dummies.ts';
+import { emptied, spread, type Load } from './payload.ts';
 import { mapOf, LANE, type Preset } from './presets.ts';
 import { adapt, stopOf, tuneOf, VEHICLES, vehicleOf, type Setup } from './vehicles.ts';
 
@@ -45,7 +46,7 @@ export interface CarFile {
   frame: { front: string; back: string };
   engine: string[];
   /** A trailer: its coupling in its own axes, the nodes around it, how far along its length it is straight, and the middle of its axles. */
-  trailer?: { at: number[]; nodes: string[]; reach: number; axle: number; semi: boolean };
+  trailer?: { at: number[]; nodes: string[]; reach: number; axle: number; semi: boolean; /** Its goods: number of the node and kg. */ load?: [number, number][] };
   /** Tracks instead of steered wheels, and a gun: see garage/tank.ts. `front` and `back`: muzzle and breech. Of each beam of a motor, `a` is the end on the part that turns around `axis` through `at`. */
   tank?: { tracks: string[]; front: string; back: string; motors: { part: string; at: number[]; axis: number[]; low: number; high: number; beams: number[] }[] };
 }
@@ -324,7 +325,19 @@ export class Sim {
   get armed() { return this.cars.some(c => c.tank); }
   /** A shell out of nowhere. For tests. */
   shoot(kind: number, at: number[], v: number[]) { this.p._sim_shoot(kind, ...at, ...v); }
-  step(n: number, dt = DT) { this.p._sim_step(dt, n); }
+  step(n: number, dt = DT) { if (this.lading.size) this.fillUp(n * dt); this.p._sim_step(dt, n); }
+  private lading = new Map<number, { told: string; now: Float64Array; to: Float64Array; left: number }>();
+  /** What this car (not one of the traffic) has on board from now on, see payload.ts; it takes most of a second. `empty`: without the goods that a trailer has from the start. Nothing at all: as it was made. */
+  carry(car: number, loads: Load[] = [], empty = false) {
+    const told = JSON.stringify([loads, empty]), file = this.cars[car]; let l = this.lading.get(car); if (!l && !loads.length && !empty) return; if (l?.told === told) return;
+    const to = new Float64Array(file.nodes.length); for (const [i, kg] of [...(empty ? emptied(file) : []), ...loads.flatMap(q => (q.kg > 0 ? spread(file, q) : []))]) to[i] += kg;
+    if (!l) this.lading.set(car, l = { told, now: new Float64Array(to.length), to, left: 0 }); l.told = told; l.to = to; l.left = 0.8;
+  }
+  /** kg on board of this car, apart from what belongs to it. */
+  carried(car: number) { return this.lading.get(car)?.now.reduce((a, b) => a + b, 0) ?? 0; }
+  private fillUp(dt: number) {
+    for (const [car, l] of this.lading) if (l.left > 0) { const share = Math.min(1, dt / l.left); l.left = share < 1 ? l.left - dt : 0; l.now.forEach((v, i) => { l.now[i] = share < 1 ? v + (l.to[i] - v) * share : l.to[i]; }); this.p.HEAPF32.set(this.cars[car].nodes.map((n, i) => n.mass + l.now[i]), this.p._sim_weights(car) >> 2); this.p._sim_weigh(car); }
+  }
   /** Puts traffic car `slot` into the world as good as new. `at`: xyz per node. */
   put(slot: number, at: Float32Array, v: number[], yaw: number, police = false) {
     const k = this.carCount + slot;

@@ -373,6 +373,7 @@ class World {
   void addBond(int a, int b, Vec3 at, Vec3 u, Vec3 v, double strength);  // at = middle; the places are at +-u +-v; strength per place, N
   int addCar();  // everything added after this belongs to the new car
   int addNode(Vec3 p, double mass, double radius);
+  void weigh(int car, const float* kg);  // what each of its nodes weighs from now on: people get in, goods are loaded
   int addBeam(int a, int b, double k, double c, double yieldForce, double maxStretch);
   void addStrut(int a, int b, double k, double c, double preload, double travel, double maxStretch);
   void addWheel(const Wheel& w);

@@ -853,6 +853,18 @@ void World::buckle(int node) {
   for (int i = c.firstBeam; i < c.endBeam; i++) if ((beams[i].a == node || beams[i].b == node) && lane_[i] >= 0 && !parts[partOf_[beams[i].a]].isBlock) quads_[lane_[i] / 4].yield[lane_[i] % 4] *= float(kBuckled);
 }
 
+// Weight that comes on board moves as the car does, and brings its energy along.
+void World::weigh(int car, const float* kg) {
+  Car& c = cars[car]; c.mass = 0;
+  for (int i = c.firstNode; i < c.endNode; i++) {
+    const double m = std::max(1e-3, double(kg[i - c.firstNode])), more = m - nodes[i].mass;
+    e_.work += more * (0.5 * dot(vel[i], vel[i]) + kGravity * (pos[i].z - pos0[i].z));
+    nodes[i].mass = m; c.mass += m;
+  }
+  for (int i = c.firstQuad; i < c.endQuad; i++) for (int k = 0; k < 4; k++) if (Quad& q = quads_[i]; q.beam[k] >= 0 && q.squash[k] > 0) q.squash[k] = float(densifyStiffness(nodes[q.a[k]].mass, nodes[q.b[k]].mass));
+  c.asleep = false; c.stillFor = 0;
+}
+
 // Sorts the beams into quads. Those with extra behaviour stay on their own.
 void World::packBeams() {
   quads_.clear();

@@ -38,6 +38,9 @@ API float* yard_size(int along, int across, double cell, double left, double low
 API void sim_yard() { w->yard = &yard; }
 API int sim_car() { engineNodes.clear(); return w->addCar(); }
 API int sim_node(double x, double y, double z, double mass, double radius) { return w->addNode({x, y, z}, mass, radius); }
+// What the nodes of a car weigh from now on, kg: written to the place that the first gives.
+API float* sim_weights(int car) { static std::vector<float> kg; kg.resize(w->cars[car].endNode - w->cars[car].firstNode); return kg.data(); }
+API void sim_weigh(int car) { w->weigh(car, sim_weights(car)); }
 API void sim_shell(int node, double shell, double cover) { w->nodes[node].shell = shell; w->nodes[node].cover = cover; }
 API void sim_triangle(int a, int b, int c) { w->addTriangle(a, b, c); }
 API int sim_beam(int a, int b, double k, double c, double fy, double stretch) { return w->addBeam(a, b, k, c, fy, stretch); }
