@@ -43,7 +43,7 @@ export interface CarFile {
   struts: { a: string; b: string; k: number; damping: number; preload: number; travel: number; break: number }[];
   wheels: {
     name: string; right: string; left: string; top: string; bottom: string; torqueMounts: string[]; radius: number; width: number;
-    inertia: number; brake: number; driven: boolean; handbrake: boolean; steerRod: number; steerSign: number; links: number[];
+    inertia: number; brake: number; driven: boolean; handbrake: boolean; steerRod: number; steerSign: number; links: number[]; /** The rod of a rear wheel that can be steered. */ tailRod?: number;
   }[];
   frame: { front: string; back: string };
   engine: string[];
@@ -58,7 +58,7 @@ export const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 
   'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'skid', 'wheel', 'heat', 'water', 'leak', 'cooked', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7', 'air0', 'air1', 'air2', 'air3', 'askew0', 'askew1', 'askew2', 'askew3', 'boost', 'charge', 'motor', 'nitro', 'fuel', 'drips', 'sips'] as const;
 export type Stats = Record<(typeof STATS)[number], number> & { dent: number; otherDent: number };
 
-export interface Controls { gas: number; brake: number; steer: number; handbrake: number; /** Nitrous, or all of a hybrid's motor. */ boost?: number; /** 1: only as fast as is posted, see limiter.ts. */ limit?: number; /** Indicators: 1 left, 2 right, 3 both, see signals.ts. */ blink?: number; /** In a bus: 1 for open doors, see doors.ts. */ doors?: number; /** In the fire truck, where `boost` opens the water: blue lights (1) with the siren (2), and where on the map the driver looks, rad. */ lights?: number; look?: number }
+export interface Controls { gas: number; brake: number; steer: number; handbrake: number; /** Nitrous, or all of a hybrid's motor. */ boost?: number; /** 1: only as fast as is posted, see limiter.ts. */ limit?: number; /** Indicators: 1 left, 2 right, 3 both, see signals.ts. */ blink?: number; /** In a bus: 1 for open doors, see doors.ts. */ doors?: number; /** In the fire truck, where `boost` opens the water: blue lights (1) with the siren (2), and where on the map the driver looks, rad. */ lights?: number; look?: number; /** Rear wheels that steer: 0 straight, 1 by themselves, 2 against the front ones, 3 with them, 4 by hand, to `tail`: 1 is all the way to the left. */ tailWay?: number; tail?: number; /** 1: low range. */ low?: number }
 export const NO_INPUT: Controls = { gas: 0, brake: 0, steer: 0, handbrake: 0 };
 
 /** Speeds in m/s; `hitAt` is the time of the first hit in s, -1 before; `change` the most that hits have changed its velocity within 0.15 s. */
@@ -258,7 +258,7 @@ export class Sim {
     const old = this.setups[car]; if (!old) return;
     const now = this.setups[car] = { ...s, vehicle: old.vehicle };
     for (const i of this.stops[car]) this.p._sim_travel(i, stopOf(vehicleOf(now.vehicle), s.lock, wheelbase(this.cars[car])));
-    this.tune(car, now);
+    this.tune(car, now, t => ({ ...Object.fromEntries((names ?? []).filter(k => k && !(k in t)).map(k => [k, 0])), ...t })); // what has been taken off is gone
   }
   private tune(car: number, s: Setup, more = (t: Record<string, number>) => t) {
     names ??= text(this.p, this.p._sim_tune_names()).trim().split(' ');
@@ -323,11 +323,11 @@ export class Sim {
   /** The ground is as before the first wheel. */
   smoothed() { this.p._soft_clear(); }
   /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
-  controls(c: Controls) { this.feet[0] = c; this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(0, +!!c.boost); }
+  controls(c: Controls) { this.feet[0] = c; this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_axles(0, c.tailWay ?? 0, c.tail ?? 0, +!!c.low); this.p._sim_boost(0, +!!c.boost); }
   /** Somebody else sits in this car: when it stands and sleeps, each of their pedals wakes it, not only the gas. */
   manned(car: number) { this.p._sim_manned(car); }
   /** The same for any car; one that steers `byAngle` is told the angle of its front wheels, rad. */
-  command(car: number, c: Controls) { this.feet[car] = c; this.p._sim_controls(car, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(car, +!!c.boost); }
+  command(car: number, c: Controls) { this.feet[car] = c; this.p._sim_controls(car, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_axles(car, c.tailWay ?? 0, c.tail ?? 0, +!!c.low); this.p._sim_boost(car, +!!c.boost); }
   private feet: Controls[] = [];
   /** Whether the driver of a car brakes. With an automatic the brake pedal is the gas while it goes backwards, and the other way round. `gear`: -1 backwards; without it the way the car moves has to do. */
   braking(car: number, gear?: number) {
@@ -533,7 +533,7 @@ function load(p: any, car: CarFile, placed: number[][], dx: number, dy: number) 
   car.wheels.forEach((w, i) => {
     p._sim_wheel(id(w.right), id(w.left), id(w.top), id(w.bottom), id(w.torqueMounts[0]), id(w.torqueMounts[1]),
       w.radius, w.inertia, w.brake, +w.driven, +w.handbrake, w.steerRod < 0 ? -1 : beams[w.steerRod], w.steerSign);
-    for (const l of w.links) p._sim_wheel_link(i, beams[l]); p._sim_wheel_broad(i, w.width);
+    for (const l of w.links) p._sim_wheel_link(i, beams[l]); p._sim_wheel_broad(i, w.width); if (w.tailRod !== undefined) p._sim_tail_rod(i, beams[w.tailRod]);
   });
   car.parts.forEach((q, i) => { if (q.hull) p._sim_hull(i + 1); });
   if (car.heft || car.grip || car.tail || car.spare) p._sim_heft(car.heft ?? 1, car.power ?? 1, car.grip ?? 1, car.tail ?? 1, car.spare ?? 0);

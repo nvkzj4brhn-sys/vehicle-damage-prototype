@@ -153,9 +153,11 @@ double World::unsway(Car& car, double dt, double hand) {
 
 // Turns the wheels by these angles, left and right, through their rods.
 void World::steerWheels(Car& car, const double* angle, bool slack) {
-  for (int k = 0; k < int(car.wheels.size()); k++) if (Wheel& w = car.wheels[k]; w.steered) {
-    const double turn = angle[k & 1];
-    Beam& rod = beams[w.steerRod];
+  for (int k = 0; k < int(car.wheels.size()); k++) if (Wheel& w = car.wheels[k]; w.steered) pivotWheel(car, w, w.steerRod, angle[k & 1], slack);
+}
+void World::pivotWheel(Car& car, Wheel& w, int by, double turn, bool slack) {
+  {
+    Beam& rod = beams[by];
     // The change of length that turns the wheel by exactly this angle. The rod starts out square to its arm.
     double next = std::hypot(kSteerArm * (1 - std::cos(turn)), rod.originalLength + w.steerSign * kSteerArm * std::sin(turn)) - rod.originalLength, len = length(pos[rod.b] - pos[rod.a]);
     if (!slack) {  // the power steering gives way a little before the rod would bend; a crash pushes it further than that
@@ -180,9 +182,9 @@ void World::checkWheels(Car& car, double dt) {
   const Vec3 ahead = unit(pos[car.frameFront] - pos[car.frameBack]);
   for (Wheel& w : car.wheels) {
     for (int l : w.links) if (!beams[l].alive) w.hiss = 1.6;  // torn suspension cuts the tire open
-    if (std::fabs(car.steer) > 0.04 || std::fabs(car.aim) > 0.04) continue;  // in a bend everything gives a little
+    if (std::fabs(car.steer) > 0.04 || std::fabs(car.aim) > 0.04 || std::fabs(car.tailSteer) > 0.04) continue;  // in a bend everything gives a little
     const Vec3 axle = unit(pos[w.left] - pos[w.right]);
-    const double points = -std::asin(std::clamp(dot(axle, ahead), -1.0, 1.0)) - (w.steered ? car.steer : 0);
+    const double points = -std::asin(std::clamp(dot(axle, ahead), -1.0, 1.0)) - (w.steered ? car.steer : car.tailSteer);
     w.askew += (points - w.askew) * std::min(1.0, dt / 0.4);
   }
 }

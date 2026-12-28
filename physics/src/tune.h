@@ -18,6 +18,9 @@
   X(eMotor) X(eTorque) X(eFrom) X(eStore) X(eRegen) X(eShare) /* a hybrid's motor on the front axle: W, N m at both wheels together, m/s from where it helps, J in the battery, W it takes back under braking, how much of it is used without asking (0: three quarters) */ \
   X(idle) X(redline) X(flywheel) X(clutch) X(engineBrake) /* rpm, rpm, kg m2, N m it can pass on, N m */ \
   X(gears) X(gear1) X(gear2) X(gear3) X(gear4) X(gear5) X(gear6) X(gear7) X(gear8) X(reverse) X(final) X(shiftTime) \
+  X(low)           /* how many times shorter every gear is in the low range; 0: there is none */ \
+  X(tall) X(taller) /* on a tall suspension: m that the middle of its weight is above the road on tires of its own size, and share of the tire's radius that is more than those; 0: not looked at */ \
+  X(tailMax)       /* rad the rear wheels can be steered; 0: not at all */ \
   X(driveF)        /* share of the torque that goes to the front: 1 front-, 0 rear-wheel drive */ \
   X(preF) X(preR) X(preC) X(rampF) X(rampR) X(rampC) /* limited slip front, rear and between the axles: N m always, and share of the torque; 0 = open */ \
   X(discs) X(brakes) X(brakeF) X(handbrake) /* how many times the heat the discs take, 0 = as built; N m of all four together, share of the front, N m of both rear */ \

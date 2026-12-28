@@ -14,6 +14,7 @@ constexpr double kRoomGrows = 0.06, kRoomShrinks = 0.6;  // s
 constexpr double kFarthest = 62 * M_PI / 180;            // the inner front wheel; further, the steering rod would lose its hold
 constexpr double kWheelbaseLeast = 1.5;
 constexpr double kSwayReal = 2;  // times as firm a hand on the wheel as in the easy handling, whose tires find their way back sooner; light cars answer too sharply for that
+constexpr double kTailTime = 0.35, kLowBelow = 7;       // s the rear wheels take from straight to all the way; m/s below which the low range goes in
 constexpr double kPedalRate = 12, kLeverRate = 8;        // 1/s: a foot, or a key, needs a moment
 constexpr double kClutchRate = 9;                       // 1/s, how fast the clutch closes
 constexpr double kTwistStiffness = 1500, kTwistDamping = 4;  // of the driveline seen from the gearbox input, N m/rad and N m s/rad
@@ -71,6 +72,20 @@ void World::suspensionForces(Car& car, double dt) {
   }
 }
 
+// Rear wheels that steer. Against the front ones the car turns in a much smaller circle, with them it moves sideways like a crab. The faster it goes the
+// less they turn against the front ones, as that would throw the tail round.
+void World::steerTail(Car& car, double dt) {
+  const Tune& t = car.tune; const Controls& c = car.controls; const double v = std::fabs(car.forwardSpeed);
+  auto fades = [&](double from, double to) { return std::clamp((to - v) / (to - from), 0.0, 1.0); };
+  double goal = 0;
+  if (c.tailWay == 1) goal = -car.steer / t.steerMax * t.tailMax * fades(5, 14);
+  else if (c.tailWay == 2) goal = -car.steer / t.steerMax * t.tailMax * fades(8, 25);
+  else if (c.tailWay == 3) goal = std::clamp(car.steer, -t.tailMax, t.tailMax);
+  else if (c.tailWay == 4) goal = c.tail * t.tailMax * (0.1 + 0.9 * fades(8, 28));
+  car.tailSteer = toward(car.tailSteer, goal, t.tailMax / kTailTime * dt);
+  for (int k = 2; k < 4; k++) if (Wheel& w = car.wheels[k]; w.tailRod >= 0) pivotWheel(car, w, w.tailRod, car.tailSteer, false);
+}
+
 void World::realForces(Car& car, double dt) {
   const Tune& t = car.tune;
   Drivetrain& drive = car.drive;
@@ -111,11 +126,17 @@ void World::realForces(Car& car, double dt) {
   const double room = wish * heading > 0 ? std::fabs(heading) : 0;
   car.room = wish * car.aim < 0 ? room : car.room + (room - car.room) * std::min(1.0, dt / (room > car.room ? kRoomGrows : kRoomShrinks));
   useful = std::min(t.steerMax, useful + car.room);
+  if (t.tall > 0 && t.esc > 0) {  // tall ones fall over before their tires slide: with the driver aids on they only turn as sharply as they can stand
+    const double stands = 0.5 * length(pos[car.wheels[0].left] - pos[car.wheels[1].right]) / (t.tall + t.taller * car.wheels[0].radius), most = std::clamp(1.2 * stands - 1.05, 0.3, 1.5);
+    if (most < mu) useful = std::min(useful, (wheelbase * most * kGravity / std::max(speed * speed, 1.0) + kKeySlip * best * most / mu * most / mu) / (1 + (c.tailWay == 1 || c.tailWay == 2 ? t.tailMax / t.steerMax * std::clamp((25 - speed) / 17, 0.0, 1.0) : 0)));
+  }
   // Let go, the wheels trail behind their steering axis: they turn to where the car is heading.
   // A hand that holds the wheel off its middle holds the front wheels too.
   const double free = car.byHand ? std::max(0.0, 1 - std::fabs(wish) / 0.08) : 1 - std::fabs(wish);
   const double loose = free * heading * std::clamp((std::fabs(heading) - 0.02) / 0.06, 0.0, 1.0);
+  const bool tailed = t.tailMax > 0 && car.wheels[2].tailRod >= 0;
   double goal = std::clamp(car.byAngle ? c.steer : wish * useful + loose, -t.steerMax, t.steerMax);
+  if (tailed && std::fabs(car.tailSteer) > 0.02 && !car.byAngle && car.drift == 0) goal = wish * useful;  // the rear wheels push it sideways: the driver holds the front ones where they are
   // How far the tail is out, + when the car moves to the left of its nose, and whether that is a drift the driver wanted.
   const double before = car.slide, out = car.forwardSpeed > 2 ? std::atan2(dot(v, left), car.forwardSpeed) : 0;
   car.slide = out; car.slideRate += ((out - before) / dt - car.slideRate) * std::min(1.0, dt * 25);
@@ -134,12 +155,14 @@ void World::realForces(Car& car, double dt) {
     goal = std::clamp(goal, -t.steerMax, t.steerMax);
   }
   goal = std::clamp(goal - unsway(car, dt, wish * wish * (t.aimCalm > 0 ? 1 : kSwayReal)), -t.steerMax, t.steerMax);
+  if (tailed && c.tailWay == 3) goal = std::clamp(goal, -t.tailMax, t.tailMax);  // sideways like a crab only works if all four point the same way
   car.steer = car.aim = toward(car.steer, goal, std::max({useful, std::fabs(goal), 0.12}) / std::max(t.steerTime * (car.byHand ? kHandLag : 1), 0.02) * dt);
   const double wide = 0.5 * length(pos[car.wheels[0].left] - pos[car.wheels[1].right]), bend = std::tan(car.steer) / wheelbase;
   double angle[2];
   for (int k = 0; k < 2; k++) angle[k] = std::atan(wheelbase * bend / (1 - (k ? -1 : 1) * t.ackermann * wide * bend));
   for (double& a : angle) a = std::clamp(a, -kFarthest, kFarthest);
   steerWheels(car, angle, false);
+  if (tailed) steerTail(car, dt);
 
   // How the car turns against how the driver wants it to turn.
   const double turning = dot(vel[car.frameFront] - vel[car.frameBack], left) / length(pos[car.frameFront] - pos[car.frameBack]);
@@ -147,7 +170,9 @@ void World::realForces(Car& car, double dt) {
   double tooMuch = 0, tooLittle = 0;
   if (t.esc > 0 && car.forwardSpeed > 6 && car.lever == 0 && car.drift == 0 && car.shoved == 0 && !car.pushing) {
     const double most = 0.95 * mu * kGravity / car.forwardSpeed;
-    const double want = std::clamp(car.forwardSpeed * car.steer / (wheelbase + 0.0025 * wheelbase * speed * speed), -most, most), off = car.yaw - want;
+    double want = std::clamp(car.forwardSpeed * car.steer / (wheelbase + 0.0025 * wheelbase * speed * speed), -most, most);
+    if (tailed) want = std::clamp(car.forwardSpeed * (car.steer - car.tailSteer) / (wheelbase + 0.0025 * wheelbase * speed * speed), -most, most);
+    const double off = car.yaw - want;
     const double much = std::clamp((std::fabs(off) - std::min(kStabilityYaw, 0.4 * most)) / kStabilityFull, 0.0, 1.0);
     (off * car.yaw > 0 ? tooMuch : tooLittle) = much;
   }
@@ -155,7 +180,9 @@ void World::realForces(Car& car, double dt) {
   // Wheels, differentials and gearbox. The driven axles' speeds, weighted by their share of the torque, turn the gearbox.
   double axleSpin[2] = {}; bool on[4] = {};
   for (int k = 0; k < 4; k++) { on[k] = isOn(car.wheels[k]); axleSpin[k / 2] += 0.5 * car.wheels[k].spin; }
-  auto ratioOf = [&](int gear) { return (gear > 0 ? gears[gear - 1] : gear < 0 ? -t.reverse : 0) * t.final; };
+  if (t.low > 0 && c.low != drive.low && drive.shiftTimer <= 0 && (drive.low || speed < kLowBelow)) { drive.low = c.low; if (drive.gear > 1) drive.gear = drive.low ? std::min(2, top) : 1; drive.shiftTimer = std::max(t.shiftTime, 0.3); }
+  const double range = t.low > 0 && drive.low ? t.low : 1;
+  auto ratioOf = [&](int gear) { const double r = (gear > 0 ? gears[gear - 1] : gear < 0 ? -t.reverse : 0) * t.final; return range > 1 ? r * range : r; };
   drive.shiftTimer = std::max(0.0, drive.shiftTimer - dt);
   if (manual) {
     if (car.shifts != 0 && drive.shiftTimer == 0) {

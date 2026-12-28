@@ -10,7 +10,8 @@ import { along, Trails } from '../../web/src/trails.ts';
 import type { Upgrades } from '../../web/src/upgrades.ts';
 
 const preset = { ...PRESETS.find(p => p.id === 'offroad')!, other: undefined }; await Sim.create(carOf('sedan', 'basic'), preset, 0); const land = parkLand(3)!, height = (x: number, y: number) => groundAt(land.height, x, y)[0];
-const CRAWLER: Upgrades = { engine: 'cams', final: 130, diff: 'locked', tires: 'rough', tireSize: 116, height: 50, spring: 80, damping: 120, barF: 20, barR: 20 }; // as in the garage
+const CRAWLER: Upgrades = { engine: 'cams', range: 'four', diff: 'locked', tires: 'rough', tireSize: 130, kit: 'portal', tail: 20, barF: 50, barR: 50 }; // as in the garage
+const DESERT: Upgrades = { engine: 'cams', gearbox: 'quick', diff: 'sport', tires: 'rough', tireSize: 120, kit: 'travel', damping: 120 };
 
 test('the trails, and a long road, each with a start place on firm, level ground that nothing stands on', () => {
   assert.equal(TRIALS.length, 21); assert.equal(new Set(PLACES.map(p => p.id)).size, 22);
@@ -41,15 +42,15 @@ async function drive(vehicle: string, id: string, kmh: number, secs: number, mor
   let at = 0, high = 0, still = 0, time = 0, push = 0; for (; time < secs && at < way.length - 3 && still < 4; time += 0.01) {
     const w = sim.of(0), a = Math.atan2(w.hy, w.hx), v = w.vx * Math.cos(a) + w.vy * Math.sin(a); let best = 1e9; for (let i = at; i < Math.min(at + 8, way.length); i++) { const d = Math.hypot(way[i][0] - w.x, way[i][1] - w.y); if (d < best) { best = d; at = i; } }
     const g = way[Math.min(way.length - 1, at + 6)], e = Math.atan2(g[1] - w.y, g[0] - w.x) - a, short = kmh / 3.6 - v; push = v < 0.3 && time > 2 ? Math.min(1, push + 0.004) : Math.max(0, push - 0.002);
-    sim.controls({ ...NO_INPUT, gas: short > 0 ? Math.min(1, 0.15 + short * 0.35 + push) : 0, brake: short < -1 ? Math.min(1, -short * 0.2) : 0, steer: Math.max(-1, Math.min(1, 2 * Math.atan2(Math.sin(e), Math.cos(e)))) }); sim.step(20); high = Math.max(high, sim.heightOf(0) - foot); still = Math.abs(v) < 0.15 ? still + 0.01 : 0;
+    sim.controls({ ...NO_INPUT, gas: short > 0 ? Math.min(1, 0.15 + short * 0.35 + push) : 0, brake: short < -1 ? Math.min(1, -short * 0.2) : 0, steer: Math.max(-1, Math.min(1, 2 * Math.atan2(Math.sin(e), Math.cos(e)))), low: more.range && kmh < 20 ? 1 : 0 }); sim.step(20); high = Math.max(high, sim.heightOf(0) - foot); still = Math.abs(v) < 0.15 ? still + 0.01 : 0;
   }
   const s = sim.stats(); return { done: at >= way.length - 3, part: at / (way.length - 1), high, time, dent: s.dent, broken: s.brokenBeams, engine: s.engine };
 }
 const part = process.env.PART; // so that slow drives can run beside each other
 for (const [vehicle, id, kmh, secs, more, want] of [
   ['suv', 'hill1', 45, 25, , 'done'], ['suv', 'pebble', 10, 70, , 'done'], ['suv', 'stairs', 10, 70, , 'done'], ['suv', 'mud', 14, 50, , 'done'], ['suv', 'ford', 20, 50, , 'done'],
-  ['suv', 'hammer', 9, 95, CRAWLER, 'done'], ['suv', 'hammer', 9, 60, , 'not'], ['rally', 'hill5', 90, 25, CRAWLER, 'done'], ['suv', 'wall', 45, 30, , 'not'], ['sedan', 'hill4', 45, 20, , 'not'],
-] as [string, string, number, number, Upgrades | undefined, string][]) test(`${vehicle}${more ? ', set up as a rock crawler' : ''}: ${id} ${want === 'done' ? 'can be done without damage' : 'is too much'}`, { skip: part && part !== id }, async t => {
+  ['suv', 'hammer', 9, 95, CRAWLER, 'done'], ['suv', 'hammer', 9, 60, , 'not'], ['rally', 'hill5', 90, 25, DESERT, 'done'], ['suv', 'wall', 45, 30, , 'not'], ['sedan', 'hill4', 45, 20, , 'not'],
+] as [string, string, number, number, Upgrades | undefined, string][]) test(`${vehicle}${more ? `, set up ${more.range ? 'as a rock crawler' : 'for the desert'}` : ''}: ${id} ${want === 'done' ? 'can be done without damage' : 'is too much'}`, { skip: part && part !== id }, async t => {
   const r = await drive(vehicle, id, kmh, secs, more); t.diagnostic(`${Math.round(r.part * 100)} % in ${r.time.toFixed(0)} s, ${r.high.toFixed(1)} m up, dent ${(r.dent * 100).toFixed(0)} cm`);
   assert.equal(r.done, want === 'done'); if (r.done) { assert.ok(r.dent < 0.05, `dent ${r.dent}`); assert.ok(r.engine > 0.95, 'the engine is fine'); }
 });

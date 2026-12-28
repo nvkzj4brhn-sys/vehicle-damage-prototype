@@ -61,6 +61,7 @@ body.new #drag i{background:#ff5344}body.new #drag div+p+div i{background:#4d9df
 body.new #hudFoot>*{position:static;inset:auto;margin:0;max-width:100%;pointer-events:auto}body.new #hint{background:var(--glass)!important;border-radius:12px;padding:8px 14px!important;font-size:15px}
 body.new:not(.hinting) #hint{display:none}
 body.new #status{white-space:normal;background:var(--glass)!important;border-radius:12px;padding:6px 14px!important}body.new #status:is(.usual,:empty){display:none}
+body.new #axles{background:var(--glass);border-radius:12px;padding:4px;width:max-content}body.new:has(#axles:not([hidden])) #note{bottom:172px;max-width:380px}body.new #axles button{color:var(--ink);border-radius:8px;min-height:38px;font-size:15px}body.new #axles button[aria-pressed=true]{background:#ffffff1f;color:var(--ink)}
 body.new #signals{border-radius:12px;padding:4px}
 body.new #signals button{background:none;border-radius:8px;width:44px;height:38px}body.new #signals svg{fill:#8ba5aa}body.new #signals button[aria-pressed=true]{background:#ffffff1f}body.new #signals [aria-pressed=true] svg{fill:#3f6d50}body.new #signals [data-way="3"][aria-pressed=true] svg{fill:#8c3a30}body.new #signals [aria-pressed=true].lit svg,body.new #signals #doors[aria-pressed=true] svg{fill:#35ff74}body.new #signals [data-way="3"].lit svg{fill:#ff5a3e}
 body.new :is(#note,#stuck,#raceSays,#dragSays,#count,#tree,#raceEnd,#dragEnd){left:calc(50% - var(--side)/2)}
@@ -171,7 +172,7 @@ body.new.drive #pedals{display:flex;inset:auto calc(10px + var(--side)) 14px 10p
 #hudLow{bottom:98px}#cluster{padding:6px 12px 7px;gap:8px}#hurt{display:none}#dialBox{width:148px}#dial{height:42px;display:flex;align-items:baseline;gap:5px}#dial svg{display:none}#dial b,#dial small,#dial i{position:static;transform:none}#dial b{font-size:38px;flex:1;text-align:right}#dial i{font-size:17px;line-height:24px;min-width:28px;padding:0 6px;align-self:center}body.new #gauge{padding-top:3px;font-size:13px}
 #hudFoot{bottom:98px;left:10px;max-width:60%}body.new.replaying #hudFoot{bottom:120px}body.new #signals button{width:42px}
 body.new #hint{display:none}
-body.new #note{bottom:180px;font-size:15px}
+body.new #note{bottom:180px;font-size:15px}body.new:has(#axles:not([hidden])) #note{bottom:270px}body.new #axles{margin-bottom:26px;max-width:none!important}body.new #axles button{white-space:nowrap;padding:4px 8px;font-size:14px}
 body.new #wheel{right:50%;bottom:104px}body.new.drive.mouse #wheel{left:10px;bottom:20px}body.new.mouse #hudFoot{bottom:166px}body.new.tank.drive:not(.replaying) #hudFoot{left:10px;bottom:220px;max-width:60%}
 body.new.tank.drive #gun{left:auto;right:8px;bottom:160px}body.new.tank.drive:not(.replaying) #aimPads{bottom:104px}body.new #gun :is(#stabilizer,#zoom){font-size:13px}body.new #aimPads button{background:var(--glass)!important;border-color:#ffffff3d;color:var(--ink)}body.new #aimPads svg path{stroke:currentColor}body.new.tank #signals{display:none}
 body.new.replaying #hudLow{bottom:120px}

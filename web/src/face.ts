@@ -26,7 +26,7 @@ const PAGES: { id: string; name: string; title: string; about: string; holds: st
 ];
 /** What the keys do, in groups. */
 const KEYS: [string, [string, string][]][] = [
-  ['Driving', [['W A S D', 'Drive, also with the arrow keys'], ['Space', 'Handbrake'], ['R', 'Repair, in the park on the nearest road'], ['Q E', 'Indicators; the key right of the full stop: hazard lights'], ['O', 'Bus: doors. Fire truck: siren'], ['Enter', 'Tow cable; full stop pulls in, comma lets out'], ['F', 'Fill up at a gas pump']]],
+  ['Driving', [['W A S D', 'Drive, also with the arrow keys'], ['Space', 'Handbrake'], ['R', 'Repair, in the park on the nearest road'], ['Q E', 'Indicators; the key right of the full stop: hazard lights'], ['O', 'Bus: doors. Fire truck: siren'], ['Enter', 'Tow cable; full stop pulls in, comma lets out'], ['F', 'Fill up at a gas pump'], ['Right of P', 'How the rear wheels steer, if they can; by hand: left and right arrow'], ['Right of L', 'Low range, if there is one']]],
   ['Seeing', [['C', 'Next camera'], ['Z', 'Free camera, in the park and the city'], ['B', 'Body, X-ray or beams'], ['K', 'Replay; Space plays, left and right step'], ['T', 'Slow motion'], ['P', 'Pause'], ['F I Y', 'Driving, impact and dummy forces']]],
   ['Going places', [['Esc', 'Menu'], ['Tab', 'Panel on the right'], ['0', 'Free drive'], ['N', 'Nature park, then the city'], ['X', 'Crash test center'], ['+', 'Build on this map; again: drive on'], ['1 – 9', 'Crash tests'], ['G', 'Garage']]],
   ['Building', [['W A S D', 'Move the map; C tilts it'], ['Arrows', 'Move what is chosen, with Shift 1 m'], ['Q E', 'Turn it'], ['Del', 'Remove it; Ctrl + Z undoes'], ['Enter', 'Drive']]],
@@ -91,7 +91,7 @@ export class Face {
     for (const q of ['#menuOpen', '#crash', '#change', '#build', '#replay', '#pause', '#camera', '#fly', 'aside .mute']) this.put(one(q), bar);
     const more = press('button#panelOn', 'Panel', () => { this.slide(); $('panelOn').blur(); }); more.title = 'Panel with numbers, damage and settings (Tab)'; bar.append(more);
     for (const [id, title] of [['menuOpen', 'Menu (Esc)'], ['crash', 'R'], ['replay', 'Replay (K)'], ['pause', 'Pause (P)'], ['camera', 'Next camera (C)'], ['fly', 'Free camera (Z)']]) $(id).title = title;
-    const left = this.add(make('div#hudLeft'), stage), right = this.add(make('div#hudRight'), stage), low = this.add(make('div#hudLow'), stage), foot = this.add(make('div#hudFoot'), stage), row = make('div#signs'); for (const q of ['#status', '#signals', '#hint']) this.put(one(q), foot);
+    const left = this.add(make('div#hudLeft'), stage), right = this.add(make('div#hudRight'), stage), low = this.add(make('div#hudLow'), stage), foot = this.add(make('div#hudFoot'), stage), row = make('div#signs'); for (const q of ['#status', '#axles', '#signals', '#hint']) this.put(one(q), foot);
     for (const id of ['police', 'job', 'cable', 'pump', 'faults', 'windows']) this.put($(id), left); this.put($('map'), right); right.append(row); this.put($('limit'), row); this.put($('gasSays'), row); for (const id of ['race', 'laps', 'trail', 'drag']) this.put($(id), right);
     this.put($('tender'), low); low.append(this.cluster()); this.put($('extraPower'), $('dialBox')); this.put($('gauge'), $('dialBox'));
     // The panel: its pieces in three parts, only one of which is seen.

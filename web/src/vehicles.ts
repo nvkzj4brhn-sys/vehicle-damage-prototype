@@ -4,7 +4,7 @@ import list from '../../cars/vehicles.json' with { type: 'json' };
 import type { CarFile } from './sim.ts';
 import { OWN } from './engine/design.ts';
 import { engineFor } from './engine/fit.ts';
-import { rebuilt, upgrade, type Air, type Upgrades } from './upgrades.ts';
+import { axles, KITS, rebuilt, upgrade, type Air, type Upgrades } from './upgrades.ts';
 
 type Listed = (typeof list)[number];
 /** `lightest`: the share of its weight that a point of the body keeps at least, when weight is moved to where the centre of mass should be. */
@@ -61,14 +61,18 @@ function rebuiltFrame(car: CarFile, id: string, more: Upgrades): CarFile {
 
 /** The car's structure with this vehicle's weight, ride height, track, camber, toe and springs. */
 export function adapt(car: CarFile, v: Vehicle, more?: Upgrades): CarFile {
+  const plain = v;
   if (car.tank) return car; // it drives the same in both ways of handling
-  if (more) { v = rebuilt(v, more); car = rebuiltFrame(car, v.id, more); }
+  const kit = KITS[more?.kit ?? '']; if (more) { v = rebuilt(v, more); car = rebuiltFrame(car, v.id, more); }
   // Wheel carriers that flex let the rear wheels steer by themselves, and at high speed the car then weaves without end.
   // The basic structure is stiffer there by itself: on its own springs half as much is enough, and with more it breaks away more suddenly in a drift.
   const racing = (more?.spring ?? 100) > 100, given = v.body.carriers?.[racing ? 1 : 0] ?? 1, carriers = racing || car.nodes.length > 600 ? given : (1 + given) / 2;
   const G = 9.81, b = v.body, at = new Map(car.nodes.map((n, i) => [n.id, i]));
-  const hung = car.nodes.map(n => n.zone === 'suspension');
-  const pos = car.nodes.map((n, i) => (hung[i] ? [n.pos[0], n.pos[1] + Math.sign(n.pos[1]) * b.track / 2, n.pos[2] - b.lift] : [...n.pos]));
+  const hung = car.nodes.map(n => n.zone === 'suspension'); if (kit) { const each = axles(plain, kit) / hung.filter(Boolean).length; car = { ...car, nodes: car.nodes.map((n, i) => (hung[i] ? { ...n, mass: n.mass + each } : n)) }; }
+  // Portal axles: only the hub hangs lower, the carrier with its arms and its steering rod stays up at the body.
+  // The arms then pull on the frame with a longer lever, so it is reinforced where they are bolted on.
+  const portal = kit?.portal ?? 0, bolted = new Set(portal ? car.wheels.flatMap(w => w.links.map(l => car.beams[l].b)) : []), stout = 1 + 12 * portal, weak = ['panel', 'seal', 'arm', 'steering', 'upright', 'engineMount'], raised = new Set(portal ? car.wheels.flatMap(w => { const out = car.beams[w.links.at(-1)!]; return [w.top, w.bottom, out.a]; }) : []);
+  const pos = car.nodes.map((n, i) => (hung[i] ? [n.pos[0], n.pos[1] + Math.sign(n.pos[1]) * b.track / 2, n.pos[2] - b.lift + (raised.has(n.id) ? portal : 0)] : [...n.pos]));
   for (const [k, w] of car.wheels.entries()) { // tilt the axle: with negative camber the wheels lean in at the top
     const right = at.get(w.right)!, left = at.get(w.left)!, lean = (k < 2 ? b.camberF : b.camberR) * Math.PI / 180 * Math.abs(pos[left][1] - pos[right][1]) / 2;
     const outer = Math.abs(pos[left][1]) > Math.abs(pos[right][1]) ? left : right, inner = outer === left ? right : left;
@@ -102,14 +106,15 @@ export function adapt(car: CarFile, v: Vehicle, more?: Upgrades): CarFile {
   const share = (sx / sum - rearX) / (frontX - rearX), tops = car.wheels.map(w => w.top);
   return {
     ...car, name: v.id, nodes: car.nodes.map((n, i) => ({ ...n, pos: pos[i], mass: mass[i], ...(n.shell && rims.has(n.id) ? { shell: n.shell + taller } : {}) })),
-    ...(tall !== 1 || wide !== 1 ? { wheels: car.wheels.map(w => ({ ...w, radius: w.radius * tall, width: w.width * wide, inertia: w.inertia * tall ** 3 * (0.4 + 0.6 * wide) })) } : {}), // the rim stays, the tire grows
+    ...(tall !== 1 || wide !== 1 || more?.tail ? { wheels: car.wheels.map((w, i) => ({ ...w, radius: w.radius * tall, width: w.width * wide, inertia: w.inertia * tall ** 3 * (0.4 + 0.6 * wide), ...(more?.tail && i > 1 && i < 4 ? { tailRod: w.links.at(-1)! } : {}) })) } : {}), // the rim stays, the tire grows
     // The full force of the tires needs stiffer links, and a heavier car stronger ones.
-    beams: car.beams.map(q => (q.material === 'arm' || q.material === 'upright' || q.material === 'steering' ? { ...q, k: LINKS * (q.material === 'upright' ? carriers : 1) * (q.k ?? 1), yield: 1.2 * Math.max(1, b.mass / 1400) * (q.yield ?? 1) } : q)),
+    beams: car.beams.map(q => (q.material === 'arm' || q.material === 'upright' || q.material === 'steering' ? { ...q, k: LINKS * (1 + 4 * portal) * (q.material === 'upright' ? carriers : 1) * (q.k ?? 1), yield: 1.2 * (1 + 10 * portal) * Math.max(1, b.mass / 1400) * (q.yield ?? 1) } : portal && (bolted.has(q.a) || bolted.has(q.b)) && !weak.includes(q.material) ? { ...q, yield: stout * (q.yield ?? 1) } : q)),
     struts: car.struts.map(t => {
       const w = tops.indexOf(t.a);
       if (w < 0) return t;
       const front = w < 2, s = v.suspension;
-      return { ...t, k: front ? s.springF : s.springR, damping: front ? s.compressF : s.compressR, preload: Math.round(sum * G * (front ? share : 1 - share) / 2 * 1.04) };
+      const p = (id: string) => pos[at.get(id)!], long = kit && Math.hypot(...p(t.a).map((n, k) => n - p(t.b)[k])), travel = kit && Math.min(Math.max(t.travel, kit.travel), long! - 0.12);
+      return { ...t, ...(kit ? { travel: travel!, break: Math.max(t.break, 1.4 * travel! / long!) } : {}), k: front ? s.springF : s.springR, damping: front ? s.compressF : s.compressR, preload: Math.round(sum * G * (front ? share : 1 - share) / 2 * 1.04) };
     }),
   };
 }

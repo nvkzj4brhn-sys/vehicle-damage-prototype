@@ -877,7 +877,7 @@ void World::packBeams() {
   for (Car& c : cars) {
     std::vector<bool> rod(beams.size()), motor(beams.size());
     for (const Motor& m : c.motors) for (const MotorBeam& q : m.beams) motor[q.beam] = true;
-    for (const Wheel& w : c.wheels) if (w.steerRod >= 0) rod[w.steerRod] = true;
+    for (const Wheel& w : c.wheels) { if (w.steerRod >= 0) rod[w.steerRod] = true; if (w.tailRod >= 0) rod[w.tailRod] = true; }
     c.special.clear();
     c.firstQuad = int(quads_.size());
     int n = 0;

@@ -71,7 +71,7 @@ function start() {
   const picks = { handling: 'realistic', vehicle: 'sedan', other: 'sedan', aids: 'all', gears: 'automatic', ground: '0', weather: '0', spot: 'start' };
   let tuned: Record<string, Tuning> = {}; // what the player changed, for each car
   /** The sizes of the player's tires, wherever the physics has them too: driving, with realistic handling. */
-  const sized = (m?: Upgrades) => (m?.tireSize || m?.tireWide ? { tall: (m.tireSize ?? 100) / 100, wide: (m.tireWide ?? 100) / 100 } : undefined);
+  const sized = (m?: Upgrades) => (m?.tireSize || m?.tireWide || m?.kit ? { tall: (m.tireSize ?? 100) / 100, wide: (m.tireWide ?? 100) / 100, kit: m.kit } : undefined);
   /** Whether the player's car drives the realistic way: always on the drag strip. */
   const real = () => !!drag || picks.handling === 'realistic', moreNow = () => (drag ? drag.lanes[0].more : tuned[vehicles[0]]?.more);
   /** The cars the player has put on this map. */
@@ -418,7 +418,7 @@ function start() {
   const change = (t?: Tuning, done = true) => {
     const was = tuned[picks.vehicle]?.more ?? {}; if (t) tuned[picks.vehicle] = { ...tuned[picks.vehicle], ...t }; else delete tuned[picks.vehicle];
     try { localStorage.setItem('tuning', JSON.stringify(tuned)); } catch { /* private window */ }
-    restart ||= anew(was, tuned[picks.vehicle]?.more ?? {}); sendTuning(); showTuning();
+    restart ||= anew(was, tuned[picks.vehicle]?.more ?? {}); sendTuning(); showTuning(); steerCar();
     if (done && restart && real()) { restart = false; crash(); } // another weight or height: put together again
   };
   const garage = new GarageView({ button, turned: () => showTuning(), side: s => { scene.showSide(s, innerWidth > 700 && tune.offsetWidth < innerWidth * 0.6 ? tune.offsetWidth : 0); sync(); }, tune: (u, done) => (u ? change({ more: cleaned(vehicleOf(picks.vehicle), u) }, done) : change()), style: s => {
@@ -429,7 +429,7 @@ function start() {
   const showTuning = () => {
     garage.show(vehicleOf(picks.vehicle), tuned[picks.vehicle]?.more ?? {}, styles[picks.vehicle] ?? {});
     const { front, lock: angle } = now(), all = front > 0 && front < 1, v = vehicleOf(picks.vehicle);
-    $('tuneCar').textContent = `${v.name}. Most changes work at once, also while driving; for height, springs, weight and tire size the car is set down anew.`;
+    $('tuneCar').textContent = `${v.name}. Most changes work at once, also while driving; for the suspension, rear-wheel steering, weight and tire size the car is set down anew.`;
     for (const b of $('driven').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === (front === 1 ? 'fwd' : front === 0 ? 'rwd' : 'awd')));
     $('sharing').hidden = !all; if (all) share.value = String(Math.round(front * 100));
     $('shareOut').textContent = `${Math.round(front * 100)}%`; lock.value = String(angle); $('lockOut').textContent = `${angle}°`;
@@ -637,6 +637,8 @@ function start() {
     else if (k === 'o' && armed() && !replay) setMousing(!mousing);
     else if (k === 'o' && hosing() && !replay) flash();
     else if (k === 'o' && hasDoors()) pressDoors();
+    else if (e.code === 'BracketLeft' && axles().tail && !replay && !planner.editing) { e.preventDefault(); nextTail(); }
+    else if (e.code === 'Semicolon' && axles().low && !replay && !planner.editing) { e.preventDefault(); shiftRange(); }
     else if (k === 'escape' && aim.on && !menu.open) { e.preventDefault(); letAim(); }
     else if (canBlink() && !scene.flying && (k === 'q' || k === 'e') && !shiftsSelf()) blink(k === 'q' ? 1 : 2);
     else if (canBlink() && (e.code === 'Slash' || !cable.held && (e.code === 'Comma' || e.code === 'Period'))) { e.preventDefault(); blink(e.code === 'Slash' ? 3 : e.code === 'Comma' ? 1 : 2); } // some browsers search with the slash
@@ -675,7 +677,8 @@ function start() {
     KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hand', ShiftLeft: 'boost', ShiftRight: 'boost', KeyL: 'boost',
   };
   const AIMS: typeof KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'port', ArrowRight: 'starboard', Space: 'fire' }; // in a tank they have another job
-  const held = { gas: false, brake: false, left: false, right: false, hand: false, boost: false, up: false, down: false, port: false, starboard: false, fire: false };
+  const TAILS: typeof KEYS = { ArrowLeft: 'tailL', ArrowRight: 'tailR' }; // while the rear wheels are steered by hand
+  const held = { tailL: false, tailR: false, gas: false, brake: false, left: false, right: false, hand: false, boost: false, up: false, down: false, port: false, starboard: false, fire: false };
   /** Whether the player sits in a tank. */
   const armed = () => !!preset.drive && !!cars[0].tank;
   const view3d = $('view');
@@ -773,11 +776,18 @@ function start() {
     const all = scene.doorsShown; if (document.body.dataset.doors !== all) document.body.dataset.doors = all; // for the tests
   };
   $('doors').onclick = () => { $('doors').blur(); if (hasDoors()) pressDoors(); };
+  // Rear wheels that steer, and the low range: both are fitted in the garage and used while driving.
+  const TAIL_WAYS = ['Rear wheels: straight', 'Rear wheels: automatic', 'Rear wheels: tight turns', 'Rear wheels: crab', 'Rear wheels: by hand']; let tailWay = 1, crawls = false; try { const n = Number(localStorage.getItem('tailWay') ?? 1); if (TAIL_WAYS[n]) tailWay = n; } catch { /* private window */ }
+  const axles = () => { const m = preset.drive && real() && !armed() ? moreNow() : undefined; return { tail: !!m?.tail, low: !!m?.range && m.range !== 'stock' }; }, byTail = () => tailWay === 4 && axles().tail;
+  const nextTail = () => { if (!axles().tail) return; tailWay = (tailWay + 1) % TAIL_WAYS.length; held.tailL = held.tailR = false; try { localStorage.setItem('tailWay', String(tailWay)); } catch { /* private window */ } steerCar(); showAxles(); if (tailWay === 4) note(matchMedia('(pointer:coarse)').matches ? 'The two small arrows now steer the rear wheels.' : 'The left and right arrow keys now steer the rear wheels, A and D the front ones.'); };
+  const shiftRange = () => { if (!axles().low) return; const t = snaps.at(-1)?.stats; if (!crawls && t && Math.hypot(t.vx, t.vy) > 6.9) return note('The low range only goes in below 25 km/h.'); crawls = !crawls; steerCar(); showAxles(); };
+  const showAxles = () => { const { tail, low } = axles(), on = (tail || low) && !replay && !planner.editing, now = `${on} ${tail} ${low} ${tailWay} ${crawls}`, box = $('axles'); if (box.dataset.now === now) return; box.dataset.now = now; box.hidden = !on; $('tailWay').hidden = !tail; $('lowRange').hidden = !low; box.classList.toggle('byHand', tail && tailWay === 4); say('tailWay', TAIL_WAYS[tailWay]); say('lowRange', `Low range ${crawls ? 'on' : 'off'}`); $('lowRange').setAttribute('aria-pressed', String(crawls)); $('tailWay').setAttribute('aria-pressed', String(tailWay > 0)); };
+  $('tailWay').onclick = () => { $('tailWay').blur(); nextTail(); }; $('lowRange').onclick = () => { $('lowRange').blur(); shiftRange(); };
   let sent = JSON.stringify(NO_INPUT);
   const taps = new GasPedal(), gasAims = () => gasWay === 'limit' && crowded(preset) && !race && !!preset.drive; // where nothing is posted, W is what it always was
   const steerCar = (at = performance.now()) => { // at: when the key was really pressed, however late the page gets to it
     taps.press(held.gas, at);
-    const c: Controls = { gas: +held.gas, brake: +held.brake, steer: byMouse() && !aim.on ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand, ...(held.boost && (boosts() || hosing()) ? { boost: 1 } : {}), ...(hosing() ? { ...(blue ? { lights: blue } : {}), ...(held.boost ? { look: Math.round(scene.bearing * 20) / 20 } : {}) } : {}), ...(gasAims() && !taps.full ? { limit: 1 } : {}), ...(stalk.way ? { blink: stalk.way } : {}), ...(ajarWish && vehicles[0] === 'bus' ? { doors: 1 } : {}) };
+    const c: Controls = { gas: +held.gas, brake: +held.brake, steer: byMouse() && !aim.on ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand, ...(held.boost && (boosts() || hosing()) ? { boost: 1 } : {}), ...(hosing() ? { ...(blue ? { lights: blue } : {}), ...(held.boost ? { look: Math.round(scene.bearing * 20) / 20 } : {}) } : {}), ...(gasAims() && !taps.full ? { limit: 1 } : {}), ...(axles().tail ? { tailWay, tail: +held.tailL - +held.tailR } : {}), ...(axles().low && crawls ? { low: 1 } : {}), ...(stalk.way ? { blink: stalk.way } : {}), ...(ajarWish && vehicles[0] === 'bus' ? { doors: 1 } : {}) };
     if (JSON.stringify(c) !== sent) { sent = JSON.stringify(c); send({ type: 'controls', controls: c }); }
   };
   // Steering with the mouse: grab the wheel on the screen and turn it around its middle. Let go, it springs back.
@@ -860,12 +870,12 @@ function start() {
     if (e.key === 'Shift') air.fast = down;
     const reel = e.code === 'Period' ? 1 : e.code === 'Comma' ? -1 : 0; if (reel && canCable()) { if (!down) { if (cable.way === reel) pull(0); } else if (!e.repeat && !menu.open && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|SELECT)$/.test((e.target as HTMLElement).tagName)) pull(reel); return; }
     if (!down) { // letting go always counts, also while the menu is open or after another test was chosen
-      const all = [KEYS[e.code], AIMS[e.code]].filter(k => k && held[k]);
+      const all = [KEYS[e.code], AIMS[e.code], TAILS[e.code]].filter(k => k && held[k]);
       if (!air.keys.delete(e.code) && all.length) { for (const k of all) held[k] = false; steerCar(e.timeStamp); point(performance.now()); if (preset.drive && !menu.open) e.preventDefault(); }
       return;
     }
     if (scene.flying && AIR[e.code] && !menu.open && !e.ctrlKey && !e.metaKey && !e.altKey) { if (/^(INPUT|SELECT)$/.test((e.target as HTMLElement).tagName)) (e.target as HTMLElement).blur(); e.preventDefault(); air.keys.add(e.code); return; }
-    const k = (armed() && AIMS[e.code]) || KEYS[e.code];
+    const k = (armed() && AIMS[e.code]) || (byTail() && TAILS[e.code]) || KEYS[e.code];
     if (!k || replay || !preset.drive || planner.editing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (menu.open) { if (e.repeat || !/^Key/.test(e.code)) return; menu.close(); } // W A S D drive off; arrows and Space work the menu
     e.preventDefault(); // Space would press the focused button, arrows would scroll or move the slider
@@ -874,7 +884,7 @@ function start() {
   addEventListener('keydown', e => key(e, true));
   addEventListener('keyup', e => key(e, false));
   addEventListener('blur', () => { release(); letAim(); });
-  for (const b of document.querySelectorAll<HTMLElement>('#pedals button,#aimPads button,#fire')) {
+  for (const b of document.querySelectorAll<HTMLElement>('#pedals button,#aimPads button,#fire,#axles [data-k]')) {
     const k = b.dataset.k as keyof typeof held;
     b.onpointerdown = e => { b.setPointerCapture(e.pointerId); held[k] = true; steerCar(e.timeStamp); point(performance.now()); };
     b.onpointerup = b.onpointercancel = b.onlostpointercapture = e => { held[k] = false; steerCar(e.timeStamp); point(performance.now()); };
@@ -891,7 +901,7 @@ function start() {
     for (const b of $('cameras').children) if (/seat|hood/.test((b as HTMLElement).dataset.v!)) b.textContent = (b as HTMLElement).dataset.v === 'seat' ? (armed() ? 'Gunner’s sight' : 'Driver’s seat') : armed() ? 'Commander' : 'Hood';
     $('stabilizer').textContent = `Stabilizer ${stable ? 'on' : 'off'}`; $('stabilizer').setAttribute('aria-pressed', String(stable)); $('mouseAim').textContent = `Mouse aim ${mousing ? 'on' : 'off'}`; $('mouseAim').setAttribute('aria-pressed', String(mousing)); $('zoom').textContent = scene.seated ? `Zoom ${scene.zoom}×` : 'Sight';
     for (const id of ['steering', 'steeringMenu']) press(id, steering); for (const id of ['gasWay', 'gasWayMenu']) press(id, gasWay);
-    $('signals').hidden = !canBlink() || !!race || !!drag || !!derby; $('doors').hidden = !hasDoors();
+    showAxles(); $('signals').hidden = !canBlink() || !!race || !!drag || !!derby; $('doors').hidden = !hasDoors();
     document.body.classList.toggle('smooth', steering !== 'direct'); document.body.classList.toggle('mouse', steering === 'mouse'); document.body.classList.toggle('slide', steering === 'slide');
     scene.setLift(replay ? 0.1 : steering === 'mouse' && preset.drive && !matchMedia('(pointer:coarse)').matches ? 0.1 : 0);
     $('replay').textContent = replay ? 'Close the replay' : 'Replay'; $('replay').setAttribute('aria-pressed', String(!!replay)); if (replay) { $('tapePlay').textContent = replay.playing ? 'Pause' : 'Play'; speeds.value = String(replay.speed); }
@@ -1134,7 +1144,7 @@ function start() {
     const rows = $('results').querySelectorAll('tbody tr');
     s.cars?.forEach((c, k) => { const hit = c.hitAt >= 0; [hit ? (c.hitSpeed * 3.6).toFixed(0) : '–', hit ? (c.change * 3.6).toFixed(0) : '–', hit ? c.peakG.toFixed(0) : '–', dentCm(c.dent)].forEach((v, i) => { const d = rows[k]?.children[i + 1]; if (d && d.textContent !== v) d.textContent = v; }); });
     say('mine', `${mine && !derby ? COLORS[preset.cars![focus].paint][0] : dressed()?.color ? 'Your' : 'Red'} ${vehicles[mine ? focus : 0] === 'tank' ? 'tank' : 'car'}`); say('theirs', `${duo?.role ? 'Your friend\'s' : 'Blue'} ${vehicles[1] === 'tank' ? 'tank' : 'car'}`);
-    say('gear', gearName(t.gear));
+    say('gear', gearName(t.gear)); showAxles();
     say('turnsName', current() ? 'Motor speed' : 'Engine speed'); say('powerName', current() ? 'Motor power' : 'Engine power'); say('heatName', current() ? 'Motors' : 'Engine');
     if (tune.open && s.forces) { const f = s.forces, a = [0, 1].map(k => Math.asin(Math.max(-1, Math.min(1, f[22 + k * 20] * f[12] + f[23 + k * 20] * f[13] + f[24 + k * 20] * f[14]))) * 57.3); say('turned', `${Math.abs((a[0] + a[1]) / 2).toFixed(0)}°`); }
     if (crew.seen) writeDummy(s);

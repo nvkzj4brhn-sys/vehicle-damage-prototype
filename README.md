@@ -4,7 +4,7 @@ A browser-based car crash simulator. Damage comes from a node-beam (soft-body) p
 
 **Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a sedan, a sports car, a hatchback, an SUV, a pickup, a dune buggy, a Le Mans hybrid, a city bus, a fire truck with a water cannon, a large European cab-over truck or a tank with a working gun, each with its own body and its own structure of points and beams, that dent, crumple and crack their windows around walls, poles, a ramp and a parked second vehicle, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
 
-Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park (and, pressed again, the city), X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), + builds on the map you are on, Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound, Q and E are the indicators. In the bus O opens and shuts the doors. In the fire truck Shift or L opens the water cannon and O switches siren and blue lights.
+Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park (and, pressed again, the city), X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), + builds on the map you are on, Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound, Q and E are the indicators. With [rear wheels that steer](#four-wheel-steering) the key right of P changes how they do it, with a low range the key right of L switches it. In the bus O opens and shuts the doors. In the fire truck Shift or L opens the water cannon and O switches siren and blue lights.
 
 H switches between two kinds of handling, F opens the window "Driving forces" (beside a gas pump it fills the tank) and I the window "Impact forces", G opens the garage, where there is also the way into the engine workshop: driven wheels (FWD, RWD, AWD with adjustable share), the largest steering angle (15 to 55 degrees), tuning, upgrades, body parts and paint. It is remembered for each car and works with realistic handling. The "Braking power" slider in the side panel and the menu goes from 25 to 200% and works with both kinds of handling, also while driving.
 
@@ -257,10 +257,11 @@ G opens it, also while driving. Everything is remembered for each vehicle, and o
 
 | Tab | What there is |
 | --- | --- |
-| Drive | Driven wheels, most steering angle |
-| Engine | The way into the [engine workshop](#the-engine-workshop), five ready-made sets (street, track, time attack, drift, off-road), three stages of more power, quicker gear changes, gearing, gear spacing, differential, one or two bottles of nitrous oxide (25% more for 8 seconds or 45% more for 10), and for the Le Mans car how its electric motor helps: balanced, attack, save or off |
+| Drive | Driven wheels, most steering angle, [rear-wheel steering](#four-wheel-steering) up to 25° |
+| Engine | The way into the [engine workshop](#the-engine-workshop), eight ready-made sets (street, track, time attack, drift, off-road, desert, rock crawler, monster), three stages of more power, one or two bottles of nitrous oxide (25% more for 8 seconds or 45% more for 10), and for the Le Mans car how its electric motor helps: balanced, attack, save or off |
+| Gearbox | [Every gear by itself](#gears), 2 to 8 of them, final drive, low range, quicker gear changes, differential, gear spacing |
 | Tires and brakes | Sport, slicks, all-terrain, drift; sport and carbon ceramic brakes; brake balance |
-| Suspension | Ride height, springs, rear springs against the front ones, shock absorbers, both anti-roll bars |
+| Suspension | [Suspension type](#taller-suspension) up to 42 cm higher, ride height, springs, rear springs against the front ones, shock absorbers, both anti-roll bars |
 | Wheel angles | Camber front and rear, rear toe-in, wheel spacers, steering speed |
 | Frame and weight | Weight, half or full roll cage, wing angle |
 | Body parts | Eight ready-made kits (street, track, wide body, drift, muscle, rally, off-road, expedition), or part by part: rear wings, fronts, rear bumpers, hoods, 8 roofs, 4 grilles, hood pins and straps, windscreen strip and visor, tow points, light under the car, louvres and visor, skirts, blades and steps, arches, flaps, exhausts, flag whips, a snorkel, cargo and nets. The rally car, the truck, the buggy and the Le Mans car take only some of them, and the electric limousine has no exhaust or blower |
@@ -269,11 +270,43 @@ G opens it, also while driving. Everything is remembered for each vehicle, and o
 | Lamps and lettering | Race number and what it stands on, stickers of made-up sponsors, number plate with your own text, color of the lamps and tail lights, window tint |
 | Interior | Color of the seats, the dashboard and the roll cage |
 
+### Taller suspension
+
+| Type | Body | Each side wider | Travel either way | Largest tires | Weighs (2 t car) |
+| --- | --- | --- | --- | --- | --- |
+| Standard | as built | | 9 cm | 116% | |
+| Lift kit | + 8 cm | 2 cm | 12 cm | 124% | 35 kg |
+| Long travel | + 13 cm | 10 cm | 19 cm | 130% | 80 kg |
+| Portal axles | + 24 cm | 12 cm | 20 cm | 140% | 240 kg |
+| Monster | + 42 cm | 30 cm | 22 cm | 150% | 500 kg |
+
+All vehicles but the tank take them, and the buggy is too light for the monster axles. The structure is really built that way: with portal axles and monster axles the hub sits below the arms, so the arms stay level and the belly clears rocks. The arms, and the frame where they are bolted on, are made stronger for the longer lever. The extra weight is all in the axles, so the middle of the weight rises by about half as much as the body. Ride height, springs, dampers and anti-roll bars work on top of it. Under a raised car the arms, springs, housings and shafts are drawn where they are in the structure.
+
+A tall car falls over before its tires slide. With the driver aids all on, it therefore only steers as sharply at speed as it can stand; with them off nothing stops it from tipping over.
+
+### Four-wheel steering
+
+Rear-wheel steering is set in the garage under Drive, 0 to 25°. While driving, the key right of P (`[`, on a German keyboard Ü) or the button at the bottom left chooses what the rear wheels do:
+
+| Way | Rear wheels |
+| --- | --- |
+| Automatic | against the front ones when slow, straight from about 50 km/h |
+| Tight turns | the same, but fading only at 90 km/h: agile, and the tail comes round |
+| Crab | the same way as the front ones: the car moves sideways without turning |
+| By hand | the left and right arrow keys, or two buttons, while A and D steer the front ones |
+| Straight | not at all |
+
+Measured at 14 km/h: the circle of the SUV shrinks from 8.6 to 5.8 m across the middle of the car with 15°, that of the sedan from 7.8 to 4.2 m with 25°, that of the truck from 9.5 to 6.0 m with 15°.
+
+### Gears
+
+Every gear has a slider that shows its ratio and its speed at the redline; a picture shows how they follow each other. Each gear is at least 4% longer than the one before. The low range (2, 2.7 or 4 to 1) shortens all of them while it is on: the key right of L (`;`, on a German keyboard Ö) or its button, below 25 km/h. The electric limousine has one gear, so only the final drive can be set there.
+
 Tire height and width change how the car drives, so they count as tuning: a tall tire lifts the whole car, clears rougher ground and makes every gear longer, a low one is quicker away; half as wide again grips about 6% better in a bend, but costs some speed and floats sooner in the wet. The size of the rim is for the looks only. Not included: tires rubbing in the arches, and extra weight.
 
 Tuning works with realistic handling only; looks work everywhere except in the crash test center, where each car keeps the color it is known by. Wings and splitters press the car down more the faster it goes, and slow it a little. The added parts bend and come off with the panel they sit on, but the structure does not know them: a bull bar does not protect, a roof box weighs nothing, and a blower adds no power. Wheels only change how the car looks, too; grip is under Tires. Front, Side, Rear and Wheel in the window walk the camera around the car. Extreme settings are allowed to be bad: high up, on soft springs and sticky tires, a car tips over in a fast bend, and the window says so.
 
-`web/src/upgrades.ts` holds the settings and what they do, `web/src/garage/extras.ts` the body parts, kits and paint, `web/src/garage/wheels.ts` the wheels, `web/src/garageview.ts` the window.
+`web/src/upgrades.ts` holds the settings and what they do, `web/src/garage/extras.ts` the body parts, kits and paint, `web/src/garage/wheels.ts` the wheels, `web/src/garageview.ts` the window, `web/src/legs.ts` draws the suspension of raised cars. Tested in `physics/tests/chassis.test.ts`.
 
 **Le Mans hybrid.** The electric motor can be set to Balanced, Attack, Save, Unlimited (all of it all the time, from a battery that never runs empty) or Off.
 
@@ -448,9 +481,9 @@ What it takes, measured with a simple driver who only follows the way:
 | Sedan, standard | Hill 3 |
 | SUV, standard | Hill 4, the easier rock trails, the mud, the bog, the dunes and the ford |
 | SUV with the "Rock crawler" set | Hammer canyon, the logs and the ditches |
-| Rally car with the "Rock crawler" set and a run-up | Hill 5 |
+| Rally car with the "Desert" set and a run-up | Hill 5 |
 
-The set is a click in the garage: a locked differential, tall all-terrain tires, soft anti-roll bars and short gears. Nobody has reached the top of The Wall or the end of the side slope yet.
+The sets are a click in the garage. Rock crawler: portal axles, a locked differential, tall all-terrain tires, a 4:1 low range and rear wheels that steer. Desert: long-travel suspension, quick gear changes, all-terrain tires. Nobody has reached the top of The Wall or the end of the side slope yet.
 
 The rocks are part of the ground, in squares of 20 cm. They do not roll away.
 
@@ -473,9 +506,10 @@ Which cars get through, measured one obstacle at a time with a run-up of 20 to 2
 | | Gets through |
 |---|---|
 | SUV, pickup, rally car | All 27, without damage |
+| Sedan with all-terrain tires and a [lift kit or portal axles](#taller-suspension) | All 27 |
 | Sedan with all-terrain tires | 23. Two stretches of old ruts, the thick logs and one row of sand waves are too much |
 | Sedan, standard | 16. It gets stuck in most of the mud, in the sand waves and on the thick logs |
-| Truck | 9. It is too heavy for mud and sand and too low for the logs |
+| Truck | 9. It is too heavy for mud and sand and too low for the logs. With portal axles and all-terrain tires 12, now also over the logs |
 
 The logs and boulders are fixed, like the rocks. `web/src/longroad.ts` lays out the road, and `physics/tests/longroad.test.ts` drives parts of it.
 

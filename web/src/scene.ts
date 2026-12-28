@@ -65,6 +65,7 @@ import { CONCRETE } from './breakable.ts';
 import { COLORS } from './center.ts';
 import { DummyView } from './dummyview.ts';
 import { standing, type Window } from './dummies.ts';
+import { Legs } from './legs.ts';
 import { crowded, mapOf, type Preset } from './presets.ts';
 import { heightOf, lay, type Height, type Laid } from './site.ts';
 import type { CarFile } from './sim.ts';
@@ -130,7 +131,7 @@ export interface Model { vehicle: string; car: CarFile; style?: Style; tires?: T
 interface Kit { rich: BodyMesh[]; cabin: Cabin; body: BodyMesh[]; ao: number[][]; maps: { map: THREE.Texture; aoMap: THREE.Texture; normalMap: THREE.Texture }; own: Record<string, string>; makeWheel(k: number, rims?: Rims, tires?: Tires): THREE.Group }
 /** Another shape of rim than the standard one, its paint and size, and a line around the side of the tire. */
 /** How much taller and wider the player's tires are than the car's own. */
-export interface Tires { tall: number; wide: number }
+export interface Tires { tall: number; wide: number; kit?: string } // kit: a taller suspension, see KITS in upgrades.ts
 interface Rims { shape: string; caliper?: THREE.Material; paint: THREE.Material; edge?: THREE.Material; size: number; wall?: 'line' | 'broad'; line: THREE.Material }
 const rimShapes = new Map<string, THREE.BufferGeometry>();
 /** Parts whose pictures are painted for one kind of car. */
@@ -261,6 +262,7 @@ interface CarView {
   shape: BodyMesh[]; holes?: Holed['holes']; moved?: boolean; // for its holes
   model: Model; frame: [number, number]; beams: [number, number][];
   skin: Skin; body: THREE.Group; meshes: THREE.Mesh[]; paint: THREE.Material;
+  legs?: Legs; // the suspension, where one can see it
   inside?: Inside; // only the cars that one drives or crashes have an interior
   wheels: { group: THREE.Group; right: number; left: number; top: number; bottom: number }[];
   beamGeo: THREE.BufferGeometry; beamLines: THREE.LineSegments;
@@ -460,6 +462,7 @@ function baseMaterials() {
     carbon: new THREE.MeshStandardMaterial({ map: weaving(), roughness: 0.28, metalness: 0.35, side: THREE.DoubleSide, vertexColors: true }),
     beacon: new THREE.MeshStandardMaterial({ color: '#1d3fae', roughness: 0.15, emissive: '#2a66ff', emissiveIntensity: 0.25, side: THREE.DoubleSide, vertexColors: true }), // blue lamps
     arrowOff: new THREE.MeshBasicMaterial({ color: '#15301d' }) as THREE.Material as THREE.MeshStandardMaterial, arrowOn: new THREE.MeshBasicMaterial({ color: '#35ff74' }) as THREE.Material as THREE.MeshStandardMaterial,
+    legs: new THREE.MeshStandardMaterial({ color: '#4a4f55', roughness: 0.55, metalness: 0.55 }), coils: new THREE.MeshStandardMaterial({ color: '#e0a91c', roughness: 0.45, metalness: 0.2 }),
     needle: new THREE.MeshBasicMaterial({ color: '#ff4a2e' }) as THREE.Material as THREE.MeshStandardMaterial,
     // The same glass for whoever looks out of the car: hardly tinted, or driving would be like wearing sunglasses.
     clear: new THREE.MeshStandardMaterial({ color: '#16232a', roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false }),
@@ -626,14 +629,14 @@ export class Scene {
   /** What the cars are from now on. Those that change are undamaged again. */
   setCars(models: Model[]) {
     this.models = models;
-    models.forEach((m, i) => { const c = this.cars[i]; if (c && (c.model.car !== m.car || c.model.style !== m.style || c.model.tires?.tall !== m.tires?.tall || c.model.tires?.wide !== m.tires?.wide)) this.drop(i); });
+    models.forEach((m, i) => { const c = this.cars[i]; if (c && (c.model.car !== m.car || c.model.style !== m.style || c.model.tires?.tall !== m.tires?.tall || c.model.tires?.wide !== m.tires?.wide || c.model.tires?.kit !== m.tires?.kit)) this.drop(i); });
     this.needCars(models.length);
     this.setView(this.view);
   }
   private drop(i: number) {
     const c = this.cars[i]; delete (this.cars as (CarView | undefined)[])[i];
     this.world.remove(c.body, c.beamLines);
-    for (const m of c.meshes) m.geometry.dispose();
+    for (const m of c.meshes) m.geometry.dispose(); c.legs?.dispose();
     if (c.inside) for (const m of [c.inside.hand, ...c.inside.needles]) m.geometry.dispose();
     if (c.tracks) { this.world.remove(c.tracks.mesh); c.tracks.mesh.dispose(); }
     c.beamGeo.dispose(); (c.beamLines.material as THREE.Material).dispose();
@@ -750,8 +753,9 @@ export class Scene {
     beamGeo.setAttribute('color', buf(beams.length * 6));
     const beamLines = new THREE.LineSegments(beamGeo, new THREE.LineBasicMaterial({ vertexColors: true }));
     beamLines.frustumCulled = false;
+    const legs = model.tires?.kit && !car.tank ? new Legs(car, model.tires.kit, this.plain ? this.twin(this.materials.legs) : this.materials.legs, this.plain ? this.twin(this.materials.coils) : this.materials.coils) : undefined; if (legs) { for (const m of legs.meshes) m.renderOrder = ORDER.wheels; group.add(...legs.meshes); }
     this.world.add(group, beamLines);
-    return { shape: body, model, inside, tracks, beams, frame: [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3], skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false, fresh: true, unseen: 0, drawn: true };
+    return { legs, shape: body, model, inside, tracks, beams, frame: [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3], skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false, fresh: true, unseen: 0, drawn: true };
   }
 
   /** Puts the steering wheel and the needles into a car. */
@@ -1400,7 +1404,7 @@ export class Scene {
     if (c.tracks) { spin = c.model.car.wheels.map((w, i) => (tank?.[T.way + i % 2] ?? 0) / w.radius); c.tracks.update(pos, tank, this.now, (x, y) => this.groundHeight(x, y, pos[2])); }
     this.placeWheels(c, pos, spin);
     if (c.body.visible || (this.seat && c === this.cars[0])) {
-      c.skin.update(pos, strain, true);
+      c.skin.update(pos, strain, true); c.legs?.update(pos);
       if (c.inside) this.moveInside(c, pos);
       c.skin.meshes.forEach((m, i) => {
         const mesh = c.meshes[i], g = mesh.geometry;

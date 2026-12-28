@@ -146,6 +146,7 @@ struct Wheel {
   double radius, inertia, brakeTorque;
   bool driven, steered, handbrake;
   int steerRod = -1;      // beam that turns the wheel
+  int tailRod = -1;       // the same for a rear wheel, where those can be steered too; `steered` still means a front wheel
   double steerSign = 1;
   std::vector<int> links; // suspension beams; the wheel is off once none is left
   double spin = 0, angle = 0;
@@ -185,12 +186,15 @@ struct Part {
   Vec3 speed{}; double spread = 0;  // average velocity, and the most any node differs from it
 };
 
-struct Controls { double gas = 0, brake = 0, steer = 0, handbrake = 0; };
+struct Controls {
+  double gas = 0, brake = 0, steer = 0, handbrake = 0;
+  int tailWay = 0; double tail = 0; bool low = false;  // rear wheels: 0 straight, 1 by themselves, 2 against the front ones, 3 with them, 4 by hand, to `tail`; low range
+};
 
 struct Drivetrain {
   int gear = 1;           // -1 reverse, 1..5
   double rpm = 900, shiftTimer = 0, health = 1, boost = 0;  // boost: 0..1 of what the turbo can give
-  double charge = 0.8, motor = 0, bottle = 1; bool more = false;  // hybrid: 0..1 of the battery, W its motor gives (below 0: takes back); 0..1 of the nitrous left; whether the driver asks for more
+  double charge = 0.8, motor = 0, bottle = 1; bool more = false, low = false;  // hybrid: 0..1 of the battery, W its motor gives (below 0: takes back); 0..1 of the nitrous left; whether the driver asks for more
   double omega = 90, grab = 0, twist = 0;  // realistic driving: the engine's speed in rad/s, how far the clutch is closed, and the twist of the shafts
 };
 
@@ -252,6 +256,7 @@ struct Car {
   Surface ground{};                     // under the front wheels
   int frameFront = 0, frameBack = 0;  // cabin nodes that define "forward"
   double forwardSpeed = 0, mass = 0, steer = 0;
+  double tailSteer = 0;             // rad the rear wheels are turned
   double aim = 0;                   // angle at which the front tires grip; `steer` is where the wheels point. They differ while a slide is held
   double lever = 0;                 // how far the handbrake is pulled, 0..1
   double trip = 0;                  // 0..1: how far it is skidding sideways, which lets it tip over
@@ -526,6 +531,8 @@ class World {
   void suspensionForces(Car& c, double dt);
   void turnWheel(Car& c, double goal, double speed, double dt);
   void steerWheels(Car& c, const double* angle, bool coasting);
+  void pivotWheel(Car& c, Wheel& w, int rod, double turn, bool slack);
+  void steerTail(Car& c, double dt);
   void engineHealth(Car& c, double dt);
   void coolEngine(Car& c, double dt);
   void useFuel(Car& c, double dt);

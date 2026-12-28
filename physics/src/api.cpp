@@ -138,6 +138,8 @@ API void sim_controls(int car, double gas, double brake, double steer, double ha
   if (gas > 0 || news) { if (c.asleep || news) c.stillFor = 0; c.asleep = false; }
 }
 API void sim_manned(int car) { w->cars[car].manned = true; }
+API void sim_axles(int car, int way, double by, int low) { Controls& c = w->cars[car].controls; c.tailWay = way; c.tail = std::clamp(by, -1.0, 1.0); c.low = low; }
+API void sim_tail_rod(int wheel, int beam) { w->cars.back().wheels[wheel].tailRod = beam; }
 API void sim_boost(int car, int on) { w->cars[car].drive.more = on; }
 API const char* sim_tune_names() { return kTuneNames; }
 // One number of the car's tune, by its place in that list.
