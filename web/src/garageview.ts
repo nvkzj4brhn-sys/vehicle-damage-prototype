@@ -23,6 +23,7 @@ const SETS: [string, Upgrades][] = [
   ['Time attack', { engine: 'turbo', gearbox: 'race', diff: 'sport', tires: 'slick', discs: 'carbon', cage: 'full', height: -35, spring: 175, damping: 145, barF: 150, barR: 150, camberF: -3, camberR: -2, spacers: 20, wing: 150, weight: -10 }],
   ['Drift', { engine: 'cams', gearbox: 'race', diff: 'locked', tires: 'drift', height: -15, spring: 130, damping: 120, barR: 160 }],
   ['Off-road', { engine: 'chip', diff: 'sport', tires: 'rough', height: 40, spring: 90, damping: 110, barF: 60, barR: 60 }],
+  ['Rock crawler', { engine: 'cams', final: 130, diff: 'locked', tires: 'rough', tireSize: 116, height: 50, spring: 80, damping: 120, barF: 20, barR: 20 }],
 ];
 const SWATCHES = ['#c8160f', '#1f5fa8', '#e9e8e2', '#1c1e21', '#8d9399', '#2f7a45', '#e2700f', '#f0b90b', '#1f9d9a', '#6b3f94', '#d8568f', '#5a3a22'];
 

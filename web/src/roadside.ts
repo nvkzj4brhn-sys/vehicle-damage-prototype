@@ -26,7 +26,7 @@ export function roadside(land: Land): Roadside { let r = known.get(land); if (!r
 function build(land: Land): Roadside {
   const bends: Bend[] = [], crests: Roadside['crests'] = [], signs: Sign[] = [], rails: Roadside['rails'] = [], height = (x: number, y: number) => groundAt(land.height, x, y)[0];
   const firm = (x: number, y: number) => land.firm[Math.round((y + HALF) / CELL) * SIDE + Math.round((x + HALF) / CELL)];
-  if (land.race) return { bends, crests, signs, rails, fixtures: [] };
+  if (land.race || land.patches) return { bends, crests, signs, rails, fixtures: [] };
   for (const road of land.roads) {
     if (road.kind === HIGHWAY) continue;
     const p = road.points, n = p.length / 3, half = HALF_WIDTH[road.kind], wrap = (i: number) => (road.closed ? (i + n - 1) % (n - 1) : Math.max(0, Math.min(n - 1, i)));

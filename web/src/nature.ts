@@ -38,7 +38,7 @@ export function mottles() {
 /** Colours the ground from what lies there. `roads`: with lanes and markings, computed from the distance to the road's middle, so they stay sharp. */
 /** 0 dry, 1 rain, 2 snow, 3 frost. */
 export const weather = { value: 0 };
-function groundMaterial(spots: THREE.Texture, roads: boolean, race = false) {
+function groundMaterial(spots: THREE.Texture, roads: boolean, race = false, dry = false) {
   const m = new THREE.MeshLambertMaterial();
   m.onBeforeCompile = s => {
     s.uniforms.spots = { value: spots }; s.uniforms.weather = weather;
@@ -55,10 +55,13 @@ function groundMaterial(spots: THREE.Texture, roads: boolean, race = false) {
       float grain = close.r, patchy = wide.g * 0.6 + huge.a * 0.4;
       vec3 grass = mix(vec3(0.105, 0.165, 0.035), vec3(0.265, 0.275, 0.085), smoothstep(0.32, 0.68, patchy)) * (0.55 + 0.9 * grain);
       vec3 needles = mix(vec3(0.075, 0.062, 0.03), vec3(0.10, 0.115, 0.035), smoothstep(0.4, 0.62, wide.g)) * (0.5 + grain);
-      vec3 ground = mix(grass, needles, vWoods * smoothstep(0.1, 0.45, vWoods + close.g * 0.3 - 0.15));
-      vec3 stone = mix(vec3(0.20, 0.19, 0.17), vec3(0.34, 0.325, 0.30), close.g) * (0.55 + 0.75 * wide.r);
-      float high = smoothstep(185.0, 300.0, vPlace.y + 60.0 * (wide.g - 0.5));
-      ground = mix(ground, stone, smoothstep(0.80, 0.68, vUp + 0.12 * (close.g - 0.5)) * 0.92);
+      ${dry ? `vec3 ground = mix(mix(vec3(0.31, 0.155, 0.08), vec3(0.47, 0.265, 0.14), smoothstep(0.3, 0.7, patchy)), vec3(0.62, 0.41, 0.235), vWoods) * (0.66 + 0.68 * mix(grain, 0.5, vWoods * 0.6)); // red earth, and the pale sand of the dunes
+      float layer = sin(vPlace.y * 0.62 + 2.2 * (wide.g - 0.5) + 1.3 * sin(vPlace.y * 0.21)) * 0.5 + 0.5;
+      vec3 stone = mix(vec3(0.27, 0.115, 0.065), vec3(0.55, 0.32, 0.20), 0.75 * layer + 0.25 * close.g) * (0.62 + 0.62 * wide.r);`
+      : `vec3 ground = mix(grass, needles, vWoods * smoothstep(0.1, 0.45, vWoods + close.g * 0.3 - 0.15));
+      vec3 stone = mix(vec3(0.20, 0.19, 0.17), vec3(0.34, 0.325, 0.30), close.g) * (0.55 + 0.75 * wide.r);`}
+      float high = ${dry ? '0.0 *' : ''} smoothstep(185.0, 300.0, vPlace.y + 60.0 * (wide.g - 0.5));
+      ground = mix(ground, stone, smoothstep(${dry ? '0.86, 0.74' : '0.80, 0.68'}, vUp + 0.12 * (close.g - 0.5)) * ${dry ? '(1.0 - 0.9 * vWoods)' : '0.92'});
       ground = mix(ground, mix(stone, vec3(0.19, 0.21, 0.09), 0.45), high * 0.7);
       ground = mix(vec3(0.29, 0.25, 0.17) * (0.6 + 0.7 * grain), ground, smoothstep(${WATER.toFixed(1)}, ${(WATER + 1.3).toFixed(1)}, vPlace.y + close.g * 0.5)); // shore
       ${roads ? `
@@ -72,7 +75,7 @@ function groundMaterial(spots: THREE.Texture, roads: boolean, race = false) {
       vec3 soil = mix(vec3(0.20, 0.145, 0.085), vec3(0.34, 0.265, 0.17), close.b * 0.6 + wide.g * 0.5) * (0.65 + 0.6 * grain);
       float ruts = smoothstep(0.45, 0.1, abs(far.w - 0.78)), rutsD = smoothstep(0.6, 0.1, abs(far.z - 1.15));
       ground = mix(ground, mix(soil * 0.82, ground, (1.0 - ruts) * smoothstep(0.75, 0.2, far.w + rag * 0.5) * 0.85), track);
-      ground = mix(ground, ${race ? 'mix(vec3(0.30, 0.275, 0.235), vec3(0.50, 0.465, 0.40), close.b * 0.5 + grain * 0.5) * (0.8 + 0.3 * wide.g)' : 'soil * (1.12 - 0.22 * rutsD)'}, dirt);
+      ground = mix(ground, ${race ? 'mix(vec3(0.30, 0.275, 0.235), vec3(0.50, 0.465, 0.40), close.b * 0.5 + grain * 0.5) * (0.8 + 0.3 * wide.g)' : dry ? 'mix(vec3(0.33, 0.215, 0.125), vec3(0.50, 0.35, 0.215), close.b * 0.6 + wide.g * 0.5) * (0.7 + 0.55 * grain) * (1.08 - 0.2 * rutsD)' : 'soil * (1.12 - 0.22 * rutsD)'}, dirt);
       vec3 asphalt = vec3(0.075, 0.076, 0.08) * (0.75 + 0.5 * grain) * (0.88 + 0.3 * wide.g), chalk = vec3(0.62, 0.62, 0.6) * (0.7 + 0.35 * grain);
       float tarLines = ${race ? 'stripe(far.y - 3.41, 0.1, blur.y)' : `max(stripe(far.y - 3.3, 0.12, blur.y), stripe(vSide.y, 0.12, blur.y) * smoothstep(0.0, 0.04, 0.33 - fract(vAlong.y / 9.0))) * (1.0 - way)`};
       ${race ? 'asphalt *= 1.25 - 0.38 * smoothstep(2.3, 0.7, far.y) * (0.7 + 0.5 * wide.g); // rubber where everybody drives' : ''}
@@ -86,7 +89,7 @@ function groundMaterial(spots: THREE.Texture, roads: boolean, race = false) {
       else if (weather > 0.5) ground *= mix(0.72, 0.5, sealed);
       diffuseColor.rgb = ground;`);
   };
-  m.customProgramCacheKey = () => `ground${roads}${race}`;
+  m.customProgramCacheKey = () => `ground${roads}${race}${dry}`;
   return m;
 }
 
@@ -224,7 +227,7 @@ export class Nature {
   constructor(land: Land, renderer: THREE.WebGLRenderer) {
     this.land = land;
     const spots = mottles();
-    this.plain = groundMaterial(spots, false); this.paved = groundMaterial(spots, true, land.race);
+    this.plain = groundMaterial(spots, false, false, !!land.patches); this.paved = groundMaterial(spots, true, land.race, !!land.patches);
     const idx: number[] = [];
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) { const a = j * RING + i; idx.push(a, a + 1, a + RING, a + 1, a + RING + 1, a + RING); } // the same diagonal as groundAt
     const rim: number[] = []; for (let k = 0; k < GRID; k++) rim.push(k); for (let k = 0; k < GRID; k++) rim.push(k * RING + GRID); for (let k = GRID; k > 0; k--) rim.push(GRID * RING + k); for (let k = GRID; k > 0; k--) rim.push(k * RING);
@@ -241,7 +244,7 @@ export class Nature {
       const o = new THREE.InstancedMesh(g, m, n); o.setColorAt(0, new THREE.Color(1, 1, 1)); o.count = 0; o.frustumCulled = false; o.castShadow = shadow; o.receiveShadow = true; o.renderOrder = ORDER.trees; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(o); return o;
     };
     for (const s of shapes) { this.near.push(many(s, bark, 500, true)); this.mid.push(many(s, bark, 1600, false)); }
-    this.rocks = many(rockShape(), new THREE.MeshLambertMaterial({ color: '#8d8a83', vertexColors: true }), 700, true);
+    this.rocks = many(rockShape(), new THREE.MeshLambertMaterial({ color: land.patches ? '#a86a4a' : '#8d8a83', vertexColors: true }), 700, true);
     this.plant(this.portraits(renderer, shapes, bark));
 
     this.grass = many(this.tuft(), this.blades(), 5200, false);

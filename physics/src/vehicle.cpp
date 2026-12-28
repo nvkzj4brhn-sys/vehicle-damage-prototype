@@ -506,8 +506,10 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   if (terrain) {
     Terrain::Spot s = terrain->smoothAt(hub.x, hub.y, hub.z);
     firm = s.firm; double a, b;
-    if (Terrain::Spot under{-1e9, {}, 0}; !terrain->fineSide || !terrain->uneven(hub.x, hub.y, 1.1 * radius) || terrain->onDeck(hub.x, hub.y, hub.z, under)) touch(s.up, (hub.z - s.height) * s.up.z, false);
-    else {  // near a curb: the wide ground is as good as level under one wheel
+    if (Terrain::Spot under{-1e9, {}, 0}; !terrain->fineSide || !terrain->uneven(hub.x, hub.y, 1.1 * radius) || terrain->onDeck(hub.x, hub.y, hub.z, under)) {
+      if (const Terrain* p = terrain->patches.empty() ? nullptr : terrain->patchAt(hub.x, hub.y)) disc([&](double x, double y) { return p->smoothAt(x, y).height; }, 0);
+      else touch(s.up, (hub.z - s.height) * s.up.z, false);
+    } else {  // near a curb: the wide ground is as good as level under one wheel
       const Terrain::Spot wide = terrain->smoothAt(hub.x, hub.y); const double sx = -wide.up.x / wide.up.z, sy = -wide.up.y / wide.up.z;
       disc([&](double x, double y) { return wide.height + sx * (x - hub.x) + sy * (y - hub.y) + terrain->fineAt(x, y, a, b); }, 0);
     }

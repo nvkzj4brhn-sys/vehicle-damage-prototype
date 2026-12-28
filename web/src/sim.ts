@@ -446,6 +446,7 @@ function theLand(p: any, k: number): Land {
   laid = k; standing[k] ??= land.trees.slice(); // the picture takes its own list away
   p._land_size(SIDE, CELL, HALF, TREE_SIDE, TREE_CELL, land.city ? -1e9 : WATER);
   p.HEAPF32.set(land.height, p._land_height() >> 2); p.HEAPU8.set(land.firm, p._land_firm()); p.HEAPF32.set(standing[k], p._land_trees() >> 2);
+  for (const q of land.patches ?? []) { const at = p._land_patch(q.along, q.across, q.cell, q.left, q.low) >> 2; p.HEAPF32.set(q.height, at); p.HEAPU8.set(q.firm, p._land_patch_firm()); } // the memory may grow, so first the one, then the other
   if (land.city) { const { detail: d, decks } = land.city; p._city_size(FINE.side, FINE.tile, FINE.n, FINE.unit, d.cells.length / FINE.n ** 2); p.HEAPU8.set(new Uint8Array(d.map.buffer), p._city_map()); p.HEAPU8.set(new Uint8Array(d.cells.buffer), p._city_cells()); for (let i = 0; i < decks.length; i += DECK) p._city_deck(...decks.subarray(i, i + DECK)); p._city_done(); }
   return land;
 }

@@ -86,6 +86,8 @@ struct Terrain {
   // For a city, see city.cpp: squares with a height every 25 cm on top of these, 128 + height if one is all level, else 256 + its number; and bridges.
   int fineSide = 0, fineCount = 0; double fineTile = 8, fineUnit = 0.002; std::vector<unsigned short> fineMap; std::vector<signed char> fineCells; std::vector<float> fineTop;
   std::vector<Deck> decks; int deckSide = 0; std::vector<int> deckStart, deckList;
+  std::vector<Terrain> patches;  // finer ground in some places instead of this one, with rocks and ledges; they do not overlap
+  const Terrain* patchAt(double x, double y) const { for (const Terrain& p : patches) if (p.covers(x, y, 0)) return &p; return nullptr; }
   void finish();
   double fineAt(double x, double y, double& sx, double& sy) const;
   bool uneven(double x, double y, double r) const;
@@ -93,9 +95,9 @@ struct Terrain {
   Spot cityAt(double x, double y, double z, bool smooth) const;
   double cityTop(double x0, double y0, double x1, double y1) const;
   // The ground for something at height z: a bridge only if that is not above it.
-  Spot at(double x, double y, double z) const { return fineSide ? cityAt(x, y, z, false) : at(x, y); }
-  Spot smoothAt(double x, double y, double z) const { return fineSide ? cityAt(x, y, z, true) : smoothAt(x, y); }
-  double top(double x0, double y0, double x1, double y1) const { return fineSide ? cityTop(x0, y0, x1, y1) : highest(x0, y0, x1, y1); }
+  Spot at(double x, double y, double z) const { if (fineSide) return cityAt(x, y, z, false); if (!patches.empty()) if (const Terrain* p = patchAt(x, y)) return p->at(x, y); return at(x, y); }
+  Spot smoothAt(double x, double y, double z) const { if (fineSide) return cityAt(x, y, z, true); if (!patches.empty()) if (const Terrain* p = patchAt(x, y)) return p->smoothAt(x, y); return smoothAt(x, y); }
+  double top(double x0, double y0, double x1, double y1) const { if (fineSide) return cityTop(x0, y0, x1, y1); double most = highest(x0, y0, x1, y1); for (const Terrain& p : patches) if (x1 > p.left && y1 > p.low && x0 < p.left + (p.side - 1) * p.cell && y0 < p.low + (p.rows - 1) * p.cell) most = std::max(most, p.highest(x0, y0, x1, y1)); return most; }
   bool covers(double x, double y, double more) const { return x > left - more && y > low - more && x < left + (side - 1) * cell + more && y < low + (rows - 1) * cell + more; }
 };
 struct Triangle { int a, b, c; f4 lo{}, hi{}; Vec3 facing{}; double size = 0; };  // piece of a car's outer surface, front side out

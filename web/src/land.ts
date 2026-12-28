@@ -3,6 +3,7 @@
 import park from '../../maps/park.json' with { type: 'json' };
 import { CLEAR, circuitPlan, wallsOf, type Wall } from './circuit.ts';
 import { buildCity, type City } from './city.ts';
+import { boardWalls, carve, sandy, lay as layFine, canyon, OFFROADS, type Patch } from './offroad.ts';
 import { ASPHALT, DIRT, HALF_WIDTH, HIGHWAY, TRACK } from './roads.ts';
 export * from './roads.ts';
 
@@ -33,7 +34,8 @@ export interface Land {
   roads: Road[]; buildings: Building[];
   walls: Wall[];              // of the race track
   race: boolean;
-  map: number;                // 0 the nature park, 1 the race track, 2 the city
+  map: number;                // 0 the nature park, 1 the race track, 2 the city, 3 the off-road map
+  patches?: Patch[];          // finer ground in some places of that one, see offroad.ts
   city?: City; drawn?: Float32Array; // drawn: heights for the picture, lower where the city's own ground covers them
   start: { x: number; y: number; heading: number }; parked: { x: number; y: number; heading: number };
 }
@@ -83,9 +85,22 @@ export function wild(x: number, y: number): number {
   return Math.max(h, 12);
 }
 
+/** The off-road map has finer ground in some places. From now on `groundAt` knows about it. */
+let patched: Float32Array | undefined, patches: Patch[] = [];
+export function setFine(l: Land) { if (l.patches) { /* once in every thread */ patched = l.height; patches = l.patches; } }
+/** Height and rise along x and y in a grid of its own, on the flat triangles that are drawn. */
+export function gridAt(l: { along: number; across: number; cell: number; left: number; low: number; height: Float32Array }, x: number, y: number, out = [0, 0, 0]): number[] {
+  const gx = (x - l.left) / l.cell, gy = (y - l.low) / l.cell;
+  if (gx < 0 || gy < 0 || gx >= l.along - 1 || gy >= l.across - 1) { out[0] = out[1] = out[2] = 0; return out; }
+  const i = Math.floor(gx), j = Math.floor(gy), u = gx - i, v = gy - j, o = j * l.along + i, h = l.height, b = h[o + 1], c = h[o + l.along];
+  if (u + v < 1) { const a = h[o]; out[1] = (b - a) / l.cell; out[2] = (c - a) / l.cell; out[0] = a + (b - a) * u + (c - a) * v; }
+  else { const d = h[o + l.along + 1]; out[1] = (d - c) / l.cell; out[2] = (d - b) / l.cell; out[0] = d + (c - d) * (1 - u) + (b - d) * (1 - v); }
+  return out;
+}
 // --- Ground queries ------------------------------------------------------------------------------------------------------
 /** Height and slope of the ground: flat triangles between the grid's corners, the same ones that are drawn. */
 export function groundAt(height: Float32Array, x: number, y: number, out = [0, 0, 0]): number[] {
+  if (height === patched) for (const p of patches) if (x > p.left && y > p.low && x < p.left + (p.along - 1) * p.cell && y < p.low + (p.across - 1) * p.cell) return gridAt(p, x, y, out);
   const gx = clamp((x + HALF) / CELL, 0, SIDE - 1.001), gy = clamp((y + HALF) / CELL, 0, SIDE - 1.001), i = Math.floor(gx), j = Math.floor(gy), u = gx - i, v = gy - j, o = j * SIDE + i;
   const b = height[o + 1], c = height[o + SIDE];
   if (u + v < 1) { const a = height[o]; out[1] = (b - a) / CELL; out[2] = (c - a) / CELL; out[0] = a + (b - a) * u + (c - a) * v; }
@@ -158,8 +173,8 @@ function profile(ground: number[], fixed: number[], kind: number, closed: boolea
 
 export function buildLand(map = 0): Land {
   if (map === 2) return buildCity();
-  const race = map === 1;
-  const plan: { roads: RoadPlan[]; lot?: number } = race ? circuitPlan() : park as unknown as { roads: RoadPlan[]; lot: number }, open = race ? meadow : wild;
+  const race = map === 1, rough = map === 3;
+  const plan: { roads: RoadPlan[]; lot?: number } = race ? circuitPlan() : rough ? { roads: OFFROADS } : park as unknown as { roads: RoadPlan[]; lot: number }, open = race ? meadow : rough ? canyon : wild;
   const height = new Float32Array(SIDE * SIDE), firm = new Uint8Array(SIDE * SIDE).fill(GRASS), woods = new Uint8Array(SIDE * SIDE);
   // The hills on a coarse grid, then smooth curves in between.
   const K = 4, coarse = SIZE / CELL / K + 3, base = new Float32Array(coarse * coarse);
@@ -173,6 +188,7 @@ export function buildLand(map = 0): Land {
   const clear = new Float32Array(SIDE * SIDE).fill(99); // distance to the nearest road's edge
   const sumW = new Float32Array(SIDE * SIDE), sumH = new Float32Array(SIDE * SIDE), near = new Int32Array(SIDE * SIDE), nearD = new Float32Array(SIDE * SIDE).fill(1e9);
   const tiles = new Map<number, RoadTile>(), roads: Road[] = [];
+  if (rough) carve(height, firm, hard, clear);
   const all = plan.roads.slice().sort((a, b) => a.kind - b.kind);
 
   const lay = (r: RoadPlan, width = r.wide ?? 1, level = false) => {
@@ -226,7 +242,8 @@ export function buildLand(map = 0): Land {
   for (const kind of [HIGHWAY, ASPHALT]) for (const r of all) if (r.kind === kind) lay(r);
 
   const buildings: Building[] = []; let start: Land['start'], parked: Land['parked'];
-  if (!race) { // The car park where the drive starts, beside the summit road, with the lodge behind it.
+  if (rough) start = parked = { x: 0, y: 8, heading: 0.9 };
+  else if (!race) { // The car park where the drive starts, beside the summit road, with the lodge behind it.
   const main = roads.find(r => r.kind === ASPHALT)!.points, mark = Math.round(plan.lot! / 2) * 3;
   const way = Math.atan2(main[mark + 4] - main[mark - 2], main[mark + 3] - main[mark - 3]), beside = (d: number, on = 0) => [main[mark] + d * -Math.sin(way) + on * Math.cos(way), main[mark + 1] + d * Math.cos(way) + on * Math.sin(way)];
   lay({ name: 'Car park', kind: DIRT, points: [beside(0), beside(6), beside(15), beside(26)] }, 5.2, true);
@@ -256,9 +273,15 @@ export function buildLand(map = 0): Land {
   }
 
   const trees = new Float32Array(TREE_SIDE * TREE_SIDE * 3), treeKind = new Uint8Array(TREE_SIDE * TREE_SIDE), treeHeight = new Float32Array(TREE_SIDE * TREE_SIDE);
-  plant({ height, woods, trees, treeKind, treeHeight }, clear, race);
-  const walls = race ? wallsOf(roads[0], (x, y) => groundAt(height, x, y)[0]) : [];
-  return { height, firm, woods, trees, treeKind, treeHeight, tiles, roads, buildings, walls, race, map, start, parked };
+  plant({ height, woods, trees, treeKind, treeHeight }, clear, race, rough);
+  const walls: Wall[] = race ? wallsOf(roads[0], (x, y) => groundAt(height, x, y)[0]) : [];
+  const land: Land = { height, firm, woods, trees, treeKind, treeHeight, tiles, roads, buildings, walls, race, map, start, parked };
+  if (rough) { // the picture of the wide ground lies lower wherever finer ground covers it
+    land.patches = layFine(height); const drawn = land.drawn = height.slice();
+    for (const p of land.patches) { const to = (v: number) => (v + HALF) / CELL, i0 = Math.floor(to(p.left)) + 1, i1 = Math.ceil(to(p.left + (p.along - 1) * p.cell)) - 1, j0 = Math.floor(to(p.low)) + 1, j1 = Math.ceil(to(p.low + (p.across - 1) * p.cell)) - 1; for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) drawn[j * SIDE + i] -= 4; }
+    setFine(land); land.walls = boardWalls(land).map(b => ({ ...b, kind: 'block' })); buildings.push({ x: -2, y: 25, halfX: 9, halfY: 4.5, yaw: 0, base: groundAt(height, -2, 25)[0], height: 3.2 });
+  }
+  return land;
 }
 
 /** How far the branches of a tree 1 m high reach out at a height of `h`, as nature.ts draws them. */
@@ -268,7 +291,7 @@ export function crownAt(kind: number, h: number): number {
   const u = (h - (from + 1) / 2) / ((1 - from) / 2 + 0.06); return Math.abs(u) < 1 ? [0, 0.28, 0.27, 0.46][kind] * Math.sqrt(1 - u * u) : 0;
 }
 /** Woods, single trees and rocks, wherever `clear`, the distance to the nearest road, leaves room. */
-export function plant({ height, woods, trees, treeKind, treeHeight }: Pick<Land, 'height' | 'woods' | 'trees' | 'treeKind' | 'treeHeight'>, clear: Float32Array, race: boolean) {
+export function plant({ height, woods, trees, treeKind, treeHeight }: Pick<Land, 'height' | 'woods' | 'trees' | 'treeKind' | 'treeHeight'>, clear: Float32Array, race: boolean, dry = false) {
   const forest = (x: number, y: number) => 0.62 + 1.5 * noise(x / 330 + 50, y / 330) + 0.7 * noise(x / 95, y / 95 + 70); // over 0.5: woods
   const g = [0, 0, 0];
   for (let j = 0; j < TREE_SIDE; j++) for (let i = 0; i < TREE_SIDE; i++) {
@@ -281,12 +304,12 @@ export function plant({ height, woods, trees, treeKind, treeHeight }: Pick<Land,
     if (clear[o] > 4 && dice(i, j, 6) < 0.004 + 0.06 * clamp((steep - 0.45) * 2) + 0.012 * high) { // rocks, taller than a hood
       const r = 0.6 + 0.6 * luck; trees.set([x, y, r], q * 3); treeKind[q] = ROCK; treeHeight[q] = 1.3 + r * 0.9; continue;
     }
-    const chance = dense > 0.5 ? clamp(0.38 + (dense - 0.5) * 1.1, 0, 0.82) : 0.012;
+    const chance = dry ? 0.012 + 0.07 * clamp((dense - 0.5) * 3) : dense > 0.5 ? clamp(0.38 + (dense - 0.5) * 1.1, 0, 0.82) : 0.012;
     if (luck > chance * (1 - 0.75 * high) || steep > 1.15 || clear[o] < 2.6 + 1.6 * dice(i, j, 4)) continue;
     const mix = noise(x / 240 + 20, y / 240 + 90) + (dice(i, j, 5) - 0.5) * 0.55 + (g[0] - 95) / 260; // leafy trees low down, conifers higher up
-    const kind = mix > 0.12 ? SPRUCE : mix > -0.05 ? PINE : mix > -0.2 ? BIRCH : OAK;
-    const tall = [17, 16, 13, 13][kind] * (0.62 + 0.62 * dice(i, j, 7)) * (1 - 0.35 * high);
+    const kind = dry ? PINE : mix > 0.12 ? SPRUCE : mix > -0.05 ? PINE : mix > -0.2 ? BIRCH : OAK;
+    const tall = [17, 16, 13, 13][kind] * (0.62 + 0.62 * dice(i, j, 7)) * (1 - 0.35 * high) * (dry ? 0.34 : 1);
     trees.set([x, y, 0.05 + tall * (kind === OAK ? 0.021 : kind === BIRCH ? 0.011 : 0.0145)], q * 3); treeKind[q] = kind; treeHeight[q] = tall;
   }
-  for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) { const o = j * SIDE + i; if (clear[o] > 0) woods[o] = 255 * clamp((forest(i * CELL - HALF, j * CELL - HALF) - 0.42) * 5) * clamp((clear[o] - 0.5) / 4); }
+  for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) { const o = j * SIDE + i; if (dry) woods[o] = 255 * sandy(i * CELL - HALF, j * CELL - HALF); else if (clear[o] > 0) woods[o] = 255 * clamp((forest(i * CELL - HALF, j * CELL - HALF) - 0.42) * 5) * clamp((clear[o] - 0.5) / 4); }
 }

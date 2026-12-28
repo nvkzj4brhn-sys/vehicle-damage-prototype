@@ -363,7 +363,7 @@ In the menu under **Multiplayer**, each on their own computer.
 1. One of the two presses **Host a game** there and sends the other one the code or the link.
 2. The other one presses **Join a game** and enters the code, or opens the link and presses **Join**.
 
-The host's computer calculates both cars, the guest's only draws them. Both can drive any car, realistic or easy, with their own tuning, and crash into each other. The host chooses the place: free drive, the nature park, the city, the race track, the drag strip or the derby. **R** repairs both cars and puts them next to whoever pressed it.
+The host's computer calculates both cars, the guest's only draws them. Both can drive any car, realistic or easy, with their own tuning, and crash into each other. The host chooses the place: free drive, the nature park, the city, the race track, the off-road canyon, the drag strip or the derby. **R** repairs both cars and puts them next to whoever pressed it.
 
 Things to know:
 
@@ -416,6 +416,35 @@ Traffic is a mix: of the usual vehicles, out of 100 about 34 are sedans, 22 hatc
 Police cars patrol among the traffic. The round sign under the map shows the speed limit (130, 80, 60 or 40 km/h). If one sees you more than 12 km/h over it, or you hit one, it chases you with lights and siren. It follows, pushes your tail around (a PIT), or overtakes and brakes in front of you. The longer it takes, the more cars come, up to four, some from ahead, and later two more block the road. In the city they keep clear of the rows of parked cars: they follow in your track where there is no room beside you, and put a road block only where both cars fit. They box you in when you stop: 3.5 seconds beside them and you are caught, then let go. Stay out of their sight for 15 to 24 seconds and you get away. Other drivers pull over for the siren. The "Police" switch under the traffic slider turns it all off.
 
 The land is computed when the park first opens (`web/src/land.ts`), so physics and picture use exactly the same ground. `maps/park.json` holds the course of the roads. To change them, edit and run `node tools/make-park.ts`. Adding `#at=x,y,degrees` to the address starts the park at that spot, for trying out places.
+
+## The off-road canyon
+
+A map for driving where there is no road: a red desert canyon with a base camp in the middle and twenty trails around it. No traffic and no police.
+
+| Kind | Trails |
+|---|---|
+| Hill climbs | Five hills, each 42 m high, at 17, 23, 28, 32 and 36 degrees, and The Wall, 94 m that get steeper from 14 to 56 degrees: how high can you get? |
+| Rock crawling | Pebble creek, boulder alley, stairs, slick rock and Hammer canyon, a gorge with boulders and four waterfalls up to 75 cm |
+| Lanes | Logs, twister, whoops, side slope, ditches, mud and a bog, all about 135 m long and harder towards the end |
+| Sand and water | A round through the dunes and a ford through the creek |
+
+Every trail has a colored sign, line and dot on the map: green is easy, blue medium, orange hard, red very hard and black for experts. A click in the list in the panel (in the new look: Tab, World) takes you to its start. The clock starts at the first line and stops at the last one. The best time is kept for each vehicle, on a climb you have not finished the greatest height. Repair puts you back to the start of the trail.
+
+What it takes, measured with a simple driver who only follows the way:
+
+| | Gets up |
+|---|---|
+| Hatchback, standard | Hill 2, and more than half of Hill 3 |
+| Sedan, standard | Hill 3 |
+| SUV, standard | Hill 4, the easier rock trails, mud and the ford |
+| SUV with the "Rock crawler" set | Hammer canyon, the logs, the ditches and the bog |
+| Rally car with the "Rock crawler" set and a run-up | Hill 5 |
+
+The set is a click in the garage: a locked differential, tall all-terrain tires, soft anti-roll bars and short gears. Nobody has reached the top of The Wall or the end of the side slope yet.
+
+The rocks are part of the ground, in squares of 20 cm. They do not roll away. Mud is ground with little grip and a high rolling drag; a car does not sink into it, and leaves no ruts. The same goes for the sand.
+
+`web/src/offroad.ts` lays out the canyon and its trails, `web/src/offroadview.ts` draws the fine ground and the signs, `web/src/trails.ts` is the clock, and `physics/tests/offroad.test.ts` drives nine of them.
 
 ## The city
 
@@ -487,7 +516,7 @@ Until something hits a car, it keeps exactly the speed and direction it was give
 
 ### Building on the maps
 
-The same can be done in free drive, the nature park, the city and on the race track, and then you drive there yourself. Press **+** while driving, click **Build**, or pick a map under **Build** in the menu.
+The same can be done in free drive, the nature park, the city, the off-road canyon and on the race track, and then you drive there yourself. Press **+** while driving, click **Build**, or pick a map under **Build** in the menu.
 
 | Step | How |
 | --- | --- |
@@ -611,6 +640,7 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 | `web/src/doors.ts` | The doors of the bus: how the leaves swing, and when they open and shut |
 | `web/src/circuit.ts`, `web/src/circuitview.ts` | The race track, its clock, and how it is drawn |
 | `web/src/land.ts`, `web/src/nature.ts` | The nature park: its ground, roads and trees, and how they are drawn |
+| `web/src/offroad.ts`, `web/src/offroadview.ts`, `web/src/trails.ts` | The off-road canyon: its ground and trails, how they look, and the clock |
 | `web/src/cityplan.ts`, `web/src/citylots.ts`, `web/src/city.ts`, `web/src/cityprops.ts`, `web/src/carpark.ts` | The city: streets, what stands between them, the ground for the physics, and the things that can be knocked over |
 | `web/src/cityview.ts`, `web/src/citymesh.ts`, `web/src/citypaint.ts`, `web/src/cityshapes.ts`, `web/src/parkedview.ts`, `web/src/trainview.ts` | How the city is drawn |
 | `web/src/cityways.ts`, `web/src/rail.ts` | Rules of the road in the city, and its trains and level crossings |

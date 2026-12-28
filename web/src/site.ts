@@ -10,7 +10,7 @@ import { sizeOf, type Build } from './structures.ts';
 import { buildYard, yardAt } from './yard.ts';
 
 /** Where one can build, and how much there may be. The player's own car is red unless painted, so no other one is. */
-export const SITES = ['drive', 'park', 'city', 'track'], MOST_PUT = 7, MOST_BUILT = 60, MOST_BITS = 1500;
+export const SITES = ['drive', 'park', 'city', 'track', 'offroad'], MOST_PUT = 7, MOST_BUILT = 60, MOST_BITS = 1500;
 export const reachOf = (p: Pick<Preset, 'park'>) => (p.park ? HALF - 20 : 300);
 /** The ground at a place, on top of a bridge if there is one; `z`: only what is not above that height. */
 export type Height = (x: number, y: number, z?: number) => number;

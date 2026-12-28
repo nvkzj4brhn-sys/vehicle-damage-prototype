@@ -3,7 +3,7 @@ body.new{--ink:#eef5f4;--soft:#a9c0c4;--panel:#10272d;--raise:#1a3840;--line:#33
 body.new.panel.drive{--side:348px}
 body.new #stage{position:fixed;inset:0}
 body.new.panel:not(.drive) #stage{right:348px}
-body.new :is(.head,.lead,h3,h4){margin:0}
+body.new :is(.head,.lead,h3,h4){margin:0}@media(max-height:480px){#trailSays{display:none}}body.new .trails :is(h3,#trailList){margin-top:12px}body.new .trails h3{margin-bottom:6px}
 
 /* buttons, lists and sliders */
 body.new :is(button,select,input[type=number],input[type=text],textarea){background:var(--raise);border:1px solid var(--line);border-radius:8px;color:var(--ink)}
@@ -23,7 +23,7 @@ body.new svg path{stroke:var(--dark)}
 
 body.new.inMenu #stage>:not(#view){display:none!important}
 /* over the picture */
-body.new :is(#police,#job,#cable,#pump,#faults,#tender,#laps,#race,#drag,#windows section,#signals,#tape,#gun,#planHint,#raceEnd,#dragEnd,#cluster){background:var(--glass);border:0;border-radius:12px;color:var(--ink)}
+body.new :is(#police,#job,#cable,#pump,#faults,#tender,#laps,#trail,#race,#drag,#windows section,#signals,#tape,#gun,#planHint,#raceEnd,#dragEnd,#cluster){background:var(--glass);border:0;border-radius:12px;color:var(--ink)}
 body.new :is(#raceEnd,#dragEnd){background:var(--panel)}
 #bar{position:absolute;left:var(--gap);top:var(--gap);z-index:3;display:flex;gap:6px;max-width:calc(100% - 28px)}
 #bar button{height:44px;padding:0 14px 0 11px;display:flex;align-items:center;gap:8px;background:var(--glass);border:0;font-size:15px;white-space:nowrap}
@@ -45,7 +45,7 @@ body.new:not(.park):not(.replaying) #bar #fly,body.new.duo #bar #pause,body.new:
 #hudRight{position:absolute;right:calc(var(--gap) + var(--side));top:var(--gap);z-index:2;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
 #hudLow{position:absolute;right:calc(var(--gap) + var(--side));bottom:var(--gap);z-index:2;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
 :is(#hudLeft,#hudRight,#hudLow)>*{pointer-events:auto}#cluster,#map,#signs{pointer-events:none!important}
-body.new :is(#hudLeft,#hudRight,#hudLow) :is(#police,#job,#cable,#pump,#faults,#windows,#map,#limit,#gasSays,#race,#laps,#drag,#tender,#gauge){position:static!important;inset:auto!important}
+body.new :is(#hudLeft,#hudRight,#hudLow) :is(#police,#job,#cable,#pump,#faults,#windows,#map,#limit,#gasSays,#race,#laps,#trail,#drag,#tender,#gauge){position:static!important;inset:auto!important}
 body.new :is(#job,#cable,#pump,#faults){width:320px;max-width:100%;padding:12px 14px;box-shadow:inset 5px 0 0 var(--edge)}
 body.new #job{--edge:#4d9dff}body.new #job.news{--edge:var(--hi)}body.new #cable{--edge:#ff9a3d}body.new #pump{--edge:#3fc472}body.new #faults{--edge:var(--hi)}body.new #faults.hot{--edge:#ff5344}
 body.new #cable dt{color:var(--soft)}body.new #cable button.on{background:var(--hi);color:var(--dark)}body.new #jobTurn{color:#7dbbff;width:auto;min-width:20px;flex:none}body.new #job output{flex:none}body.new #jobRoad{border-color:#ffffff2e}body.new #jobLeft.late{color:#ff9d92}body.new #jobHold i{background:#3fc472}
@@ -54,7 +54,7 @@ body.new #dummies td i{background:#ffffff26}
 body.new #map{border:0;border-radius:12px;width:196px;height:196px;box-shadow:0 0 0 3px var(--glass)}
 #signs{display:flex;gap:8px;align-items:center;flex-direction:row-reverse}
 body.new #limit{color:#1b1b1b;flex:none}body.new #gasSays{background:var(--glass);border-radius:12px;padding:5px 12px}body.new #gasSays.full{background:var(--hi);color:var(--dark)}
-body.new :is(#race,#laps){width:196px;padding:10px 12px}body.new #standings li{padding:1px 5px;border-radius:4px}body.new #standings .me,body.new #raceEnd .me,body.new .slip .main :is(td,th){background:var(--ink);color:var(--dark)}body.new #standings .me em{color:var(--dark)}
+body.new :is(#race,#laps,#trail){width:196px;padding:10px 12px}body.new #standings li{padding:1px 5px;border-radius:4px}body.new #standings .me,body.new #raceEnd .me,body.new .slip .main :is(td,th){background:var(--ink);color:var(--dark)}body.new #standings .me em{color:var(--dark)}
 body.new #lapGap.fast{color:#6fe096}body.new #lapGap.slow{color:#ff9d92}body.new #drag small{color:var(--soft)}body.new #drag div{background:#ffffff26}
 body.new #drag i{background:#ff5344}body.new #drag div+p+div i{background:#4d9dff}
 #hudFoot{position:absolute;left:var(--gap);bottom:var(--gap);z-index:2;display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:min(520px,calc(100% - 400px - var(--side)));pointer-events:none}body.new.replaying #hudFoot{bottom:128px;max-width:calc(100% - 28px)}
@@ -166,7 +166,7 @@ body.new{--gap:8px}
 #bar{gap:4px}#bar button{font-size:0!important;gap:0!important;padding:0 12px!important}body.new:not(.drive) #bar #crash{font-size:15px!important;gap:8px!important;flex:none}body.new:not(.drive) #bar .mute{display:none}
 #hudLeft{top:60px;max-width:calc(100% - 128px)}body.new :is(#job,#cable,#pump,#faults){width:260px;padding:8px 12px;font-size:14px}body.new #windows{max-width:calc(100vw - 16px)}
 body.new :is(#job,#faults) button{display:none}
-#hudRight{top:60px}body.new #map{width:104px;height:104px}body.new :is(#race,#laps){width:172px;padding:6px 9px}body.new #standings{font-size:13px}body.new #drag{width:168px}body.new #limit{width:46px;height:46px;border-width:5px;line-height:36px;font-size:17px}body.new #gasSays{font-size:13px}
+#hudRight{top:60px}body.new #map{width:104px;height:104px}body.new :is(#race,#laps,#trail){width:172px;padding:6px 9px}body.new #standings{font-size:13px}body.new #drag{width:168px}body.new #limit{width:46px;height:46px;border-width:5px;line-height:36px;font-size:17px}body.new #gasSays{font-size:13px}
 body.new.drive #pedals{display:flex;inset:auto calc(10px + var(--side)) 14px 10px}body.new #pedals button{background:var(--glass);border:1px solid #ffffff3d;border-radius:14px;color:var(--ink)}body.new #pedals button:active{background:var(--hi);color:var(--dark)}body.new #pedals svg path{stroke:currentColor}
 #hudLow{bottom:98px}#cluster{padding:6px 12px 7px;gap:8px}#hurt{display:none}#dialBox{width:148px}#dial{height:42px;display:flex;align-items:baseline;gap:5px}#dial svg{display:none}#dial b,#dial small,#dial i{position:static;transform:none}#dial b{font-size:38px;flex:1;text-align:right}#dial i{font-size:17px;line-height:24px;min-width:28px;padding:0 6px;align-self:center}body.new #gauge{padding-top:3px;font-size:13px}
 #hudFoot{bottom:98px;left:10px;max-width:60%}body.new.replaying #hudFoot{bottom:120px}body.new #signals button{width:42px}
@@ -184,5 +184,5 @@ body.new #menu[open]{display:flex;flex-direction:column}#nav{flex:none;flex-dire
 #pages{flex:1;padding:22px 16px 28px}#pages .head{font-size:34px}#pages .set{grid-template-columns:repeat(auto-fill,minmax(158px,1fr))}#pages .set button{padding:10px 12px}#pages button .art{width:calc(100% + 24px);margin:-10px -12px 10px}#pages :is(#vehicleMenu,#jobsMenu) .art{width:100%;margin:0 0 6px;height:84px}#pages .looks i{margin:-10px -12px 10px}
 #beside{padding:10px 16px}#driveOn{width:100%;min-height:52px!important}
 body.new dialog{border-radius:14px;padding:18px 16px}body.new #garageTabs{grid-template-columns:repeat(3,1fr)}body.new :is(#dragLength,#dragDriver) button{padding-inline:7px}body.new #menu,body.new #works{padding:0;border-radius:0}}
-@media(pointer:coarse) and (max-height:480px){#hudLow{right:calc(50% + var(--side)/2);transform:translateX(50%);bottom:10px}#dialBox{width:120px}#hudLow #tender,body.new.panel.drive :is(#race,#laps){display:none!important}body.new #standings li:nth-child(n+4):not(.me){display:none}body.new #menu[open]{grid-template-columns:170px minmax(0,1fr)}#nav h1::before{display:none}body.new #nav h1{font-size:20px;margin-bottom:8px}body.new #nav button{min-height:40px;font-size:16px}}
+@media(pointer:coarse) and (max-height:480px){#hudLow{right:calc(50% + var(--side)/2);transform:translateX(50%);bottom:10px}#dialBox{width:120px}#hudLow #tender,body.new.panel.drive :is(#race,#laps,#trail){display:none!important}body.new #standings li:nth-child(n+4):not(.me){display:none}body.new #menu[open]{grid-template-columns:170px minmax(0,1fr)}#nav h1::before{display:none}body.new #nav h1{font-size:20px;margin-bottom:8px}body.new #nav button{min-height:40px;font-size:16px}}
 @media(prefers-reduced-motion:reduce){body.new aside{transition:none}}

@@ -26,6 +26,8 @@ export interface Preset {
   race?: boolean;
   /** That ground is the city: streets, traffic lights, a highway and a railway, see city.ts. */
   city?: boolean;
+  /** That ground is the off-road map: nobody else there, see offroad.ts. */
+  rough?: boolean;
   /** With the bumps and rocks of yard.ts beside it. */
   yard?: boolean;
   /** Somebody else drives the second car, over a direct line: see duo.ts. */
@@ -47,10 +49,10 @@ export interface Preset {
   drive?: boolean;                          // the player drives; otherwise the car coasts into the obstacle
 }
 
-/** Which ground it takes place on, of those that are built once and kept: 0 the nature park, 1 the race track, 2 the city. */
-export const mapOf = (p: Pick<Preset, 'race' | 'city'>) => (p.city ? 2 : p.race ? 1 : 0);
-/** Whether other cars drive there: in the park and the city, not on the race track; with two players only in the city. */
-export const crowded = (p?: Preset) => !!p?.park && !p.race && (!p.duo || !!p.city);
+/** Which ground it takes place on, of those that are built once and kept: 0 the nature park, 1 the race track, 2 the city, 3 the off-road map. */
+export const mapOf = (p: Pick<Preset, 'race' | 'city' | 'rough'>) => (p.city ? 2 : p.race ? 1 : p.rough ? 3 : 0);
+/** Whether other cars drive there: in the park and the city, not on the race track and off the road; with two players only in the city. */
+export const crowded = (p?: Preset) => !!p?.park && !p.race && !p.rough && (!p.duo || !!p.city);
 const deg = Math.PI / 180;
 /** The drag strip: from the middle to the middle of each lane and to the walls, and where it begins and ends, m. The cars drive along +x, the start line is at x = 0. */
 export const LANE = 3.3, STRIP = { wall: 9, from: -50, to: 2060 };
@@ -83,6 +85,7 @@ export const PRESETS: Preset[] = [
   { id: 'park', name: 'Nature park', about: 'Highway, winding hill roads, dirt roads and forest', drive: true, park: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [], other: { x: 0, y: 0, heading: 0 } },
   { id: 'city', name: 'City', about: 'Downtown and suburbs with traffic lights, a highway ring, a railway and crossings', drive: true, park: true, city: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [] },
   { id: 'track', name: 'Race track', about: '3.5 km with twelve corners, hills, curbs, gravel traps and a lap clock', drive: true, park: true, race: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [] },
+  { id: 'offroad', name: 'Off-road canyon', about: 'Six hill climbs, five rock trails, logs, ditches, mud, dunes and a ford, each from easy to very hard', drive: true, park: true, rough: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [] },
   { id: 'center', name: 'Crash test center', about: 'An empty space: place cars and obstacles, choose directions and speeds, and see what happens', center: true, speed: 0, heading: 0, gap: 0, camera: [0, -14, 7], boxes: [], poles: [], ramps: [], cars: [] },
   { id: 'derby', name: 'Demolition derby', about: 'A round arena: the last car that still moves wins', drive: true, derby: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], boxes: [], poles: [], cars: [] },
   { id: 'drag', name: 'Drag strip', about: 'Two cars side by side: race the computer, or let it drive both and compare engines', drive: true, drag: true, speed: 0, heading: 0, gap: 0, camera: [-7, 0, 2.6], other: { x: 0, y: 0, heading: 0 }, poles: [],

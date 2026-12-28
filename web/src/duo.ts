@@ -14,7 +14,7 @@ import { MOST_DERBY } from './derby.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, RULES = 14; // RULES: goes up when the two sides would no longer understand each other
 /** Where two can play. */
-export const FOR_TWO = ['drive', 'park', 'city', 'track', 'drag', 'derby'];
+export const FOR_TWO = ['drive', 'park', 'city', 'track', 'offroad', 'drag', 'derby'];
 /** One player's car. `easy`: they want the easy handling. On the drag strip that does not count. */
 export interface Player { vehicle: string; setup: Setup; easy?: boolean; color?: string }
 /** A race for two. `anew`: it starts from the beginning with this run; else only the cars were repaired. */

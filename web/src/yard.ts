@@ -1,7 +1,7 @@
 // The proving ground beside the free drive: five lanes of bumps for the suspension and three ways up a rocky hill.
 // Heights on a grid of 20 cm, 0 along the edge. Used by the physics and by the picture, so that both see the same ground.
 import { fillPark, TRAILS } from './crawl.ts';
-import { dice, noise } from './land.ts';
+import { dice, gridAt, noise } from './land.ts';
 
 export interface Yard { along: number; across: number; cell: number; left: number; low: number; height: Float32Array; stone: Uint8Array }
 /** `y`: middle of the lane; `half`: half its width. `hue`: how hard it is, for the paint at its start. */
@@ -102,12 +102,5 @@ export function buildYard(): Yard {
   }
   return (made = { along, across, cell, left, low, height, stone });
 }
-/** Height and rise along x and y, on the flat triangles that are drawn; 0 outside. */
-export function yardAt(l: Yard, x: number, y: number, out = [0, 0, 0]): number[] {
-  const gx = (x - l.left) / l.cell, gy = (y - l.low) / l.cell;
-  if (gx < 0 || gy < 0 || gx >= l.along - 1 || gy >= l.across - 1) { out[0] = out[1] = out[2] = 0; return out; }
-  const i = Math.floor(gx), j = Math.floor(gy), u = gx - i, v = gy - j, o = j * l.along + i, h = l.height, b = h[o + 1], c = h[o + l.along];
-  if (u + v < 1) { const a = h[o]; out[1] = (b - a) / l.cell; out[2] = (c - a) / l.cell; out[0] = a + (b - a) * u + (c - a) * v; }
-  else { const d = h[o + l.along + 1]; out[1] = (d - c) / l.cell; out[2] = (d - b) / l.cell; out[0] = d + (c - d) * (1 - u) + (b - d) * (1 - v); }
-  return out;
-}
+/** Height and rise along x and y; 0 outside. */
+export const yardAt = gridAt;

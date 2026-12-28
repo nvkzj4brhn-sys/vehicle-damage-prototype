@@ -36,7 +36,7 @@ const KEYS: [string, [string, string][]][] = [
 /** In which part of the panel each piece of it belongs; what is in none of them is in the menu. */
 const TABS: [string, string, string][] = [
   ['car', 'Car', 'dl.running,dl.driving,#cars,section.center,.testing.preset,.preset.picks,section.driving.picks,section.brakes,.crew'],
-  ['world', 'World', '.inDuo,.inDerby,.inStrip,.racePick,.traffic,.jobs,.cabled,section:has(.breakdowns)'],
+  ['world', 'World', '.inDuo,.inDerby,.inStrip,.trails,.racePick,.traffic,.jobs,.cabled,section:has(.breakdowns)'],
   ['view', 'View', 'section:has(#rates),section:has(#views),section:has(#moving),section:has(#cameras)'],
 ];
 const SVG = 'http://www.w3.org/2000/svg', R = 84, FROM = 140, SPAN = 260; // of the dial: its radius, and where its arc begins and how far it goes, in degrees
@@ -92,7 +92,7 @@ export class Face {
     const more = press('button#panelOn', 'Panel', () => { this.slide(); $('panelOn').blur(); }); more.title = 'Panel with numbers, damage and settings (Tab)'; bar.append(more);
     for (const [id, title] of [['menuOpen', 'Menu (Esc)'], ['crash', 'R'], ['replay', 'Replay (K)'], ['pause', 'Pause (P)'], ['camera', 'Next camera (C)'], ['fly', 'Free camera (Z)']]) $(id).title = title;
     const left = this.add(make('div#hudLeft'), stage), right = this.add(make('div#hudRight'), stage), low = this.add(make('div#hudLow'), stage), foot = this.add(make('div#hudFoot'), stage), row = make('div#signs'); for (const q of ['#status', '#signals', '#hint']) this.put(one(q), foot);
-    for (const id of ['police', 'job', 'cable', 'pump', 'faults', 'windows']) this.put($(id), left); this.put($('map'), right); right.append(row); this.put($('limit'), row); this.put($('gasSays'), row); for (const id of ['race', 'laps', 'drag']) this.put($(id), right);
+    for (const id of ['police', 'job', 'cable', 'pump', 'faults', 'windows']) this.put($(id), left); this.put($('map'), right); right.append(row); this.put($('limit'), row); this.put($('gasSays'), row); for (const id of ['race', 'laps', 'trail', 'drag']) this.put($(id), right);
     this.put($('tender'), low); low.append(this.cluster()); this.put($('extraPower'), $('dialBox')); this.put($('gauge'), $('dialBox'));
     // The panel: its pieces in three parts, only one of which is seen.
     const tabs = this.add(make('div#panelTabs'), aside, aside.children[1]); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Parts of the panel');

@@ -49,6 +49,7 @@ import { ParkedView } from './parkedview.ts';
 import { longOf, TRAINS, type RailState } from './rail.ts';
 import { RAIL_Y } from './cityplan.ts';
 import { buildYard, yardAt } from './yard.ts';
+import { OffroadView } from './offroadview.ts';
 import { drawYard, type YardView } from './yardview.ts';
 import { StripView } from './stripview.ts';
 import { ArenaView } from './arenaview.ts';
@@ -487,7 +488,7 @@ export class Scene {
   private labMarks = new THREE.Group();
   private driveMarks = new THREE.Group(); strip?: StripView; // the drag strip, once it has been needed
   private laneMarks = new THREE.Group();
-  private yard?: YardView; private lifted = 0;
+  private rough?: OffroadView; private yard?: YardView; private lifted = 0;
   private cars: CarView[] = [];
   private count = 1;          // cars in this preset
   private view: View = 'body';
@@ -1133,6 +1134,7 @@ export class Scene {
     const k = land.map, nature = this.natures[k] = new Nature(land, this.renderer); this.lands[k] = land;
     nature.setRich(!this.plain); this.world.add(nature.group);
     if (land.city) nature.group.add((this.city = new CityView(land, { ground: ORDER.ground - 0.2, things: ORDER.obstacles, glass: ORDER.glass })).group);
+    if (land.patches) nature.group.add((this.rough = new OffroadView(land, ORDER.obstacles, ORDER.marks)).group);
     if (land.map === 0) nature.group.add((this.roadside = new RoadsideView(land, ORDER.obstacles, { rail: beam(), post: outlined(C) })).group);
     if (k !== (this.preset ? mapOf(this.preset) : 0)) { nature.group.visible = false; return; }
     this.land = land; this.nature = nature;
@@ -1883,10 +1885,11 @@ export class Scene {
       if (this.flight) this.controls.target.copy(at).addScaledVector(this.lookingAt(), 10);
       if (!this.hood && !this.seat) this.camera.lookAt(this.controls.target);
       this.aimView();
-      this.nature.update(at.x, -at.z, at.y, now / 1000, (x, y, z, r) => this.inView(x, y, z, r), this.warm > 0 || this.lookedFrom.distanceTo(at) > 60); // after a jump: everything at once
+      const jumped = this.lookedFrom.distanceTo(at) > 60; this.nature.update(at.x, -at.z, at.y, now / 1000, (x, y, z, r) => this.inView(x, y, z, r), this.warm > 0 || jumped); // after a jump: everything at once
       this.lookedFrom.copy(at);
       const d = this.camera.getWorldDirection(new THREE.Vector3()), l = Math.hypot(d.x, d.z) || 1; let still: ParkedView | undefined;
       if (this.land?.map === 0) this.roadside?.update(at.x, -at.z, ...this.stirred);
+      else if (this.land?.patches) this.rough?.look(at.x, -at.z, this.warm > 0 || jumped);
       else if (this.land?.city && this.city) {
         const eye: Eye = { x: at.x, y: -at.z, z: at.y, dx: d.x, dy: -d.z, dz: d.y, half: Math.atan(Math.tan(this.camera.fov * Math.PI / 360) * this.camera.aspect) }; this.city.update(eye, now / 1000, ...this.rail, ...this.stirred);
         if (this.town && !this.parked) this.natures[2]!.group.add((this.parked = new ParkedView(this.land, this.town.crowd)).group); still = this.town?.crowd.group.visible ? this.parked : undefined; if (this.parked) this.parked.group.visible = !!still; still?.update(eye, this.rail[0].empty);

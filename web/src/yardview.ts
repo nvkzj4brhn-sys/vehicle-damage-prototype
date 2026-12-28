@@ -34,7 +34,7 @@ function paint(x: number, y: number, h: number, out: number, stone: number, c: T
 }
 
 /** Fine grain for stone and concrete alike: light and dark specks and a few cracks, seamless. */
-function grain(): THREE.Texture {
+export function grain(): THREE.Texture {
   const n = 256, canvas = document.createElement('canvas'), pen = canvas.getContext('2d')!; canvas.width = canvas.height = n;
   const image = pen.createImageData(n, n);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {

@@ -97,7 +97,7 @@ const wall = () => performance.timeOrigin + performance.now();
 
 let vehicles = ['sedan'];
 /** Whether other cars drive there: in the park, not on the race track. */
-const town = (p?: Preset) => !!p?.park && !p.race;
+const town = (p?: Preset) => !!p?.park && !p.race && !p.rough;
 /** A race going on. The roads of the park are closed for it: no traffic. The streets of the city stay open. */
 let duo = false, mateGun: Gun | undefined, mateTrigger = false; const mateWish = { smooth: false as boolean | 'mouse', brakes: 1, breakdowns: true, fuel: { on: true, haste: 10 }, controls: NO_INPUT }; // the second driver
 let drag: Drag | undefined; // on the drag strip
@@ -307,7 +307,8 @@ function tell() { const key = SLOT_KINDS.join(); if (key === known) return; know
 /** Where the second player's car starts: beside the first one, or behind it where there may be no room. */
 function besides(p: Preset, at?: Place): Place {
   if (!p.park) { const a = at ?? { x: 0, y: 0, heading: 0 }; return Math.hypot(a.x, a.y) < 3 ? { x: a.x, y: a.y - 4.2, heading: 0 } : { x: a.x - 10, y: a.y, heading: 0 }; }
-  const land = parkLand(mapOf(p))!, a: Place = at ?? land.start, b = nearestRoad(land, a.x - 11 * Math.cos(a.heading), a.y - 11 * Math.sin(a.heading), a.heading, a.z);
+  const land = parkLand(mapOf(p))!, a: Place = at ?? land.start; if (p.rough && at) return { x: a.x - 9 * Math.cos(a.heading), y: a.y - 9 * Math.sin(a.heading), heading: a.heading }; // at the start of a trail, no road is near
+  const b = nearestRoad(land, a.x - 11 * Math.cos(a.heading), a.y - 11 * Math.sin(a.heading), a.heading, a.z);
   return Math.hypot(b.x - a.x, b.y - a.y) > 8 ? b : { x: a.x - 11 * Math.cos(a.heading), y: a.y - 11 * Math.sin(a.heading), heading: a.heading };
 }
 function second(m: MateMove) {

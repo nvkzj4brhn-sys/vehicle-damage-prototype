@@ -16,7 +16,7 @@ API void sim_create() { w = std::make_unique<World>(); engineNodes.clear(); }
 API void land_size(int side, double cell, double half, int treeSide, double treeCell, double water) {
   land.side = land.rows = side; land.left = land.low = -half; land.cell = cell; land.half = half; land.treeSide = treeSide; land.treeCell = treeCell; land.water = water;
   land.height.resize(size_t(side) * side); land.firm.resize(size_t(side) * side); land.trees.resize(size_t(treeSide) * treeSide * 3);
-  land.fineSide = 0; land.fineMap.clear(); land.fineCells.clear(); land.decks.clear();
+  land.fineSide = 0; land.fineMap.clear(); land.fineCells.clear(); land.decks.clear(); land.patches.clear();
 }
 // A city on it: `side` squares each way, `many` of them with `count` x `count` heights in steps of `unit`; and room for bridges. Then city_done.
 API void city_size(int side, double tile, int count, double unit, int many) { land.fineSide = side; land.fineTile = tile; land.fineCount = count; land.fineUnit = unit; land.fineMap.assign(size_t(side) * side, 128); land.fineCells.assign(size_t(many) * count * count, 0); }
@@ -26,6 +26,12 @@ API void city_deck(double ax, double ay, double az, double bx, double by, double
 API void city_done() { land.finish(); }
 API double land_height_at(double x, double y, double z) { return land.at(x, y, z).height; }
 API float* land_height() { return land.height.data(); }
+/** Finer ground in one place; the heights go where this points, how firm it is where the next one does. */
+API float* land_patch(int along, int across, double cell, double left, double low) {
+  Terrain p; p.side = along; p.rows = across; p.cell = cell; p.left = left; p.low = low; p.height.assign(size_t(along) * across, 0); p.firm.assign(size_t(along) * across, 255);
+  land.patches.push_back(std::move(p)); return land.patches.back().height.data();
+}
+API unsigned char* land_patch_firm() { return land.patches.back().firm.data(); }
 API unsigned char* land_firm() { return land.firm.data(); }
 API float* land_trees() { return land.trees.data(); }
 API void sim_land() { w->terrain = &land; }

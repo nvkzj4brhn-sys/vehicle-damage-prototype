@@ -61,6 +61,20 @@ function base(x: number, y: number): number {
   return Math.max(soft, soft * 0.4 + saddle, gaps(x, y), hill(x, y));
 }
 
+/** A boulder with flat faces: the lowest of a tilted top, a bevel and steep sides. */
+export function boulder(l: { along: number; across: number; cell: number; left: number; low: number; height: Float32Array; stone: Uint8Array }, ground: Float32Array, cx: number, cy: number, r: number, tall: number, k: number, limit: number, first: number, [i0, i1, j0, j1] = [0, l.along - 1, 0, l.across - 1]) {
+  const { along, cell, left, low, height, stone } = l, col = (x: number) => Math.round((x - left) / cell), row = (y: number) => Math.round((y - low) / cell);
+  const sides = 6 + Math.floor(dice(k, 1) * 3), turn = dice(k, 2) * 6.28, long = 1 + 0.45 * dice(k, 3), c = Math.cos(turn), s = Math.sin(turn), tone = first + Math.floor(dice(k, 4) * (255 - first)), leanX = 0.35 * (dice(k, 5) - 0.5), leanY = 0.35 * (dice(k, 6) - 0.5), faces: number[][] = [];
+  for (let q = 0; q < sides; q++) { const a = (q + 0.6 * dice(k, 10 + q)) / sides * 6.283, e = r * (0.78 + 0.3 * dice(k, 20 + q)), steep = Math.min(limit, tall / (r * (0.24 + 0.4 * dice(k, 30 + q)))); faces.push([Math.cos(a), Math.sin(a), e, steep]); }
+  const far = r * long * 1.2;
+  for (let j = Math.max(j0, row(cy - far)); j <= Math.min(j1, row(cy + far)); j++) for (let i = Math.max(i0, col(cx - far)); i <= Math.min(i1, col(cx + far)); i++) {
+    const dx = left + i * cell - cx, dy = low + j * cell - cy, u = (dx * c + dy * s) / long, v = dy * c - dx * s; let h = tall * (1 + leanX * u / r + leanY * v / r);
+    for (const [a, b, e, steep] of faces) { const d = u * a + v * b; h = Math.min(h, steep * (e - d), tall + 0.45 * steep * (0.5 * e - d)); if (h <= 0) break; }
+    if (h <= 0.01) continue;
+    const o = j * along + i, z = ground[o] + h * (0.96 + (tall > 0.8 ? 0.05 * noise(dx / 0.7 + k, dy / 0.7) : 0));
+    if (z > height[o]) { height[o] = z; stone[o] = tone; }
+  }
+}
 /** Fills the rock park into the grid; `stone` gets the tone of the stone at each place, 0 for bare ground. */
 export function fillPark(l: { along: number; across: number; cell: number; left: number; low: number; height: Float32Array; stone: Uint8Array }) {
   const { along, cell, left, low, height, stone } = l, col = (x: number) => Math.round((x - left) / cell), row = (y: number) => Math.round((y - low) / cell);
@@ -70,19 +84,7 @@ export function fillPark(l: { along: number; across: number; cell: number; left:
     const o = j * along + i, x = left + i * cell, y = low + j * cell; height[o] = ground[o] = base(x, y) * rim(x, y);
     if (ground[o] > 0.9 && (gaps(x, y) > 0.9 || hill(x, y) > 0.9)) stone[o] = 1;
   }
-  /** A boulder with flat faces: the lowest of a tilted top, a bevel and steep sides. */
-  const put = (cx: number, cy: number, r: number, tall: number, k: number, limit = 2.4) => {
-    const sides = 6 + Math.floor(dice(k, 1) * 3), turn = dice(k, 2) * 6.28, long = 1 + 0.45 * dice(k, 3), c = Math.cos(turn), s = Math.sin(turn), tone = 2 + Math.floor(dice(k, 4) * 253), leanX = 0.35 * (dice(k, 5) - 0.5), leanY = 0.35 * (dice(k, 6) - 0.5), faces: number[][] = [];
-    for (let q = 0; q < sides; q++) { const a = (q + 0.6 * dice(k, 10 + q)) / sides * 6.283, e = r * (0.78 + 0.3 * dice(k, 20 + q)), steep = Math.min(limit, tall / (r * (0.24 + 0.4 * dice(k, 30 + q)))); faces.push([Math.cos(a), Math.sin(a), e, steep]); }
-    const far = r * long * 1.2;
-    for (let j = Math.max(j0, row(cy - far)); j <= Math.min(j1, row(cy + far)); j++) for (let i = Math.max(i0, col(cx - far)); i <= Math.min(i1, col(cx + far)); i++) {
-      const dx = left + i * cell - cx, dy = low + j * cell - cy, u = (dx * c + dy * s) / long, v = dy * c - dx * s; let h = tall * (1 + leanX * u / r + leanY * v / r);
-      for (const [a, b, e, steep] of faces) { const d = u * a + v * b; h = Math.min(h, steep * (e - d), tall + 0.45 * steep * (0.5 * e - d)); if (h <= 0) break; }
-      if (h <= 0.01) continue;
-      const o = j * along + i, z = ground[o] + h * (0.96 + (tall > 0.8 ? 0.05 * noise(dx / 0.7 + k, dy / 0.7) : 0));
-      if (z > height[o]) { height[o] = z; stone[o] = tone; }
-    }
-  };
+  const put = (cx: number, cy: number, r: number, tall: number, k: number, limit = 2.4) => boulder(l, ground, cx, cy, r, tall, k, limit, 2, [i0, i1, j0, j1]);
   const ways = [...TRAILS.map(t => ({ way: t.way, most: t.most })), { way: STAIRS, most: 0.2 }];
   const nearest = (x: number, y: number) => { let d = 1e9, most = 0; for (const w of ways) { const q = off(w.way, x, y); if (q < d) { d = q; most = w.most; } } return { d, most }; };
   const onSlabs = (x: number, y: number) => Math.abs(y - GAPS.y) < GAPS.half + 0.5 && x > 20 && x < 123;
