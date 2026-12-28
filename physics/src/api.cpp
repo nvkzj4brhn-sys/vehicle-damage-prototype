@@ -267,6 +267,8 @@ API void sim_dummy_plate(int plate) { w->dummies.back().plates.push_back(plate);
 API void sim_belt(double k, double limit, double most) { Belt b; b.k = k; b.limit = limit; b.most = most; w->dummies.back().belts.push_back(b); }
 API void sim_belt_spot(int on, int body, double x, double y, double z) { w->dummies.back().belts.back().way.push_back({on, bool(body), {x, y, z}}); }
 API void sim_bag(int carrier) { Bag& b = w->dummies.back().bag; b.carrier = carrier; b.at = at3(0); b.out = unit(at3(3)); b.radius = args[6]; b.thick = args[7]; }
+// Place, to which side it opens (1: left), half its length and height, how thick it may get, stiffness.
+API void sim_side_bag(int piece, int mask, int form) { SideBag b; b.piece = piece; b.mask = mask; b.form = SideBag::Form(form); b.at = b.start = at3(0); b.side = args[3]; b.out = {0, b.side, 0}; b.wide = args[4]; b.high = args[5]; b.most = args[6]; b.k = args[7]; w->dummies.back().sides.push_back(b); }
 API void sim_tape(int carrier) { w->dummies.back().wheel = carrier; }
 API int sim_pane(int car, int wind) { Pane p; p.car = car; p.wind = wind; w->panes.push_back(p); return int(w->panes.size()) - 1; }
 API void sim_pane_triangle(int pane, int triangle) { w->paneOf.resize(w->triangles.size(), -1); w->paneOf[triangle] = pane; }
@@ -274,7 +276,7 @@ API int sim_triangles() { return int(w->triangles.size()); }
 API int sim_pane_open(int pane) { return w->panes[pane].open ? 2 : w->panes[pane].crushed > 0; } // 1: cracked
 API void sim_hold(int piece, double x, double y, double z) { w->hold(piece, {x, y, z}); }  // for tests: gives it this speed
 API double* sim_link_read(int j) { const Joint& q = w->joints[j]; static double o[10]; const double v[] = {q.f.x, q.f.y, q.f.z, q.m.x, q.m.y, q.m.z, q.give, q.bent, double(q.held), 0}; std::copy(v, v + 10, o); return o; }
-// Of each dummy: place and turn of its 15 pieces, 5 points of the shoulder belt and 4 of the lap belt, the airbag (place, way out, radius, thickness), what its instruments say.
+// Of each dummy: place and turn of its 15 pieces, 5 points of the shoulder belt and 4 of the lap belt, the airbag (place, way out, radius, thickness), what its instruments say, and the three bags at its sides (place, way in, way ahead, half its length and height, thickness).
 API float* sim_dummies() {
   static std::vector<float> o; o.clear(); auto put = [&](Vec3 v) { o.push_back(float(v.x)); o.push_back(float(v.y)); o.push_back(float(v.z)); };
   for (const Dummy& d : w->dummies) {
@@ -286,6 +288,11 @@ API float* sim_dummies() {
     if (d.bag.carrier >= 0 && d.inside) { const Carrier& c = w->carriers[d.bag.carrier]; const Vec3 l = d.bag.at - c.restAt; put(c.at + c.axis[0] * l.x + c.axis[1] * l.y + c.axis[2] * l.z); put(c.axis[0] * d.bag.out.x + c.axis[1] * d.bag.out.y + c.axis[2] * d.bag.out.z); o.push_back(float(d.bag.radius * std::sqrt(d.bag.full))); o.push_back(float(d.bag.thick * d.bag.full)); }
     else { put({}); put({}); o.push_back(0); o.push_back(0); }
     for (double v : d.read) o.push_back(float(v));
+    for (size_t k = 0; k < 3; k++) {
+      if (k >= d.sides.size() || !d.inside || d.sides[k].full <= 0) { o.insert(o.end(), 12, 0.f); continue; }
+      const SideBag& b = d.sides[k]; const Carrier& c = w->carriers[d.carrier]; const Vec3 l = b.at - c.restAt; auto turn = [&](Vec3 v) { return c.axis[0] * v.x + c.axis[1] * v.y + c.axis[2] * v.z; };
+      const double open = std::sqrt(b.full); put(c.at + turn(l)); put(turn(b.out)); put(turn(b.along)); o.push_back(float(b.wide * (0.5 + 0.5 * open))); o.push_back(float(b.high * open)); o.push_back(float(b.thick * b.full));
+    }
   }
   return o.data();
 }

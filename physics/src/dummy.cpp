@@ -12,6 +12,8 @@ constexpr double kPaneHolds = 2800, kWindHolds = 3400, kWindGives = 0.17;  // N:
 constexpr double kSkid = 0.45;                                 // friction on seat and lining
 constexpr double kFireFrom = 4, kFireAt = 1.2;                 // g that count for the airbags, and the speed lost above them, m/s
 constexpr double kInflate = 0.026, kHoldBag = 0.11, kEmpty = 0.7;  // s
+constexpr double kSideFrom = 3.5, kSideAt = 0.7;               // the same for the bags at the side, which have less room and so less time
+constexpr double kSideInflate = 0.016, kCurtainHolds = 0.6, kCurtainEmpty = 6, kSeatBagHolds = 0.05, kSeatBagEmpty = 0.35, kCenterHolds = 0.2, kCenterEmpty = 1.5;  // s
 constexpr double kLockG = 0.45, kReelPull = 8;                 // the reel locks from here on; N otherwise
 constexpr double kPretension = 0.09, kPretensionMost = 2000;   // m and N
 // Which kind of part each piece is: pelvis, back, breastbone, neck, head, upper arm, forearm, thigh, shin, foot.
@@ -165,6 +167,19 @@ void World::startDummies() {
     }
     d.before = c.v;
     for (Belt& b : d.belts) b.rest = -1;
+    for (SideBag& b : d.sides) {  // fills what is free between the body and the side of the car
+      const Piece& p = pieces[d.first + b.piece]; double body = 0;
+      if (b.form != SideBag::center) {
+        const Vec3 at = out(c, b.at); const Car& k = cars[d.car]; const double far = b.wide + b.high + 0.35;
+        for (int q = k.body; q < k.endPart; q++) for (int t : parts[q].surface) if (const Vec3 r = (pos[triangles[t].a] + pos[triangles[t].b] + pos[triangles[t].c]) * (1.0 / 3) - at; dot(r, r) < far * far) b.near.push_back({t, q});
+      }
+      lay(d, b); b.start = b.at;
+      const Vec3 way = (c.axis[0] * b.out.x + c.axis[1] * b.out.y + c.axis[2] * b.out.z) * -1;
+      for (int k = p.firstProbe; k < p.endProbe; k++) body = std::max(body, dot(turned(p, probes_[k].at), way) + probes_[k].radius);
+      if (b.piece == kBack) body = std::max(body, 0.24);  // the arm is in between
+      const double off = dot(in(c, p.at) - b.at, b.out);
+      b.thick = std::clamp(off - body + 0.02, 0.05, b.most);
+    }
   }
 }
 
@@ -219,9 +234,53 @@ void World::shellInside(Dummy& d, double dt) {
   }
 }
 
-// Seat, floor, dashboard, steering wheel and airbag.
+// Lays a bag flat along the side of the car as that is now: from nine places it looks how far off the side is, leans along with it, and stays inside of all nine.
+bool World::lay(const Dummy& d, SideBag& b) {
+  if (b.form == SideBag::center) return false;
+  const Carrier& c = carriers[d.carrier]; const double s = b.side, back = 0.42; double y[9]; bool met[9]; const Vec3 way = c.axis[1] * -s;
+  for (int k = 0; k < 9; k++) {
+    const Vec3 from = out(c, {b.start.x + (k % 3 - 1) * 0.85 * b.wide, b.start.y + s * back, b.start.z + (k / 3 - 1) * 0.85 * b.high}); double best = back + 0.25; met[k] = false;
+    for (const auto& [t, q] : b.near) {
+      if (parts[q].state == PartState::off) continue;
+      const Triangle& T = triangles[t]; const Vec3 a = pos[T.a], e = pos[T.b] - a, f = pos[T.c] - a, p = cross(way, f); const double det = dot(e, p); if (std::fabs(det) < 1e-9) continue;
+      const Vec3 r = from - a; const double u = dot(r, p) / det; if (u < 0 || u > 1) continue;
+      const Vec3 g = cross(r, e); const double v = dot(way, g) / det; if (v < 0 || u + v > 1) continue;
+      if (const double l = dot(f, g) / det; l > 0 && l < best) { best = l; met[k] = true; }
+    }
+    y[k] = b.start.y + s * (back - best);
+  }
+  auto slope = [&](int step, int row, double far) { double sum = 0; int n = 0; for (int k = 0; k < 3; k++) if (const int i = k * row, j = i + 2 * step; met[i] && met[j]) { sum += (y[j] - y[i]) / (1.7 * far); n++; } return n ? std::clamp(sum / n, -0.7, 0.7) : 0; };
+  const double along = slope(1, 3, b.wide), up = slope(3, 1, b.high); double in = -1;
+  for (int k = 0; k < 9; k++) if (met[k]) in = std::max(in, s * (y[k] - b.start.y - along * (k % 3 - 1) * 0.85 * b.wide - up * (k / 3 - 1) * 0.85 * b.high));
+  if (in <= -1) return false;
+  b.at = b.start; b.at.y += s * std::min(in + 0.01, 0.3);
+  b.out = unit(Vec3{-along, 1, -up} * s); b.along = unit(Vec3{1, along, 0}); b.up = cross(b.out, b.along);
+  return true;
+}
+
+// The curtain at the window and the bag in the side of the seat. A hit from the side fires them, and a car rolling over the curtains alone.
+void World::sideBags(Dummy& d, double dt) {
+  const Carrier& c = carriers[d.carrier]; const double hit = dot((c.v - d.before) * (1 / dt), c.axis[1]) * d.sides[0].side / kG;
+  d.sidePulse += (hit - d.sidePulse) * std::min(1.0, dt * 2 * M_PI * 80);
+  for (int k = 0; k < 2; k++) d.sideFire[k] = std::max(0.0, d.sideFire[k] + ((k ? -d.sidePulse : d.sidePulse) - kSideFrom) * kG * dt);
+  if (d.centerAt < 0 && time > 0.05 && std::max(d.sideFire[0], d.sideFire[1]) > kSideAt) d.centerAt = time;
+  if (d.sideAt < 0 && time > 0.05) {
+    if (d.sideFire[0] > kSideAt) d.sideAt = time;
+    else if (const double tilt = c.axis[1].z; (std::fabs(tilt) > 0.8 && cross(c.w, c.axis[1]).z * tilt > 0.6) || c.axis[2].z < -0.2) { d.sideAt = time; d.rolled = true; }
+  }
+  for (SideBag& b : d.sides) {
+    constexpr double kHolds[] = {kSeatBagHolds, kCurtainHolds, kCenterHolds}, kEmpties[] = {kSeatBagEmpty, kCurtainEmpty, kCenterEmpty};
+    const double at = b.form == SideBag::center ? d.centerAt : d.sideAt, t = at < 0 ? -1 : time - at - 0.003, holds = kHolds[b.form], empty = kEmpties[b.form];
+    b.full = t < 0 || (d.rolled && b.form == SideBag::seat) ? 0 : t < kSideInflate ? t / kSideInflate : t < holds ? 1 : std::max(0.12, 1 - (t - holds) / empty);
+    if (t > 0.4) b.rate = 0;
+    if (partTick_ % (t > 0.4 ? 200 : 20) || b.full <= 0 || t > 3) continue;
+    const Vec3 was = b.at; if (lay(d, b) && t < 0.4) b.rate = std::clamp(dot(b.at - was, b.out) / (20 * dt), 0.0, 12.0);  // a side that is pushed in takes the bag along
+  }
+}
+
+// Seat, floor, dashboard, steering wheel and airbags.
 void World::sitting(Dummy& d, double dt) {
-  Bag& bag = d.bag;
+  Bag& bag = d.bag; if (!d.sides.empty()) sideBags(d, dt);
   if (bag.carrier >= 0) {
     const Carrier& c = carriers[d.carrier]; const Vec3 gained = (c.v - d.before) * (1 / dt); d.before = c.v; d.pulse += (-dot(gained, c.axis[0]) / kG - d.pulse) * std::min(1.0, dt * 2 * M_PI * 80);
     d.fire = std::max(0.0, d.fire + (d.pulse - kFireFrom) * kG * dt);
@@ -234,8 +293,8 @@ void World::sitting(Dummy& d, double dt) {
     for (int k = p.firstProbe; k < p.endProbe; k++) {
       const Probe& o = probes_[k]; const Vec3 at = p.at + turned(p, o.at), sp = speedAt(p, at);
       int seen = -1; Vec3 l{};
-      auto meet = [&](Carrier& c, Vec3 n, double stiff, double depth, double most, double* crushed, double travel, bool soft) {
-        const Vec3 v = sp - c.v - cross(c.w, at - c.at); const double vn = dot(v, n);
+      auto meet = [&](Carrier& c, Vec3 n, double stiff, double depth, double most, double* crushed, double travel, bool soft, double comes) {
+        const Vec3 v = sp - c.v - cross(c.w, at - c.at) - n * comes; const double vn = dot(v, n);
         double f = stiff * depth;
         if (most > 0 && f > most && *crushed < travel) { *crushed += (f - most) / stiff; f = most; }
         if (soft) f *= std::clamp(1 - 0.11 * vn, 0.2, 2.2); else f = std::max(0.0, f - 0.7 * std::sqrt(stiff * p.share) * vn);
@@ -248,12 +307,17 @@ void World::sitting(Dummy& d, double dt) {
         Carrier& c = carriers[s.carrier]; if (seen != s.carrier) { l = in(c, at); seen = s.carrier; }
         const Vec3 r = l - s.at; const double h = dot(r, s.out), depth = o.radius - h - s.crushed;
         if (depth <= 0 || h < -0.22 || std::fabs(dot(r, s.u)) > s.wide || std::fabs(dot(r, s.v)) > s.high) continue;
-        meet(c, c.axis[0] * s.out.x + c.axis[1] * s.out.y + c.axis[2] * s.out.z, s.k, depth, s.yield, &s.crushed, s.travel, false);
+        meet(c, c.axis[0] * s.out.x + c.axis[1] * s.out.y + c.axis[2] * s.out.z, s.k, depth, s.yield, &s.crushed, s.travel, false, 0);
       }
       if (bag.full > 0 && (kind == kHead || kind == kBreast || kind == kBack || kind == kNeck)) {
         Carrier& c = carriers[bag.carrier]; const Vec3 r = in(c, at) - bag.at; const double h = dot(r, bag.out), across = length(r - bag.out * h) / bag.radius;
         if (across < 1 && h > -0.08) if (const double depth = o.radius + bag.thick * bag.full * std::sqrt(1 - across * across) - h; depth > 0)
-          meet(c, c.axis[0] * bag.out.x + c.axis[1] * bag.out.y + c.axis[2] * bag.out.z, (kind == kHead ? 4200 : kind == kBreast ? 5200 : 2500) * bag.full, depth, 0, nullptr, 0, true);
+          meet(c, c.axis[0] * bag.out.x + c.axis[1] * bag.out.y + c.axis[2] * bag.out.z, (kind == kHead ? 4200 : kind == kBreast ? 5200 : 2500) * bag.full, depth, 0, nullptr, 0, true, 0);
+      }
+      for (const SideBag& b : d.sides) if (b.full > 0 && (b.mask >> kind & 1)) {
+        Carrier& c = carriers[d.carrier]; const Vec3 r = in(c, at) - b.at; const double h = dot(r, b.out), across = std::hypot(dot(r, b.along) / b.wide, dot(r, b.up) / b.high);
+        if (across < 1 && h > -0.12) if (const double depth = o.radius + b.thick * b.full * std::sqrt(1 - across * across * across * across) - h; depth > 0)
+          meet(c, c.axis[0] * b.out.x + c.axis[1] * b.out.y + c.axis[2] * b.out.z, b.k * b.full, depth, 0, nullptr, 0, true, b.rate);
       }
     }
   }
@@ -274,7 +338,7 @@ void World::beltForces(Dummy& d, double dt) {
     // The reel lets the strap out until the car brakes hard or the strap is pulled fast; slack it always winds in.
     const Carrier& c = carriers[d.carrier]; const double g = std::max(std::fabs(d.pulse), length(c.v - d.before));
     if (g > kLockG || rate > 0.8) { b.locked = true; b.calm = 0; } else if (b.locked && b.pull < 60 && (b.calm += dt) > 0.3) b.locked = false;
-    if (d.front && d.armed && d.firedAt >= 0 && time - d.firedAt > 0.003 && b.wound < kPretension && b.pull < kPretensionMost) { const double more = std::min(kPretension - b.wound, 12 * dt); b.wound += more; b.rest -= more; b.locked = true; }
+    if (const double fired = d.sideAt >= 0 && (d.firedAt < 0 || d.sideAt < d.firedAt) ? d.sideAt : d.firedAt; d.front && (d.armed || d.sideAt >= 0) && fired >= 0 && time - fired > 0.003 && b.wound < kPretension && b.pull < kPretensionMost) { const double more = std::min(kPretension - b.wound, 12 * dt); b.wound += more; b.rest -= more; b.locked = true; }
     if (!b.locked || b.rest > l) b.rest = std::min(b.locked ? b.rest : 1e9, l - kReelPull / b.k);
     b.pull = std::max(0.0, b.k * (l - b.rest) + 250 * rate);
     if (b.limit > 0 && b.pull > b.limit && b.paid < b.most) { const double more = (b.pull - b.limit) / b.k; b.rest += more; b.paid += more; b.pull = b.limit; }
@@ -310,7 +374,7 @@ void World::dummyForces(double dt) {
     if (partTick_ % 10) continue;
     const Vec3 l = in(carriers[d.carrier], pieces[d.first + kBack].at); const double m = 0.12;
     if (l.x > d.lo.x - m && l.y > d.lo.y - m && l.z > d.lo.z - m && l.x < d.hi.x + m && l.y < d.hi.y + m && l.z < d.hi.z + m) continue;
-    d.inside = false; d.thrown = true; d.belts.clear(); d.bag.full = 0;
+    d.inside = false; d.thrown = true; d.belts.clear(); d.bag.full = 0; d.sides.clear();
     for (int i = d.first; i < d.first + d.count; i++) { pieces[i].inside = -1; pieces[i].stillFor = 0; pieces[i].shell.clear(); for (int k = pieces[i].firstProbe; k < pieces[i].endProbe; k++) probes_[k].depth = 0; }
   }
   for (Carrier& c : carriers) {
@@ -356,6 +420,6 @@ void World::measure(double dt) {
     r[12] = a;  // now
     r[14] = chest; r[15] = pull; r[16] = in * 1000; r[17] = std::max({0.0, thigh[0], thigh[1]});
     double strap = 0; for (const Belt& b : d.belts) strap = std::max(strap, b.pull); r[18] = strap; most(19, strap);
-    r[20] = d.firedAt; r[21] = d.thrown; r[22] = d.inside;
+    r[20] = d.firedAt; r[21] = d.thrown; r[22] = d.inside; r[23] = d.sideAt < 0 ? d.centerAt : d.sideAt;
   }
 }

@@ -4,13 +4,13 @@ import type { CarFile } from './sim.ts';
 
 type V = number[]; type Q = number[];
 /** Who sits in the cars. `count`: per car, as many as it has seats. */
-export interface Riders { count: number; belts: boolean; bags: boolean }
+export interface Riders { count: number; belts: boolean; bags: boolean; /** Curtains at the windows, bags in the sides of the seats and one between the front seats. */ sides?: boolean }
 export const MOST_RIDERS = 5;
 /** Places of the 15 pieces in the lists. */
 export const PIECES = ['pelvis', 'chest', 'sternum', 'neck', 'head', 'armL', 'handL', 'armR', 'handR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'] as const;
-/** Numbers per dummy in a list from the physics, and where they start: belts, airbag, instruments. */
-export const EACH = 164, BELTS = 105, BAG = 132, READ = 140;
-export const R = { hic15: 0, hic36: 1, head3: 2, tension: 3, compression: 4, shear: 5, nij: 6, extension: 7, chest3: 8, chest: 9, viscous: 10, femurL: 11, femurR: 13, headNow: 12, chestNow: 14, neckNow: 15, chestIn: 16, thighNow: 17, beltNow: 18, belt: 19, fired: 20, thrown: 21, inside: 22 } as const;
+/** Numbers per dummy in a list from the physics, and where they start: belts, airbag, instruments, the three bags at its sides with their length. */
+export const EACH = 200, BELTS = 105, BAG = 132, READ = 140, SIDES = 164, SIDE = 12;
+export const R = { hic15: 0, hic36: 1, head3: 2, tension: 3, compression: 4, shear: 5, nij: 6, extension: 7, chest3: 8, chest: 9, viscous: 10, femurL: 11, femurR: 13, headNow: 12, chestNow: 14, neckNow: 15, chestIn: 16, thighNow: 17, beltNow: 18, belt: 19, fired: 20, thrown: 21, inside: 22, side: 23 } as const;
 /** What the law allows for a man of average size: in the US (FMVSS 208) and in Europe (UN R94). `per`: what the physics' number is divided by. */
 export const LIMITS: { id: string; part: string; name: string; unit: string; at: (keyof typeof R)[]; per: number; us?: number; un?: number; digits: number }[] = [
   { id: 'hic15', part: 'Head', name: 'HIC 15 ms', unit: '', at: ['hic15'], per: 1, us: 700, digits: 0 },
@@ -42,7 +42,7 @@ export function between(a: Float32Array | undefined, b: Float32Array, u: number)
       for (let k = 0; k < 7; k++) { out[i + k] = k < 3 ? a[i + k] + (b[i + k] - a[i + k]) * u : a[i + k] * s * (1 - u) + b[i + k] * u; if (k > 2) l += out[i + k] ** 2; }
       l = Math.sqrt(l) || 1; for (let k = 3; k < 7; k++) out[i + k] /= l;
     }
-    if (a[o + READ + R.inside] === b[o + READ + R.inside]) for (let i = o + BELTS; i < o + READ; i++) out[i] = a[i] + (b[i] - a[i]) * u;
+    if (a[o + READ + R.inside] === b[o + READ + R.inside]) for (let i = o + BELTS; i < o + EACH; i++) if (i < o + READ || i >= o + SIDES) out[i] = a[i] + (b[i] - a[i]) * u;
   }
   return out;
 }
@@ -123,7 +123,7 @@ const NEUTRAL: Q = [0, 0, 0, 1];
 // ---- in the cars
 /** For each dummy, whether it sits under a windscreen so low that its airbag has to be drawn smaller than it works. */
 export const cramped = (vehicles: string[], aboard: number[] = []) => aboard.flatMap((n, k) => Array<boolean>(n).fill(vehicles[k] === 'sports' || vehicles[k] === 'proto'));
-export interface Seat { hip: V; lean: number; y: number; front: boolean; pose: Pose; plates: PlateDef[]; bag?: { at: V; out: V; radius: number; thick: number }; anchors: { ring: V; lap: V; buckle: V }; side: number }
+export interface Seat { hip: V; lean: number; y: number; front: boolean; pose: Pose; plates: PlateDef[]; bag?: { at: V; out: V; radius: number; thick: number }; anchors: { ring: V; lap: V; buckle: V }; side: number; sides: { piece: number; mask: number; form: number; at: V; wide: number; high: number; most: number; k: number }[] }
 /** `on`: 0 the floor, 1 the dashboard. `mask`: which kinds of limb meet it. `wide` along `u`. */
 interface PlateDef { on: number; mask: number; at: V; out: V; u: V; wide: number; high: number; k: number; yield?: number; travel?: number }
 const bit = (...k: number[]) => k.reduce((m, i) => m | 1 << i, 0), TRUNK = bit(0, 1, 2, 7), HARD = bit(1, 2, 3, 4, 6);
@@ -172,7 +172,13 @@ function arrange(id: string): Seat[] {
     const bag = !front ? undefined : driver ? { at: [w.x, y, w.z], out: axis, radius: 0.3, thick: 0.31 } : { at: [d.x - 0.03, y, d.top + 0.02], out: unit([-1, 0, 0.12]), radius: 0.34, thick: 0.4 };
     if (bag && !driver) bag.thick = Math.max(0.25, Math.min(0.55, bag.at[0] - x - 0.1));
     const o = side, half2 = room.half(x) - 0.03, ring: V = [x - 0.24, o > 0 ? Math.max(half2 - 0.1, y + 0.2) : Math.min(-half2 + 0.1, y - 0.2), Math.min(room.roof - 0.13, z + 0.6)];
-    return { hip, lean: c.lean, y, front, pose: pose(hip, t), plates, bag, side: o, anchors: { ring, lap: [x - 0.13, y + o * 0.24, z - 0.16], buckle: [x - 0.1, y - o * 0.2, z - 0.1] } };
+    // At its side: a curtain along the window, and a bag out of the edge of the backrest. Who sits in the middle has neither. Between the front seats one keeps the far one from being flung across: each has a half of it.
+    const p = pose(hip, t), [chest, head] = [p[1].at, p[4].at], below = (top: number, bottom: number) => { const t = Math.min(top, room.roof - 0.035); return { z: (t + bottom) / 2, high: (t - bottom) / 2 }; }, hang = below(head[2] + 0.17, head[2] - 0.24), behind = front && b ? 0.36 : 0.16 /* the rear window is near */, mid = below(head[2] + 0.17, head[2] - 0.34), sides = !y ? [] : [
+      { piece: 4, mask: bit(4), form: 1, at: [head[0] + (0.44 - behind) / 2, o * room.half(head[0]), hang.z], wide: (0.44 + behind) / 2, high: hang.high, most: 0.2, k: 1500 },
+      { piece: 1, mask: bit(0, 1, 5), form: 0, at: [chest[0] + 0.03, o * room.half(chest[0]), chest[2] - 0.05], wide: 0.2, high: 0.3, most: 0.18, k: 8000 },
+      ...(front && !room.alone && Math.abs(y) < 0.5 ? [{ piece: 4, mask: bit(1, 4, 5), form: 2, at: [head[0], 0, mid.z], wide: 0.24, high: mid.high, most: 0.3, k: 2500 }] : []),
+    ];
+    return { hip, lean: c.lean, y, front, pose: p, plates, bag, side: o, sides, anchors: { ring, lap: [x - 0.13, y + o * 0.24, z - 0.16], buckle: [x - 0.1, y - o * 0.2, z - 0.1] } };
   };
   all.push(sit(s.y, s.wide, s, true, true, 1)); if (!room.alone) all.push(sit(-s.y, s.wide, s, true, false, -1));
   if (room.riders) { const { y, wide, seat } = room.riders; all.push(sit(-y, wide, seat, false, false, -1), sit(y, wide, seat, false, false, 1)); }
@@ -231,6 +237,7 @@ export function board(p: any, car: number, file: CarFile, skin: number, riders: 
     for (const q of s.plates) { args().set([...q.at, ...q.out, ...q.u, q.wide, q.high, q.k, q.yield ?? 0, q.travel ?? 0]); p._sim_dummy_plate(p._sim_plate(carriers[q.on], q.mask)); }
     if (s === all[0]) p._sim_tape(carriers[1]);
     if (s.bag) { args().set([...s.bag.at, ...s.bag.out, s.bag.radius, s.bag.thick]); p._sim_bag(carriers[1]); }
+    if (riders.sides) for (const b of s.sides) { args().set([...b.at, b.form === 2 ? s.side : -s.side, b.wide, b.high, b.most, b.k]); p._sim_side_bag(b.piece, b.mask, b.form); }
     if (!riders.belts) continue;
     const { ring, lap, buckle } = s.anchors, o = s.side, spot = (on: number, inBody: boolean, v: V) => p._sim_belt_spot(on, +inBody, ...v);
     p._sim_belt(60000, s.front ? 4500 : 0, 0.45); spot(carriers[0], false, ring); spot(1, true, [0.09, o * 0.1, 0.14]); spot(2, true, [0.028, o * 0.01, 0.01]); spot(1, true, [0.13, -o * 0.1, -0.13]); spot(carriers[0], false, buckle); // over the shoulder

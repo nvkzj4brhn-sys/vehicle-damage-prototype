@@ -654,7 +654,7 @@ They have their limits, as real ones do: the truck and the tank break through th
 
 ## Crash test dummies
 
-The panel has a switch for them, remembered for each map: on at first in the crash tests and the crash test center, off for driving. For all maps together you choose how many sit in each car (1 to 5; the sports car and the truck have two seats, the tank none), and turn seat belts and airbags on or off. In the crash test center a dummy can also be placed standing on the ground. The Dummy forces window (Y) shows for one dummy the highest value of each instrument beside its limit. While it is open, body parts turn green, orange (above 80% of a limit) or red (above it).
+The panel has a switch for them, remembered for each map: on at first in the crash tests and the crash test center, off for driving. For all maps together you choose how many sit in each car (1 to 5; the sports car and the truck have two seats, the tank none), and turn seat belts, airbags and side airbags on or off. Side airbags are off at first; see below. In the crash test center a dummy can also be placed standing on the ground. The Dummy forces window (Y) shows for one dummy the highest value of each instrument beside its limit. While it is open, body parts turn green, orange (above 80% of a limit) or red (above it).
 
 The dummy is modelled on the Hybrid III for a man of average size, 77.7 kg, the one that UN R94 and the US FMVSS 208 use for frontal crashes: 15 stiff pieces with joints, ribs that give way and padding. The tests repeat the checks each real one has to pass (49 CFR 572, subpart E):
 
@@ -666,7 +666,21 @@ The dummy is modelled on the Hybrid III for a man of average size, 77.7 kg, the 
 | Neck forward on the pendulum | 64 to 78°, 88 to 108 Nm | 77°, 105 Nm |
 | Neck back on the pendulum | 81 to 106°, 53 to 80 Nm | 81°, 52 Nm |
 
-The limits and these ranges were written down from memory of the rules, not copied from their text, so check them before relying on them. What it is not: the same frontal dummy is used in side and rear crashes, where real tests use other ones (WorldSID, BioRID), so its numbers mean less there. Seats, belts and airbags are simple models set to typical values (the airbags are drawn a little smaller than they work, so that they stay behind the glass), dummies in one car pass through each other, and traffic and police cars have none. A dummy adds its weight to the car, so the car drives and crashes slightly differently with one.
+**Side airbags** can be added to every vehicle: a curtain along the window for the head, a bag out of the backrest for arm, chest and hips, and one between the front seats that keeps whoever sits on the far side from being flung across the car into the smashed side. They fire in a hit from the side, and the curtains also when the car rolls over. They stay in when only the front or the rear is hit. Highest injury value of the head (HIC over 36 ms, the limit is 1,000) of whoever sits on the side that is hit, driver and passenger aboard:
+
+| Crash | Without | With |
+| --- | --- | --- |
+| Sedan sideways into a pole, 42 km/h | 560 | 149 |
+| SUV, the same | 1,040 | 232 |
+| Sports car, the same | 750 | 98 |
+| Truck, the same | 1,832 | 121 |
+| Sedan hit in the door by a sedan at 50 km/h | 489 | 59 |
+| SUV, the same | 182 | 68 |
+| Sports car, the same | 194 | 243 |
+
+They cannot do much for the chest where a pole pushes the door in: there it stays about the same. In the low sports car the room between head and door is so small that a hit in the door is no milder with them. The middle of the back seat has none. When they fire and how hard they push are set to plausible values, not to those of a certain product.
+
+The limits and these ranges were written down from memory of the rules, not copied from their text, so check them before relying on them. What it is not: the same frontal dummy is used in side and rear crashes, where real tests use other ones (WorldSID, BioRID), so its numbers mean less there. Seats, belts and all airbags are simple models set to typical values (the airbags are drawn a little smaller than they work, so that they stay behind the glass), dummies in one car pass through each other, and traffic and police cars have none. A dummy adds its weight to the car, so the car drives and crashes slightly differently with one.
 
 `web/src/center.ts` holds the setups and the look ahead, `web/src/planner.ts` the setup screen.
 

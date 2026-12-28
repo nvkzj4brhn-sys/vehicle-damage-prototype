@@ -1,7 +1,7 @@
 // Draws the crash test dummies with their belts and airbags. A dummy is made of 15 stiff pieces, so each kind of piece is drawn in one go for all of them.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BAG, BELTS, EACH, LIMITS, PIECES, valueOf } from './dummies.ts';
+import { BAG, BELTS, EACH, LIMITS, PIECES, valueOf, SIDE, SIDES } from './dummies.ts';
 
 const VINYL = '#d9a441', JACKET = '#c9b48c', DARK = '#23262a', METAL = '#9aa1a6', SHOE = '#1c1c1e', WHITE = '#f4f2ec';
 type Part = THREE.BufferGeometry;
@@ -44,6 +44,15 @@ const kindOf = (p: string) => p.replace(/[LR]$/, '');
 const TELLS: Record<string, string> = { head: 'Head', neck: 'Neck', chest: 'Chest', sternum: 'Chest', thighL: 'Thighs', thighR: 'Thighs' };
 const MOST = 32, BELT_POINTS = 9, WIDE = 0.024;
 
+/** A side airbag, lying flat: a square cushion with seams across, 1 to every side. */
+function cushion() {
+  const g = new THREE.SphereGeometry(1, 56, 20), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = Math.hypot(x, y), s = r > 1e-6 ? r / (x ** 4 + y ** 4) ** 0.25 : 1, seam = Math.abs(Math.sin(x * s * Math.PI * 1.5));
+    p.setXYZ(i, x * s, y * s, z * (0.8 + 0.2 * seam ** 0.6));
+  }
+  g.computeVertexNormals(); return g;
+}
 export class DummyView {
   readonly group = new THREE.Group();
   /** Colors the parts by how near they came to what the law allows. */
@@ -52,7 +61,7 @@ export class DummyView {
   headless = false;
   private kinds: { mesh: THREE.InstancedMesh; at: number[] }[];
   cramped: boolean[] = [];
-  private belts: THREE.Mesh; private bags: THREE.InstancedMesh;
+  private belts: THREE.Mesh; private bags: THREE.InstancedMesh; private sides: THREE.InstancedMesh;
   private strip: Float32Array;
 
   constructor(order: number) {
@@ -65,7 +74,8 @@ export class DummyView {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.strip, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.strip.length), 3));
     this.belts = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#3a3f45', roughness: 0.8, side: THREE.DoubleSide }));
     this.bags = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 28, 18), new THREE.MeshStandardMaterial({ color: WHITE, roughness: 0.95 }), MOST);
-    for (const m of [...this.kinds.map(k => k.mesh), this.belts, this.bags]) { m.frustumCulled = false; m.renderOrder = order; this.group.add(m); }
+    this.sides = new THREE.InstancedMesh(cushion(), this.bags.material, MOST * 3); this.sides.castShadow = true;
+    for (const m of [...this.kinds.map(k => k.mesh), this.belts, this.bags, this.sides]) { m.frustumCulled = false; m.renderOrder = order; this.group.add(m); }
     this.group.visible = false;
   }
   /** What the physics says about all dummies, see dummies.ts. */
@@ -98,6 +108,13 @@ export class DummyView {
       if (this.cramped[i]) { radius *= 0.74; at.addScaledVector(up, -0.09).addScaledVector(out, 0.05); }
       this.bags.setMatrixAt(bags++, m.compose(at, q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), out), size.set(radius, radius, Math.max(0.01, thick / 2))));
     }
+    let sides = 0; const ahead = new THREE.Vector3(), up = new THREE.Vector3(), inward = new THREE.Vector3();
+    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) {
+      const o = i * EACH + SIDES + k * SIDE, thick = d[o + 11]; if (thick < 0.004) continue;
+      inward.fromArray(d, o + 3); ahead.fromArray(d, o + 6); up.crossVectors(inward, ahead); at.fromArray(d, o).addScaledVector(inward, thick / 2);
+      m.makeBasis(ahead.multiplyScalar(d[o + 9]), up.multiplyScalar(d[o + 10]), inward.multiplyScalar(thick / 2)).setPosition(at); this.sides.setMatrixAt(sides++, m);
+    }
+    this.sides.count = sides; this.sides.visible = sides > 0; this.sides.instanceMatrix.needsUpdate = true;
     this.bags.count = bags; this.bags.visible = bags > 0; this.bags.instanceMatrix.needsUpdate = true;
     const g = this.belts.geometry; g.setDrawRange(0, v / 3); this.belts.visible = v > 0; g.attributes.position.needsUpdate = true; if (v) g.computeVertexNormals();
   }

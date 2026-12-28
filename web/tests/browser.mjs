@@ -163,6 +163,9 @@ async function dummiesTest() {
   assert.match(await says(), /Airbag fired \d+ ms after the hit.*Belt pulled/); assert.equal(await page.locator('#whichDummy option').count(), 2); assert.ok(await page.locator('#dummies tr.over').count() < 8); await page.screenshot({ path: `${out}/dummies.png` });
   await again(() => page.locator('.crewCount').selectOption('5')); await settle(page, 0.1); assert.equal(await page.locator('#whichDummy option').count(), 5);
   await again(() => page.locator('.crewBelts').uncheck()); await again(() => page.locator('.crewBags').uncheck()); await settle(page, 0.5); assert.doesNotMatch(await says(), /Airbag|Belt/); assert.match(await says(), /Over \d+ of 11/);
+  assert.equal(await page.locator('.crewSides').isChecked(), false); await again(() => page.locator('.crewSides').check()); assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('dummies')).sides), true);
+  await again(() => page.keyboard.press('6')); await page.locator('#whichDummy').selectOption('1'); await settle(page, 0.5); assert.match(await says(), /Side airbags fired \d+ ms after the hit/); await page.screenshot({ path: `${out}/side-airbags.png` });
+  await again(() => page.keyboard.press('1')); await again(() => page.locator('.crewSides').uncheck());
   await again(() => page.locator('.crewOn').uncheck()); await page.waitForFunction(() => /No dummies here/.test(document.getElementById('dummySays').textContent));
   await again(() => page.keyboard.press('2')); assert.equal(await page.locator('.crewOn').isChecked(), true, 'another test keeps its own'); await again(() => page.keyboard.press('1')); assert.equal(await page.locator('.crewOn').isChecked(), false);
   await page.keyboard.press('x'); await page.waitForFunction(() => document.body.classList.contains('editing')); await page.click('#clear'); for (const k of ['rail', 'concrete', 'dummy', 'car']) await page.click(`[data-v=${k}]`);

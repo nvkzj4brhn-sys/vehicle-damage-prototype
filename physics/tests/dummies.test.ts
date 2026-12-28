@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import createPhysics from '../../web/src/generated/physics.mjs';
-import { bench, between, EACH, HEADBALLS, KNEE, R, READ, seatsOf, type Riders } from '../../web/src/dummies.ts';
+import { bench, between, EACH, HEADBALLS, KNEE, R, READ, seatsOf, SIDE, SIDES, type Riders } from '../../web/src/dummies.ts';
 import { roomOf } from '../../web/src/garage/cabin.ts';
 import { carOf } from '../../web/src/garage/index.ts';
 import { PRESETS } from '../../web/src/presets.ts';
@@ -58,6 +58,23 @@ test('at 56 km/h a belt saves the chest and the neck', { skip: id === 'tank' }, 
   const off = await ride('wall', 56, { count: 2, belts: false, bags: false }); assert.ok(say(off, 0, 'belt') === 0 && say(off, 0, 'fired') < 0);
   const least = ['bus', 'firetruck'].includes(id) ? [0.95, 0.9] : [1.3, 1]; // where the front comes in at them, a belt cannot do much
   assert.ok(say(off, 0, 'nij') > nij * least[0] && say(off, 0, 'chest') > held[0][0] * least[1], `without: Nij ${say(off, 0, 'nij')} against ${nij}, chest ${say(off, 0, 'chest')} against ${held[0][0]}`);
+});
+// ---- the bags at the side
+const all5 = (sides: boolean): Riders => ({ count: 5, belts: true, bags: true, sides });
+for (const [preset, speed, from, near] of [['tbone', 50, 2, 0], ['side', 42, 0, 1]] as const) // the driver of the car that is hit; the passenger, whose door meets the pole
+  test(`side airbags save the head: ${preset}`, { skip: ['tank', 'bus', 'firetruck'].includes(id) || (preset === 'tbone' && ['truck', 'buggy'].includes(id)) }, async () => {
+    const two = (sides: boolean) => ride(preset, speed, { count: 2, belts: true, bags: true, sides }, preset === 'side' ? 0.42 : 0.3), i = from + near, bare = await two(false), was = { side: say(bare, i, 'side'), hic: say(bare, i, 'hic36'), chest: say(bare, i, 'chest3') }, on = await two(true); // only one world at a time
+    assert.ok(on.dummyCount === from + 2 && on.positions().every(Number.isFinite)); assert.ok(was.side < 0, 'only where they are fitted');
+    const late = say(on, i, 'side') - on.stats().impactTime; assert.ok(late > 0.002 && late < (id === 'truck' ? 0.1 : 0.03), `fired after ${late}`);
+    assert.ok(say(on, i, 'hic36') < Math.max(300 /* harmless either way */, 0.75 * was.hic), `HIC ${say(on, i, 'hic36')} against ${was.hic}`); assert.ok(say(on, i, 'chest3') < was.chest + 8, 'chest');
+    for (let k = from; k < from + 2; k++) assert.ok(say(on, k, 'hic36') < 1000, `dummy ${k}`);
+  });
+test('side airbags stay in when it is only the front or the rear, and in slow bumps', only, async () => {
+  for (const [preset, speed, s] of [['wall', 56, 0.26], ['rear', 76, 0.26], ['side', 8, 1.6]] as const) { const r = await ride(preset, speed, all5(true), s); for (let i = 0; i < 5; i++) assert.ok(say(r, i, 'side') < 0, `${preset}, dummy ${i}`); }
+});
+test('a car that rolls over fires its curtains and nothing else', only, async () => {
+  const r = await ride('roll', 40, all5(true), 0.2), d = r.dummies()!, thick = (i: number, k: number) => d[i * EACH + SIDES + k * SIDE + 11];
+  for (let i = 0; i < 5; i++) assert.deepEqual([0, 1, 2].map(k => thick(i, k) > 0.02), [i < 4, false, false], `dummy ${i}`);
 });
 test('slow driving hurts nobody, and the airbags stay in', only, async () => { const s = await ride('wall', 10, { count: 5, belts: true, bags: true }, 1.6); for (let i = 0; i < 5; i++) assert.ok(say(s, i, 'hic36') < 100 && say(s, i, 'fired') < 0 && say(s, i, 'chest') < 20, `dummy ${i}`); });
 test('someone standing in the way is thrown, and rests until then', only, async () => {

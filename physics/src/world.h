@@ -380,11 +380,14 @@ struct Belt {
   double rest = 0, was = 0, pull = 0, paid = 0, wound = 0; bool locked = false; double calm = 0;
 };
 struct Bag { int carrier = -1; Vec3 at{}, out{}; double radius = 0, thick = 0, full = 0; };
+// Between a dummy and the side of the car: `piece` is the part of the body it is for. How far off the side is it finds out at the start, and later how far that has come in.
+struct SideBag { int piece = 0, mask = 0; enum Form { seat, curtain, center } form = seat; double side = 0; Vec3 start{}, at{}, out{}, along{1, 0, 0}, up{0, 0, 1}; double wide = 0, high = 0, thick = 0, most = 0, k = 0, full = 0, rate = 0; std::vector<std::pair<int, int>> near; };
 struct Dummy {
   int first = 0, count = 0, car = -1, carrier = -1; bool inside = false, thrown = false, front = false, armed = true;
-  Vec3 lo{}, hi{}; std::vector<int> plates; std::vector<Belt> belts; Bag bag;
+  Vec3 lo{}, hi{}; std::vector<int> plates; std::vector<Belt> belts; Bag bag; std::vector<SideBag> sides;
   int wheel = -1; bool holds[2] = {true, true}, laid = false; Vec3 rim[2]{};  // the driver's hands are taped lightly to the steering wheel, which goes with this carrier
   double fire = 0, firedAt = -1; Vec3 before{}; double pulse = 0;        // of the car around it
+  double sideFire[2] = {}, sideAt = -1, centerAt = -1, sidePulse = 0; bool rolled = false;  // the same for the bags at its side and the one towards the middle
   // What its instruments say: see `measure`.
   double head[128] = {}, chestLast[8] = {}, headLast[8] = {}; unsigned tick = 0; double sum = 0, smooth[16] = {};
   double read[24] = {}, wasGive = 0; double startedAt = 0;
@@ -588,6 +591,7 @@ class World {
   void jointForces(double dt);
   void dummyForces(double dt);
   void sitting(Dummy& d, double dt);
+  void sideBags(Dummy& d, double dt); bool lay(const Dummy& d, SideBag& b);
   void shellInside(Dummy& d, double dt);
   void beltForces(Dummy& d, double dt);
   void measure(double dt);

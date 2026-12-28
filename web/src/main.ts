@@ -170,10 +170,10 @@ function start() {
   };
 
   // The crash test dummies: whether there are any is remembered for each map, the rest counts everywhere.
-  const crew = { on: {} as Record<string, boolean>, riders: { count: 2, belts: true, bags: true } as Riders, seen: false, which: 0 }, manned = () => crew.on[preset.id] ?? !preset.drive;
+  const crew = { on: {} as Record<string, boolean>, riders: { count: 2, belts: true, bags: true, sides: false } as Riders, seen: false, which: 0 }, manned = () => crew.on[preset.id] ?? !preset.drive;
   try {
     const kept = JSON.parse(localStorage.getItem('dummies') ?? '{}'); for (const p of PRESETS) if (typeof kept?.on?.[p.id] === 'boolean') crew.on[p.id] = kept.on[p.id];
-    const n = Number(kept?.count); if (n >= 1 && n <= MOST_RIDERS) crew.riders.count = Math.round(n); if (kept?.belts === false) crew.riders.belts = false; if (kept?.bags === false) crew.riders.bags = false;
+    const n = Number(kept?.count); if (n >= 1 && n <= MOST_RIDERS) crew.riders.count = Math.round(n); if (kept?.belts === false) crew.riders.belts = false; if (kept?.bags === false) crew.riders.bags = false; if (kept?.sides === true) crew.riders.sides = true;
   } catch { /* private window, or not ours */ }
 
   const speed = $<HTMLInputElement>('speed');
@@ -501,16 +501,16 @@ function start() {
     for (const { row, value, b, l, least } of scores) { const v = valueOf(d!, o, l), text = v.toFixed(l.digits), share = v / least; if (value.textContent !== text) value.textContent = text; b.style.width = `${Math.min(100, share * 100).toFixed(0)}%`; row.classList.toggle('over', share > 1); row.classList.toggle('near', share > 0.8 && share <= 1); over += +(share > 1); if (share >= (most.get(l.part)?.[0] ?? 0)) most.set(l.part, [share, row]); }
     for (const { row, l } of scores) row.classList.toggle('most', most.get(l.part)?.[1] === row); // small screens show only these
     let hit = s.stats.impactTime; for (let k = 0, from = 0; k < (s.aboard?.length ?? 0); from += s.aboard![k++]) if (s.cars && crew.which >= from && crew.which < from + s.aboard![k]) hit = s.cars[k].hitAt;
-    const r = (k: keyof typeof R) => d![o + READ + R[k]];
-    say('dummySays', [over ? `Over ${over} of ${LIMITS.length} limits.` : 'Within all limits.', r('fired') >= 0 && `Airbag fired${hit >= 0 && r('fired') >= hit ? ` ${((r('fired') - hit) * 1000).toFixed(0)} ms after the hit` : ''}.`, r('belt') > 300 && `Belt pulled with up to ${(r('belt') / 1000).toFixed(1)} kN.`, r('thrown') > 0 && 'Thrown out of the car.'].filter(Boolean).join(' '));
+    const r = (k: keyof typeof R) => d![o + READ + R[k]]; const after = (t: number) => (hit >= 0 && t >= hit ? ` ${((t - hit) * 1000).toFixed(0)} ms after the hit` : '');
+    say('dummySays', [over ? `Over ${over} of ${LIMITS.length} limits.` : 'Within all limits.', r('fired') >= 0 && `Airbag fired${after(r('fired'))}.`, r('side') >= 0 && `Side airbags fired${after(r('side'))}.`, r('belt') > 300 && `Belt pulled with up to ${(r('belt') / 1000).toFixed(1)} kN.`, r('thrown') > 0 && 'Thrown out of the car.'].filter(Boolean).join(' '));
   };
   // Who sits in the cars.
-  const box = document.querySelector<HTMLElement>('.crew')!, [manning, belting, bagging] = ['.crewOn', '.crewBelts', '.crewBags'].map(c => box.querySelector<HTMLInputElement>(c)!), many = box.querySelector<HTMLSelectElement>('.crewCount')!;
+  const box = document.querySelector<HTMLElement>('.crew')!, [manning, belting, bagging, siding] = ['.crewOn', '.crewBelts', '.crewBags', '.crewSides'].map(c => box.querySelector<HTMLInputElement>(c)!), many = box.querySelector<HTMLSelectElement>('.crewCount')!;
   many.append(...Array.from({ length: MOST_RIDERS }, (_, i) => new Option(['1, the driver', '2, both front seats', '3', '4', '5, every seat'][i], String(i + 1))));
   const crewed = () => { try { localStorage.setItem('dummies', JSON.stringify({ on: crew.on, ...crew.riders })); } catch { /* private window */ } if (planner.editing) sync(); else crash(); };
-  manning.onchange = () => { crew.on[preset.id] = manning.checked; crewed(); }; belting.onchange = () => { crew.riders.belts = belting.checked; crewed(); }; bagging.onchange = () => { crew.riders.bags = bagging.checked; crewed(); };
+  manning.onchange = () => { crew.on[preset.id] = manning.checked; crewed(); }; belting.onchange = () => { crew.riders.belts = belting.checked; crewed(); }; bagging.onchange = () => { crew.riders.bags = bagging.checked; crewed(); }; siding.onchange = () => { crew.riders.sides = siding.checked; crewed(); };
   many.onchange = () => { crew.riders.count = Number(many.value); many.blur(); crewed(); };
-  const showCrew = () => { manning.checked = manned(); manning.nextElementSibling!.textContent = preset.center ? 'In the cars of the test center' : preset.drive ? 'In your car on this map' : 'In the cars of this test'; belting.checked = crew.riders.belts; bagging.checked = crew.riders.bags; many.value = String(crew.riders.count); box.classList.toggle('off', !manned()); };
+  const showCrew = () => { manning.checked = manned(); manning.nextElementSibling!.textContent = preset.center ? 'In the cars of the test center' : preset.drive ? 'In your car on this map' : 'In the cars of this test'; belting.checked = crew.riders.belts; bagging.checked = crew.riders.bags; siding.checked = !!crew.riders.sides; many.value = String(crew.riders.count); box.classList.toggle('off', !manned()); };
   let traffic = 60;
   try { const n = Number(localStorage.getItem('traffic') ?? NaN); if (n >= 0 && n <= MOST) traffic = n; } catch { /* private window */ }
   const sliders = document.querySelectorAll<HTMLInputElement>('.traffic input[type=range]');
