@@ -149,6 +149,7 @@ function start() {
     if (data.type === 'error') return fail(data.message);
     if (data.type === 'land') { const k = data.land.map; lands[k] = data.land; setFine(data.land); scene.setLand(data.land); charts[k] = data.land.city ? drawCityChart(data.land) : drawChart(data.land); if (k === 1) { laps = new Laps(data.land.roads[0]); newLaps(); } return; }
     if (data.type === 'fleet') { cast(data.mix); scene.setTraffic(data.settled); fleetShown = data.mix.join(); return; }
+    if (data.type === 'foreseen') return planner.foreseen(data);
     if (data.type === 'taken') { takens[data.preset] = new Taken(data.list, ['park', 'offroad'].includes(data.preset)); planner.know(); return; }
     if (data.run !== run && data.type === 'snapshot' && data.ruts && data.run >= leveled && duo?.role !== 'guest') scene.ruts.add(data.ruts, 0); // the last ones of a drive that is over
     if (data.run !== run || duo?.role === 'guest') return;
@@ -220,7 +221,7 @@ function start() {
       me.x = Math.round(((pos[nose] + pos[tail]) / 2 - (f[0] + b[0]) / 2 * c + (f[1] + b[1]) / 2 * s) * 10) / 10; me.y = Math.round(((pos[nose + 1] + pos[tail + 1]) / 2 - (f[0] + b[0]) / 2 * s - (f[1] + b[1]) / 2 * c) * 10) / 10; me.dir = ((Math.round(90 - way * 180 / Math.PI) % 360) + 360) % 360;
       const under = height(me.x, me.y, pos[nose + 2] + 0.5); if (height(me.x, me.y) - under > 1.5) me.z = under; // below a bridge
     }
-    return { id: p.id, name: p.name, height, half: reachOf(p), taken: () => takens[p.id], me, color: styles[picks.vehicle]?.color ?? COLORS[0][1], other: p.other && (land?.parked ?? p.other), busy: crowded(p), stalls: land?.city?.stalls, way: land && (i => wayAlong(land, i.x, i.y, (90 - i.dir) * Math.PI / 180, height(i.x, i.y))), show: () => {
+    return { id: p.id, name: p.name, height, half: reachOf(p), taken: () => takens[p.id], me, color: styles[picks.vehicle]?.color ?? COLORS[0][1], other: p.other && (land?.parked ?? p.other), busy: crowded(p), ask: (n, items, me, ends) => { if (!crowded(p) || jobs.kind) return false; send({ type: 'foresee', ask: n, preset: p.id, items, me, ends, ground: ground() }); return true; }, stalls: land?.city?.stalls, way: land && (i => wayAlong(land, i.x, i.y, (90 - i.dir) * Math.PI / 180, height(i.x, i.y))), show: () => {
       preset = withTrailer(p); wear(wanted(), build, eachBuild()); scene.setCars(models()); scene.place(preset); if (land?.city) scene.setCity({ empty: spaces(land.city.stalls, planner.placedOn(p.id)) }); return { cars, tows: preset.tows ?? [] };
     } };
   };

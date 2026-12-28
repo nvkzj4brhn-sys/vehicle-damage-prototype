@@ -7,6 +7,7 @@ import { groundAt, HALF, LANES, nearestRoad, WATER, type Land } from './land.ts'
 import type { Preset } from './presets.ts';
 import { roadside } from './roadside.ts';
 import { sizeOf, type Build } from './structures.ts';
+import type { Thing } from './traffic.ts';
 import { buildYard, yardAt } from './yard.ts';
 
 /** Where one can build, and how much there may be. The player's own car is red unless painted, so no other one is. */
@@ -118,6 +119,14 @@ export function lay(items: Item[], height: Height): Laid {
   }
   return out;
 }
+
+/** What drivers see of it: circles, as of everything else. */
+export const thingsOf = (laid: Laid): Thing[] => laid.feet.map((f, k) => {
+  const { nose, side } = f.shape, n = Math.max(1, Math.ceil(nose / Math.max(side, 0.5))), rings = Array.from({ length: n }, (_, i) => nose * ((2 * i + 1) / n - 1));
+  return { x: f.x, y: f.y, z: f.z, vx: 0, vy: 0, hx: f.hx, hy: f.hy, shape: { ...f.shape, front: 0, rear: 0, track: 1, radius: 0.3, rings }, id: -100 - k };
+});
+/** Where a car of the traffic must not appear. */
+export const spotsOf = (laid: Laid): { x: number; y: number }[] => [...laid.feet, ...laid.cars, ...laid.cars.filter(c => c.trailer).map(c => ({ x: c.x - 6 * Math.cos(c.heading), y: c.y - 6 * Math.sin(c.heading) }))];
 
 // --- What is there already ---------------------------------------------------------------------------------------------
 /** x, y, half sizes along and across (0: round), yaw, from which to which height, and what it is: a place in `WHAT`. */

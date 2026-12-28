@@ -618,7 +618,8 @@ The same can be done in free drive, the nature park, the city, the off-road cany
 | Cars | **Stay parked**, **join the traffic**, or drive as in a **crash test** |
 | Joins the traffic | Keeps to the same rules as all others: right-hand lane, speed limit, red lights, slower in bends and behind others, with indicators. The plan shows its way. After a hit it stops or drives on, as you choose |
 | Crash test | Goes the way you point it, at the speed you set, and ignores roads, lights and everybody else. It has this speed from the first moment on, or sets off once you are as close as you say (10 to 200 m). It can also go round in a circle of 20 to 200 m |
-| Who gets hit | For every crash test car the plan draws the way up to the first thing on it, with a star there and the words, for example "Blue car hits your car, 2.6 s". It knows everything you placed, your own car as long as it stays there, houses, trees, street furniture and parked cars. What it cannot know is the moving traffic, which can get in between |
+| Who gets hit | For every crash test car the plan draws the way up to the first thing on it, with a star there and the words, for example "Blue car hits your car, 2.6 s". It knows everything you placed, your own car as long as it stays there, houses, trees, street furniture and parked cars. |
+| Moving traffic | The plan also looks up to 15 s ahead at the traffic and warns in orange, for example "Watch out: a white truck from the traffic gets in its way first, after 3.1 s", with the way that truck takes. Close passes are named too. For cars that wait for you or go in a circle it can only say that traffic may come |
 | Drive | **Drive**, Enter or + again. Your car is repaired for it. R later repairs everything and puts every placed thing back |
 | Keep it | Every map remembers what you put there, also after closing the page, and has its own saved setups. **Clear all** removes everything |
 
@@ -627,6 +628,8 @@ Walls, barriers and ramps follow the ground, also on slopes and on bridges. Cars
 A car in the traffic has the same driver as the others (`Host` in `web/src/traffic.ts`), but is always calculated in full, as you put it there to be hit. For each one the traffic gets one such place less, down to three. It needs a road within 30 m, else it stays parked, and the panel says so. Where there is no traffic, on the race track and in the canyon, the choice is called "Follows the road", and only the speed you set limits it. It turns off at random at junctions. On roads too narrow for two it moves over to the verge. A loaded semi-trailer cannot pull away on the steepest hills of the park (18 %).
 
 Who hits whom is worked out in `web/src/forecast.ts`, geometrically, as in the crash test center. Tried from 20 random places on the streets of the city and the park at 40 to 90 km/h: all 13 that were to hit something solid within 9 s did so, 0.02 to 0.3 s later than foretold. Parked cars have a test of their own.
+
+For the moving traffic, `web/src/foresee.ts` lets the same traffic drive ahead without the physics. That only works because with a crash test car on the map the traffic begins the same way at every start, so tries can also be compared with each other. In the last comparison all 22 foretold hits came, 0 to 0.3 s later than foretold. In the one before, one that was foretold after 7 s did not come, so from 5 s on the plan says "probably". It cannot know what you do: whoever makes way for you or stops behind you is somewhere else then. Trains and the fire brigade are not looked at. Traffic that a placed car is about to hit is solid everywhere, not only near you.
 
 ### Highway barriers
 

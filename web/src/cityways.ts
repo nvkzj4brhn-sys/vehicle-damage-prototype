@@ -23,7 +23,7 @@ export interface Stop {
 }
 
 /** What is needed from the traffic. */
-type Roads = Pick<Traffic, 'cars' | 'dice' | 'sirens'> & { lane(c: Driver, road: number, i: number, dir: number, fast: boolean): [number, number, number, number]; add(c: Driver, x: number, y: number, road: number, way: number, z?: number, most?: number): void; heavy(c: Driver): boolean; paceOn(kind: number): number; line(c: Driver, road: number): boolean; passes(c: Driver): void };
+type Roads = Pick<Traffic, 'cars' | 'dice' | 'sirens'> & { rolls(c: Driver): number; lane(c: Driver, road: number, i: number, dir: number, fast: boolean): [number, number, number, number]; add(c: Driver, x: number, y: number, road: number, way: number, z?: number, most?: number): void; heavy(c: Driver): boolean; paceOn(kind: number): number; line(c: Driver, road: number): boolean; passes(c: Driver): void };
 interface Exit { meeting?: Meeting; dir: number; turn: number; weight: number; right: boolean; slant: number }
 
 export class CityWays {
@@ -73,7 +73,7 @@ export class CityWays {
     }
     const w = HALF_WIDTH[o.kind] / pick.slant, big = T.heavy(c) ? 2 : 0, before = ring ? (e.road === 0 ? 34 : 18) : w + (pick.right ? 3.4 + big : 1), after = ring ? (e.road === 0 ? 14 : 36) : HALF_WIDTH[r.kind] / pick.slant + (pick.right ? 3.4 + big : 2);
     const from = Math.max(0, far - Math.ceil(before / step)); walk(from);
-    const a = c.x.length - 1, [, , tx, ty] = T.lane(c, e.road, e.i, e.dir, e.fast), on = o.points.length / 3, i1 = m.j + pick.dir * Math.ceil(after / 2), to = o.closed ? (i1 + on - 1) % (on - 1) : Math.min(Math.max(i1, 0), on - 1), fast = wide(o.kind) && !ring && (pick.turn > 0 ? T.dice() < 0.75 : T.dice() < 0.2) && !T.heavy(c);
+    const a = c.x.length - 1, [, , tx, ty] = T.lane(c, e.road, e.i, e.dir, e.fast), on = o.points.length / 3, i1 = m.j + pick.dir * Math.ceil(after / 2), to = o.closed ? (i1 + on - 1) % (on - 1) : Math.min(Math.max(i1, 0), on - 1), fast = wide(o.kind) && !ring && (pick.turn > 0 ? T.rolls(c) < 0.75 : T.rolls(c) < 0.2) && !T.heavy(c);
     const [x1, y1, ux, uy] = T.lane(c, m.other, to, pick.dir, fast), x0 = c.x[a], y0 = c.y[a], z0 = c.z[a], z1 = o.points[to * 3 + 2], l = Math.hypot(x1 - x0, y1 - y0), h = l * (ring ? 0.42 : pick.right ? 0.48 : 0.27), // two who turn left towards each other pass on the near side of the middle
       steps = Math.max(2, Math.ceil(l / 1.5));
     const curve = c.d[a], leaves = e.road === 0, turn: Turn | undefined = ring || turns(tx, ty, ux, uy) ? { from: turnFrom(curve, T.paceOn(r.kind), c.stops[c.stops.length - 1]?.out), to: 0, way: ring ? (leaves ? 2 : 1) : pick.turn > 0 ? 1 : 2 } : undefined; e.road = m.other; e.i = to; e.dir = pick.dir; e.fast = fast;
@@ -90,7 +90,7 @@ export class CityWays {
   private choose(c: Driver, meet: Meeting[], hx: number, hy: number, i: number): Exit {
     const all = this.exits(c, meet, hx, hy, i), T = this.traffic; if (!all.length) return { dir: c.end.dir, turn: 0, weight: 1, right: false, slant: 1 };
     if (c.crew?.busy) return all[c.crew.pick(all.map(a => (a.meeting ? { road: a.meeting.other, i: a.meeting.j, dir: a.dir } : { road: c.end.road, i, dir: a.dir })))];
-    let left = T.dice() * all.reduce((s, a) => s + a.weight, 0); return all.find(a => (left -= a.weight) <= 0) ?? all[0];
+    let left = T.rolls(c) * all.reduce((s, a) => s + a.weight, 0); return all.find(a => (left -= a.weight) <= 0) ?? all[0];
   }
   /** Where one can go on from point `i` of the road, on which one drives along (hx, hy). Those with blue lights may turn from any lane. */
   exits(c: Driver, meet: Meeting[], hx: number, hy: number, i: number): Exit[] {

@@ -25,6 +25,8 @@ import { lead } from './city.ts';
 import type { Item } from './center.ts';
 import { buildsOf, clearRoad, clearSpot, heightOf, spaces, Taken, takenBy, takenOn, type Height } from './site.ts';
 import { Placed } from './placed.ts';
+import { begin, foresee, STEADY, type Foreseen } from './foresee.ts';
+import { atOnce } from './forecast.ts';
 import { DT, NO_INPUT, parkLand, Sim, trafficSetup, type CarReport, type Place, type CarFile, type Controls, type Forces, type Stats } from './sim.ts';
 import { Drag, type DragSetup, type DragState } from './drag.ts';
 import { Job, type JobKind, type JobState, type Stray } from './jobs.ts';
@@ -38,6 +40,7 @@ export type ToWorker =
   // `job`: what to do in the city meanwhile. `anew`: a new one, even if it is the same kind
   // `mix`: which kinds of vehicles drive in the traffic, see fleet.ts
   | { type: 'start'; /** No ruts are left. */ level?: boolean; mix?: number[]; job?: { kind: JobKind; anew?: boolean; seed?: number }; left?: number; preset: string; vehicles: string[]; speed: number; run: number; detail: Detail; structure?: Structure; setup?: Setup; ground?: number; at?: Place; here?: boolean; layout?: Pick<Preset, 'cars' | 'boxes' | 'poles' | 'ramps' | 'breakables' | 'people'>; placed?: Item[]; riders?: Riders; tows?: Preset['tows']; race?: RaceSetup; drag?: DragSetup; derby?: DerbySetup; duo?: { setup?: Setup; by: number } } // duo: the second car has a driver too, set up like this, else with the easy handling; `by`: with `here`, whose place counts // race: against these opponents; with `here` the one going on is not started again.  here: repair the car on the nearest road instead of going back to the start
+  | { type: 'foresee'; ask: number; preset: string; items: Item[]; me: Item; ends: (number | undefined)[]; ground: number } // the plan wants to know who of the traffic gets in the way there; ends: when each car has run into something else, s
   | { type: 'taken'; preset: string }     // the page wants to know what stands on that map, to build there
   | { type: 'job'; kind?: JobKind }      // begins to work, or stops, wherever the player is
   | { type: 'rate'; rate: number }       // 1 = real time, 0 = paused
@@ -88,7 +91,7 @@ export interface Snapshot {
   // see `pack` in traffic.ts
   rail?: RailState; time?: number; empty?: number[]; // in the city: the trains and gates, seconds for the traffic lights, and the parked cars that are real now or were pushed away
 }
-export type FromWorker = Snapshot | { type: 'taken'; preset: string; list: Float32Array } | { type: 'land'; land: Land } | { type: 'fleet'; mix: number[]; settled: (Float32Array | undefined)[] } | { type: 'field'; run: number; settled: Float32Array[]; posts: Post[]; leads: [number, number][] } | { type: 'error'; message: string }; // fleet: which kinds of vehicles drive, and how each stands. field: how each opponent's car stands, before the first snapshot of a race, what stands beside the course, and in the city the traffic lights that favour it
+export type FromWorker = Snapshot | ({ type: 'foreseen'; ask: number } & Foreseen) | { type: 'taken'; preset: string; list: Float32Array } | { type: 'land'; land: Land } | { type: 'fleet'; mix: number[]; settled: (Float32Array | undefined)[] } | { type: 'field'; run: number; settled: Float32Array[]; posts: Post[]; leads: [number, number][] } | { type: 'error'; message: string }; // fleet: which kinds of vehicles drive, and how each stands. field: how each opponent's car stands, before the first snapshot of a race, what stands beside the course, and in the city the traffic lights that favour it
 
 const TICK = 8; // ms: pause between rounds
 const SLOW = 0.1, SLOW_FOR = 0.18;   // speed and length (simulated s) of automatic slow motion
@@ -117,7 +120,7 @@ let placed: Placed | undefined, lanes: Traffic | undefined, mixed: Build[] | und
 const tooSlow = new Set<number>(); // numbers of cars this device could not keep up with
 
 /** The park or the track, built if it has not been yet. */
-async function landOf(p: Preset) { await Sim.create(carOf('sedan', 'basic'), { ...p, other: undefined }, 0); return parkLand(mapOf(p))!; }
+async function landOf(p: Preset) { await Sim.create(carOf('sedan', 'basic'), { ...p, other: undefined, placed: undefined, tows: undefined }, 0); /* only the ground: what is placed there comes with the drive */ return parkLand(mapOf(p))!; }
 /** Share of real time one fine car takes on this device. */
 async function measure() {
   const p = PRESETS.find(p => p.id === 'wall')!, trial = await Sim.create(carOf('sedan', 'fine'), p, 0);
@@ -225,6 +228,10 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   else if (data.type === 'mate') second(data.does);
   else if (data.type === 'cable') cables?.move(0, data);
   else if (data.type === 'set') { if (data.run !== run) return; if (race) race.waits = false; if (drag) { drag.waits = false; drag.lag = data.lag; } if (derby) derby.waits = false; }
+  else if (data.type === 'foresee') {
+    const p = PRESETS.find(p => p.id === data.preset)!, land = crowded(p) ? parkLand(mapOf(p)) : undefined; if (!land || !settled.length) return;
+    self.postMessage({ type: 'foreseen', ask: data.ask, ...foresee(land, settled, data.items, data.me, heightOf(p, land), { ground: data.ground, count: crowd, patrols: police ? PATROLS : 0, mix, closed: k => !!rail?.closed(k) }, data.ends) });
+  }
   else if (data.type === 'taken') { const p = PRESETS.find(p => p.id === data.preset)!, list = takenAt(p); self.postMessage({ type: 'taken', preset: p.id, list }, { transfer: [list.buffer] as Transferable[] }); }
   else if (data.type === 'watch') {
     sim = undefined; race = undefined; drag = undefined; derby = undefined; cables = undefined; duo = false; quit(); const mine = ++run, before = building; let done = () => {}; building = new Promise(r => { done = r; }); await before;
@@ -278,11 +285,12 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       const wants = chosen.city && !race && !data.duo ? data.job : undefined; if (wants && job?.kind === wants.kind && job.vehicle === data.vehicles[0] && !wants.anew && data.here) job.repaired(); else { quit(); if (wants) { const land = parkLand(mapOf(chosen))!; job = new Job(wants.kind, land, data.vehicles[0], wants.seed ?? Date.now() >>> 0, streets ??= new Streets(land)); } }
       if (crowded(chosen) && (!race || race.open)) {
         const map = mapOf(chosen), land = parkLand(map)!, at = place ?? land.start;
-        traffic = crowds.get(map); if (!traffic) crowds.set(map, traffic = new Traffic(land, settled, Date.now() >>> 0)); traffic.brigade ??= new Brigade(land, traffic); traffic.mix = mix;
+        const tried = !race && !job && !!chosen.placed?.some(atOnce); // a crash test: the same traffic every time, as the plan has foretold it
+        traffic = crowds.get(map); if (tried || traffic?.steady) { if (traffic) for (const c of traffic.cars.slice()) traffic.remove(c); crowds.set(map, traffic = new Traffic(land, settled, tried ? STEADY : Date.now() >>> 0)); traffic.steady = tried; } if (!traffic) crowds.set(map, traffic = new Traffic(land, settled, Date.now() >>> 0)); traffic.brigade ??= new Brigade(land, traffic); traffic.mix = mix;
         if (land.city) { rail ??= new Railway(land.city, Date.now() >>> 0); traffic.ways!.closed = k => rail!.closed(k); next.railway(rail); }
         placed = ground && new Placed(chosen.placed!, ground, next); lanes = undefined; traffic.built = placed && { things: placed.things, spots: placed.spots, taken: land.city ? spaces(land.city.stalls, chosen.placed!) : [] };
-        lead(land.city?.lights ?? [], race?.course.lights); traffic.guests = race?.things ?? []; traffic.racing = !!race && race.time > 0; traffic.most = REAL;
-        limiters = [new Limiter(), new Limiter()]; traffic.players = duo ? 2 : 1; traffic.strict = true; traffic.weather(data.ground ?? 0); traffic.restart(at.x, at.y); traffic.most = Math.max(3, REAL - (placed?.follow(next, land, traffic) ?? 0)); traffic.setCount(crowd, undefined, 60); traffic.setPolice(police ? PATROLS : 0);
+        lead(land.city?.lights ?? [], race?.course.lights); traffic.guests = race?.things ?? []; traffic.racing = !!race && race.time > 0;
+        limiters = [new Limiter(), new Limiter()]; { const t = traffic; begin(t, at, { ground: data.ground ?? 0, count: crowd, patrols: police ? PATROLS : 0, players: duo ? 2 : 1 }, () => placed?.follow(next, land, t) ?? 0); }
       } else { placed = ground && new Placed(chosen.placed!, ground, next); lanes = undefined; const land = chosen.park && placed?.roams ? parkLand(mapOf(chosen)) : undefined; if (land) { lanes = new Traffic(land, [], 1); lanes.weather(data.ground ?? 0); placed!.follow(next, land, lanes); } } // no traffic there, only those who drive what was put there
       give(chosen); if (town(chosen)) tell();
       if (race && field && !duo) self.postMessage({ type: 'field', run: mine, settled: field, posts, leads: race.course.lights });

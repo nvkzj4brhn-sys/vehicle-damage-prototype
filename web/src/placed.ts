@@ -4,7 +4,8 @@ import { EACH } from './dummies.ts';
 import { NO_INPUT, type Sim } from './sim.ts';
 import { shapeOf, toldTo } from './fleet.ts';
 import type { Land } from './land.ts';
-import { lay, roadAt, type Foot, type Height, type Put } from './site.ts';
+import { seat } from './foresee.ts';
+import { lay, roadAt, spotsOf, thingsOf, type Foot, type Height, type Put } from './site.ts';
 import type { Thing, Traffic } from './traffic.ts';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v)), LOOK = 0.4, GONE = 0.5, FAR = 700; // s between two looks at what has been knocked over; m from its place at which it is; and how far a car goes
@@ -19,11 +20,9 @@ export class Placed {
   /** `first`: the number of the first car that was put there; `bits`: how many pieces come before those of the things. */
   constructor(items: Item[], height: Height, sim: Sim, first = sim.putAt, bits = sim.putBits) {
     const laid = lay(items, height), pieces = sim.pieces();
-    this.feet = laid.feet.map((f, k) => {
-      const { nose, side } = f.shape, n = Math.max(1, Math.ceil(nose / Math.max(side, 0.5))), rings = Array.from({ length: n }, (_, i) => nose * ((2 * i + 1) / n - 1)); // drivers see circles
-      return { ...f, bits: f.bits?.map(b => b + bits), home: (f.bits ?? []).map(b => [...pieces!.subarray((b + bits) * 7, (b + bits) * 7 + 3)]), thing: { x: f.x, y: f.y, z: f.z, vx: 0, vy: 0, hx: f.hx, hy: f.hy, shape: { ...f.shape, front: 0, rear: 0, track: 1, radius: 0.3, rings }, id: -100 - k } };
-    });
-    this.things.push(...this.feet.map(f => f.thing)); this.spots = [...laid.feet, ...laid.cars, ...laid.cars.filter(c => c.trailer).map(c => ({ x: c.x - 6 * Math.cos(c.heading), y: c.y - 6 * Math.sin(c.heading) }))];
+    const things = thingsOf(laid);
+    this.feet = laid.feet.map((f, k) => ({ ...f, bits: f.bits?.map(b => b + bits), home: (f.bits ?? []).map(b => [...pieces!.subarray((b + bits) * 7, (b + bits) * 7 + 3)]), thing: things[k] }));
+    this.things.push(...this.feet.map(f => f.thing)); this.spots = spotsOf(laid);
     let tow = sim.carCount - laid.cars.filter(c => c.trailer).length; // theirs are the last ones on the list
     this.pilots = laid.cars.flatMap((put, k) => { const mine = put.trailer ? tow++ : undefined; return put.speed > 0 ? [{ car: first + k, put, on: !!put.auto, hit: false, tow: mine }] : []; });
   }
@@ -32,7 +31,7 @@ export class Placed {
     traffic.empty();
     for (const p of this.pilots) if (p.put.auto === 'road') {
       const { put, car } = p, at = roadAt(land, put.x, put.y, put.heading, put.z), { nodes, frame } = sim.fileOf(car), [a, b] = [frame.front, frame.back].map(id => nodes.find(n => n.id === id)!.pos);
-      p.road = !!at && traffic.board(sim, put.vehicle, { car, tows: p.tow === undefined ? [] : [p.tow], pace: put.speed / 3.6, on: put.rolls, frame: { on: (a[0] + b[0]) / 2, left: (a[1] + b[1]) / 2 }, idle: 0, back: 0, tries: 0, from: 0, over: 0 }, at);
+      p.road = !!at && traffic.board(sim, put.vehicle, seat(car, p.tow === undefined ? [] : [p.tow], put.speed, put.rolls, { on: (a[0] + b[0]) / 2, left: (a[1] + b[1]) / 2 }), at);
     }
     return traffic.own.length;
   }

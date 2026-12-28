@@ -8,7 +8,8 @@ import { groundAt, HALF_WIDTH, HIGHWAY, LANES, type Land } from '../../web/src/l
 import { mapOf, PRESETS, type Preset } from '../../web/src/presets.ts';
 import { Placed } from '../../web/src/placed.ts';
 import { NO_INPUT, parkLand, Sim, type Place } from '../../web/src/sim.ts';
-import { slotCars } from '../../web/src/fleet.ts';
+import { slotCars, USUAL } from '../../web/src/fleet.ts';
+import { begin, foresee, STEADY } from '../../web/src/foresee.ts';
 import { settle, Traffic } from '../../web/src/traffic.ts';
 import { clearRoad, clearSpot, heightOf, lay, MOST_PUT, roadAt, spaces, Taken, takenBy, takenOn, wayAlong } from '../../web/src/site.ts';
 import { forecast, PARKED } from '../../web/src/forecast.ts';
@@ -167,4 +168,20 @@ test('in the city a crash test car runs into a parked car just as foretold, and 
   // Without a road near it stays where it is.
   const free = preset('park'), park = (await landOf(free))!, woods = new Taken(takenOn(park, park.trees), true); let x = 0, y = 0; for (let k = 0; k < 4000; k++) { const r = 20 * Math.sqrt(k), a = k * 2.4; x = r * Math.cos(a); y = r * Math.sin(a); if (!roadAt(park, x, y, 0) && Math.abs(heightOf(free, park)(x + 3, y) - heightOf(free, park)(x - 3, y)) < 0.4 && woods.at(outline(make('car', x, y, 0))[0], heightOf(free, park)(x, y)) === undefined) break; }
   const lost = make('car', x, y, 0, { speed: 80, auto: 'road', paint: 1 }), s = await drive('park', [lost]), p = new Placed([lost], heightOf(free, park), s); assert.equal(p.follow(s, park, new Traffic(park, [], 1)), 0); run(s, p, 2); assert.ok(Math.hypot(s.of(s.putAt).x - x, s.of(s.putAt).y - y) < 0.4);
+});
+
+test('who of the traffic gets in the way is foretold, comes, and is solid even far from the player', { skip: KIND !== 'sedan' && 'one car is enough' }, async t => {
+  const base = preset('city'), land = (await landOf(base))!, h = heightOf(base, land), { stalls } = land.city!, taken = new Taken(takenOn(land, land.trees)), st = land.start, me = make('car', st.x, st.y, wayOf(st.heading), { speed: 0, me: true, paint: 0 }), how = { ground: 0, count: 60, patrols: 2, mix: USUAL, closed: () => false };
+  const settled = await settle((c, vehicle) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0, undefined, false, undefined, undefined, { vehicle, aids: 'abs', manual: false }));
+  const look = (i: Item) => { const [m] = forecast([me, i], h, 1980, taken, stalls), now = performance.now(); return { m, f: foresee(land, settled, [i], me, h, how, [m?.t]), ms: performance.now() - now }; };
+  let met = 0, far = 0, clear = 0, slowest = 0;
+  for (let k = 0; k < 4000 && !(met >= 2 && far && clear); k++) {
+    const r = land.roads[(k * 37) % land.roads.length].points, q = 4 + (k * 11) % Math.max(1, r.length / 3 - 9), x = r[q * 3], y = r[q * 3 + 1], away = Math.hypot(x - st.x, y - st.y), i = make('car', x, y, Math.round(wayOf(Math.atan2(r[q * 3 + 4] - y, r[q * 3 + 3] - x))) % 360, { speed: 40, auto: 'line', paint: 1 });
+    if (away > 550 || away < 30 || Math.abs(h(x, y) - r[q * 3 + 2]) > 1 || taken.at(outline(i)[0], h(x, y)) !== undefined) continue; const { m, f, ms } = look(i), c = f.crossings[0]; slowest = Math.max(slowest, ms); if (!c ? clear || (m?.t ?? 0) < 4 || m.t! > 7 : c.close || c.t > 5 || c.t < 0.4 || (met && !far && away < 320)) continue;
+    const s = await Sim.create(carFor(KIND), { ...base, placed: [i], tows: [] }, 0, undefined, false, { x: st.x, y: st.y, heading: st.heading }, slotCars(), undefined, [carFor('sedan')], undefined, []), p = new Placed([i], h, s), tr = new Traffic(land, settled, STEADY); tr.steady = true; tr.ways!.closed = how.closed; tr.built = { things: p.things, spots: p.spots, taken: spaces(stalls, [i]) }; begin(tr, me, how, () => p.follow(s, land, tr));
+    const until = c ? c.t + 0.8 : m.t! - 0.3; let at = 0; for (let n = 1; n <= until * 100 && !at; n++) { s.step(20); p.step(0.01, s, [s.of(0)]); tr.ways!.time += 0.01; tr.step(0.01, s); const o = s.of(s.putAt); if (o.touched || o.hitAt >= 0) at = n / 100; }
+    t.diagnostic(`${away.toFixed(0)} m from the player: ${c ? `foretold ${c.t.toFixed(2)} s, came after ${at.toFixed(2)} s` : `nobody foretold within ${until.toFixed(1)} s, ${at ? `but ${at} s` : 'and nobody came'}`}`);
+    if (c) { assert.ok(at && Math.abs(at - c.t) < 0.4); met++; if (away > 320) far++; assert.ok(c.way.length > 1); } else { assert.equal(at, 0); clear++; }
+  }
+  t.diagnostic(`the longest look ahead took ${slowest.toFixed(0)} ms`); assert.ok(met >= 2 && far && clear); assert.deepEqual(foresee(land, settled, [make('car', st.x + 40, st.y, 0, { speed: 40, auto: 'line', paint: 1 })], me, h, { ...how, count: 0 }, [undefined]).crossings, []);
 });
