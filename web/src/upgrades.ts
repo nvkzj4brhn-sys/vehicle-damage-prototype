@@ -66,13 +66,13 @@ const engineOf = (v: Vehicle, u: Upgrades) => (u.own ? undefined : (electric(v) 
 const TIRES: Record<string, { front: number; rear: number; loose?: number; bald?: number }> = {
   sport: { front: 1.08, rear: 1.08, loose: 0 }, slick: { front: 1.14, rear: 1.14, loose: 0, bald: 1 }, rough: { front: 0.92, rear: 0.92, loose: 1 }, drift: { front: 1, rear: 0.88 },
 };
-/** What the suspension types do. m: `lift` of the body, `portal` of that by hubs below the arms, `travel` of the springs either way, `wide` more track on each side; times as much: springs, their progress, dampers, anti-roll bars; kg, all of it in the axles, so that the middle of the weight rises by half as much as the body; largest tires, percent. */
-export interface Kit { lift: number; portal: number; travel: number; wide: number; spring: number; progress: number; damping: number; bars: number; mass: number; tires: number }
+/** What the suspension types do. m: `lift` of the body, `portal` of that by hubs below the arms, `travel` of the springs either way, `wide` more track on each side; times as much: springs, their progress, dampers, anti-roll bars; kg, all of it in the axles, so that the middle of the weight rises by half as much as the body; `frame`: the share of it that is in a tubular chassis between the axles instead; largest tires, percent. */
+export interface Kit { lift: number; portal: number; travel: number; wide: number; spring: number; progress: number; damping: number; bars: number; mass: number; frame: number; tires: number }
 export const KITS: Record<string, Kit> = {
-  lift: { lift: 0.08, portal: 0, travel: 0.12, wide: 0.02, spring: 0.95, progress: 0.6, damping: 1, bars: 1, mass: 35, tires: 124 },
-  travel: { lift: 0.13, portal: 0.06, travel: 0.19, wide: 0.1, spring: 0.85, progress: 0.25, damping: 1.1, bars: 0.9, mass: 80, tires: 130 },
-  portal: { lift: 0.24, portal: 0.15, travel: 0.2, wide: 0.12, spring: 0.8, progress: 0.2, damping: 1.1, bars: 0.9, mass: 240, tires: 140 },
-  giant: { lift: 0.42, portal: 0.2, travel: 0.22, wide: 0.3, spring: 1.1, progress: 0.3, damping: 1.5, bars: 1.6, mass: 500, tires: 150 },
+  lift: { lift: 0.08, portal: 0, travel: 0.12, wide: 0.02, spring: 0.95, progress: 0.6, damping: 1, bars: 1, mass: 35, frame: 0, tires: 124 },
+  travel: { lift: 0.13, portal: 0.06, travel: 0.19, wide: 0.1, spring: 0.85, progress: 0.25, damping: 1.1, bars: 0.9, mass: 80, frame: 0.4, tires: 130 },
+  portal: { lift: 0.24, portal: 0.15, travel: 0.2, wide: 0.12, spring: 0.8, progress: 0.2, damping: 1.1, bars: 0.9, mass: 240, frame: 0.35, tires: 140 },
+  giant: { lift: 0.42, portal: 0.2, travel: 0.22, wide: 0.3, spring: 1.1, progress: 0.3, damping: 1.5, bars: 1.6, mass: 500, frame: 0.45, tires: 150 },
 };
 /** The monster axles would weigh a third of what the buggy does. */
 export const carries = (v: Vehicle, kit: string) => kit !== 'giant' || v.body.mass > 1000;

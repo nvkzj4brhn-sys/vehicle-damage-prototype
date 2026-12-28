@@ -327,7 +327,7 @@ void World::breakBeam(Beam& b) {
   brokenBeams++;
   cars[carOf_[b.a]].broken++;
   e_.fracture += 0.5 * b.stiffness * x * x;
-  if (b.travel > 0 && over > 0) e_.fracture += 0.5 * kBumpStop * heftOf(b.a) * over * over;
+  if (b.travel > 0 && over > 0) e_.fracture += 0.5 * kBumpStop * (b.stop > 0 ? b.stop : heftOf(b.a)) * over * over;
   if (q > 0) e_.fracture += 0.5 * densifyStiffness(nodes[b.a].mass, nodes[b.b].mass) * q * q;
   const int id = int(&b - beams.data()), car = carOf_[b.a];
   for (int k : metPosts_[car]) if (auto& all = sides_[size_t(k) * cars.size() + car]; !all.empty()) { Side& s = all[id - cars[car].firstBeam]; e_.fracture += s.energy; s = {}; }
@@ -987,7 +987,10 @@ void World::specialForces(const Car& c, double dt) {
     if (len < crushed) f += densifyStiffness(nodes[b.a].mass, nodes[b.b].mass) * (len - crushed);
     if (b.travel > 0) {
       double x = len - b.originalLength;
-      if (std::fabs(x) > b.travel) f += kBumpStop * heftOf(b.a) * (x - std::copysign(b.travel, x));
+      if (std::fabs(x) > b.travel) {
+        if (b.stop > 0) f += kBumpStop * b.stop * (x - std::copysign(b.travel, x)) + b.stopDamping * dot(vel[b.b] - vel[b.a], d) * inv;
+        else f += kBumpStop * heftOf(b.a) * (x - std::copysign(b.travel, x));
+      }
     }
     double rate = dot(vel[b.b] - vel[b.a], d) * inv, fd = b.damping * rate;
     e_.damping += fd * rate * dt;
@@ -1330,7 +1333,7 @@ Energy World::energy() {
     e.elastic += 0.5 * b.stiffness * x * x;
     if (q > 0) e.elastic += 0.5 * densifyStiffness(nodes[b.a].mass, nodes[b.b].mass) * q * q;
     double over = std::fabs(len - b.originalLength) - b.travel;
-    if (b.travel > 0 && over > 0) e.elastic += 0.5 * kBumpStop * heftOf(b.a) * over * over;
+    if (b.travel > 0 && over > 0) e.elastic += 0.5 * kBumpStop * (b.stop > 0 ? b.stop : heftOf(b.a)) * over * over;
   }
   return e;
 }

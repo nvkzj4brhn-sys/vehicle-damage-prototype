@@ -35,6 +35,7 @@ struct Beam {
   double strain = 0;  // accumulated permanent strain
   bool alive = true;
   double travel = 0;     // suspension struts: free movement either way before the bump stops; 0 = plain beam
+  double stop = 0, stopDamping = 0;  // end stops of a suspension type of its own: how many times as stiff, and what they swallow, N s/m
   double actuation = 0;  // steering rods: commanded change of length
   double wear = 1e9;     // breaks once this much permanent strain has built up, whether stretched or crushed
   int joint = -1;        // hinge, latch or mount: when one of its beams breaks, the whole joint lets go

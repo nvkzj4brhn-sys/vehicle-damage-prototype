@@ -280,7 +280,7 @@ G opens it, also while driving. Everything is remembered for each vehicle, and o
 | Portal axles | + 24 cm | 12 cm | 20 cm | 140% | 240 kg |
 | Monster | + 42 cm | 30 cm | 22 cm | 150% | 500 kg |
 
-All vehicles but the tank take them, and the buggy is too light for the monster axles. The structure is really built that way: with portal axles and monster axles the hub sits below the arms, so the arms stay level and the belly clears rocks. The arms, and the frame where they are bolted on, are made stronger for the longer lever. The extra weight is all in the axles, so the middle of the weight rises by about half as much as the body. Ride height, springs, dampers and anti-roll bars work on top of it. Under a raised car the arms, springs, housings and shafts are drawn where they are in the structure.
+All vehicles but the tank take them, and the buggy is too light for the monster axles. The structure is really built that way: with portal axles and monster axles the hub sits below the arms, so the arms stay level and the belly clears rocks. From long travel up, the car also gets a tubular chassis: the points where an axle and its springs are bolted on are joined by welded tubes, and rails run from axle to axle. Rubber blocks end the travel of the arms before a hard landing can swing them past their springs, and stops do the same for the steering. So full braking, a jump off a ramp of 3 m at 60 km/h and a square block of 25 cm at 45 km/h leave the wheels within 3 degrees of straight. A block of 40 cm in front of one wheel still tears that wheel off at 60 km/h, and the body itself crumples as before. The extra weight is in the axles and the chassis, so the middle of the weight rises by about half as much as the body. Ride height, springs, dampers and anti-roll bars work on top of it. Under a raised car the arms, springs, housings and shafts are drawn where they are in the structure.
 
 A tall car falls over before its tires slide. With the driver aids all on, it therefore only steers as sharply at speed as it can stand; with them off nothing stops it from tipping over.
 
@@ -509,7 +509,7 @@ Which cars get through, measured one obstacle at a time with a run-up of 20 to 2
 | Sedan with all-terrain tires and a [lift kit or portal axles](#taller-suspension) | All 27 |
 | Sedan with all-terrain tires | 23. Two stretches of old ruts, the thick logs and one row of sand waves are too much |
 | Sedan, standard | 16. It gets stuck in most of the mud, in the sand waves and on the thick logs |
-| Truck | 9. It is too heavy for mud and sand and too low for the logs. With portal axles and all-terrain tires 12, now also over the logs |
+| Truck | 9. It is too heavy for mud and sand and too low for the logs. With portal axles and all-terrain tires 13, now also over the logs and boulders |
 
 The logs and boulders are fixed, like the rocks. `web/src/longroad.ts` lays out the road, and `physics/tests/longroad.test.ts` drives parts of it.
 

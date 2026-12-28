@@ -147,6 +147,8 @@ API const char* sim_tune_names() { return kTuneNames; }
 API void sim_by_angle(int car) { w->cars[car].byAngle = true; }
 API void sim_tune(int car, int field, double v) { reinterpret_cast<double*>(&w->cars[car].tune)[field] = v; }
 // How far a strut can move before it meets its stop, m.
+// End stops of their own: how many times as stiff as usual, and their damping, N s/m.
+API void sim_stop(int beam, double times, double damping) { w->beams[beam].stop = times; w->beams[beam].stopDamping = damping; }
 API void sim_travel(int beam, double travel) { w->beams[beam].travel = travel; }
 API void sim_ground(int kind) { w->ground = kind; }
 // A tire shoved sideways past its limit lets go: police use it for a PIT, for as long as they push.

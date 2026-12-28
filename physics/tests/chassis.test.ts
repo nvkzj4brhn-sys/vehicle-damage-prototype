@@ -44,6 +44,24 @@ for (const [part, ids] of [['tall1', ['suv', 'truck']], ['tall2', ['sedan', 'pic
   }
 });
 
+for (const [part, id, kit] of [['hard1', 'pickup', 'giant'], ['hard2', 'suv', 'giant'], ['hard3', 'sedan', 'giant'], ['hard4', 'pickup', 'portal'], ['hard5', 'sedan', 'travel'], ['hard6', 'truck', 'giant']] as const) test(`${id} on ${kit} axles: full braking, jumps and blocks leave them straight`, only(part), async t => {
+  const slow = id === 'truck', k = KITS[kit], ramp = (height: number, length: number) => ({ ramps: [{ x: 14, y: 0, length, halfWidth: 4, height, yaw: 0 }] }), block = (y: number, halfY: number, height: number) => ({ boxes: [{ x: 14, y, halfX: 0.6, halfY, height, yaw: 0 }] });
+  for (const [what, scene, kmh] of [['full braking', {}, slow ? 60 : 80], ['a jump off 1.5 m', ramp(1.5, 8), slow ? 45 : 70], ['a jump off 3 m', ramp(3, 9), slow ? 40 : 60], ...(kit === 'giant' ? [['a block as wide as the car', block(0, 4, 0.25), slow ? 25 : 45], ['a block in front of one wheel', block(1.5, 1, slow ? 0.25 : 0.4), slow ? 20 : 35]] : [])] as [string, object, number][]) {
+    const s = await Sim.create(carOf(id, 'fine'), { ...flat, ...scene }, kmh, DT, false, undefined, undefined, { vehicle: id, aids: 'all', manual: false, more: cleaned(vehicleOf(id), { kit, tireSize: k.tires }) }), f = s.fileOf(0), at = new Map(f.nodes.map((n, i) => [n.id, i * 3]));
+    const way = (p: Float32Array, a: string, b: string) => { const i = at.get(a)!, j = at.get(b)!, d = [0, 1, 2].map(c => p[i + c] - p[j + c]), l = Math.hypot(...d); return d.map(x => x / l); }, dot = (a: number[], b: number[]) => a.reduce((n, x, i) => n + x * b[i], 0);
+    const stand = () => { const p = s.positions(), ahead = way(p, f.frame.front, f.frame.back), floor = way(p, f.wheels[0].left, f.wheels[1].right); return f.wheels.slice(0, 4).map(w => { const a = way(p, w.left, w.right); return [Math.asin(dot(a, ahead)) * 57.3, Math.acos(Math.min(1, Math.abs(dot(a, floor)))) * 57.3]; }); };
+    const was = stand(); s.controls({ ...NO_INPUT, gas: what === 'full braking' ? 0 : 0.2, brake: what === 'full braking' ? 1 : 0 }); s.step(6000); s.controls({ ...NO_INPUT, brake: 1 }); s.step(5000); s.controls({ ...NO_INPUT, gas: 0.12 }); s.step(1500); s.controls({ ...NO_INPUT }); s.step(1500); // it rolls a little, so that nothing is left under tension
+    const off = Math.max(...stand().map((n, i) => Math.abs(n[0] - was[i][0]))), out = f.wheels.slice(0, 4).map(w => { const p = s.positions(), ahead = way(p, f.frame.front, f.frame.back), mid = [0, 1, 2].map(c => (p[at.get(f.frame.front)! + c] + p[at.get(f.frame.back)! + c]) / 2), i = at.get(w.left)!; return Math.sign((p[i + 1] - mid[1]) * ahead[0] - (p[i] - mid[0]) * ahead[1]); }), e = s.stats();
+    t.diagnostic(`${what} at ${kmh} km/h: wheels ${off.toFixed(1)} degrees off, ${e.brokenBeams} broken, bent ${(e.plastic / 1000).toFixed(1)} kJ`); assert.ok(off < 4, `${what}: a wheel points ${off} degrees off`); assert.deepEqual(out, f.wheels.slice(0, 4).map(w => Math.sign(f.nodes.find(n => n.id === w.left)!.pos[1])), `${what}: a wheel is on the wrong side`); assert.equal(f.wheels.flatMap(w => w.links).filter(l => s.strain()[l] < 0).length, 0, 'every arm holds');
+  }
+});
+
+test('the tubes of the chassis do not shift what is shown as damage', only('list'), async () => {
+  const beams = (id: string) => { const c = carOf(id, 'basic'); return c.beams.length + c.struts.length; }, scene: Preset = { ...flat, other: { x: 15, y: 0, heading: Math.PI / 2 } };
+  const s = await Sim.create(carOf('pickup', 'basic'), scene, 60, DT, false, undefined, undefined, { vehicle: 'pickup', aids: 'all', manual: false, more: { kit: 'giant', tireSize: 150 } }, [carOf('sedan', 'basic')]); s.step(2000);
+  const all = s.strain(); assert.equal(all.length, beams('pickup') + beams('sedan')); assert.deepEqual(all.slice(beams('pickup')), s.strainOf(1)); assert.deepEqual(all.slice(0, beams('pickup')), s.strainOf(0)); assert.ok(s.strainOf(1).some(x => Math.abs(x) > 0.03), 'the other car is dented');
+});
+
 test('straight on at speed the tall ones do not weave', only('straight'), async t => {
   for (const [id, kit] of [['suv', 'portal'], ['suv', 'giant'], ['pickup', 'giant'], ['sedan', 'travel']] as const) {
     const s = await make(id, { kit, tireSize: KITS[kit].tires }, 130), yaw: number[] = []; for (let k = 0; k < 220; k++) { s.controls({ ...NO_INPUT, gas: Math.max(0, Math.min(1, (36.1 - speed(s)) * 0.5 + 0.35)), steer: k < 10 ? 0.2 : 0 }); s.step(20); yaw.push(s.forces()[8] * 57.3); }
