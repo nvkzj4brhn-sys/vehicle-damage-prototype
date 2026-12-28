@@ -1158,10 +1158,12 @@ export class Scene {
   /** While driving: chase, then the driver's seat, then hood, then free. Otherwise back to the test's viewpoint. */
   /** Moves the whole picture up by this share of its height and shows a little more of the road, to make room for the steering wheel. */
   setLift(share: number) { if (share === this.lift) return; this.lift = share; this.setFrame(this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight); }
-  private lift = 0;
+  private lift = 0; private covered = [0, 0]; private tall = false;
+  /** How many pixels of the picture a panel hides at the right and at the bottom: what one looks at moves to the middle of the rest. `tall`: the picture may be as tall as a phone and then shows more, so that the car still fits in its width. */
+  setCovered(right: number, below: number, tall = false) { if (right === this.covered[0] && below === this.covered[1] && tall === this.tall) return; this.covered = [right, below]; this.tall = tall; this.setFrame(this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight); }
   private setFrame(w: number, h: number) {
-    this.camera.zoom = this.lift ? 0.82 : 1;
-    if ((this.lift || this.aside) && h) this.camera.setViewOffset(w, h, -this.aside / 2, this.lift * h, w, h); else this.camera.clearViewOffset();
+    this.camera.zoom = (this.lift ? 0.82 : 1) * (this.tall && h ? Math.min(1, Math.max(0.64, w / h / 0.85)) : 1);
+    const [right, below] = this.aside ? [0, 0] : this.covered; if ((this.lift || this.aside || right || below) && h) this.camera.setViewOffset(w, h, (right - this.aside) / 2, this.lift * h + below / 2, w, h); else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
   }
   switchCamera() {

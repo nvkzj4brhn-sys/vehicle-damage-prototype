@@ -26,6 +26,7 @@ import { Others } from './others.ts';
 import { drop, lastShot, RELOAD, SHELLS, sightAngle, ZOOMS, shellsAt, ShotLog, T, tanksAt } from './shells.ts';
 import { faults } from './faults.ts';
 import { FuelPanel, isDry } from './fuelpanel.ts';
+import { Face, type Look } from './face.ts';
 import { tankOf } from './fuel.ts';
 import { Stations } from './stations.ts';
 import { between, cramped, EACH, LIMITS, MOST_RIDERS, R, READ, seatName, valueOf, type Riders } from './dummies.ts';
@@ -98,6 +99,7 @@ function start() {
   const pierced = new HoleLog(), shots = new ShotLog(); let told0 = -1; // up to when what shells have done has been heard
   const others = new Others(), sound = new Sound(), menu = $<HTMLDialogElement>('menu');
   const stalk = new Stalk(); // of the indicators
+  const face: Face = new Face({ side: covered => { if (covered === undefined) { scene.endSide(); sync(); } else scene.showSide('front', covered); }, cover: (right, below) => scene.setCovered(right, below, document.body.classList.contains('new')), changed: () => sync() }); // how the page looks
   let maps: DamageMap[], roof: number, floor: number, nose = 0, tail = 0; // places in the list of positions
   /** Where the trailer of the car whose values are shown is in the list of cars, or -1. */
   const trailerOf = () => { const k = (preset.tows ?? []).findIndex(t => t.behind === focus); return k < 0 ? -1 : vehicles.length - preset.tows!.length + k; };
@@ -220,7 +222,7 @@ function start() {
     document.body.classList.toggle('drive', !!preset.drive);
     send({ type: 'autoSlow', on: auto.checked && !preset.drive });
     document.body.classList.toggle('park', !!preset.park); document.body.classList.toggle('race', !!preset.race); document.body.classList.toggle('town', !!preset.city);
-    if (preset.park && !lands[here()]) $('status').textContent = preset.city ? 'Building the city' : preset.race ? 'Building the race track' : 'Building the nature park';
+    if (preset.park && !lands[here()]) { $('status').classList.remove('usual'); $('status').textContent = preset.city ? 'Building the city' : preset.race ? 'Building the race track' : 'Building the nature park'; }
     if (!preset.center) { wear(wanted(), build); scene.setPreset(preset); }
     showFlying();
     crash(false);
@@ -288,7 +290,7 @@ function start() {
     if (preset.city && !race && was === [picks.vehicle, towed()].join()) { if (menu.open) menu.close(); send({ type: 'job', kind: kind as JobKind }); } else if (preset.city && !race) { if (menu.open) menu.close(); changed(); } else choose(PRESETS.findIndex(p => p.city)); // with another vehicle, but at the same place
   });
   // The menu holds the car still while it is open, except at the very start, when nothing moves yet.
-  const openMenu = (hold = true) => { if (menu.open) return; if (hold) { sound.hush(); send({ type: 'rate', rate: 0 }); } menu.showModal(); $('go').querySelector('button')!.focus(); };
+  const openMenu = (hold = true) => { if (menu.open) return; if (hold) { sound.hush(); send({ type: 'rate', rate: 0 }); } menu.showModal(); if (face.look === 'new') face.opened(); else $('go').querySelector('button')!.focus(); };
   menu.onclose = () => { tell(); recast(); };
   menu.onclick = e => { if (e.target === menu) menu.close(); }; // outside the box
   $('menuOpen').onclick = () => openMenu();
@@ -315,7 +317,7 @@ function start() {
     ground: GROUNDS.map((n, i) => [String(i), n]), weather: WEATHER.map(([n, i]) => [String(i), n]), spot: STARTS.map(s => [s.id, s.name]),
   };
   /** Another car or handling: the same test again, seen from where that car needs it. A race begins anew. */
-  const changed = () => { if (duo?.role === 'guest') { sync(); return duo.again(); } preset = withTrailer(preset); wear(wanted(), build); scene.setPreset(preset); showFlying(); crash(!race); };
+  const changed = () => { if (duo?.role === 'guest') { sync(); return duo.again(); } preset = withTrailer(preset); wear(wanted(), build); scene.setPreset(preset); showFlying(); crash(!race); face.present(); };
   const pick = (id: keyof typeof picks, v: string) => {
     if (!LISTS[id].some(o => o[0] === v) || picks[id] === v) return;
     if (derby && id === 'vehicle' && v === 'tank') { sync(); return note('No tanks in the derby.'); }
@@ -395,7 +397,7 @@ function start() {
   } });
   const openWorkshop = () => { if (replay) leave(); if (menu.open) menu.close(); if (tune.open) tune.close(); release(); sound.hush(); send({ type: 'rate', rate: 0 }); workshop!.enter(picks.vehicle); };
   for (const b of document.querySelectorAll<HTMLElement>('.worksOpen')) b.onclick = openWorkshop;
-  const openTune = () => { if (tune.open) return tune.close(); if (!preset.drive) choose(0); if (menu.open) menu.close(); showTuning(); tune.show(); (document.activeElement as HTMLElement)?.blur(); };
+  const openTune = () => { if (tune.open) return tune.close(); if (!preset.drive) choose(0); if (menu.open) menu.close(); showTuning(); tune.show(); document.body.classList.add('tuning'); (document.activeElement as HTMLElement)?.blur(); }; tune.addEventListener('close', () => document.body.classList.remove('tuning'));
   tune.addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail) b.blur(); }); // else Space, the handbrake, would press it again
   $('tuneClose').onclick = () => tune.close(); tune.addEventListener('close', () => { scene.endSide(); sync(); });
   for (const b of document.querySelectorAll<HTMLElement>('.tuneOpen')) b.onclick = openTune;
@@ -585,7 +587,8 @@ function start() {
     else if (canBlink() && !scene.flying && (k === 'q' || k === 'e') && !shiftsSelf()) blink(k === 'q' ? 1 : 2);
     else if (canBlink() && (e.code === 'Slash' || !cable.held && (e.code === 'Comma' || e.code === 'Period'))) { e.preventDefault(); blink(e.code === 'Slash' ? 3 : e.code === 'Comma' ? 1 : 2); } // some browsers search with the slash
     else if ((k === 'e' || k === 'q') && preset.drive && !scene.flying && !replay) send({ type: 'shift', up: k === 'e' ? 1 : -1 });
-    else if (k === 'escape' && !document.querySelector('dialog[open]') && !e.repeat) { e.preventDefault(); openMenu(); }
+    else if (k === 'tab' && face.look === 'new' && !e.shiftKey && !document.querySelector('dialog[open]') && [document.body, view3d].includes(document.activeElement as HTMLElement)) { e.preventDefault(); face.slide(undefined, true); }
+    else if (k === 'escape' && !document.querySelector('dialog[open]') && !e.repeat) { e.preventDefault(); if (face.panel && document.querySelector('aside')!.contains(document.activeElement)) face.slide(false); else openMenu(); }
   });
 
   // The cable: first the driver points at something, then a click hooks it on. While it holds, the winch reels it in or lets it out.
@@ -821,6 +824,7 @@ function start() {
   }
 
   function sync() {
+    face.sync();
     document.body.classList.toggle('shared', duo?.role === 'host' && !!preset.city); // there the host sets the traffic for both
     document.body.classList.toggle('canCable', canCable());
     const press = (id: string, on: string) => { for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === on)); };
@@ -880,7 +884,7 @@ function start() {
       }
       scene.setClock(b.stats.time, false);
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
-      scene.setGauges(Math.hypot(was.vx + (t.vx - was.vx) * u, was.vy + (t.vy - was.vy) * u) * 3.6, was.rpm + (t.rpm - was.rpm) * u);
+      const kmh = Math.hypot(was.vx + (t.vx - was.vx) * u, was.vy + (t.vy - was.vy) * u) * 3.6, turns = was.rpm + (t.rpm - was.rpm) * u; scene.setGauges(kmh, turns); face.tick(kmh, turns, redline(), gearName(t.gear), now);
       scene.setTanks(tanksAt(a, b, u), was.time + (t.time - was.time) * u); scene.setFaults(t); sound.voice(voice()); sound.inside(scene.seated);
       scene.setDoors(b.doors, b.visits, was.time + (t.time - was.time) * u); showDoors(Math.hypot(t.vx, t.vy));
       scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy); scene.setSteam(t, pos); scene.setFuel(b.fuel, was.time + (t.time - was.time) * u, pos, b.leaks); fireworks(a, b, was.time + (t.time - was.time) * u, b.rate);
@@ -930,7 +934,7 @@ function start() {
     if (r.playing && !menu.open) { r.t += dt * r.speed; if (r.t >= tape.end) { r.t = tape.end; r.playing = false; sound.hush(); sync(); } }
     const same = r.shown?.t === r.t, m = same ? r.shown!.m : tape.at(r.t), s = m.s, t = s.stats; r.shown = { t: r.t, m };
     scene.setClock(t.time, true); if (r.jumped) scene.rewind();
-    scene.setGauges(Math.hypot(t.vx, t.vy) * 3.6, t.rpm);
+    scene.setGauges(Math.hypot(t.vx, t.vy) * 3.6, t.rpm); face.tick(Math.hypot(t.vx, t.vy) * 3.6, t.rpm, redline(), gearName(t.gear), now);
     if (s.cars) scene.setHits(s.cars.flatMap((c, k) => (c.hitAt >= 0 && c.hitAt <= t.time ? [k] : [])));
     scene.setCables(m.b.cables, m.a.cables, m.u); safely(showCable);
     scene.setTanks(s.tanks, t.time); scene.setFaults(t); scene.setDoors(m.b.doors, m.b.visits, t.time); showDoors(); scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy); scene.setSteam(t, s.pos); scene.setFuel(m.b.fuel, t.time, s.pos, m.b.leaks); fireworks(m.a, m.b, t.time, r.speed, !r.playing || r.jumped);
@@ -1013,6 +1017,8 @@ function start() {
   /** Writes a text only when it has changed: every change makes the browser lay out the page again. */
   const say = (id: string, text: string) => { const e = $(id); if (e.textContent !== text) e.textContent = text; };
   /** Whether the player's car is an electric one, and what sits at the front of any. */
+  const gearName = (g: number) => (g < 0 ? 'R' : g === 0 ? 'N' : current() ? 'D' : String(g)), redline = () => { const own = preset.drive && real() ? moreNow()?.own : undefined; if (spins.own !== own || spins.of !== vehicles[0]) Object.assign(spins, { own, of: vehicles[0], red: own ? engineFor(vehicles[0], own).redline : vehicleOf(vehicles[0]).engine.redline }); return spins.red; };
+  const spins: { own?: EngineDesign; of: string; red: number } = { of: '', red: 6000 }; // where the red part of the dial begins
   const current = (which = 0) => electric(vehicleOf(vehicles[which])), blockOf = (which: number) => (current(which) ? 'Front motor' : 'Engine');
   function readout(s: Snapshot, [dent, other] = [maxDent, otherDent]) {
     const t = s.stats, e = t.startEnergy || 1, mine = s.cars?.[focus];
@@ -1023,7 +1029,7 @@ function start() {
     const rows = $('results').querySelectorAll('tbody tr');
     s.cars?.forEach((c, k) => { const hit = c.hitAt >= 0; [hit ? (c.hitSpeed * 3.6).toFixed(0) : '–', hit ? (c.change * 3.6).toFixed(0) : '–', hit ? c.peakG.toFixed(0) : '–', dentCm(c.dent)].forEach((v, i) => { const d = rows[k]?.children[i + 1]; if (d && d.textContent !== v) d.textContent = v; }); });
     say('mine', `${mine && !derby ? COLORS[preset.cars![focus].paint][0] : dressed()?.color ? 'Your' : 'Red'} ${vehicles[mine ? focus : 0] === 'tank' ? 'tank' : 'car'}`); say('theirs', `${duo?.role ? 'Your friend\'s' : 'Blue'} ${vehicles[1] === 'tank' ? 'tank' : 'car'}`);
-    say('gear', t.gear < 0 ? 'R' : t.gear === 0 ? 'N' : current() ? 'D' : String(t.gear));
+    say('gear', gearName(t.gear));
     say('turnsName', current() ? 'Motor speed' : 'Engine speed'); say('powerName', current() ? 'Motor power' : 'Engine power'); say('heatName', current() ? 'Motors' : 'Engine');
     if (tune.open && s.forces) { const f = s.forces, a = [0, 1].map(k => Math.asin(Math.max(-1, Math.min(1, f[22 + k * 20] * f[12] + f[23 + k * 20] * f[13] + f[24 + k * 20] * f[14]))) * 57.3); say('turned', `${Math.abs((a[0] + a[1]) / 2).toFixed(0)}°`); }
     if (crew.seen) writeDummy(s);
@@ -1070,7 +1076,7 @@ function start() {
     }
     say('status', paused ? 'Paused'
       : s.behind ? 'Playing slower than real time: this device is at its limit'
-      : `${s.rate === 1 ? 'Real time' : `Slow motion, 1/${Math.round(1 / s.rate)}`}. Physics uses ${(s.load * 100).toFixed(0)}% of real time`);
+      : `${s.rate === 1 ? 'Real time' : `Slow motion, 1/${Math.round(1 / s.rate)}`}. Physics uses ${(s.load * 100).toFixed(0)}% of real time`); $('status').classList.toggle('usual', $('status').textContent!.startsWith('Real time'));
     let civil = 0, sorts = 0; if (s.traffic) for (let o = 15; o < s.traffic.length; o += PACK) if (!s.traffic[o]) { civil++; sorts |= 1 << s.traffic[o + 1]; }
     document.body.dataset.traffic = String(civil); document.body.dataset.kinds = KINDS.filter((_, k) => sorts >> k & 1).join(); document.body.dataset.waiting = String(scene.waiting); showChase(s);
     $<HTMLButtonElement>('replay').disabled = !replay && !tape.ready;
@@ -1093,7 +1099,8 @@ function start() {
     box.querySelector('em')!.textContent = p.level ? '●'.repeat(p.level) + '○'.repeat(4 - p.level) : '';
   }
 
-  choose(0);
+  let look: Look = 'new'; try { if (localStorage.getItem('look') === 'classic') look = 'classic'; } catch { /* private window */ }
+  face.set(look, false); choose(0);
   openMenu(false); duo.invited();
   requestAnimationFrame(frame);
   setTimeout(() => sound.prepare(), 300);

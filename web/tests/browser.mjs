@@ -12,10 +12,12 @@ const html = readFileSync(new URL('../../dist/index.html', import.meta.url));
 const server = createServer((_, r) => { r.setHeader('content-type', 'text/html'); r.end(html); }).listen(0);
 const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] }); // so that two pages here find each other without a network
 const errors = [];
-async function open(viewport, more = {}) {
+/** `look`: the other tests use the classic look (LOOK=new runs them in the new one); undefined leaves it to the page. */
+async function open(viewport, more = {}, look = process.env.LOOK ?? 'classic') {
   const page = await browser.newPage({ viewport, ...more });
   page.setDefaultTimeout(60000);
   page.on('pageerror', e => errors.push(String(e)));
+  if (look) await page.addInitScript(l => { try { if (!localStorage.getItem('look')) localStorage.setItem('look', l); } catch { /* not this page */ } }, look);
   await page.addInitScript(() => { // listen to what reaches the loudspeaker
     window.loudest = 0;
     const connect = AudioNode.prototype.connect;
@@ -425,7 +427,7 @@ async function savedTest() {
   await page.click('#savedClose'); await page.evaluate(() => { const e = document.querySelector('[data-pick=vehicle]'); e.value = 'hatch'; e.dispatchEvent(new Event('change')); }); await page.click('#tune .savedOpen'); await page.click('#saveNow'); assert.equal(await rows.count(), 2); assert.match(await rows.first().locator('p').textContent(), /Hatchback, 1\d\d hp, standard/);
   // The code of the first one, in somebody else's browser.
   await page.evaluate(() => { navigator.clipboard.writeText = async t => { window.copied = t; }; }); await rows.nth(1).locator('[data-v=copy]').click(); await page.waitForFunction(() => window.copied); const code = await page.evaluate(() => window.copied); assert.match(code, /^CTLCAR1\.[\w-]+$/); await page.screenshot({ path: `${out}/saved.png` });
-  const other = await (await browser.newContext({ viewport: { width: 1000, height: 760 } })).newPage(); await other.goto(page.url()); await settle(other, 0.3); await other.click('#menu .savedOpen'); await other.fill('#saveCode', 'CTLCAR1.nonsense-nonsense'); await other.click('#saveTake'); await other.waitForFunction(() => /not the code/.test(document.getElementById('savedSays').textContent));
+  const other = await (await browser.newContext({ viewport: { width: 1000, height: 760 } })).newPage(); await other.addInitScript(l => localStorage.setItem('look', l), process.env.LOOK ?? 'classic'); await other.goto(page.url()); await settle(other, 0.3); await other.click('#menu .savedOpen'); await other.fill('#saveCode', 'CTLCAR1.nonsense-nonsense'); await other.click('#saveTake'); await other.waitForFunction(() => /not the code/.test(document.getElementById('savedSays').textContent));
   await other.fill('#saveCode', `Look at this: ${code.slice(0, 40)}\n${code.slice(40)}`); await other.click('#saveTake'); await other.waitForFunction(() => document.querySelectorAll('#savedList li').length === 1); await other.click('#savedList [data-v=drive]'); await settle(other, 0.3);
   assert.deepEqual(await other.evaluate(() => [JSON.parse(localStorage.getItem('tuning')).sedan, JSON.parse(localStorage.getItem('style')).sedan]), built); await other.waitForFunction(() => document.body.dataset.vehicle); assert.equal(await other.evaluate(() => document.body.dataset.vehicle.split(' ')[0]), 'sedan'); await other.close();
   // Kept over a reload, taken out again, replaced and deleted only when asked twice.
@@ -888,7 +890,88 @@ async function kindsTest() {
   console.log('kinds: chosen in the menu and beside the picture, remembered, and people wait at the stops in the park'); await page.close();
 }
 
-const jobs = [...(wanted('kinds') ? [kindsTest] : []), ...(wanted('engines') ? [enginesTest] : []), ...(wanted('jobs') ? [jobsTest] : []), ...(wanted('signals') ? [signalsTest] : []), ...(wanted('doors') ? [doorsTest] : []), ...(wanted('cityrace') ? [cityRaceTest] : []), ...(wanted('fuel') ? [fuelTest] : []), ...(wanted('fire') ? [fireTest] : []), ...(wanted('pedal') ? [pedalTest] : []), ...(wanted('city') ? [cityTest] : []), ...(wanted('duocity') ? [duoCityTest] : []), ...(wanted('duocable') ? [duoCableTest] : []), ...(wanted('parkcable') ? [parkCableTest] : []), ...(wanted('cable') ? [cableTest] : []), ...(wanted('duoderby') ? [duoDerbyTest] : []), ...(wanted('derby') ? [derbyTest] : []), ...(wanted('duorace') ? [duoRaceTest] : []), ...(wanted('saved') ? [savedTest] : []), ...(wanted('duo') ? [duoTest] : []), ...(wanted('drag') ? [dragTest] : []), ...(wanted('race') ? [raceTest] : []), ...(wanted('works') ? [worksTest] : []), ...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('trailer') ? [trailerTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('service') ? [serviceTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('garage') ? [garageTest] : []), ...(wanted('track') ? [trackTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
+// The two looks: the classic one is untouched, the new one fits on every screen, can be read, and hides nothing.
+async function lookTest() {
+  const says = [], bad = (where, list) => { if (list.length) says.push(`${where}: ${[...new Set(list)].slice(0, 6).join(' | ')}`); };
+  // Everything on the page with its place and colours: two of these are equal only if the page looks the same.
+  const print = page => page.evaluate(() => [...document.querySelectorAll('body *:not(script,style,svg *)')].filter(e => e.checkVisibility() && !['v', 'time', 'result', 'pace', 'status', 'rpm'].includes(e.id) && !e.closest('#stage canvas,.numbers,.readouts')).map(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return [e.tagName, e.id, r.x, r.y, r.width, r.height, s.color, s.backgroundColor, s.fontSize, s.borderColor].join(' '); }));
+  // Text that is cut off, too small, or too close to the colour behind it.
+  const faults = (page, root) => page.evaluate(root => {
+    const read = c => { const m = c.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m[3] ?? 1]; }, over = (a, b) => [0, 1, 2].map(k => a[k] * a[3] + b[k] * (1 - a[3])).concat(1);
+    const light = c => { const [r, g, b] = c.map(v => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }, out = [];
+    for (const e of document.querySelectorAll(`${root} *`)) {
+      if (!e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || e.closest('svg,:disabled,option') || !(e.matches('select,input[type=text],input[type=number],textarea') || [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()))) continue;
+      const s = getComputedStyle(e), name = `${e.id ? '#' + e.id : e.tagName.toLowerCase()} "${(e.value || e.textContent).trim().slice(0, 24)}"`, size = parseFloat(s.fontSize), layers = []; if (!size || !e.getBoundingClientRect().width) continue;
+      for (let p = e; p; p = p.parentElement) { const g = getComputedStyle(p), c = read(g.backgroundColor); if (c[3] > 0) layers.push(c); if (c[3] >= 1) break; }
+      const back = layers.reverse().reduce((b, c) => over(c, b), [225, 218, 203, 1]), a = light(over(read(s.color), back)), b = light(back), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      if (ratio < (size >= 20 ? 3 : 4.5)) out.push(`${name} contrast ${ratio.toFixed(1)}`);
+      if (size < 13) out.push(`${name} only ${size} px`);
+      if (e.scrollWidth > e.clientWidth + 2 && e.clientWidth && s.display !== 'inline' && !['auto', 'scroll'].includes(s.overflowX) && !e.matches('select,input,textarea')) out.push(`${name} cut off`);
+    }
+    return out;
+  }, root);
+  // Things over the picture that lie on each other or leave the window.
+  const crowded = page => page.evaluate(() => {
+    const side = document.body.classList.contains('panel') ? document.querySelector('aside').getBoundingClientRect() : null, all = [...document.querySelectorAll('#bar>*,#hudLeft>*,#hudRight>#map,#signs>*,#hudRight>*:not(#map,#signs),#hudLow>*,#hudFoot>*,#gun,#pedals button,#aimPads button,#stuck,#note,#raceSays,#dragSays,#tree,#tape,#planHint')].filter(e => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map(e => ({ n: e.id || e.dataset.k || e.className, r: e.getBoundingClientRect() })).filter(x => x.r.width > 1 && x.r.height > 1), out = [];
+    for (const [k, a] of all.entries()) {
+      if (a.r.left < -1 || a.r.top < -1 || a.r.right > innerWidth + 1 || a.r.bottom > innerHeight + 1) out.push(`${a.n} outside`);
+      if (side && innerWidth > 700 && a.r.right > side.left + 1) out.push(`${a.n} under the panel`);
+      if (side && innerWidth <= 700 && a.r.bottom > side.top + 1) continue; // the sheet lies on it for as long as it is open
+      for (const b of all.slice(k + 1)) if (Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 2 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 2) out.push(`${a.n} on ${b.n}`);
+    }
+    return out;
+  });
+  const press = (page, q) => page.evaluate(q => document.querySelector(q).click(), q), has = (page, c) => page.evaluate(c => document.body.classList.contains(c), c), runs = (page, id) => page.waitForFunction(id => document.body.dataset.run?.split(' ')[0].startsWith(id) || document.body.classList.contains(id), id);
+  const both = async () => { // there and back
+    const page = await open({ width: 1200, height: 760 }, {}, 'classic'); await settle(page, 0.3); assert.ok(!await has(page, 'new')); const menu = await print(page); await page.screenshot({ path: `${out}/look-classic.png` });
+    await press(page, '#lookNew'); assert.ok(await has(page, 'new')); assert.ok(await page.locator('#nav').isVisible(), 'the new menu opens in place of the old one'); assert.equal(await page.evaluate(() => localStorage.getItem('look')), 'new');
+    for (const id of ['compete', 'tests', 'car', 'world', 'controls', 'settings', 'drive']) { await press(page, `#nav [data-v=${id}]`); assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#pages section[data-page]')].filter(s => s.checkVisibility()).map(s => s.dataset.page)), [id]); }
+    await press(page, '#lookClassic'); assert.ok(!await has(page, 'new')); const again = await print(page); assert.deepEqual(again.filter((l, k) => l !== menu[k]).slice(0, 5), [], 'the classic menu is as it was'); assert.equal(again.length, menu.length);
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('#menu').open); const side = await print(page); await page.keyboard.press('Escape'); await press(page, '#lookNew'); await press(page, '#driveOn'); assert.ok(!await page.locator('#menu').isVisible());
+    await page.keyboard.press('Escape'); await press(page, '#lookClassic'); await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('#menu').open); const last = await print(page); assert.deepEqual(last.filter((l, k) => l !== side[k]).slice(0, 5), [], 'and so is the panel beside the picture');
+    await page.reload(); await settle(page, 0.3); assert.ok(!await has(page, 'new'), 'the choice is remembered'); await page.close(); console.log(`look: there and back, ${menu.length} things of the classic menu and ${side.length} beside the picture stand where they stood`);
+  };
+  const pages = async (name, size, more = {}) => {
+    const page = await open(size, more, ''); await settle(page, 0.3); assert.ok(await has(page, 'new'), 'the new look greets a new player');
+    assert.equal(await page.evaluate(() => { const l = document.querySelector('#pages .lead'); l.style.color = '#335660'; l.style.fontSize = '12px'; }).then(() => faults(page, '#pages')).then(f => f.length), 2, 'pale and tiny text is found'); await page.evaluate(() => document.querySelector('#pages .lead').removeAttribute('style'));
+    for (const id of ['drive', 'compete', 'tests', 'car', 'world', 'controls', 'settings']) {
+      await press(page, `#nav [data-v=${id}]`); bad(`${name}, menu ${id}`, await faults(page, '#menu')); assert.ok(await page.evaluate(() => { const p = document.getElementById('pages'); return p.scrollWidth <= p.clientWidth && document.documentElement.scrollWidth <= innerWidth; }), `${name}: ${id} does not scroll sideways`);
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#pages img')].filter(i => i.checkVisibility() && i.complete && !i.naturalWidth).length), 0, 'every picture is there'); await page.screenshot({ path: `${out}/look-${name}-${id}.png` });
+    }
+    for (const [page_, q, d] of [['car', '.tuneOpen', '#tune'], ['car', '.savedOpen', '#savedCars'], ['compete', '.raceOpen', '#raceSetup'], ['compete', '.derbyOpen', '#derbySetup'], ['compete', '.dragOpen', '#dragSetup'], ['compete', '.duoOpen', '#duoSetup']]) {
+      if (!await page.locator('#menu').isVisible()) await page.evaluate(() => { document.querySelector('dialog[open]')?.close(); document.getElementById('menuOpen').click(); }); await press(page, `#nav [data-v=${page_}]`); await press(page, `#pages ${q}`); await page.waitForFunction(d => document.querySelector(d).open, d); bad(`${name}, ${d}`, await faults(page, d)); await page.evaluate(() => { for (const d of document.querySelectorAll('dialog[open]')) d.close(); });
+    }
+    await page.close(); console.log(`look: seven pages and six windows on ${name}`);
+  };
+  const drives = async (name, size, more, which) => {
+    const page = await open(size, more, ''), root = page.url();
+    for (const [what, vehicle, id, then] of which) {
+      await page.evaluate(v => { localStorage.clear(); localStorage.setItem('vehicle', v); }, vehicle); await page.goto(root); await page.reload(); await settle(page, 0.2); await press(page, `#pages [data-v=${id}]`); await page.waitForFunction(() => !document.querySelector('#menu').open); await runs(page, id); for (const q of [then ?? []].flat()) { await press(page, q); await page.waitForTimeout(300); } if (id !== 'center') await settle(page, 0.6);
+      bad(`${name}, ${what}`, [...await crowded(page), ...await faults(page, '#stage')]); await page.screenshot({ path: `${out}/look-${name}-${what}.png` });
+      if (id === 'center') { assert.ok(!await page.locator('#panelOn').isVisible() && !await page.locator('#panelOff').isVisible() && await page.locator('#items').isVisible(), 'the planner keeps its tools'); bad(`${name}, planner`, await faults(page, 'aside')); continue; }
+      const open_ = await has(page, 'panel'); await press(page, '#panelOn'); assert.equal(await has(page, 'panel'), !open_); await page.waitForTimeout(260); if (open_) await press(page, '#panelOn'); await page.waitForTimeout(260);
+      for (const tab of await page.evaluate(() => [...document.querySelectorAll('#panelTabs button')].filter(b => b.checkVisibility()).map(b => b.dataset.v))) { await press(page, `#panelTabs [data-v=${tab}]`); bad(`${name}, ${what}, panel ${tab}`, [...await crowded(page), ...await faults(page, 'aside')]); }
+      await page.screenshot({ path: `${out}/look-${name}-${what}-panel.png` });
+    }
+    await page.close(); console.log(`look: ${which.map(w => w[0]).join(', ')} on ${name}`);
+  };
+  const keys = async () => {
+    const page = await open({ width: 1200, height: 760 }, {}, ''); await settle(page, 0.3); await page.keyboard.down('w'); await page.waitForFunction(() => Number(document.querySelector('#dial b').textContent) > 20); assert.ok(!await has(page, 'panel'));
+    assert.ok(Math.abs(await num(page, 'v') - Number(await page.locator('#dial b').textContent())) < 8, 'dial and panel agree'); assert.ok(await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('#dial .rev')).strokeDashoffset)) < 95, 'the engine speed moves');
+    await page.keyboard.press('Tab'); assert.ok(await has(page, 'panel'), 'Tab opens the panel'); assert.ok(await page.evaluate(() => document.querySelector('aside').contains(document.activeElement))); await page.waitForTimeout(250); assert.ok(await page.locator('#panelTabs').isVisible());
+    await page.keyboard.press('Escape'); assert.ok(!await has(page, 'panel'), 'Escape closes it'); assert.ok(!await page.locator('#menu').isVisible()); await page.keyboard.up('w'); await page.waitForTimeout(250); assert.ok(!await page.locator('aside').isVisible());
+    await page.keyboard.press('Escape'); assert.ok(await page.locator('#menu').isVisible(), 'and once more opens the menu'); assert.ok(await page.evaluate(() => document.getElementById('nav').contains(document.activeElement))); const t = await page.evaluate(() => document.body.dataset.time); await page.waitForTimeout(500); assert.ok(Number(await page.evaluate(() => document.body.dataset.time)) - Number(t) < 0.4, 'which holds the car');
+    await page.close(); console.log('look: Tab and Escape');
+  };
+  const touch = { hasTouch: true, isMobile: true }, phone = { width: 390, height: 844 }, flat = { width: 844, height: 390 }, desk = { width: 1280, height: 720 }, race = [['race', 'sports', 'track', ['aside .raceOpen', '#raceGo']]];
+  const part = process.env.PART, sets = { both: [both, keys], pages: [() => pages('desk', desk), () => pages('phone', phone, touch), () => pages('small', { width: 1000, height: 660 }), () => pages('flat', flat, touch)],
+    desk: [() => drives('desk', desk, {}, [['taxi', 'sedan', 'city', '#jobs [data-v=taxi]'], ['tank', 'tank', 'drive']]), () => drives('small', { width: 1000, height: 660 }, {}, [['fire', 'firetruck', 'city', '#jobs [data-v=fire]'], ...race, ['center', 'sedan', 'center']])],
+    phone: [() => drives('phone', phone, touch, [['taxi', 'sedan', 'city', '#jobs [data-v=taxi]'], ['tank', 'tank', 'drive'], ['wall', 'sedan', 'wall']]), () => drives('phone', phone, touch, race)], touch: [() => drives('tablet', { width: 768, height: 1024 }, touch, [...race, ['fire', 'firetruck', 'city', '#jobs [data-v=fire]']]), () => drives('flat', flat, touch, [...race, ['bus', 'bus', 'city', '#jobs [data-v=bus]'], ['park', 'pickup', 'park']])] };
+  for (const [k, list] of Object.entries(sets)) if (!part || part === k) for (let i = 0; i < list.length; i += 2) await Promise.all(list.slice(i, i + 2).map(f => f()));
+  assert.deepEqual(says, []);
+}
+
+const jobs = [...(wanted('look') ? [lookTest] : []), ...(wanted('kinds') ? [kindsTest] : []), ...(wanted('engines') ? [enginesTest] : []), ...(wanted('jobs') ? [jobsTest] : []), ...(wanted('signals') ? [signalsTest] : []), ...(wanted('doors') ? [doorsTest] : []), ...(wanted('cityrace') ? [cityRaceTest] : []), ...(wanted('fuel') ? [fuelTest] : []), ...(wanted('fire') ? [fireTest] : []), ...(wanted('pedal') ? [pedalTest] : []), ...(wanted('city') ? [cityTest] : []), ...(wanted('duocity') ? [duoCityTest] : []), ...(wanted('duocable') ? [duoCableTest] : []), ...(wanted('parkcable') ? [parkCableTest] : []), ...(wanted('cable') ? [cableTest] : []), ...(wanted('duoderby') ? [duoDerbyTest] : []), ...(wanted('derby') ? [derbyTest] : []), ...(wanted('duorace') ? [duoRaceTest] : []), ...(wanted('saved') ? [savedTest] : []), ...(wanted('duo') ? [duoTest] : []), ...(wanted('drag') ? [dragTest] : []), ...(wanted('race') ? [raceTest] : []), ...(wanted('works') ? [worksTest] : []), ...(wanted('drive') ? [driveTest] : []), ...(wanted('keys') ? [keysTest] : []), ...(wanted('replay') ? [replayTest] : []), ...(wanted('dummies') ? [dummiesTest] : []), ...(wanted('breakdown') ? [breakdownTest] : []), ...(wanted('trailer') ? [trailerTest] : []), ...(wanted('yard') ? [yardTest] : []), ...(wanted('real') ? [realTest] : []), ...(wanted('vehicles') ? [vehicleTest] : []), ...(wanted('service') ? [serviceTest] : []), ...(wanted('tank') ? [tankTest] : []), ...(wanted('garage') ? [garageTest] : []), ...(wanted('track') ? [trackTest] : []), ...(wanted('park') ? [parkTest] : []), ...(wanted('center') ? [centerTest] : []), ...[['1', 'wall', 0.55], ['2', 'offset', 0.6], ['3', 'overlap', 0.9], ['4', 'pole', 0.8], ['5', 'angled', 0.7], ['6', 'side', 0.8], ['7', 'rear', 0.6], ['8', 'roll', 1.2], ['9', 'headon', 0.7], ['', 'rearend', 0.7], ['', 'tbone', 0.7]].filter(c => wanted(c[1])).map(c => () => crashTest(c))];
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await jobs.shift()(); }));
 if (wanted('phone')) {
 const phone = await open({ width: 390, height: 800 }, { hasTouch: true, isMobile: true });
