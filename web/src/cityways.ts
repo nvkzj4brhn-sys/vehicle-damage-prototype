@@ -35,7 +35,11 @@ export class CityWays {
   readonly parking: Parking;
   private land: Land; private city: City; private traffic: Roads; private slow = new Map<number, number[]>(); private over = new Map<number, { i: number; k: number }[]>();
 
+  /** Paved, but it ends on dirt roads, where trucks and buses would block the way: they stay out. */
+  private dusty = new Set<number>(); private home = new Set<number>(); // home: the dirt roads they end on, so the way back out, which most take who come by it
+
   constructor(land: Land, traffic: Roads) {
+    land.city!.meetings.forEach((all, r) => { if (all.some(m => m.node === LINK) && land.roads[r].kind === ASPHALT && all.every(m => m.node === LINK || land.roads[m.other].kind === DIRT)) { this.dusty.add(r); for (const m of all) if (m.node !== LINK) this.home.add(m.other); } });
     this.land = land; this.city = land.city!; this.traffic = traffic; this.parking = new Parking(this.city.stalls);
     for (const h of this.city.humps) { const l = this.slow.get(h.road); if (l) l.push(h.i); else this.slow.set(h.road, [h.i]); }
     this.city.crossings.forEach((c, k) => { const l = this.over.get(c.road); if (l) l.push({ i: c.i, k }); else this.over.set(c.road, [{ i: c.i, k }]); });
@@ -45,8 +49,10 @@ export class CityWays {
   leads(road: number, i: number, dir: number) { const r = this.land.roads[road]; return (!r.oneway || dir > 0) && (r.closed || this.city.meetings[road].some(m => (m.i - i) * dir > 5 && useful(this.land.roads, road, m))); }
   /** Whether the next thing on this road is the place where its two lanes become one, at the edge of the city: one keeps to the right there. */
   narrows(road: number, i: number, dir: number) { let best = Infinity, link = false; for (const m of this.city.meetings[road]) { const d = (m.i - i) * dir; if (d > 0 && d < best) { best = d; link = m.node === LINK; } } return link; }
+  /** Whether that way is not for this vehicle: too big for where it ends. */
+  barred(c: Driver, road: number, i: number, dir: number) { return this.dusty.size > 0 && this.traffic.heavy(c) && !c.crew?.busy && (this.dusty.has(road) || (this.narrows(road, i, dir) && this.city.meetings[road].some(m => m.node === LINK && this.dusty.has(m.other)))); }
   /** The same for the fire brigade, which also drives into streets that end somewhere. */
-  private takes(c: Driver, road: number, i: number, dir: number) { const r = this.land.roads[road]; return this.leads(road, i, dir) || (!!c.crew?.busy && !r.oneway && (dir > 0 ? r.points.length / 3 - 1 - i : i) > 9); }
+  private takes(c: Driver, road: number, i: number, dir: number) { const r = this.land.roads[road]; return (this.leads(road, i, dir) && !this.barred(c, road, i, dir)) || (!!c.crew?.busy && !r.oneway && (dir > 0 ? r.points.length / 3 - 1 - i : i) > 9); }
   /** How likely a car is on this road at the start. */
   liked(road: number) { return LIKED[this.land.roads[road].kind] ?? 0; }
   /** Not on or right before a level crossing or a junction. */
@@ -94,7 +100,7 @@ export class CityWays {
     const e = c.end, T = this.traffic, out = this.land.roads[m.other].kind === ASPHALT, N = 45, road = out ? m.other : e.road, p = this.land.roads[road].points, put = (i: number, dir: number, off: number, u: number) => { const [x, y, tx, ty] = T.lane(c, road, i, dir, false); T.add(c, x + off * u * ty, y - off * u * tx, road, dir, p[i * 3 + 2]); };
     const beside = (i: number, dir: number, from: number, k: number, way: number, fast: boolean) => { const [x, y, tx, ty] = T.lane(c, road, i, dir, false), [a, b] = T.lane(c, from, k, way, fast); return (a - x) * ty - (b - y) * tx; }, soft = (u: number) => u * u * (3 - 2 * u);
     if (out) { walk(far); const off = beside(0, 1, e.road, m.i, e.dir, e.fast); for (let i = 1; i <= N; i++) put(i, 1, off, 1 - soft(i / N)); Object.assign(e, { road, i: N, dir: 1, fast: false }); }
-    else { const way = m.j === 0 ? 1 : -1, fast = !T.heavy(c) && T.rolls(c) < 0.4, off = beside(0, -1, m.other, m.j, way, fast), n = e.i; for (let i = n - 1; i >= 0; i--) put(i, -1, off, soft((n - i) / n)); Object.assign(e, { road: m.other, i: m.j, dir: way, fast }); }
+    else { const way = m.j < this.land.roads[m.other].points.length / 6 ? 1 : -1, fast = !T.heavy(c) && T.rolls(c) < 0.4, off = beside(0, -1, m.other, m.j, way, fast), n = e.i; for (let i = n - 1; i >= 0; i--) put(i, -1, off, soft((n - i) / n)); Object.assign(e, { road: m.other, i: m.j, dir: way, fast }); }
   }
   /** Which way to go. Whoever wants to turn left has to be in the left lane already, and the other way round, so nobody has to cut across. */
   private choose(c: Driver, meet: Meeting[], hx: number, hy: number, i: number): Exit {
@@ -112,7 +118,7 @@ export class CityWays {
       const [, , ux, uy] = T.lane(c, m.other, o.closed ? m.j : Math.min(Math.max(m.j + dir * 5, 1), n - 2), dir, false), cross = hx * uy - hy * ux, along = hx * ux + hy * uy, ring = e.road === 0 || m.other === 0;
       if (ring ? along < 0.7 || e.fast : along < -0.78) continue;
       const left = cross > 0; if (wide(r.kind) && !ends && !ring && left !== e.fast && !c.crew?.busy) continue; if (left && !ring && !c.crew?.busy && (r.kind === HIGHWAY || o.kind === HIGHWAY)) continue; // a strip of grass lies in the middle
-      all.push({ meeting: m, dir, turn: ring ? 0 : left ? 1 : -1, weight: (LIKED[o.kind] ?? 0.5) * (left ? 0.8 : 1) * (T.heavy(c) && (o.kind === HOME || o.kind === STREET || o.kind === DIRT) ? 0.05 : 1) * (T.line(c, m.other) ? 1 : 0.02) * (wide(r.kind) && ends && left !== e.fast ? 0.02 : 1), right: !left && !ring, slant: Math.max(0.6, Math.abs(cross)) });
+      all.push({ meeting: m, dir, turn: ring ? 0 : left ? 1 : -1, weight: (LIKED[o.kind] ?? 0.5) * (this.home.has(m.other) ? 5 : 1) * (left ? 0.8 : 1) * (T.heavy(c) && (o.kind === HOME || o.kind === STREET || o.kind === DIRT) ? 0.05 : 1) * (T.line(c, m.other) ? 1 : 0.02) * (wide(r.kind) && ends && left !== e.fast ? 0.02 : 1), right: !left && !ring, slant: Math.max(0.6, Math.abs(cross)) });
     }
     return all;
   }

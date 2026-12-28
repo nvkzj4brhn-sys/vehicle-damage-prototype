@@ -1,4 +1,4 @@
-// The whole region: the city, the nature park and the canyon lie side by side without a gap or a step, cars drive across both borders, the traffic uses the pass both ways, and the fire truck comes out of the city.
+// The whole region: the city, the nature park and the canyon lie side by side without a gap or a step, cars drive across both borders, the traffic uses both passes both ways, and the fire truck comes out of the city.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Brigade } from '../../web/src/brigade.ts';
@@ -33,6 +33,11 @@ test('the roads are one network: the boulevard goes over into the pass, and that
   const ends = meetings[first]; assert.equal(ends.length, 2); assert.equal(land.roads[ends.find(m => m.node === LINK)!.other].name, 'Grand Boulevard'); assert.equal(land.roads[ends.find(m => m.node !== LINK)!.other].kind, HIGHWAY); assert.equal(land.roads[first].kind, ASPHALT);
 });
 
+test('the other pass goes from the city to the dirt roads of the canyon; the trails and the road full of obstacles are not for the traffic', () => {
+  const { meetings } = land.city!, name = (r: number) => land.roads[r].name; assert.deepEqual(meetings[first + 1].map(m => name(m.other)).sort(), ['Central Boulevard', 'Crest Road']); assert.equal(meetings[first + 1].filter(m => m.node === LINK).length, 1);
+  assert.deepEqual(land.roads.map((_, r) => r).filter(r => r >= dry.road && meetings[r].length).map(name).sort(), ['Canyon Loop', 'Crest Road', 'East Road']); const nodes = new Map<number, string>(); meetings.slice(first).flat().forEach(m => { if (m.node !== LINK) nodes.set(m.node, ''); }); assert.ok(nodes.size > 20);
+});
+
 for (const [r, from, axis, name] of [[east, 330, 0, 'park'], [south, 400, 1, 'canyon']] as const) test(`a car drives across the border to the ${name} without a bump`, async () => {
   const p = r.points, at = (i: number) => { const o = i * 3, ex = p[o + 3] - p[o], ey = p[o + 4] - p[o + 1], l = Math.hypot(ex, ey); return { x: p[o] + 1.7 * ey / l, y: p[o + 1] - 1.7 * ex / l, z: p[o + 2], heading: Math.atan2(ey, ex) }; }; let i = from; while (Math.abs(Math.abs(p[i * 3 + axis]) - HALF) > 70) i++;
   const sim = await Sim.create(car, region, 65, DT, false, at(i), [], { vehicle: 'sedan', aids: 'all', manual: false }), side = Math.sign(p[i * 3 + axis]); let least = 9, most = -9, off = 0, t = 0;
@@ -43,11 +48,11 @@ for (const [r, from, axis, name] of [[east, 330, 0, 'park'], [south, 400, 1, 'ca
   assert.ok(side * sim.of(0)[axis ? 'y' : 'x'] > HALF + 50, `came as far as ${sim.of(0).x.toFixed(0)}, ${sim.of(0).y.toFixed(0)}`); assert.ok(most - least < 0.4 && off < 1.8, `its height over the road was ${least.toFixed(2)} to ${most.toFixed(2)} m, and it was up to ${off.toFixed(1)} m off its lane`);
 });
 
-test('the traffic crosses the edge of the city both ways, stays on the ground and does not get stuck', () => {
-  const t = new Traffic(land, settled, 5), was = new Map<Driver, { x: number; y: number; road: number; n: number; still: number }>(); let out = 0, back = 0, jump = 0, up = 0, longest = 0; t.restart(1600, 128); t.setCount(60);
+for (const [name, x, y, least] of [['the edge of the city towards the park', 1600, 128, 2], ['the edge of the city towards the canyon', -76, -1380, 2], ['the end of the pass in the canyon', -340, -3890, 4]] as const) test(`the traffic crosses ${name} both ways, stays on the ground and does not get stuck`, () => {
+  const edge = y < -3000 ? dry.road : first, t = new Traffic(land, settled, 5), was = new Map<Driver, { x: number; y: number; road: number; n: number; still: number }>(); let out = 0, back = 0, jump = 0, up = 0, longest = 0, crowd = 0; const big = new Set<string>(), wild = new Set<string>(); t.restart(x, y); t.setCount(60);
   const eye = t as unknown as { mine: { x: number; y: number }[] };
-  for (let k = 0; k < 200 * 20; k++) { eye.mine[0] = { x: 1600, y: 128 }; t.ways!.time += 0.05; t.step(0.05); for (const c of t.cars) { if (c.off) { was.delete(c); continue; } const road = c.on[c.near], o = was.get(c), lit = c.stops.some(s => s.light >= 0 && s.at - c.at < 90); if (o && o.n === c.replaced) { jump = Math.max(jump, Math.hypot(c.px - o.x, c.py - o.y) - c.v * 0.05); if (o.road < first && road >= first) out++; if (o.road >= first && road < first) back++; } const still = o && o.n === c.replaced && c.v < 0.3 && !lit ? o.still + 0.05 : 0; longest = Math.max(longest, still); was.set(c, { x: c.px, y: c.py, road, n: c.replaced, still }); if (road >= first && k % 20 === 0) up = Math.max(up, Math.abs(c.pz - levelAt(land, c.px, c.py))); } }
-  assert.ok(out >= 2 && back >= 2, `${out} out, ${back} back`); assert.ok(jump < 0.5, `one jumped ${jump.toFixed(1)} m`); assert.ok(up < 0.5, `one was ${up.toFixed(2)} m off the ground`); assert.ok(longest < 45, `one stood for ${longest.toFixed(0)} s`);
+  for (let k = 0; k < 200 * 20; k++) { eye.mine[0] = { x, y }; t.ways!.time += 0.05; t.step(0.05); for (const c of t.cars) { if (c.off) { was.delete(c); continue; } const road = c.on[c.near], o = was.get(c), lit = c.stops.some(s => s.light >= 0 && s.at - c.at < 90); if (o && o.n === c.replaced) { jump = Math.max(jump, Math.hypot(c.px - o.x, c.py - o.y) - c.v * 0.05); if (o.road < edge && road >= edge) out++; if (o.road >= edge && road < edge) back++; } const still = o && o.n === c.replaced && c.v < 0.3 && !lit ? o.still + 0.05 : 0; longest = Math.max(longest, still); was.set(c, { x: c.px, y: c.py, road, n: c.replaced, still }); if (road >= first && k % 20 === 0) up = Math.max(up, Math.abs(c.pz - levelAt(land, c.px, c.py))); if (c.type.heavy && (road === first + 1 || road >= dry.road)) big.add(land.roads[road].name); if (road >= dry.road && !['Canyon Loop', 'Crest Road', 'East Road'].includes(land.roads[road].name)) wild.add(land.roads[road].name); } crowd = Math.max(crowd, t.cars.filter(c => !c.off && c.on[c.near] >= dry.road).length); }
+  assert.ok(out >= least && back >= least, `${out} out, ${back} back`); assert.deepEqual([...big, ...wild], []); assert.ok(crowd < 30, `${crowd} at once in the canyon`); assert.ok(jump < 0.5, `one jumped ${jump.toFixed(1)} m`); assert.ok(up < 0.5, `one was ${up.toFixed(2)} m off the ground`); assert.ok(longest < 45, `one stood for ${longest.toFixed(0)} s`);
 });
 
 test('a car burns on the pass: the fire truck finds its way out of the city and puts it out', async () => {

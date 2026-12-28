@@ -123,7 +123,7 @@ export class Traffic {
   constructor(land: Land, settled: (Float32Array | undefined)[], seed = 1, only?: number) {
     this.land = land; this.settled = settled; this.seed = seed; this.only = only;
     this.stops = new Stops(land); this.stops.halts.forEach((h, k) => { const key = h.road * 2 + +(h.dir > 0), l = this.calls.get(key); if (l) l.push(k); else this.calls.set(key, [k]); this.lines.add(h.road); });
-    this.junctions = land.city?.meetings ?? known.get(land) ?? findJunctions(land); known.set(land, this.junctions); if (land.city) this.ways = new CityWays(land, this as unknown as ConstructorParameters<typeof CityWays>[1]); if (land.areas) this.town = land.areas[0].road - land.areas.length; this.locks = land.roads.map(() => ({ dir: 0, n: 0 }));
+    this.junctions = land.city?.meetings ?? known.get(land) ?? findJunctions(land); known.set(land, this.junctions); if (land.city) this.ways = new CityWays(land, this as unknown as ConstructorParameters<typeof CityWays>[1]); if (land.areas) { this.town = land.areas[0].road - land.areas.length; this.desert = land.areas[1].road; } this.locks = land.roads.map(() => ({ dir: 0, n: 0 }));
     this.police = new Police(land, this, this.junctions);
   }
   /** Where the front of its frame is, and how far the middle of the frame is off the middle of the car. */
@@ -248,9 +248,9 @@ export class Traffic {
       if (tries > 700) { Object.assign(c, { px: 1e6, py: 1e6, slot: -1, off: true, wreck: false, hurt: false }); return; } // no place for it now: later
       const pick = this.dice() * total; let road = 0, top = roads.length - 1; while (road < top) { const half = (road + top) >> 1; if (sums[half] >= pick) top = half; else road = half + 1; }
       const p = roads[road].points, n = p.length / 3, edge = this.ways ? 4 : 12, i = edge + Math.floor(this.dice() * Math.max(1, n - 2 * edge)), dir = this.dice() < 0.5 && !roads[road].oneway ? -1 : 1, x = p[i * 3], y = p[i * 3 + 1];
-      if (this.mine.some(m => Math.hypot(x - m.x, y - m.y) < away) || (this.ways ? !this.ways.leads(road, i, dir) || !this.around(x, y, away) || (tries < 500 && !this.ways.free(road, i, dir)) || (this.heavy(c) && (roads[road].kind === HOME || roads[road].kind === DIRT)) : this.dead(road) && tries < 200)) continue;
+      if (this.mine.some(m => Math.hypot(x - m.x, y - m.y) < away) || (this.ways ? !this.ways.leads(road, i, dir) || this.ways.barred(c, road, i, dir) || !this.around(x, y, away) || (tries < 500 && !this.ways.free(road, i, dir)) || (this.heavy(c) && (roads[road].kind === HOME || roads[road].kind === DIRT)) : this.dead(road) && tries < 200)) continue;
       if (tries < 200 && (!this.open(road, dir) || (c.cop && Math.hypot(x - this.me.x, y - this.me.y) > PATROL_AREA) || this.cars.some(o => o !== c && Math.hypot(o.px - x, o.py - y) < 40))) continue;
-      if (this.full(x, y)) continue;
+      if (this.full(x, y) || this.packed(road, dir, !!c.cop)) continue;
       if (greet && tries < 160) { const { x: mx, y: my, hx = 0, hy = 0 } = this.me, d = Math.hypot(x - mx, y - my), tx = (p[i * 3 + 3] - p[i * 3 - 3]) * dir, ty = (p[i * 3 + 4] - p[i * 3 - 2]) * dir; if ((x - mx) * hx + (y - my) * hy < 0.8 * d || tx * hx + ty * hy > 0.3 * Math.hypot(tx, ty)) continue; }
       if (this.ways && (this.cars.some(o => o !== c && Math.hypot(o.px - x, o.py - y) < (road < this.town ? 26 : this.thin())) || this.crowds(x, y, this.racing ? 0 : PACE[roads[road].kind]))) continue;
       this.quit(c); Object.assign(c, { x: [], y: [], z: [], d: [], limit: [], on: [], way: [], gives: [], halts: [], stops: [], turns: [], tracks: [], at: 0, a: 0, near: 0, aside: 0, yaw: 0, bend: 0, goal: 0, until: 0, slot: -1, blocked: undefined, stuck: 0, calm: 0, hit: -1, wreck: false, seen: undefined, seenFor: 0, passing: undefined, eager: 0, hurt: false, bad: false, since: 99, gas: 0 });
@@ -265,6 +265,12 @@ export class Traffic {
   /** Outside the city there are few roads: how far apart the cars appear there, m, or all of them would drive on one. */
   private thin() { return clamp(9000 / Math.max(1, this.want), 60, 300); }
   private town = Infinity; // the first road that is not one of the city
+  private desert = Infinity; // and the first in the canyon
+  /** Whether enough drive in the canyon already, or on the pass towards it. Its few roads go round in circles, so whoever came would stay, and more and more would follow. */
+  private packed(road: number, dir: number, cop: boolean) {
+    const pass = road === this.town + 1 && dir > 0; if (!pass && road < this.desert) return false; let there = 0, coming = 0; for (const c of this.cars) if (!c.off && !!c.cop === cop) { const r = c.on[c.near]; if (r >= this.desert) there++; else if (r === this.town + 1 && c.way[c.near] > 0) coming++; }
+    const most = cop ? 2 : clamp(this.want / 6, 3, 14); return there + coming >= (pass ? most * 1.6 : most) || (pass && coming >= Math.max(1, most * 0.4));
+  }
   /** In the city the traffic stays with the player, or the streets would look deserted: not too far away, and further off where the player is looking. */
   private around(x: number, y: number, away: number) {
     const m = this.me, dx = x - m.x, dy = y - m.y, d = Math.hypot(dx, dy), wide = wideOf(m); if (d > wide || (away >= 200 && this.seen(x, y))) return false;

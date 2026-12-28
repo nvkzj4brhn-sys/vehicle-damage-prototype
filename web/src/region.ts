@@ -29,6 +29,8 @@ const PASSES: Pass[] = [
   { name: 'East Pass Road', slope: () => 0.62, points: [[1284, 0], [1340, 0], [1420, 10, 56], [1500, 62, 64], [1590, 128, 73], [1690, 120, 82], [1770, 40, 90], [1850, -50, 98], [1940, -96, 107], [2040, -80, 114], [2130, -20, 115], [2220, 40, 112], [2310, 46, 108], [2400, -10, 104], [2480, -76, 102], [2550, -114], [2612, -136]] },
   { name: 'Canyon Pass Road', slope: (_, y) => 0.62 + 0.5 * ease((-y - 2100) / 400), points: [[0, -1166], [0, -1222], [-14, -1300, 59], [-76, -1380, 68], [-160, -1450, 78], [-196, -1545, 88], [-140, -1632, 98], [-30, -1680, 108], [60, -1744, 118], [76, -1836, 128], [20, -1930, 137], [-30, -2030, 143], [-20, -2130, 145], [50, -2220, 141], [110, -2310, 133], [96, -2410, 124], [0, -2470, 115], [-90, -2540, 106], [-100, -2640, 96], [-10, -2710, 87], [70, -2780, 78], [60, -2870, 69], [-20, -2950, 60], [-64, -3030, 55], [-66, -3110], [-64, -3190], [-60, -3270], [-34, -3336], [10, -3396], [20, -3456], [-30, -3498], [-140, -3510], [-260, -3516], [-336, -3560], [-360, -3630], [-376, -3710], [-378, -3780], [-362, -3850], [-322, -3910], [-268, -3936]] },
 ];
+/** Where the traffic drives in the canyon. The rest are trails, and a road full of holes, logs and boulders: those are for the player alone. */
+const DRIVEN = ['Canyon Loop', 'East Road', 'Crest Road'];
 export interface Course { name: string; line: number[][]; up: number[] }
 
 /** The three of them, side by side. */
@@ -43,7 +45,7 @@ export function buildRegion(): Land {
   for (const l of [city, park, dry]) if (l.drawn) for (let k = 0; k < SIDE; k++) for (let d = 0; d < 24; d++) { const o = l === dry ? (SIDE - 1 - d) * SIDE + k : -1, a = k * SIDE + SIDE - 1 - d, b = d * SIDE + k; for (const q of l === dry ? [o] : [a, b]) l.drawn[q] = l.height[q]; }
   const roads: Road[] = [...city.roads, ...courses.map(({ name, line, up }) => ({ name, kind: ASPHALT, closed: false, points: Float32Array.from(line.flatMap(([x, y], i) => [x, y, up[i]])) }))], areas: Area[] = [];
   for (const [land, [dx, dy]] of [[park, EAST], [dry, SOUTH]] as const) { areas.push({ land, dx, dy, road: roads.length }); for (const r of land.roads) roads.push({ ...r, points: r.points.map((v, i) => (i % 3 === 0 ? v + dx : i % 3 === 1 ? v + dy : v)) }); }
-  const meetings = city.city!.meetings.slice(), east = city.roads.length, park1 = areas[0].road, dry1 = areas[1].road; joinRoads(roads, meetings, [east, ...Array.from({ length: dry1 - park1 }, (_, k) => park1 + k)]); // nobody but the player drives to the canyon: that road ends among the trails
+  const meetings = city.city!.meetings.slice(), east = city.roads.length, park1 = areas[0].road, dry1 = areas[1].road; joinRoads(roads, meetings, [east, east + 1], [...Array.from({ length: dry1 - park1 }, (_, k) => park1 + k), ...DRIVEN.map(name => roads.findIndex((r, k) => k >= dry1 && r.name === name))]);
   const all: Land = { ...city, map: 4, roads, areas, city: { ...city.city!, meetings } }; setFine(all); return all;
 }
 

@@ -449,11 +449,12 @@ City, nature park and canyon in one map of about 8 by 8 km, with no loading on t
 
 - **East Pass Road**, 1.6 km: Grand Boulevard goes on over the mountains in the east, up to 63 m above the city, and ends at the highway of the nature park.
 - **Canyon Pass Road**, 3.7 km: Central Boulevard goes on over the mountains in the south. Behind the top the woods thin out, the ground turns red, and the road ends at the base camp of the canyon.
-- Everything of the three maps works in it: traffic, police, trains, gas stations, jobs, the fire truck, trails with their clock, mud, sand and ruts, building, and the whole map. The traffic uses East Pass Road both ways, and a police chase goes on over it.
-- What it does not do: nobody but you drives to the canyon. Jobs stay in the city, races start on the single maps, and two players use those too. The mountains between park and canyon can be seen but not reached.
+- Everything of the three maps works in it: traffic, police, trains, gas stations, jobs, the fire truck, trails with their clock, mud, sand and ruts, building, and the whole map. The traffic uses both pass roads both ways, and a police chase goes on over them.
+- In the canyon the traffic drives on the dirt roads: Canyon Loop, East Road and the lower end of Crest Road. It is quieter there than in the city. Trucks, buses and everything else that is big stay out of it, and the trails, the hills and the long road with its obstacles are for you alone. The single canyon map has no traffic, as before.
+- What it does not do: jobs stay in the city, races start on the single maps, and two players use those too. The mountains between park and canyon can be seen but not reached.
 - Building it takes about 13 s the first time, against 4 s for the city alone, and it needs about 200 MB more memory.
 
-`web/src/region.ts` puts the three side by side: every map keeps its own ground and its own numbers, and near a border both follow the same hills. `web/src/crossways.ts` joins their roads for the traffic. `physics/tests/region.test.ts` checks that there is no step at the borders, drives across both, counts the traffic over the pass and lets a car burn there.
+`web/src/region.ts` puts the three side by side: every map keeps its own ground and its own numbers, and near a border both follow the same hills. `web/src/crossways.ts` joins their roads for the traffic. `physics/tests/region.test.ts` checks that there is no step at the borders, drives across both, counts the traffic over both passes and lets a car burn there.
 
 ## The nature park
 
