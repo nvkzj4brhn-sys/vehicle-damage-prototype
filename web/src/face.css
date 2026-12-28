@@ -154,6 +154,9 @@ kbd{font:700 15px/1 "Barlow Semi Condensed",Arial,sans-serif;padding:5px 7px;bor
 @media(max-width:1290px){body.new #menu[open]{grid-template:minmax(0,1fr) auto/200px minmax(0,1fr)}#nav{grid-row:1/3}#beside{background:var(--panel);border-top:1px solid var(--line);padding:12px 24px}#pages{padding:26px 24px 30px}}
 /* the only thing the classic look gets from here: on a phone its new button is so narrow that the title keeps its line */
 @media(max-width:700px){body:not(.new) #menu>header{gap:3px}body:not(.new) #lookNew{width:40px;padding:0 3px;font-size:14px;line-height:15px}}
+/* what a car can no longer do is said between the list of damage and the map where the window is not wide */
+@media(min-width:701px) and (max-width:1250px){body.new.drive #stuck{left:350px;right:calc(var(--side) + 180px);transform:none;width:fit-content;max-width:none;margin-inline:auto}}
+@media(min-width:701px) and (max-width:1600px){body.new.drive.panel #stuck{left:350px;right:calc(var(--side) + 180px);transform:none;width:fit-content;max-width:none;margin-inline:auto}}
 /* phones */
 @media(pointer:coarse),(max-width:700px){
 body.new{--gap:8px}
