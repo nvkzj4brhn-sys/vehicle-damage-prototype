@@ -113,7 +113,7 @@ export class Face {
       if (h === '.tools') { const t = make('div.tools3'); s.append(t); for (const q of ['.tuneOpen', '.savedOpen', '.worksOpen']) this.put(box(q), t); }
       else if (h === '.looks') s.append(this.looks()); else if (h === '.keyboard') s.append(keys());
       else if (h === '.graphics') this.put(from('#quality'), s); else if (h === '.finely') this.put(from('#detail'), s); else if (h === '.checked') this.put(from('#test'), s);
-      else if (h === '.traffic') this.put(menu.querySelector('.traffic'), s); else if (/^\.(breakdowns|fuel|fire)/.test(h)) this.put(box(h)?.closest('label') ?? null, s);
+      else if (h === '.traffic') this.put(menu.querySelector('.traffic'), s); else if (/^\.(breakdowns|fuel|fire|brigade)/.test(h)) this.put(box(h)?.closest('label') ?? null, s);
       else this.put(box(h), into);
     }
     return s;

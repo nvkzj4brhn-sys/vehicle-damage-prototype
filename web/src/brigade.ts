@@ -1,6 +1,6 @@
 // The fire brigade: when a car burns after a crash, a fire truck comes over the roads with its blue lights on, stops where its water reaches, puts the fire out and drives off again. It is one of the traffic's
 // cars, so it is as solid as they are and appears where nobody can see it. Only the way it picks at junctions, and how it gets past everybody else, are its own.
-import { HOME, TRACK, type Land } from './land.ts';
+import { HALF_WIDTH, HOME, TRACK, type Land } from './land.ts';
 import { lightAt } from './city.ts';
 import { FIRETRUCK } from './fleet.ts';
 import type { Blaze, Fire } from './fire.ts';
@@ -16,8 +16,8 @@ export interface BrigadeState { phase: Phase; car: number; slot: number; far: nu
 export interface Crew { blue: boolean; busy: boolean; stays: boolean; halt: number; pick(ways: Point[]): number; passes(c: Driver): void }
 /** A point of a road, and which way one drives there. */
 interface Point { road: number; i: number; dir: number }
-/** From one junction to the next. `long`: points. `out`: the legs one can go on to from its end. */
-interface Leg extends Point { to: number; long: number; out: number[]; goal: number; pen: number; rest: number } // goal: points from its start to where one can stop, or -1; pen: how bad that place is; rest: what it still costs from its end
+/** From one junction to the next. `long`: points. `out`: the legs one can go on to from its end, and after how many of their points a turn into them is over. */
+interface Leg extends Point { to: number; long: number; out: { leg: number; skip: number }[]; goal: number; pen: number; rest: number } // goal: points from its start to where one can stop, or -1; pen: how bad that place is; rest: what it still costs from its end
 
 const STEP = 2;                                  // m between two points of a road
 const CALLS = 2.5, ROLLS = 4, WAITS = 12;        // s that a car burns before anybody calls; m/s it may still roll, or else s until it does not matter any more
@@ -25,6 +25,7 @@ const NEAR = 9, BEST = 15, FARTHEST = 44;        // m from the fire: no closer, 
 const FROM = 240, IDEAL = 330, UP_TO = 1000;     // m of road between the fire and the place the truck comes from
 const PLAIN = 480, HID = 130;                    // m from a player: farther away it may appear in plain view, closer not even behind a house
 const STAYS = 5, CALM = 2, FOAM = 90;                       // s it waits after the last flame, and that nothing must burn before; how long the foam keeps
+const JAM = 7;                                   // s it stands in a jam before that dissolves, if nobody sees it
 const LATE = 95;                                 // s after which a call is not worth it any more: the car has burnt out by the time they are there
 const TURN = 12, SLOWS = 2.4;                    // m that a turn is worth; m/s2: planned braking
 const LEFTMOST = [3.6, -1.9, -1.2, 0, -1.9, -1.9, -1.75, 3.6, 0]; // by the sort of road, m right of its middle: how far over to the left it goes to get past others
@@ -50,9 +51,9 @@ export class Brigade {
     const probe = new Driver(); probe.kind = FIRETRUCK; probe.crew = { blue: true, busy: true, stays: false, halt: -1, pick: () => 0, passes() { } }; Object.assign(probe, { type: { shape: undefined, heavy: true } });
     for (const l of this.legs) {
       const r = roads[l.road], n = r.points.length / 3; probe.end = { road: l.road, i: l.to - l.dir * 3, dir: l.dir, fast: false };
-      const go = (p: Point) => { const k = this.from.get(this.key(p)); if (k !== undefined) l.out.push(k); };
-      if (city) { const meet = city.meetings[l.road].filter(m => (r.closed ? m.i % (n - 1) : m.i) === l.to); if (!meet.length) continue; const [, , hx, hy] = traffic.lane(probe, l.road, l.to, l.dir, false); for (const e of traffic.ways!.exits(probe, meet, hx, hy, l.to)) go(e.meeting ? { road: e.meeting.other, i: e.meeting.j, dir: e.dir } : { road: l.road, i: l.to, dir: e.dir }); }
-      else for (const j of traffic.junctions[l.road]) if ((r.closed ? j.i % (n - 1) : j.i) === l.to) { if (!j.end) go({ road: l.road, i: l.to, dir: l.dir }); for (const e of traffic.exits(probe, j)) go({ road: j.other, i: j.j, dir: e.dir }); }
+      const go = (p: Point, skip = 0) => { const leg = this.from.get(this.key(p)); if (leg !== undefined) l.out.push({ leg, skip }); };
+      if (city) { const meet = city.meetings[l.road].filter(m => (r.closed ? m.i % (n - 1) : m.i) === l.to); if (!meet.length) continue; const [, , hx, hy] = traffic.lane(probe, l.road, l.to, l.dir, false); for (const e of traffic.ways!.exits(probe, meet, hx, hy, l.to)) e.meeting ? go({ road: e.meeting.other, i: e.meeting.j, dir: e.dir }, 1 + (l.road === 0 ? 7 : e.meeting.other === 0 ? 18 : Math.ceil((HALF_WIDTH[r.kind] / e.slant + (e.right ? 5.4 : 2)) / STEP))) : go({ road: l.road, i: l.to, dir: e.dir }); }
+      else for (const j of traffic.junctions[l.road]) if ((r.closed ? j.i % (n - 1) : j.i) === l.to) { if (!j.end) go({ road: l.road, i: l.to, dir: l.dir }); for (const e of traffic.exits(probe, j)) go({ road: j.other, i: j.j, dir: e.dir }, 1 + e.after); }
     }
   }
   private key({ road, i, dir }: Point) { const r = this.land.roads[road]; return `${road},${r.closed ? i % (r.points.length / 3 - 1) : i},${dir}`; }
@@ -82,19 +83,26 @@ export class Brigade {
     });
     for (const [l, all] of found) for (const g of all.sort((a, b) => a.pen - b.pen).slice(0, 6)) if (this.sees([g.x, g.y, g.z + 3.4], at, out)) { l.goal = g.k; l.pen = g.pen; this.goals.push(l); break; }
     if (!this.goals.length) return false;
-    for (let more = true, k = 0; more && k < 400; k++) { more = false; for (const l of this.legs) { let best = l.rest; for (const o of l.out) { const q = this.legs[o], c = this.cost(q) + (q.road !== l.road ? TURN / STEP : 0); if (c < best) best = c; } if (best < l.rest - 1e-6) { l.rest = best; more = true; } } }
+    for (let more = true, k = 0; more && k < 400; k++) { more = false; for (const l of this.legs) { let best = l.rest; for (const o of l.out) { const q = this.legs[o.leg], c = this.cost(q, o.skip) + (q.road !== l.road ? TURN / STEP : 0); if (c < best) best = c; } if (best < l.rest - 1e-6) { l.rest = best; more = true; } } }
     return true;
   }
   /** Whether the water would get there: nothing in between but the car that burns and what stands beside it. */
   private sees(from: number[], to: number[], out: number) { const d = Math.hypot(to[0] - from[0], to[1] - from[1]); if (!this.sim) return this.traffic.police.open(from[0], from[1], to[0], to[1]); const hit = this.sim.trace(from, [to[0], to[1], to[2] + 0.7], out); return !hit.what || Math.hypot(hit.at[0] - from[0], hit.at[1] - from[1]) > d - 3; }
+  /** Whether no player would see something appear or vanish there. */
+  private hidden(x: number, y: number) { return !this.traffic.things.some(m => { if (!m.player) return false; const d = Math.hypot(m.x - x, m.y - y); return d < HID || (d < PLAIN && this.traffic.police.open(m.x, m.y, x, y)); }); }
+  /** The nearest car in the jam in front of it that can be gone without anybody noticing. */
+  private jam(c: Driver) {
+    let best = 20, car: Driver | undefined; for (const o of this.traffic.cars) { if (o === c || o.slot >= 0 || o.off || o.cop || o.crew || Math.abs(o.pz - c.pz) > 3) continue; const dx = o.px - c.px, dy = o.py - c.py, on = dx * c.hx + dy * c.hy; if (on > 0 && on < best && Math.abs(c.hx * dy - c.hy * dx) < 5 && this.hidden(o.px, o.py)) { best = on; car = o; } }
+    return car;
+  }
   /** Finds a place for the truck to come from: as far away by road as fits, and where nobody sees it appear. */
   private send(crew: Crew): boolean {
-    const { roads } = this.land, T = this.traffic, all: { p: Point; s: number; n: number }[] = [], me = (T.things.length ? T.things : []).filter(t => t.player), probe = new Driver(); probe.kind = FIRETRUCK; Object.assign(probe, { type: { heavy: true } });
+    const { roads } = this.land, T = this.traffic, all: { p: Point; s: number; n: number }[] = [], probe = new Driver(); probe.kind = FIRETRUCK; Object.assign(probe, { type: { heavy: true } });
     for (const l of this.legs) { const kind = roads[l.road].kind; if (l.long < 14 || kind === TRACK) continue; for (let k = 5 + Math.floor(T.dice() * 5); k < l.long - 5; k += 9) { const far = this.cost(l, k) * STEP; if (far < FROM || far > UP_TO) continue; all.push({ p: { road: l.road, i: l.i + k * l.dir, dir: l.dir }, s: Math.abs(far - IDEAL) + 160 * T.dice() + (kind === HOME ? 120 : 0), n: k }); } }
     for (const { p } of all.sort((a, b) => a.s - b.s).slice(0, 500)) {
       const r = roads[p.road], round = r.points.length / 3 - 1; if (r.closed) p.i = ((p.i % round) + round) % round; const z = r.points[p.i * 3 + 2], [x, y] = T.lane(probe, p.road, p.i, p.dir, false);
-      if (me.some(m => { const d = Math.hypot(m.x - x, m.y - y); return d < HID || (d < PLAIN && T.police.open(m.x, m.y, x, y)); }) || T.full(x, y) || (T.ways && !T.ways.free(p.road, p.i, p.dir)) || T.things.some(t => Math.hypot(t.x - x, t.y - y) < 28 && (!T.ways || Math.abs((t.z ?? z) - z) < 5))) continue; // in the park the traffic has no height of its own
-      crew.halt = -1; this.truck = T.dispatch(p.road, p.i, p.dir, crew); return true;
+      if (!this.hidden(x, y) || T.full(x, y) || (T.ways && !T.ways.free(p.road, p.i, p.dir)) || T.things.some(t => Math.hypot(t.x - x, t.y - y) < 28 && (!T.ways || Math.abs((t.z ?? z) - z) < 5))) continue; // in the park the traffic has no height of its own
+      crew.halt = -1; const c = this.truck = T.dispatch(p.road, p.i, p.dir, crew), q = T.look(c, T.things, 0, 90); if (q.what) c.v = Math.min(c.v, Math.max(0, q.speed) + Math.sqrt(2 * SLOWS * Math.max(0, q.gap - 5))); return true;
     }
     return false;
   }
@@ -103,7 +111,7 @@ export class Brigade {
       blue: true, busy: true, stays: false, halt: -1,
       pick: ways => { let best = Infinity, k = 0; ways.forEach((w, i) => { const l = this.from.get(this.key(w)), c = l === undefined ? 1e9 : this.cost(this.legs[l]) + (i ? TURN / STEP : 0); if (c < best) { best = c; k = i; } }); return k; },
       passes: c => { // the place to stop, or a little behind it when the turn before it was wide
-        if (crew.halt >= 0) return; const on = this.on2(c.end); if (!on) return; const [l, into] = on; if (l.goal < 0 || into < l.goal || into > l.goal + 14 || l.pen > l.long - l.goal + l.rest) return; crew.halt = c.d[c.d.length - 1];
+        if (crew.halt >= 0) return; const on = this.on2(c.end); if (!on) return; const [l, into] = on; if (l.goal < 0 || into < l.goal || into > l.goal + 4 || l.pen > l.long - l.goal + l.rest) return; crew.halt = c.d[c.d.length - 1];
       },
     };
     return crew;
@@ -137,6 +145,8 @@ export class Brigade {
     if (this.phase === 'drive') {
       s.ride(dt, way, 2); this.far = crew.halt >= 0 ? Math.max(0, crew.halt - c.at) : this.rest(c); this.still = Math.abs(c.v) < 0.4 ? this.still + dt : 0;
       if (look) { const goal = burns.length ? this.nearest(burns) : undefined; if (!goal) { if (![...fire.blazes()].length) { this.set('done'); return; } } else if (Math.hypot(goal.at[0] - this.at![0], goal.at[1] - this.at![1]) > 14) this.turn(c, goal); }
+      if (look && this.still > JAM) { const o = this.jam(c); if (o) this.traffic.elsewhere(o, sim); }
+      if (look && crew.halt < 0 && near! > NEAR && near! < BEST * 2 && this.far > 200 && this.sees([c.px, c.py, this.height(c) + 3.4], this.at!, -1)) crew.halt = c.at + c.v * c.v / 2 / SLOWS + 1; // it would drive past
       const there = crew.halt >= 0 && crew.halt - c.at < 0.9 && this.still > 0.2, close = this.still > 7 && near! < RANGE - 5 && this.sees([c.px, c.py, this.height(c) + 3.4], this.at!, -1); // held up, but close enough
       if (there || close) { crew.halt = c.at; this.set('spray'); this.quiet = 0; } else if (this.still > 45 || this.since > 150) this.off();
       return;
@@ -199,8 +209,9 @@ export class Brigade {
     for (const g of c.gives) if (!g.go) { const d = g.at - c.at; if (d > 60 || d < -2) continue; if (d < v * v / 2 / slows + 6) { if (v < 0.5) g.waited += dt; if (g.waited > 5 || !this.crossed(c, g.x, g.y, (d + 14) / Math.max(v, 5) + 0.6, things)) { g.go = true; continue; } } want = Math.min(want, Math.max(v < 2.5 && d > 0.8 ? 2 : 0, stop(d))); }
     // Past the others: as far to the left as it takes, and back again.
     const kind = this.land.roads[c.on[c.near]].kind, lane = T.middle(c, kind), far = 18 + v * v / 2 / slows + v * 1.2, over = left < 22 && c.goal < 0.5 ? 0 : Math.max(0, lane - LEFTMOST[kind]); let best = -Infinity, goal = 0, gap = 999, speed = 0;
+    // In small steps: there may be just enough room in the middle, between a queue and those who come the other way. Those have to be far off, or it would end up nose to nose with them.
     const room = (o: number) => Math.abs(o - c.aside) < 0.3 || (T.beside(c, things, o - c.aside) && T.beside(c, things, (o - c.aside) / 2)); // nobody right beside it over there
-    for (let o = 0; o <= over + 1e-6; o += over / 5 || 9) { const q = T.look(c, things, o, far), free = !q.what ? far : q.speed < -1 ? q.gap * v / (v - q.speed) : q.gap + Math.max(0, q.speed) * 2.5, s = Math.min(free, far) - o * 0.8 - Math.abs(o - c.goal) * 0.8; if (s > best && room(o)) { best = s; goal = o; gap = q.what ? q.gap : 999; speed = q.speed; } }
+    for (let o = 0, step = over / Math.ceil(over / 0.35) || 9; o <= over + 1e-6; o += step) { const q = T.look(c, things, o, o > 1 ? Math.max(far, 80) : far), free = !q.what ? far : q.speed < -1 ? 0.45 * q.gap * v / (v - q.speed) : q.gap + Math.max(0, q.speed) * 2.5, s = Math.min(free, far) - o * 0.8 - Math.abs(o - c.goal) * 0.8; if (s > best && room(o)) { best = s; goal = o; gap = q.what ? q.gap : 999; speed = q.speed; } }
     if (best === -Infinity) { const q = T.look(c, things, goal = c.aside, far); if (q.what) { gap = q.gap; speed = q.speed; } } // it stays where it is until they are past
     c.goal = goal; const behind = (g: number, u: number) => Math.max(0, u) * (g < 5 ? 0.8 : 1) + Math.sqrt(2 * 0.8 * slows * Math.max(0, g - 2.2)); if (gap < 900) want = Math.min(want, behind(gap, speed));
     if (Math.abs(goal - c.aside) > 0.5) { const now = T.look(c, things, c.aside, far); if (now.what) want = Math.min(want, Math.max(behind(now.gap, now.speed), now.gap > 1.2 ? 2.2 : 0)); }

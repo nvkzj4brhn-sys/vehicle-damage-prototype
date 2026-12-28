@@ -143,6 +143,8 @@ export class Traffic {
   }
   /** Plans the way of the fire truck anew, from this point. */
   lead(c: Driver, road: number, i: number, dir: number, at = 3) { this.letGo(c); Object.assign(c, { x: [], y: [], z: [], d: [], limit: [], on: [], way: [], gives: [], halts: [], stops: [], turns: [], tracks: [], at: 0, a: 0, near: 0, goal: 0, passing: undefined, end: { road, i, dir, fast: false } }); if (this.land.roads[road].kind === TRACK) this.enter(c, road, dir); this.plan(c); c.at = Math.min(at, c.d[c.d.length - 2] ?? 0); }
+  /** Off to another road, far from the players. */
+  elsewhere(c: Driver, sim?: Sim) { this.free(c, sim); this.send(c, 300); }
   remove(c: Driver, sim?: Sim) { this.quit(c); this.letGo(c); this.free(c, sim); this.cars.splice(this.cars.indexOf(c), 1); }
   /** Another police car, wherever the caller puts it. */
   hire() { const c = new Driver(); c.cop = newCop(); c.replaced = 1; c.paint = WHITE; c.brakes = 7; c.pace = 1.05; this.cars.push(c); return c; }
