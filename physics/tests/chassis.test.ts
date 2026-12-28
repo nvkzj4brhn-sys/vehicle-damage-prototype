@@ -62,6 +62,18 @@ test('the tubes of the chassis do not shift what is shown as damage', only('list
   const all = s.strain(); assert.equal(all.length, beams('pickup') + beams('sedan')); assert.deepEqual(all.slice(beams('pickup')), s.strainOf(1)); assert.deepEqual(all.slice(0, beams('pickup')), s.strainOf(0)); assert.ok(s.strainOf(1).some(x => Math.abs(x) > 0.03), 'the other car is dented');
 });
 
+test('full power lifts the nose, and leaning arms hold a part of that down', only('nose'), async t => {
+  const tall: Upgrades = { kit: 'giant', tireSize: 150, engine: 'turbo', final: 130, diff: 'locked', tires: 'rough' };
+  for (const [id, front, more, most] of [['sedan', 0, {}, 1.2], ['sedan', 0.5, {}, 1.3], ['sedan', 1, {}, 1.2], ['rally', undefined, {}, 2.4], ['suv', 0.5, tall, 5.2], ['truck', undefined, {}, 1.6]] as [string, number | undefined, Upgrades, number][]) {
+    const go = async (level: boolean) => {
+      const v = vehicleOf(id), s = await Sim.create(carOf(id, 'fine'), flat, 0, DT, false, undefined, undefined, { vehicle: id, aids: 'all', manual: false, front, more }); if (level) { const p = v.suspension as Record<string, number>, was = [p.propF, p.propR]; p.propF = p.propR = 0; s.aids({ vehicle: id, aids: 'all', manual: false, front, more } as never); [p.propF, p.propR] = was; } s.step(3000);
+      const f = s.fileOf(0), at = (n: string) => f.nodes.findIndex(q => q.id === n) * 3, a = at(f.frame.front), b = at(f.frame.back), nose = () => { const p = s.positions(); return Math.atan2(p[a + 2] - p[b + 2], Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1])) * 57.3; }, was = nose(); let up = 0; for (let k = 0; k < 60; k++) { s.controls({ ...NO_INPUT, gas: 1 }); s.step(100); up = Math.max(up, nose() - was); } return { up, v: speed(s) };
+    }, now = await go(false), level = await go(true);
+    t.diagnostic(`${id}, ${front ?? 'as built'}: ${now.up.toFixed(1)} degrees, with level arms ${level.up.toFixed(1)}; after 3 s ${(now.v * 3.6).toFixed(0)} and ${(level.v * 3.6).toFixed(0)} km/h`);
+    assert.ok(now.up > 0.3 && now.up < most, `${id}: ${now.up}`); assert.ok(id === 'truck' ? now.up === level.up || Math.abs(now.up - level.up) < 0.01 : now.up < level.up * 0.88); assert.ok(Math.abs(now.v / level.v - 1) < 0.04, 'it is as quick as before');
+  }
+});
+
 test('straight on at speed the tall ones do not weave', only('straight'), async t => {
   for (const [id, kit] of [['suv', 'portal'], ['suv', 'giant'], ['pickup', 'giant'], ['sedan', 'travel']] as const) {
     const s = await make(id, { kit, tireSize: KITS[kit].tires }, 130), yaw: number[] = []; for (let k = 0; k < 220; k++) { s.controls({ ...NO_INPUT, gas: Math.max(0, Math.min(1, (36.1 - speed(s)) * 0.5 + 0.35)), steer: k < 10 ? 0.2 : 0 }); s.step(20); yaw.push(s.forces()[8] * 57.3); }

@@ -147,7 +147,7 @@ export function upgrade(v: Vehicle, t: Record<string, number>, u: Upgrades, air?
   if (u.cogs) { u.cogs.forEach((n, i) => { t[`gear${i + 1}`] = n; }); t.gears = u.cogs.length; t.reverse *= u.cogs[0] / v.gearbox.gear[0]; }
   if (u.range && u.range !== 'stock') t.low = RANGES[u.range];
   if (u.tail) t.tailMax = u.tail * Math.PI / 180;
-  const kit = KITS[u.kit ?? '']; if (kit) { times(kit.spring, 'springF', 'springR'); times(kit.progress, 'progressF', 'progressR'); times(kit.damping, 'compressF', 'compressR', 'reboundF', 'reboundR'); times(kit.bars, 'barF', 'barR'); t.tall = rebuilt(v, u).body.cog; t.taller = 1 - 100 / Math.max(100, u.tireSize ?? 100); }
+  const kit = KITS[u.kit ?? '']; if (kit) { times(kit.spring, 'springF', 'springR'); times(kit.progress, 'progressF', 'progressR'); times(kit.damping, 'compressF', 'compressR', 'reboundF', 'reboundR'); times(kit.bars, 'barF', 'barR'); t.tall = rebuilt(v, u).body.cog; t.taller = 1 - 100 / Math.max(100, u.tireSize ?? 100); times(1.8 * t.tall / v.body.cog, 'propF', 'propR'); }
   times(share(u.final), 'final'); times(share(u.barF), 'barF'); times(share(u.barR), 'barR');
   times(share(u.damping), 'compressF', 'compressR', 'reboundF', 'reboundR');
   if (u.spring !== undefined) times(share(u.spring), 'springF', 'springR', 'progressF', 'progressR');

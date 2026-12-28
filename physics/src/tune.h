@@ -9,6 +9,7 @@
   X(springF) X(springR) X(progressF) X(progressR) /* N/m at the strut, and N/m2 more the further it is pressed in */ \
   X(compressF) X(compressR) X(reboundF) X(reboundR) /* dampers, N s/m */ \
   X(barF) X(barR)  /* anti-roll bars, N/m between the two struts of an axle */ \
+  X(propF) X(propR) /* how far the arms lean, as a slope: the share of the driving force that holds the nose down at the front and the tail up at the rear; 0: level arms */ \
   X(gripF) X(gripR) X(slide) /* friction at `loadRef`; share of it left when sliding fast */ \
   X(loadSense) X(loadRef) /* share of grip lost per doubling of the load; N */ \
   X(treadF) X(treadR) X(loose) X(bald) X(knobs) /* stiffness of the tread, 1 = ordinary; 0 road tire, 1 off-road tire; 1 no grooves to let water out; 1 deep blocks that bite into mud and sand */ \

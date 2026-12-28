@@ -157,6 +157,7 @@ struct Wheel {
   double braked = 0, bite = 0;       // how far the foot brake is pressed while driving, 0..1, and the share of the extra grip that brings
   double load = 0, slip = 0;         // last normal force (N) and slip ratio, for ABS and traction control
   int strut = -1;                     // its spring
+  double prop = 0;                    // driving force that its leaning arms pass on to the body, N
   double pressed = 0, strutForce = 0;  // how far the spring is pressed in from ride height, m, and what it pushes with, N
   double valve = 1, heat = 20;        // how much the ABS lets through; brake disc, degrees Celsius
   double holding = 0, bearing = 0;    // braking force and load as the ABS sees them: without the wheel's own shaking, N

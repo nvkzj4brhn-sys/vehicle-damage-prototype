@@ -282,6 +282,8 @@ G opens it, also while driving. Everything is remembered for each vehicle, and o
 
 All vehicles but the tank take them, and the buggy is too light for the monster axles. The structure is really built that way: with portal axles and monster axles the hub sits below the arms, so the arms stay level and the belly clears rocks. From long travel up, the car also gets a tubular chassis: the points where an axle and its springs are bolted on are joined by welded tubes, and rails run from axle to axle. Rubber blocks end the travel of the arms before a hard landing can swing them past their springs, and stops do the same for the steering. So full braking, a jump off a ramp of 3 m at 60 km/h and a square block of 25 cm at 45 km/h leave the wheels within 3 degrees of straight. A block of 40 cm in front of one wheel still tears that wheel off at 60 km/h, and the body itself crumples as before. The extra weight is in the axles and the chassis, so the middle of the weight rises by about half as much as the body. Ride height, springs, dampers and anti-roll bars work on top of it. Under a raised car the arms, springs, housings and shafts are drawn where they are in the structure.
 
+Under full power the nose of a tall car rises more than that of a low one: 3 to 5 degrees on monster axles with a turbo, 1 to 2 on ordinary cars. That is so with any driven wheels, because the tires push at the road and the weight is high above it. Arms that lean take away part of it, as in real cars.
+
 A tall car falls over before its tires slide. With the driver aids all on, it therefore only steers as sharply at speed as it can stand; with them off nothing stops it from tipping over.
 
 ### Four-wheel steering

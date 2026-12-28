@@ -34,6 +34,7 @@ constexpr double kFadeFrom = 420, kFadeRange = 380, kFadeMost = 0.55;  // degree
 constexpr double kStabilityYaw = 0.1, kStabilityFull = 0.35;           // rad/s off the driver's wish
 constexpr double kTreadBase = 3e5 * 0.3;                // as in vehicle.cpp: stiffness times relaxation length
 double toward(double now, double goal, double step) { return now + std::clamp(goal - now, -step, step); }
+constexpr double kPropCalm = 0.05;  // s, so that a tire that hops does not shake the body
 }  // namespace
 
 // Springs that stiffen, dampers that resist rebound more than compression, and anti-roll bars. They act along the struts.
@@ -60,6 +61,17 @@ void World::suspensionForces(Car& car, double dt) {
       e_.damping += damp * rate[k] * dt;
       push(b.b, along[k] * (f + damp)); push(b.a, along[k] * -(f + damp));
       w.strutForce = b.stiffness * (b.restLength - len) + b.damping * rate[k] + f + damp;
+    }
+    // The arms do not lie level. So the tires that drive the car also pull the nose down in front and push the tail up behind, which takes away part of
+    // how far it leans back under power. The load on the tires stays the same: that depends only on how hard the car accelerates and how high its weight is.
+    if (const double slope = front ? t.propF : t.propR; slope > 0) for (int k = 0; k < 2; k++) {
+      Wheel& w = car.wheels[i + k];
+      const double way = car.drive.gear < 0 ? -1 : 1, drives = strut[k] && (front ? t.driveF > 0 || t.eMotor > 0 : t.driveF < 1) ? std::max(0.0, w.along * way) * way : 0;
+      w.prop += (drives - w.prop) * std::min(1.0, dt / kPropCalm);
+      if (!strut[k]) continue;
+      const double f = (front ? -slope : slope) * w.prop / std::max(0.5, along[k].z);
+      e_.contact += f * rate[k] * dt;
+      push(strut[k]->b, along[k] * f); push(strut[k]->a, along[k] * -f);
     }
     if (!strut[0] || !strut[1] || bar <= 0) continue;
     const double lean = pressed[0] - pressed[1], f = bar * lean;
