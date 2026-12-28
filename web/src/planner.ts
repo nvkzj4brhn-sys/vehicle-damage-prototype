@@ -1,5 +1,5 @@
 // The setup screen of the crash test center: drag cars and obstacles on the plan, set their values in the panel. The same screen builds on the maps, see `MapSite`.
-import { angle, apart, AREA, BREAKABLE, clash, COLORS, compass, EXAMPLES, HIGHWAY, lookAhead, make, MOST_CARS, MOST_OBSTACLES, MOST_PIECES, NAMES, NEAR, outline, pieceCount, restore, shape, SIZES, TOP_SPEED, toPreset, turns, type Item, type Kind, type Shape, type Size, type Outlook } from './center.ts';
+import { angle, apart, AREA, BREAKABLE, clash, COLORS, compass, EXAMPLES, HIGHWAY, lookAhead, make, MOST_CARS, MOST_OBSTACLES, MOST_PIECES, NAMES, NEAR, outline, pieceCount, restore, RING, RINGS, shape, SIZES, TOP_SPEED, toPreset, turns, type Auto, type Item, type Kind, type Shape, type Size, type Outlook } from './center.ts';
 import type { Preset } from './presets.ts';
 import type { Scene } from './scene.ts';
 import { stand, turn, type CarFile } from './sim.ts';
@@ -14,6 +14,8 @@ const store = { get(k: string) { try { return JSON.parse(localStorage.getItem(k)
 /** A map to build on. `me`: the player's car as it stands there now, `other`: the car that belongs to the free drive. */
 export interface MapSite {
   id: string; name: string; height: Height; half: number; taken: () => Taken | undefined; me: Item; color: string; other?: { x: number; y: number; heading: number };
+  /** Where there are roads: the way a car takes along the one beside it, if there is any. */
+  way?: (i: Item) => [number, number][] | undefined;
   /** Shows all this and gives back what the cars are made of: the player's, the other one, those that were put there, then all trailers and what pulls them. */
   show: () => { cars: CarFile[]; tows: { behind: number }[] };
 }
@@ -69,7 +71,7 @@ export class Planner {
     stage.addEventListener('pointerdown', e => { if (this.editing && e.target === view && e.isPrimary && e.button === 0) this.grab(e); }, { capture: true });
     addEventListener('pointermove', e => { if (this.drag && e.isPrimary) this.pull(e); else if (this.editing && e.target === view && e.pointerType === 'mouse' && !e.buttons) view.style.cursor = this.handleAt(e) ? 'grab' : this.itemAt(e) >= 0 ? 'move' : ''; });
     addEventListener('keyup', e => this.held.delete(e.code)); addEventListener('blur', () => this.held.clear());
-    for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { if (!this.drag) return; const { moved } = this.drag; this.drag = undefined; this.scene.holdCamera(false); if (moved) this.commit(); });
+    for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { if (!this.drag) return; const { moved } = this.drag; const { what } = this.drag; this.drag = undefined; this.scene.holdCamera(false); if (moved && what === 'move') this.align(this.items[this.chosen]); if (moved) this.commit(); });
   }
   private saved(): Record<string, unknown> { const s = store.get(this.key2('setups')); return s && typeof s === 'object' && !Array.isArray(s) ? s : {}; }
   private fillList(value: string) {
@@ -216,27 +218,35 @@ export class Planner {
       }
     }
     if (i.kind === 'car' && !map) rows.push(this.row(i, 'speed', 'Speed', 'km/h', 0, TOP_SPEED, 1));
-    if (i.kind === 'car' && map && !i.me) { const parked = !i.speed; rows.push(this.choice('What it does', [['Stays parked', parked], ['Drives off', !parked]], drives => { i.speed = drives ? 50 : 0; })); if (!parked) rows.push(this.row(i, 'speed', 'Speed', 'km/h', 5, TOP_SPEED, 5), this.row(i, 'near', 'When you are this close', 'm', NEAR[0], NEAR[1], 5)); }
+    if (i.kind === 'car' && map && !i.me) rows.push(...this.habits(i));
     if (turns(i.kind)) rows.push(this.row(i, 'dir', i.kind === 'car' ? map && !i.speed ? 'Direction it points' : 'Direction it drives' : i.kind === 'ramp' ? 'Direction it rises' : i.kind === 'light' ? 'Direction its arm points' : 'Direction it faces', '°', 0, 359, 1));
     if (i.kind === 'car' && !map) rows.push(this.row(i, 'slide', 'Turned while driving', '°', -180, 180, 5, '0 is normal, 90 slides sideways, 180 goes backwards'));
     for (const [k, [label, unit, lo, hi, step]] of Object.entries(SIZES[i.kind]) as [Size, [string, string, number, number, number]][]) rows.push(this.row(i, k, label, unit, lo, hi, step));
-    if (i.kind === 'car' && (!map || i.speed)) rows.push(this.choice('After a hit it', [['Brakes', !i.rolls], ['Rolls on', !!i.rolls]], on => { i.rolls = on; }));
+    if (i.kind === 'car' && (!map || i.speed)) rows.push(this.choice('After a hit it', [[i.auto ? 'Stops' : 'Brakes', !i.rolls], [i.auto && i.auto !== 'line' ? 'Drives on' : 'Rolls on', !!i.rolls]], k => { i.rolls = !!k; }));
     if (map) { $('values').replaceChildren(...rows); return; }
     const place = document.createElement('div'); place.className = 'place';
     for (const [k, label] of [['x', 'Right'], ['y', 'Up']] as const) { const l = document.createElement('label'); l.append(label, this.number(i, k, -AREA, AREA, 0.1, () => {}), 'm'); place.append(l); }
     rows.push(place);
     $('values').replaceChildren(...rows);
   }
-  /** Two buttons, one of which holds. */
-  private choice(title: string, ways: [string, boolean][], pick: (second: boolean) => void) {
-    const box = document.createElement('div'), set = document.createElement('div'), label = document.createElement('b'); set.className = 'set two'; label.textContent = title; box.className = 'choice';
-    ways.forEach(([t, on], k) => { const b = this.button(t, () => { pick(!!k); this.commit(); }, String(!!k)); b.setAttribute('aria-pressed', String(on)); set.append(b); }); box.append(label, set); return box;
+  /** What a car on a map does: it stands there, sets off when the player comes, or drives by itself all the time, and then where. */
+  private habits(i: Item): HTMLElement[] {
+    const roads = !!this.site?.way, rows = [this.choice('What it does', [['Stays parked', !i.speed], ['Waits for you', !!i.speed && !i.auto], ['Drives by itself', !!i.speed && !!i.auto]], k => { i.speed = k ? i.speed || 50 : 0; i.auto = k === 2 ? i.auto ?? (roads ? 'road' : 'ring') : undefined; if (k === 2) i.ring ??= RING; this.align(i); })]; if (!i.speed) return rows;
+    if (i.auto) { const ways: [string, Auto][] = [...(roads ? [['Along the road', 'road'] as [string, Auto]] : []), ['In a circle', 'ring'], ['Straight on', 'line']]; rows.push(this.choice('Where it goes', ways.map(([t, w]) => [t, i.auto === w]), k => { i.auto = ways[k][1]; this.align(i); }, i.auto === 'road' ? this.site!.way!(i) ? 'Slower in bends, behind others and at red lights' : 'No road is near enough: it drives straight on. Put it closer to one.' : i.auto === 'ring' ? 'To the left, all the time' : 'Until it hits something')); }
+    rows.push(this.row(i, 'speed', i.auto ? 'Speed, at most' : 'Speed', 'km/h', 5, TOP_SPEED, 5)); if (i.auto === 'ring') rows.push(this.row(i, 'ring', 'Width of the circle', 'm', RINGS[0], RINGS[1], 5)); if (!i.auto) rows.push(this.row(i, 'near', 'Drives off when you are this close', 'm', NEAR[0], NEAR[1], 5)); return rows;
+  }
+  /** Turns a car that is to follow the road into its direction, unless it nearly points there. */
+  private align(i?: Item) { const w = i?.auto === 'road' ? this.site?.way?.(i) : undefined; if (!i || !w) return; const [a, b] = w.length > 2 ? [w[1], w[2]] : w, to = compass(Math.atan2(b[1] - a[1], b[0] - a[0])); if (Math.abs(((to - i.dir + 540) % 360) - 180) > 25) i.dir = Math.round(to) % 360; }
+  /** Some buttons, one of which holds. */
+  private choice(title: string, ways: [string, boolean][], pick: (which: number) => void, hint = '') {
+    const box = document.createElement('div'), set = document.createElement('div'), label = document.createElement('b'); set.className = ways.length > 2 ? 'set three' : 'set two'; label.textContent = title; box.className = 'choice';
+    ways.forEach(([t, on], k) => { const b = this.button(t, () => { pick(k); this.commit(); }, String(k)); b.setAttribute('aria-pressed', String(on)); set.append(b); }); box.append(label, set); if (hint) { const s = document.createElement('small'); s.textContent = hint; box.append(s); } return box;
   }
   /** Shows another place of the map. */
   look(x: number, y: number) { if (this.site) this.scene.planCamera(this.above, [this.limit(x), this.limit(y)], 40, this.site.height); }
   /** Brings it into view, if it is somewhere else on the map. */
   private visit(i: Item) { if (!this.site) return; const [x, y] = this.scene.middle, d = Math.hypot(i.x - x, i.y - y); if (d > this.scene.away * 0.35) this.scene.planCamera(this.above, [i.x, i.y], 24, this.site.height); }
-  private number(i: Item, k: 'x' | 'y' | 'dir' | 'speed' | 'slide' | 'near' | Size, lo: number, hi: number, step: number, also: (v: number) => void) {
+  private number(i: Item, k: 'x' | 'y' | 'dir' | 'speed' | 'slide' | 'near' | 'ring' | Size, lo: number, hi: number, step: number, also: (v: number) => void) {
     const n = document.createElement('input'); n.type = 'number'; n.min = String(lo); n.max = String(hi); n.step = String(step); n.value = String(i[k]); n.dataset.k = k;
     n.oninput = () => { const v = n.valueAsNumber; if (Number.isFinite(v) && v >= lo && v <= hi) { i[k] = v; also(v); this.changed(); } };
     n.onchange = () => { n.value = String(i[k]); this.finish(); };
@@ -247,7 +257,7 @@ export class Planner {
     if (JSON.stringify(this.items) === JSON.stringify(this.settled)) return;
     this.past.push(this.settled); this.settled = copy(this.items); this.keep(); $<HTMLButtonElement>('undo').disabled = false;
   }
-  private row(i: Item, k: 'dir' | 'speed' | 'slide' | 'near' | Size, label: string, unit: string, lo: number, hi: number, step: number, hint = '') {
+  private row(i: Item, k: 'dir' | 'speed' | 'slide' | 'near' | 'ring' | Size, label: string, unit: string, lo: number, hi: number, step: number, hint = '') {
     const box = document.createElement('div'), l = document.createElement('label'), side = document.createElement('span'), r = document.createElement('input');
     r.type = 'range'; r.min = String(lo); r.max = String(hi); r.step = String(step); r.value = String(i[k]); r.setAttribute('aria-label', label);
     const n = this.number(i, k, lo, hi, step, v => { r.value = String(v); });
@@ -333,9 +343,10 @@ export class Planner {
     const label = (text: string, x: number, y: number) => { const l = g.measureText(text).width + 12; g.fillStyle = '#f4f2ece6'; g.fillRect(x - l / 2, y - 10, l, 20); g.fillStyle = '#1b1b1b'; g.fillText(text, x, y + 0.5); };
     const cars = this.items.filter(i => i.kind === 'car');
     for (const i of cars) if (i.speed) { // the way until the first hit, or for two seconds
-      const a = angle(i.dir), far = i.speed / 3.6 * (hit ? hit.t : 2), x = Math.cos(a), y = Math.sin(a), end = Math.max(far, 3);
-      g.setLineDash([]); trace([[i.x, i.y], [i.x + x * end, i.y + y * end]]); both(COLORS[i.paint!][1], 2.5);
-      const [ex, ey] = at(i.x + x * end, i.y + y * end), [bx, by] = at(i.x, i.y), t = Math.atan2(ey - by, ex - bx);
+      const a = angle(i.dir), auto = this.site && i.auto, far = auto ? 60 : i.speed / 3.6 * (hit ? hit.t : 2), x = Math.cos(a), y = Math.sin(a), end = Math.max(far, 3), r = (i.ring ?? RING) / 2, turned = (w: number): [number, number] => [i.x + r * (Math.sin(a + w) - y), i.y - r * (Math.cos(a + w) - x)];
+      const way: [number, number][] = auto === 'ring' ? Array.from({ length: 41 }, (_, k) => turned(k * Math.PI / 20)) : (auto === 'road' && this.site!.way?.(i)) || [[i.x, i.y], [i.x + x * end, i.y + y * end]], [tip, tail] = auto === 'ring' ? [turned(0.9), turned(0.85)] : [way.at(-1)!, way.at(-2)!];
+      g.setLineDash([]); trace(way); both(COLORS[i.paint!][1], 2.5);
+      const [ex, ey] = at(...tip), [bx, by] = at(...tail), t = Math.atan2(ey - by, ex - bx);
       g.beginPath(); for (const [u, v] of [[0, 0], [-11, 6], [-11, -6]]) g.lineTo(ex + u * Math.cos(t) - v * Math.sin(t), ey + u * Math.sin(t) + v * Math.cos(t)); g.closePath(); both(COLORS[i.paint!][1], 1); g.fillStyle = COLORS[i.paint!][1]; g.fill();
       if (hit) { g.setLineDash([5, 5]); outline(i, x * far, y * far); both(COLORS[i.paint!][1], 1.5); g.setLineDash([]); }
     }
@@ -345,7 +356,7 @@ export class Planner {
     for (const i of cars) if (i.speed) { const [x, y] = at(i.x, i.y); label(`${i.speed} km/h`, x, y + Math.max(20, 2.1 * this.scale(i))); }
     const i = this.items[this.chosen]; if (!i) return;
     outline(i, 0, 0, 0.25); both('#0b63ce', 2);
-    if (this.site && i.kind === 'car' && i.speed && i.near) { g.setLineDash([6, 7]); trace(Array.from({ length: 60 }, (_, k) => [i.x + i.near! * Math.cos(k * Math.PI / 30), i.y + i.near! * Math.sin(k * Math.PI / 30)]), true); both('#0b63ce', 1.5); g.setLineDash([]); }
+    if (this.site && i.kind === 'car' && i.speed && !i.auto && i.near) { g.setLineDash([6, 7]); trace(Array.from({ length: 60 }, (_, k) => [i.x + i.near! * Math.cos(k * Math.PI / 30), i.y + i.near! * Math.sin(k * Math.PI / 30)]), true); both('#0b63ce', 1.5); g.setLineDash([]); }
     const end = this.handle(i); if (!end) return;
     const [x, y] = at(i.x, i.y); g.beginPath(); g.moveTo(x, y); g.lineTo(...end); both('#0b63ce', 1.5);
     g.beginPath(); g.arc(end[0], end[1], HANDLE, 0, 7); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#0b63ce'; g.lineWidth = 3; g.stroke();

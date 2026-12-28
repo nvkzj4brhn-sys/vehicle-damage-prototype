@@ -38,7 +38,7 @@ export interface Shape {
 /** `pull`: speeding up, m/s2. `bend`: sideways, m/s2. `top`: m/s. `pedal`: what the whole brake pedal would do, m/s2, if the tires held. */
 export interface Kind { shape: Shape; car: CarFile; pull: number; bend: number; top: number; pace: number; pedal: number; hesitant: boolean; heavy: boolean }
 
-const shapes = new Map<string, Shape>();
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v)), shapes = new Map<string, Shape>();
 export function shapeOf(id: string): Shape {
   if (!KINDS.includes(id) && id !== 'tank' && !isTrailer(id)) id = 'sedan'; // all builds of the sedan look the same
   let s = shapes.get(id); if (s) return s;
@@ -67,6 +67,11 @@ const known: (Kind | undefined)[] = [];
 export function kindOf(k: number): Kind {
   let q = known[k]; if (q) return q; const id = KINDS[k], car = carOf(id, 'basic'), v = vehicleOf(id), shape = shapeOf(id);
   return known[k] = q = { ...MANNERS[k], shape, car, heavy: isHeavy(id), pedal: 1.33 * v.brakes.brakes / v.body.mass / shape.radius };
+}
+/** The same for a car that has been told how fast to go, m/s, and may pull a trailer, see placed.ts: whoever is in a hurry also takes bends faster. */
+export function toldTo(id: string, speed: number, towing = false): Kind {
+  const k = KINDS.indexOf(id), v = vehicleOf(id), shape = shapeOf(id), q = k < 0 ? { ...MANNERS[TRUCK], shape, car: carOf(id, 'basic'), heavy: true, pedal: 1.33 * v.brakes.brakes / v.body.mass / shape.radius } : kindOf(k), haste = q.heavy ? 1 : clamp(speed / 16, 1, 1.8);
+  return { ...q, pull: q.pull * haste * (towing ? 0.7 : 1), bend: q.bend * haste * (towing ? 0.8 : 1), top: 99, pace: 1, hesitant: q.heavy || towing };
 }
 /** What each slot of the physics holds. */
 export const slotCars = () => SLOT_KINDS.map(k => ({ vehicle: KINDS[k], car: kindOf(k).car }));

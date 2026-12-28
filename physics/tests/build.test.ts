@@ -4,12 +4,12 @@ import { test } from 'node:test';
 import { build } from '../../web/src/breakable.ts';
 import { apart, BREAKABLE, compass, make, outline, restore, type Item } from '../../web/src/center.ts';
 import { levelAt } from '../../web/src/city.ts';
-import { groundAt, HIGHWAY, type Land } from '../../web/src/land.ts';
+import { groundAt, HALF_WIDTH, HIGHWAY, LANES, type Land } from '../../web/src/land.ts';
 import { mapOf, PRESETS, type Preset } from '../../web/src/presets.ts';
 import { Placed } from '../../web/src/placed.ts';
 import { NO_INPUT, parkLand, Sim, type Place } from '../../web/src/sim.ts';
 import { settle, Traffic } from '../../web/src/traffic.ts';
-import { clearRoad, clearSpot, heightOf, lay, MOST_PUT, spaces, Taken, takenBy, takenOn } from '../../web/src/site.ts';
+import { clearRoad, clearSpot, heightOf, lay, MOST_PUT, roadAt, spaces, Taken, takenBy, takenOn, wayAlong } from '../../web/src/site.ts';
 import { carFor, KIND } from './which.ts';
 
 const preset = (id: string) => PRESETS.find(p => p.id === id)!;
@@ -77,6 +77,39 @@ test('a placed car sets off when the player is near, drives straight, and brakes
   const far = await go(30, false, false), free = await go(50, false, false), stops = await go(50, false, true), rolls = await go(50, true, true); // there is only one world at a time
   t.diagnostic(`far ${far.x.toFixed(1)} m; free ${free.x.toFixed(0)} m at ${(free.top * 3.6).toFixed(0)} km/h, ${free.off.toFixed(2)} m off its line; after a hit ${stops.x.toFixed(0)} m and ${rolls.x.toFixed(0)} m`);
   assert.ok(Math.abs(far.x) < 0.3 && far.top < 0.3); assert.ok(free.x > 70 && free.top * 3.6 > 46 && free.top * 3.6 < 56 && free.off < 0.5); assert.ok(stops.touched || stops.x > 30); assert.ok(stops.v < 0.5 && stops.x > 34); assert.ok(rolls.x > stops.x + 3);
+});
+
+/** A place on a road, `share` of the way along it, in the lane that goes with it. */
+const onRoad = (land: Land, road: number, share: number) => { const { points: p, kind } = land.roads[road], i = Math.round((p.length / 3 - 1) * share), a = Math.atan2(p[i * 3 + 4] - p[i * 3 + 1], p[i * 3 + 3] - p[i * 3]), off = LANES[kind]; return { x: p[i * 3] + off * Math.sin(a), y: p[i * 3 + 1] - off * Math.cos(a), dir: compass(a) }; };
+const longest = (land: Land, kind: number) => land.roads.map((r, k) => ({ k, n: r.kind === kind ? r.points.length : 0 })).sort((a, b) => b.n - a.n)[0].k;
+
+test('a car that drives by itself follows the road without the player being anywhere near, on every map with roads', { skip: KIND !== 'sedan' && 'one car is enough' }, async t => {
+  for (const [id, kind, vehicle, trailer, kmh] of [['park', 1, 'sedan', undefined, 60], ['park', 1, 'suv', 'caravan', 50], ['city', 4, 'bus', undefined, 40], ['city', 7, 'truck', 'semi', 50], ['track', 1, 'tank', undefined, 50]] as const) {
+    const base = preset(id), land = (await landOf(base))!, i = make('car', 0, 0, 0, { ...onRoad(land, longest(land, kind), 0.3), vehicle, trailer, speed: kmh, auto: 'road', ring: 60, paint: 1 }), s = await drive(id, [i]), car = s.putAt, p = new Placed([i], heightOf(base, land), s), tr = new Traffic(land, [], 1); assert.equal(p.follow(s, land, tr), 1);
+    let far = 0, off = 0, top = 0, was = s.of(car); const me = s.of(0); assert.ok(Math.hypot(me.x - was.x, me.y - was.y) > 60, 'the player is far away');
+    for (let k = 0; k < 1500; k++) { s.step(20); p.step(0.01, s, [s.of(0)]); if (tr.ways) tr.ways.time += 0.01; tr.step(0.01, s); const o = s.of(car); far += Math.hypot(o.x - was.x, o.y - was.y); was = o; top = Math.max(top, Math.hypot(o.vx, o.vy) * 3.6); if (k % 10 === 0) { let best = 1e9; for (const r of land.roads) for (let q = 0; q < r.points.length; q += 3) best = Math.min(best, Math.hypot(r.points[q] - o.x, r.points[q + 1] - o.y) - HALF_WIDTH[r.kind]); off = Math.max(off, best); } }
+    t.diagnostic(`${id} ${vehicle}: ${far.toFixed(0)} m in 15 s, up to ${top.toFixed(0)} km/h, ${off.toFixed(1)} m off the road`); assert.ok(far > (id === 'city' ? 25 : 60) && top < kmh * 1.12 + 2 && off < 0.6, `${id} ${vehicle} ${far} ${top} ${off}`); assert.ok(!was.touched && was.up > 0.97);
+  }
+});
+
+test('in free drive it goes round in a circle, and after a hit it stops or drives on', { skip: KIND !== 'sedan' && 'one car is enough' }, async t => {
+  const h = heightOf(preset('drive')), go = async (more: Partial<Item>, block: boolean) => {
+    const items = [make('car', -150, 120, 90, { speed: 40, auto: 'ring', ring: 60, paint: 1, ...more }), ...(block ? [make('crates', -120, 150, 0)] : [])], s = await drive('drive', items), p = new Placed(items, h, s); let off = 0, way = 0, last: number | undefined, late = 0; assert.equal(p.roams, more.auto === 'road');
+    run(s, p, 22, now => { const o = s.of(2), a = Math.atan2(o.y - 150, o.x + 150); off = Math.max(off, Math.abs(Math.hypot(o.x + 150, o.y - 150) - 30)); if (last !== undefined) { const d = Math.atan2(Math.sin(a - last), Math.cos(a - last)); way += d; if (now > 14) late += d; } last = a; }); return { off, way, late, touched: s.of(2).touched };
+  };
+  const free = await go({}, false), stops = await go({}, true), on = await go({ rolls: true }, true), tank = await go({ vehicle: 'tank' }, false), wide = await go({ vehicle: 'truck', trailer: 'semi' }, false);
+  t.diagnostic(`free ${free.way.toFixed(1)} rad, ${free.off.toFixed(1)} m off; after a hit ${stops.late.toFixed(2)} and ${on.late.toFixed(2)} rad; tank ${tank.way.toFixed(1)} rad, ${tank.off.toFixed(1)} m off; truck ${wide.way.toFixed(1)} rad, ${wide.off.toFixed(1)} m off`);
+  assert.ok(free.way > 5.5 && free.off < 2); assert.ok(stops.late < 0.05 && on.late > 0.8 && !free.touched); assert.ok(tank.way > 4 && tank.off < 3 && wide.way > 3 && wide.off < 3);
+});
+
+test('two that meet on a narrow road pass each other, one without a road drives straight on, and old plans mean what they meant', { skip: KIND !== 'sedan' && 'one car is enough' }, async t => {
+  const base = preset('park'), land = (await landOf(base))!, r = longest(land, 2), n = land.roads[r].points.length / 3, a = onRoad(land, r, 0.5 - 12 / n), b = onRoad(land, r, 0.5 + 12 / n), back = make('car', 0, 0, 0, { ...onRoad(land, r, 0.5 + 12 / n), vehicle: 'tank', speed: 40, auto: 'road', paint: 2 }); back.dir = (b.dir + 180) % 360;
+  const items = [make('car', a.x, a.y, a.dir, { speed: 40, auto: 'road', paint: 1 }), back], s = await drive('park', items), p = new Placed(items, heightOf(base, land), s), tr = new Traffic(land, [], 1); assert.equal(p.follow(s, land, tr), 2); let past = 0; for (let k = 0; k < 2200 && !past; k++) { s.step(20); tr.step(0.01, s); const [c, d] = tr.own; if ((d.px - c.px) * c.hx + (d.py - c.py) * c.hy < -9) past = k / 100; }
+  t.diagnostic(`a sedan and a tank have passed each other after ${past} s`); assert.ok(past > 0 && s.of(s.putAt).peakG < 3 && !tr.own.some(c => c.wreck));
+  const at = onRoad(land, r, 0.5), way = wayAlong(land, at.x, at.y, (90 - at.dir) * Math.PI / 180)!; assert.ok(way.length > 10 && Math.hypot(way.at(-1)![0] - at.x, way.at(-1)![1] - at.y) > 30); assert.equal(roadAt(land, 1e5, 0, 0), undefined);
+  const flat = preset('drive'), alone = [make('car', -100, 200, 90, { speed: 50, auto: 'line', paint: 1 })], s2 = await drive('drive', alone), p2 = new Placed(alone, heightOf(flat), s2); run(s2, p2, 5); assert.ok(s2.of(2).x > -60 && Math.abs(s2.of(2).y - 200) < 0.5, 'straight on, at once');
+  const old = restore([{ kind: 'car', x: 1, y: 2, dir: 3, speed: 50, near: 60, paint: 1, vehicle: 'sedan' }, { kind: 'car', x: 9, y: 2, speed: 50, auto: 'nonsense', ring: 1e9, paint: 2 }, { kind: 'car', x: 19, y: 2, speed: 50, auto: 'ring', ring: 1e9, paint: 3 }, { kind: 'car', x: 29, y: 2, speed: 0, auto: 'road', paint: 4 }], { half: 2000, cars: 7, things: 60, red: false });
+  assert.deepEqual(old.map(i => i.auto), [undefined, undefined, 'ring', 'road']); assert.equal(old[2].ring, 200); const cars = lay(old, () => 0).cars; assert.deepEqual(cars.map(c => c.auto), [undefined, undefined, 'ring', undefined], 'a parked one stays parked'); assert.equal(cars[0].near, 60);
 });
 
 test('what is stored is put right, and nothing begins inside something else', async () => {

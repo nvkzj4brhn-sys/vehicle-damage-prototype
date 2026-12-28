@@ -5,5 +5,7 @@ export const HIGHWAY = 0, ASPHALT = 1, DIRT = 2, TRACK = 3;
 export const STREET = 4, HOME = 5, AVENUE = 6, BOULEVARD = 7, RAMP = 8;
 /** m, from the middle to the edge. */
 export const HALF_WIDTH = [10.5, 3.6, 2.7, 1.7, 5.5, 4, 7, 9.6, 3.5];
+/** How far right of its middle one drives, m. */
+export const LANES = [7.8, 1.75, 1.25, 0, 1.7, 1.9, 5.05, 7.55, 0];
 /** Not sealed. */
 export const isSoft = (kind: number) => kind === DIRT || kind === TRACK;

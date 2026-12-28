@@ -222,7 +222,9 @@ Fuel that runs out of a torn tank can be lit: by sparks from the crash or from s
 
 **Leaks catch fire** under the fuel switch says how often: never, rarely as in reality (about one torn tank in thirty), sometimes (about two in five, as it is set), or nearly always. For two players the choice of the one who invited counts.
 
-**The fire brigade comes.** When a car burns after a crash in the city or the nature park, yours or anybody else's, a fire truck sets out a few seconds later. It drives there over the roads with blue lights and siren, goes over red lights with care and past queues on the left, and the others make room. It stops where its water reaches, 9 to 44 m away, puts the fire out, covers spilled fuel with foam and drives off again without its lights. From the first flame to the last one it usually takes 25 to 65 seconds, so your car is badly burnt but often not a mere shell. Short messages say what it does, and the small map shows it as a dot that blinks red and blue, at the edge while it is far away.
+**The fire brigade comes.** When a car burns after a crash in the city or the nature park, yours or anybody else's, a fire truck sets out a few seconds later. It drives there over the roads with blue lights and siren, goes over red lights with care and past queues on the left. It stops where its water reaches, 9 to 44 m away, puts the fire out, covers spilled fuel with foam and drives off again without its lights. From the first flame to the last one it usually takes 25 to 65 seconds, so your car is badly burnt but often not a mere shell. Short messages say what it does, and the small map shows it as a dot that blinks red and blue, at the edge while it is far away.
+
+**The others make way for a siren**, for this truck and for yours when its siren is on (**O**). Whoever is ahead of it or comes towards it pulls over to the right and stops until it is past. Where there are two lanes, a gap opens in the middle. On the highway they slow down but do not stop. At junctions the crossing traffic holds, even at a green light, and those who stand at a red light in front of it move on over the line when the junction is clear. Each driver takes 0.4 to 1.3 s to notice. If it stands for more than 6 s, they drive on. For police sirens they only move over a little, as before. `web/src/siren.ts`, `physics/tests/siren.test.ts`.
 
 It is one real truck of the traffic: 13.6 t, as solid as all the others, and it starts out of sight, 240 to 1,000 m of road away. It says so when no road leads close enough, for instance deep in the woods. When it is badly hit on the way, another one is called. In a dead end or on a forest track it stays where it is until you have left, as it cannot turn round. It does not come in races, during the fire brigade job, or while you drive a fire truck yourself: then the fire is yours. **A fire truck comes** beside the choice above switches it off. For two players in the city both see it, and the one who invited decides. `web/src/brigade.ts` finds the way and drives; `physics/tests/brigade.test.ts` and `node web/tests/browser.mjs brigade duobrigade` check it.
 
@@ -356,10 +358,10 @@ So four are the default. With more, or on a slower device, the game takes the ba
 
 ## Two players
 
-In the menu under **Play with a friend**, each on their own computer.
+In the menu under **Multiplayer**, each on their own computer.
 
-1. One of the two presses **Host a game** and sends the other one the code or the link.
-2. The other one enters the code, or opens the link and presses **Join**.
+1. One of the two presses **Host a game** there and sends the other one the code or the link.
+2. The other one presses **Join a game** and enters the code, or opens the link and presses **Join**.
 
 The host's computer calculates both cars, the guest's only draws them. Both can drive any car, realistic or easy, with their own tuning, and crash into each other. The host chooses the place: free drive, the nature park, the city, the race track, the drag strip or the derby. **R** repairs both cars and puts them next to whoever pressed it.
 
@@ -476,11 +478,14 @@ The same can be done in free drive, the nature park, the city and on the race tr
 | --- | --- |
 | Look around | W A S D or dragging the ground moves the map, the mouse wheel zooms, C tilts it. A click on the small map jumps there |
 | Place things | As in the crash test center: up to 7 more cars with trailers and 60 other things. New ones land in the middle of the picture. Your own car can be moved too; that is where you go on |
-| Cars | Stay parked, or drive off straight ahead at a speed of your choice once you are as close as you say (10 to 200 m), and then brake or roll on after a hit |
+| Cars | **Stay parked**, **wait for you** and then drive off straight ahead once you are as close as you say (10 to 200 m), or **drive by themselves** from the start |
+| Where they drive by themselves | **Along the road** like the other traffic: right-hand lane, slower in bends and behind others, with indicators, stopping at red lights. **In a circle** of 20 to 200 m. Or **straight on**. The plan shows the way, and the small map shows where they are while you drive. After a hit they stop or drive on, as you choose |
 | Drive | **Drive**, Enter or + again. Your car is repaired for it. R later repairs everything and puts every placed thing back |
 | Keep it | Every map remembers what you put there, also after closing the page, and has its own saved setups. **Clear all** removes everything |
 
 Walls, barriers and ramps follow the ground, also on slopes and on bridges. Cars, dummies and breakable things cannot stand in houses, trees, street furniture, the lake or each other; the panel says what is in the way. The traffic drives round what stands on the road or waits behind it, nobody is parked where you have put something, and no car of the traffic appears within 16 m of it. During races and with two players the things are not there.
+
+A car that follows the road has the same driver as the traffic (`Host` in `web/src/traffic.ts`), but is always calculated in full, as you put it there to be hit. For each one the traffic gets one such place less, down to three. It needs a road within 30 m, else it goes straight on, and the panel says so. It turns off at random at junctions. On roads too narrow for two it moves over to the verge. A loaded semi-trailer cannot pull away on the steepest hills of the park (18 %).
 
 ### Highway barriers
 

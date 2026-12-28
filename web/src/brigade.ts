@@ -5,6 +5,7 @@ import { lightAt } from './city.ts';
 import { FIRETRUCK } from './fleet.ts';
 import type { Blaze, Fire } from './fire.ts';
 import type { Sim } from './sim.ts';
+import { crossed } from './siren.ts';
 import { Driver, type Thing, type Traffic } from './traffic.ts';
 import { RANGE, WaterCannon, type WaterState } from './water.ts';
 
@@ -190,12 +191,6 @@ export class Brigade {
   }
 
   // --- Driving ---------------------------------------------------------------------------------------------------------
-  /** Whether the truck comes along behind this car or towards it, so that it has to make room. */
-  comes(c: Driver) { const o = this.truck; if (!o?.crew?.blue || c === o || (Math.abs(o.v) < 0.5 && !o.crew.busy)) return false; const dx = c.px - o.px, dy = c.py - o.py, on = dx * o.hx + dy * o.hy; return on > -(o.type.shape.tail + c.type.shape.nose + 1.5) && on < 75 && Math.abs(o.hx * dy - o.hy * dx) < 9 && Math.abs(c.pz - o.pz) < 4 && Math.abs(o.hx * c.hx + o.hy * c.hy) > 0.5; }
-  /** Whether somebody is about to cross in front of it who does not stop. */
-  private crossed(c: Driver, x: number, y: number, time: number, things: Thing[]) {
-    for (const t of things) { if (t.car === c || Math.abs((t.z ?? c.pz) - c.pz) > 4) continue; const dx = x - t.x, dy = y - t.y, d = Math.hypot(dx, dy), v = Math.hypot(t.vx, t.vy); if (v < 2.5 || d > 60 || Math.abs(t.hx * c.hx + t.hy * c.hy) > 0.75) continue; if ((dx * t.vx + dy * t.vy) / Math.max(d, 1) / v > 0.6 && d / v < time) return true; if (d < 9) return true; } return false;
-  }
   /** Instead of `think` in traffic.ts: over red lights with care, past those who wait, and to a stop where the water reaches. */
   think(c: Driver, things: Thing[], dt: number) {
     const k = c.crew!, T = this.traffic, v = Math.max(0, c.v), { pull } = c.type, care = T.care ** 2, slows = SLOWS * care, most = Math.min(c.brakes, 5.5 * care), stop = (d: number) => Math.sqrt(2 * slows * Math.max(0, d)), left = k.halt < 0 ? 999 : k.halt - c.at;
@@ -204,9 +199,9 @@ export class Brigade {
       const d = s.at - c.at; if (d > 80) break; if (c.at > s.out) continue;
       if (s.kind === 'rails') { if (T.ways!.closed(s.crossing) && d > -1 && v * v / 2 / Math.max(d, 0.1) < 5) want = Math.min(want, stop(d - 0.3)); continue; }
       if (s.kind !== 'junction' || d < -3) continue; const green = s.light >= 0 && lightAt(this.land.city!.lights[s.light], s.group, T.ways!.time) === 0;
-      if (v < 0.5) s.waited += dt; if (s.waited < 5 && this.crossed(c, s.x, s.y, Math.max(0, s.out - c.at) / Math.max(v, 5) + 0.6, things)) want = Math.min(want, d > 0 ? stop(d - 0.3) : 3); else if (!green) want = Math.min(want, Math.sqrt(8 ** 2 + stop(d) ** 2));
+      if (v < 0.5) s.waited += dt; if (s.waited < 5 && crossed(c, s.x, s.y, Math.max(0, s.out - c.at) / Math.max(v, 5) + 0.6, things)) want = Math.min(want, d > 0 ? stop(d - 0.3) : 3); else if (!green) want = Math.min(want, Math.sqrt(8 ** 2 + stop(d) ** 2));
     }
-    for (const g of c.gives) if (!g.go) { const d = g.at - c.at; if (d > 60 || d < -2) continue; if (d < v * v / 2 / slows + 6) { if (v < 0.5) g.waited += dt; if (g.waited > 5 || !this.crossed(c, g.x, g.y, (d + 14) / Math.max(v, 5) + 0.6, things)) { g.go = true; continue; } } want = Math.min(want, Math.max(v < 2.5 && d > 0.8 ? 2 : 0, stop(d))); }
+    for (const g of c.gives) if (!g.go) { const d = g.at - c.at; if (d > 60 || d < -2) continue; if (d < v * v / 2 / slows + 6) { if (v < 0.5) g.waited += dt; if (g.waited > 5 || !crossed(c, g.x, g.y, (d + 14) / Math.max(v, 5) + 0.6, things)) { g.go = true; continue; } } want = Math.min(want, Math.max(v < 2.5 && d > 0.8 ? 2 : 0, stop(d))); }
     // Past the others: as far to the left as it takes, and back again.
     const kind = this.land.roads[c.on[c.near]].kind, lane = T.middle(c, kind), far = 18 + v * v / 2 / slows + v * 1.2, over = left < 22 && c.goal < 0.5 ? 0 : Math.max(0, lane - LEFTMOST[kind]); let best = -Infinity, goal = 0, gap = 999, speed = 0;
     // In small steps: there may be just enough room in the middle, between a queue and those who come the other way. Those have to be far off, or it would end up nose to nose with them.

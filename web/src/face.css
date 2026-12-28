@@ -130,6 +130,7 @@ body.new #nav :focus-visible{outline-color:var(--dark);outline-offset:-3px}body.
 #pages .head{font-size:44px;line-height:1.02;font-weight:700;letter-spacing:-.015em;margin:0}
 #pages .lead{margin:8px 0 22px;font-size:17px;color:var(--soft);max-width:60ch}
 #pages h3,#pages section>section>h2,#pages #towMenu h2{margin:28px 0 10px;font-size:20px;font-weight:700}#pages h4{font-size:16px;margin:0 0 6px}
+#pages #multi>h2,#pages #multi>p.alone{display:none}#pages #multi .what{margin-top:22px;max-width:760px}#pages #multi h3{font-size:18px;margin:18px 0 8px}#pages #multi p,#pages #multi .what p{font-size:17px}#pages #multi .duoLeave{width:auto;margin-top:18px}
 #pages .set{gap:10px;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
 #pages .set button{padding:12px 14px;font-size:17px;border-radius:10px;overflow:hidden}#pages .set small{font-size:15px;margin-top:3px;line-height:1.3}
 #pages button[aria-pressed=true]{box-shadow:0 0 0 3px var(--hi)}

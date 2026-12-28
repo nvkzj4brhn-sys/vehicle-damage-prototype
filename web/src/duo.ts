@@ -47,7 +47,8 @@ export class Duo {
   private hooks: DuoHooks; private link?: Link; private sender?: Sender; private receiver?: Receiver; private run?: Run; private count = 0; private theirs = 0; private box = $<HTMLDialogElement>('duoSetup'); private code = ''; private met = false;
   constructor(hooks: DuoHooks) {
     this.hooks = hooks;
-    for (const b of document.querySelectorAll<HTMLElement>('.duoOpen')) b.onclick = () => { b.blur(); this.open(); }; for (const b of document.querySelectorAll<HTMLElement>('.duoLeave')) b.onclick = () => { b.blur(); this.leave(); };
+    for (const b of document.querySelectorAll<HTMLElement>('.duoOpen')) b.onclick = () => { b.blur(); this.open(); if (!this.role && !matchMedia('(pointer:coarse)').matches) $('duoEnter').focus(); }; for (const b of document.querySelectorAll<HTMLElement>('.duoStart')) b.onclick = () => { b.blur(); this.open(); if (!this.role) $('duoHost').click(); }; for (const b of document.querySelectorAll<HTMLElement>('.duoLeave')) b.onclick = () => { b.blur(); this.leave(); };
+    for (const b of document.querySelectorAll<HTMLElement>('#multi .both')) b.onclick = () => { b.blur(); document.querySelector<HTMLElement>(`#menu .${b.dataset.opens}`)!.click(); };
     $('duoCancel').onclick = () => this.box.close(); this.box.onclick = e => { if (e.target === this.box) this.box.close(); }; this.box.addEventListener('close', () => { if (this.link && this.link.phase !== 'on') this.drop(); hooks.ready(); });
     this.box.addEventListener('keydown', e => e.stopPropagation());
     $('duoHost').onclick = () => { this.fresh(true); this.code = newCode(); this.page('waiting'); $('duoCode').textContent = spaced(this.code); this.says('Waiting for the other player. Keep this window open.'); this.link!.meet(this.code); };
@@ -61,7 +62,7 @@ export class Duo {
     $('duoAnswer').onclick = () => { this.fresh(false); this.page('handGuest'); $<HTMLTextAreaElement>('duoMine').value = ''; this.says('Paste the invitation you were sent.'); };
     $('duoPaste').onclick = async () => { const l = this.link, t = $<HTMLTextAreaElement>('duoTheirs').value; if (!l) return; try { if (l.host) { await l.accept(t); this.says('Connecting.'); } else { $<HTMLTextAreaElement>('duoMine').value = await l.answer(t); this.says('Send this answer back. The game starts by itself once it has been pasted there.'); } } catch (e) { this.says(String((e as Error).message)); if (!l.host) this.fresh(false); } };
     for (const b of document.querySelectorAll<HTMLElement>('.duoBack')) b.onclick = () => { this.drop(); this.page('first'); this.says(''); };
-    setInterval(() => { if (this.role) $('duoState').textContent = this.link!.silent ? 'Waiting for the other side…' : `Playing with a friend, ${Math.round(this.link!.ping)} ms`; }, 500);
+    const now = [$('duoState'), ...document.querySelectorAll<HTMLElement>('.duoNow')]; setInterval(() => { if (this.role) for (const e of now) e.textContent = this.link!.silent ? 'Waiting for the other side…' : `Playing with a friend, ${Math.round(this.link!.ping)} ms`; }, 500);
   }
   get dialog() { return this.box; }
   /** Somebody followed a link with a code in it. */

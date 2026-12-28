@@ -505,9 +505,8 @@ export class Police {
     sim.drive(c.slot, { gas: e > -0.3 && !stay ? clamp(0.12 + c.v * 0.006 + e * 0.35, 0, 1) : 0, brake: e < (p.tactic === 'pit' ? -0.3 : -0.6) && c.v > 0.5 ? clamp(p.tactic === 'pit' && away < 9 ? (-e - 0.2) * 0.2 : (-e - 0.4) * 0.09, 0, 0.6) : 0, steer: c.steer, handbrake: stay ? 1 : 0 });
     if (seen > 190 && !c.hurt) this.traffic.free(c, sim);
   }
-  /** Whether a car with its siren on comes up behind this one. */
+  /** Whether police with their siren on come up behind this one. For fire engines see siren.ts. */
   siren(c: Driver) {
-    for (let k = 0; k < this.urgent.length; k++) { const o = this.urgent[k] && this.watched[k]?.me; if (!o) continue; const dx = c.px - o.x, dy = c.py - o.y, on = dx * c.hx + dy * c.hy; if (on > 0 && on < 70 && Math.abs(c.hx * dy - c.hy * dx) < 9 && o.hx * c.hx + o.hy * c.hy > 0.5) return true; }
     if (!this.chasing) return false;
     for (const o of this.traffic.cars) { if (o.cop?.job !== 'chase' || o.wreck) continue; const dx = c.px - o.px, dy = c.py - o.py, on = dx * c.hx + dy * c.hy; if (on > 0 && on < 60 && Math.abs(c.hx * dy - c.hy * dx) < 7 && o.hx * c.hx + o.hy * c.hy > 0.5 && o.v > c.v) return true; }
     return false;

@@ -4,6 +4,7 @@ import { AVENUE, BOULEVARD, HALF_WIDTH, HIGHWAY, HOME, RAMP, STREET, type Land }
 import { lightAt, type City, type Meeting } from './city.ts';
 import type { Shape } from './fleet.ts';
 import { turnFrom, turns, type Turn } from './signals.ts';
+import { crossed, crosses } from './siren.ts';
 import type { Driver, Thing, Traffic } from './traffic.ts';
 
 /** Two lanes or more each way. */
@@ -22,7 +23,7 @@ export interface Stop {
 }
 
 /** What is needed from the traffic. */
-type Roads = Pick<Traffic, 'cars' | 'dice'> & { lane(c: Driver, road: number, i: number, dir: number, fast: boolean): [number, number, number, number]; add(c: Driver, x: number, y: number, road: number, way: number, z?: number, most?: number): void; heavy(c: Driver): boolean; paceOn(kind: number): number; line(c: Driver, road: number): boolean; passes(c: Driver): void };
+type Roads = Pick<Traffic, 'cars' | 'dice' | 'sirens'> & { lane(c: Driver, road: number, i: number, dir: number, fast: boolean): [number, number, number, number]; add(c: Driver, x: number, y: number, road: number, way: number, z?: number, most?: number): void; heavy(c: Driver): boolean; paceOn(kind: number): number; line(c: Driver, road: number): boolean; passes(c: Driver): void };
 interface Exit { meeting?: Meeting; dir: number; turn: number; weight: number; right: boolean; slant: number }
 
 export class CityWays {
@@ -109,13 +110,14 @@ export class CityWays {
   /** How hard a driver has to brake for the next junction or crossing, at most `a`. `slowing`: how hard they like to. `look`: what stands on their way. */
   heed(c: Driver, a: number, v: number, slowing: number, dt: number, things: Thing[], look: (far: number) => { gap: number; speed: number; what?: Thing }): number {
     const halt = (d: number) => (d < 0.4 ? -3 : v * v / 2 / d > 0.48 * slowing ? -v * v / 2 / Math.max(d - 0.2, 0.1) : v > 2.5 ? 0 : 0.6);
-    for (const s of c.stops) {
+    const { sirens } = this.traffic; for (const s of c.stops) {
       const d = s.at - c.at, need = v * v / 2 / slowing;
       if (d > 90) break; if (c.at > s.out) continue;
       if (!s.go || (d > 0 && s.light >= 0)) { // the lights may still change before the line
         if (d < -2.5) s.go = true;
         else if (d < need + 7) { if (v < 0.5) { s.waited += dt; if (d < 2.5) s.stood += dt; } s.go = this.may(c, s, d, v, things, look); }
       }
+      if (sirens.length && s.kind === 'junction' && d > -0.5 && d < need + 12 && v * v / 2 / Math.max(d, 0.1) < 5 && crosses(sirens, s.x, s.y, c.pz, s.hx, s.hy, s.turn > 0)) return Math.min(a, halt(d)); // a fire engine: even at a green light
       if (!s.go) return d < need + 12 ? Math.min(a, halt(d)) : a;
       if (!s.clear) { const w = s.wait - c.at; if (w < need + 5) { s.clear = this.gap(c, s, things, true); if (!s.clear) return Math.min(a, halt(w)); } }
     }
@@ -126,7 +128,7 @@ export class CityWays {
   private may(c: Driver, s: Stop, d: number, v: number, things: Thing[], look: (far: number) => { gap: number; speed: number; what?: Thing }) {
     if (s.kind === 'rails') { if (this.closed(s.crossing)) return d > 0 && v * v / 2 / Math.max(d, 0.1) > 6; return this.room(c, s, look); }
     if (s.kind === 'ramp') return this.join(c, s, d, v, things);
-    if (s.light >= 0) { const now = lightAt(this.city.lights[s.light], s.group, this.time); if (now > 1 || (now === 1 && v * v / 2 / Math.max(d, 0.1) < 3.3)) return false; }
+    if (s.light >= 0) { const now = lightAt(this.city.lights[s.light], s.group, this.time); if (now > 1 || (now === 1 && v * v / 2 / Math.max(d, 0.1) < 3.3)) return !!c.room?.behind && c.room.heard > 1.6 && d < 4 && (Math.abs(c.room.goal - c.aside) > 0.5 || c.room.held > 2.5) && !crossed(c, s.x, s.y, 4, things) && this.room(c, s, look); } // a fire engine right behind that cannot get past: over the red light with care
     if (s.waited < 45 && !this.room(c, s, look)) return false;
     if (s.rule === 2 && s.stood < 0.5) return false;
     return s.waited > 40 || (s.light >= 0 && !s.clear) || this.gap(c, s, things, false);

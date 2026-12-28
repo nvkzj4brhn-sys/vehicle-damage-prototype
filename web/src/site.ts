@@ -1,9 +1,9 @@
 // Building on the maps: how whatever is put there stands on the ground, what is in its way, and what the physics, the picture and the traffic need of it. All three work it out from the same list.
 import { build, CONCRETE, railAlong, type BondDef, type LinkDef, type PieceDef } from './breakable.ts';
-import { angle, apart, BREAKABLE, breakDef, outline, points, shape, type Item, type Shape } from './center.ts';
+import { angle, apart, BREAKABLE, breakDef, outline, points, RING, shape, type Auto, type Item, type Shape } from './center.ts';
 import { levelAt } from './city.ts';
 import { propsOf } from './cityprops.ts';
-import { groundAt, HALF, nearestRoad, WATER, type Land } from './land.ts';
+import { groundAt, HALF, LANES, nearestRoad, WATER, type Land } from './land.ts';
 import type { Preset } from './presets.ts';
 import { roadside } from './roadside.ts';
 import { sizeOf, type Build } from './structures.ts';
@@ -26,8 +26,8 @@ export interface Slope { x: number; y: number; z: number; length: number; halfWi
 export interface Post { x: number; y: number; radius: number; bottom: number; top: number }
 /** Something breakable, or a part of it, that stands by itself. */
 export interface Stack { pieces: PieceDef[]; bonds: BondDef[]; links: LinkDef[] }
-/** A car. `speed`, km/h: once the player is `near`, m, it drives off that fast; 0: it stays parked. */
-export interface Put { x: number; y: number; z: number; heading: number; paint: number; vehicle: string; trailer?: string; speed: number; near: number; rolls: boolean }
+/** A car. `speed`, km/h: once the player is `near`, m, it drives off that fast; 0: it stays parked. `auto`: it drives by itself from the start, see `Auto`; `ring`: how wide its circle is, m. */
+export interface Put { x: number; y: number; z: number; heading: number; paint: number; vehicle: string; trailer?: string; speed: number; near: number; rolls: boolean; auto?: Auto; ring: number }
 /** What the traffic sees of it: at most a few metres long. `bits`: places in the list of all pieces, `dummy`: in that of the people. */
 export interface Foot { x: number; y: number; z: number; hx: number; hy: number; shape: { nose: number; tail: number; side: number }; bits?: number[]; dummy?: number }
 export interface Laid { blocks: Block[]; slopes: Slope[]; posts: Post[]; stacks: Stack[]; people: { x: number; y: number; z: number; yaw: number }[]; cars: Put[]; feet: Foot[] }
@@ -37,6 +37,26 @@ export function buildsOf(list: string[], as: Build, detail: string, first: numbe
   if (!extra) return; const plainly: Build = as === 'fine' && (detail === 'fine' || extra < 2) ? 'fine' : 'basic'; return list.map((_, k) => (k < first || (k >= first + extra && !tows[k - first - extra].behind) ? as : plainly));
 }
 
+/** How far from a road a car may stand that is to drive along it, m. */
+export const TO_ROAD = 30;
+/** The road beside a place, which point of it is the nearest, and which way along it is closer to `heading`. Nothing if none is near. `z`: how high the place is, for bridges. */
+export function roadAt(land: Pick<Land, 'roads' | 'city'>, x: number, y: number, heading: number, z?: number): { road: number; i: number; dir: number } | undefined {
+  let best = TO_ROAD * TO_ROAD, at: { road: number; i: number; dir: number } | undefined;
+  land.roads.forEach((r, road) => {
+    const p = r.points, n = p.length / 3, edge = r.closed ? 1 : Math.min(4, (n - 1) >> 1);
+    for (let i = edge; i < n - edge; i++) { const d = (p[i * 3] - x) ** 2 + (p[i * 3 + 1] - y) ** 2; if (d >= best || (land.city && z !== undefined && Math.abs(p[i * 3 + 2] - z) > 3)) continue; best = d; at = { road, i, dir: r.oneway || (p[i * 3 + 3] - p[i * 3 - 3]) * Math.cos(heading) + (p[i * 3 + 4] - p[i * 3 - 2]) * Math.sin(heading) >= 0 ? 1 : -1 }; }
+  });
+  return at;
+}
+/** The first metres of the way it takes from there, for the plan. */
+export function wayAlong(land: Pick<Land, 'roads' | 'city'>, x: number, y: number, heading: number, z?: number, far = 60): [number, number][] | undefined {
+  const at = roadAt(land, x, y, heading, z); if (!at) return; const r = land.roads[at.road], p = r.points, n = p.length / 3, out: [number, number][] = [[x, y]], off = LANES[r.kind];
+  for (let k = 5, i = at.i + 5 * at.dir; k * 2 < far; k++, i += at.dir) {
+    const q = r.closed ? (i + n - 1) % (n - 1) : i, a = r.closed ? (q + n - 2) % (n - 1) : q - 1, b = q + 1; if (a < 0 || b > n - 1) break;
+    const tx = (p[b * 3] - p[a * 3]) * at.dir, ty = (p[b * 3 + 1] - p[a * 3 + 1]) * at.dir, l = Math.hypot(tx, ty) || 1; out.push([p[q * 3] + off * ty / l, p[q * 3 + 1] - off * tx / l]);
+  }
+  return out.length > 1 ? out : undefined;
+}
 const LEVEL = 0.04, DEEPEST = 1.5, CHUNK = 5; // m: ground that differs less counts as level; how far anything reaches down where the ground falls away, as beside a bridge; and what the traffic looks at in one go
 interface Cut { x: number; y: number; long: number; low: number; high: number }
 /** Cuts something long into parts that each stand on their own bit of ground, unless this is level. It faces along `i.dir` and runs across that. `half`: of its thickness. */
@@ -84,7 +104,7 @@ export function lay(items: Item[], height: Height): Laid {
       const x = i.x - i.long! / 2 * c, y = i.y - i.long! / 2 * s, w = i.wide! / 2, z = Math.min(...[-w, 0, w].map(v => height(x - s * v, y + c * v))), end = height(i.x + i.long! / 2 * c, i.y + i.long! / 2 * s), high = Math.max(0.05, end + i.high! - z);
       out.slopes.push({ x, y, z, length: i.long!, halfWidth: w, height: high, yaw, drop: Math.max(0, Math.min(DEEPEST, z - end)) + 0.4 }); foot(i.x, i.y, z, yaw, i.long! / 2, w);
     } else if (i.kind === 'dummy') { const z = Math.max(...[[0, 0], [0.12, 0.12], [-0.12, 0.12], [0.12, -0.12], [-0.12, -0.12]].map(([u, v]) => height(i.x + u, i.y + v))); foot(i.x, i.y, z, yaw, 0.25, 0.3, { dummy: out.people.length }); out.people.push({ x: i.x, y: i.y, z, yaw }); }
-    else if (i.kind === 'car') { if (!i.me) out.cars.push({ x: i.x, y: i.y, z: height(i.x, i.y), heading: points(i), paint: i.paint!, vehicle: i.vehicle ?? 'sedan', trailer: i.trailer, speed: i.speed ?? 0, near: i.near ?? 40, rolls: !!i.rolls }); }
+    else if (i.kind === 'car') { if (!i.me) out.cars.push({ x: i.x, y: i.y, z: height(i.x, i.y), heading: points(i), paint: i.paint!, vehicle: i.vehicle ?? 'sedan', trailer: i.trailer, speed: i.speed ?? 0, near: i.near ?? 40, rolls: !!i.rolls, auto: i.speed ? i.auto : undefined, ring: i.ring ?? RING }); }
     else if (BREAKABLE.includes(i.kind)) {
       const o = shape(i), d = breakDef(i), half = i.kind === 'rail' ? 0.12 : i.kind === 'light' ? 0.02 : o.a, all = cut(i, o.b * 2, half, { bricks: 2.5, fence: 2, crates: 0.7 }[i.kind as string] ?? 1e9, height), [one] = all, level = one.high - one.low < LEVEL && all.length === 1;
       if (level || i.kind === 'barrel' || i.kind === 'light') stack(raise(build(d), one.high), yaw);

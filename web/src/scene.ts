@@ -1100,6 +1100,8 @@ export class Scene {
   }
 
   private middles: number[][] = [];
+  /** Where a car of the list is now, seen from above. */
+  spot(k: number): number[] | undefined { return this.middles[k]; }
   /** Every other car whose engine may run: the traffic, opponents, and those of the cars on the list that somebody drives. `driven`: which these are. `brakes`: which brake. */
   *motors(driven: number[], brakes?: boolean[]): Generator<Motor> {
     const { x, y } = this.ear, burnt = (c?: CarView) => !!c && (this.charred.get(c) ?? 0) > 0.35;

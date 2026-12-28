@@ -12,8 +12,12 @@ export interface Item {
   long?: number; wide?: number; high?: number;                      // obstacles; a pole's thickness is `wide`; crates are counted
   hold?: number; heavy?: number;                                    // breakable ones: strength in % of the usual, kg
   near?: number; me?: boolean; z?: number;                          // on the maps, see site.ts: a car that drives off once the player is this close, m; the player's own car; and how high it stands, where a bridge crosses
+  auto?: Auto; ring?: number;                                       // also there: it drives by itself from the start, and where; and how wide its circle is, m
 }
 
+/** Where a car goes that drives by itself: along the road, in a circle, or straight on. */
+export type Auto = 'road' | 'ring' | 'line';
+export const AUTOS: Auto[] = ['road', 'ring', 'line'], RINGS = [20, 200], RING = 60; // m
 export const COLORS = [['Red', '#c8160f'], ['Blue', '#1f5fa8'], ['White', '#e9e8e2'], ['Green', '#2f7a45'], ['Orange', '#e2700f'], ['Black', '#1c1e21'], ['Turquoise', '#1f9d9a'], ['Purple', '#6b3f94']] as const;
 export const MOST_CARS = COLORS.length, MOST_OBSTACLES = 20, AREA = 150, TOP_SPEED = 200; // metres from the middle, km/h
 export const NAMES: Record<Kind, string> = { car: 'Car', wall: 'Wall', barrier: 'Barrier', pole: 'Pole', ramp: 'Ramp', bricks: 'Brick wall', fence: 'Wooden fence', light: 'Street light', barrel: 'Barrel', crates: 'Crates', rail: 'Steel guardrail', concrete: 'Concrete barrier', dummy: 'Dummy' };
@@ -174,7 +178,7 @@ export function restore(data: unknown, { half = AREA, cars = MOST_CARS as number
     if (out.filter(o => (o.kind === 'car') === car).length >= (car ? cars : things)) continue;
     if (car) {
       let paint = Math.round(num(d.paint, 0, MOST_CARS - 1, 0)); while (paints.has(paint)) paint = (paint + 1) % MOST_CARS;
-      paints.add(paint); Object.assign(i, { paint, speed: num(d.speed, 0, TOP_SPEED, 50), slide: num(d.slide, -180, 180, 0), rolls: !!d.rolls, vehicle: MODELS.includes(d.vehicle) ? d.vehicle : 'sedan', ...(typeof d.near === 'number' && { near: num(d.near, NEAR[0], NEAR[1], 40) }) });
+      paints.add(paint); Object.assign(i, { paint, speed: num(d.speed, 0, TOP_SPEED, 50), slide: num(d.slide, -180, 180, 0), rolls: !!d.rolls, vehicle: MODELS.includes(d.vehicle) ? d.vehicle : 'sedan', ...(typeof d.near === 'number' && { near: num(d.near, NEAR[0], NEAR[1], 40) }), ...(AUTOS.includes(d.auto) && { auto: d.auto, ring: num(d.ring, RINGS[0], RINGS[1], RING) }) });
       if (trailersFor(i.vehicle!).some(t => t.id === d.trailer)) i.trailer = d.trailer;
     }
     for (const [k, [, , lo, hi]] of Object.entries(SIZES[kind]) as [Size, [string, string, number, number, number]][]) i[k] = num(d[k], lo, hi, i[k]!);

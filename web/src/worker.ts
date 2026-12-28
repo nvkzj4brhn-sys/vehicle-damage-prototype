@@ -112,7 +112,7 @@ const limited = (c: Controls, k: number) => { if (!c.limit || !sim || !busy()) r
 const held = (c: Controls, k = 0) => (derby ? derby.held(c, k) : race ? race.held(c) : drag ? drag.held(c) : limited(c, k)), steer = () => { if (drag?.setup.auto) return; sim?.controls(held(controls)); if (duo) sim?.command(1, held(mateWish.controls, 1)); };
 let sim: Sim | undefined, preset: Preset | undefined, run = 0, rate = 1, autoSlow = true, last = 0, pace = new Pace(DT, 0.06), sinceImpact = -1, controls = NO_INPUT, stamp = 0, build: Build = 'fine', late = 0, cost: number | undefined, sent = new Set<string>(), smooth: boolean | 'mouse' = false, traffic: Traffic | undefined, rail: Railway | undefined, settled: (Float32Array | undefined)[] = [], known = '', crowd = 0, police = true;
 const crowds = new Map<number, Traffic>(); // of the park and of the city
-let placed: Placed | undefined, mixed: Build[] | undefined; // what the player has put on the map; and how each car is built, if not all the same
+let placed: Placed | undefined, lanes: Traffic | undefined, mixed: Build[] | undefined; // what the player has put on the map; and how each car is built, if not all the same
 const tooSlow = new Set<number>(); // numbers of cars this device could not keep up with
 
 /** The park or the track, built if it has not been yet. */
@@ -181,7 +181,7 @@ function doors(t: number) {
   gates.length = 1 + +duo; const now = gates.map(d => (d && !shut(d, t) ? d : undefined)); return now.some(Boolean) ? now : undefined;
 }
 /** The indicators of both drivers' cars at this moment. */
-function signals(t: number) { for (let k = 0; k <= +duo; k++) blinks[k] = relay(blinks[k], preset?.drive ? wishes(k).blink ?? 0 : 0, t); blinks.length = 1 + +duo; return blinks.some(b => b!.way) ? blinks.map(b => (b!.way ? b : undefined)) : undefined; }
+function signals(t: number) { for (let k = 0; k <= +duo; k++) blinks[k] = relay(blinks[k], preset?.drive ? wishes(k).blink ?? 0 : 0, t); blinks.length = 1 + +duo; const all: (Signal | undefined)[] = blinks.map(b => (b!.way ? b : undefined)); if (placed) for (const [k, s] of (lanes ?? traffic)?.blinks(t) ?? []) all[k] = s; return all.some(Boolean) ? all : undefined; }
 function post(at: number, currentRate: number, load: number, behind: boolean) {
   const pos = sim!.positions(), strain = sim!.strain(), stats = sim!.stats(pos, strain, !preset?.drive); // the energies are shown in crash tests only
   sinceImpact = stats.impactTime < 0 ? -1 : stats.time - stats.impactTime;
@@ -276,10 +276,10 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
         const map = mapOf(chosen), land = parkLand(map)!, at = place ?? land.start;
         traffic = crowds.get(map); if (!traffic) crowds.set(map, traffic = new Traffic(land, settled, Date.now() >>> 0)); traffic.brigade ??= new Brigade(land, traffic); traffic.mix = mix;
         if (land.city) { rail ??= new Railway(land.city, Date.now() >>> 0); traffic.ways!.closed = k => rail!.closed(k); next.railway(rail); }
-        placed = ground && new Placed(chosen.placed!, ground, next); traffic.built = placed && { things: placed.things, spots: placed.spots, taken: land.city ? spaces(land.city.stalls, chosen.placed!) : [] };
+        placed = ground && new Placed(chosen.placed!, ground, next); lanes = undefined; traffic.built = placed && { things: placed.things, spots: placed.spots, taken: land.city ? spaces(land.city.stalls, chosen.placed!) : [] };
         lead(land.city?.lights ?? [], race?.course.lights); traffic.guests = race?.things ?? []; traffic.racing = !!race && race.time > 0; traffic.most = REAL;
-        limiters = [new Limiter(), new Limiter()]; traffic.players = duo ? 2 : 1; traffic.weather(data.ground ?? 0); traffic.restart(at.x, at.y); traffic.setCount(crowd, undefined, 60); traffic.setPolice(police ? PATROLS : 0);
-      } else placed = ground && new Placed(chosen.placed!, ground, next);
+        limiters = [new Limiter(), new Limiter()]; traffic.players = duo ? 2 : 1; traffic.weather(data.ground ?? 0); traffic.restart(at.x, at.y); traffic.most = Math.max(3, REAL - (placed?.follow(next, land, traffic) ?? 0)); traffic.setCount(crowd, undefined, 60); traffic.setPolice(police ? PATROLS : 0);
+      } else { placed = ground && new Placed(chosen.placed!, ground, next); lanes = undefined; const land = chosen.park && placed?.roams ? parkLand(mapOf(chosen)) : undefined; if (land) { lanes = new Traffic(land, [], 1); lanes.weather(data.ground ?? 0); placed!.follow(next, land, lanes); } } // no traffic there, only those who drive what was put there
       give(chosen); if (town(chosen)) tell();
       if (race && field && !duo) self.postMessage({ type: 'field', run: mine, settled: field, posts, leads: race.course.lights });
       preset = chosen;
@@ -338,7 +338,7 @@ setInterval(() => {
         sim.step(Math.min(j, finely)); const left = k - some + Math.max(0, j - finely);
         if (left && finely === FINELY) { const p = performance.now(); stamp = Math.max(stamp, now - (pace.owed + left) * DT * 1000 / current); post(stamp, current, load, pace.behind); posting += performance.now() - p; }
       }
-      placed?.step(some * DT, sim, duo ? [sim.of(0), sim.of(1)] : [sim.of(0)]);
+      placed?.step(some * DT, sim, duo ? [sim.of(0), sim.of(1)] : [sim.of(0)]); if (lanes && placed) { lanes.built = { things: placed.things, spots: [], taken: [] }; lanes.step(some * DT, sim); }
       if (burns()) fire.step(some * DT, sim, fuelled); if (job && traffic) work(some * DT); if (cannons.length) hose(some * DT); if (busy()) help(some * DT);
       if (race && !race.open) { race.step(some * DT, sim); steer(); } else if (drag) { const was = drag.state.phase; drag.step(some * DT, sim); if (was !== drag.state.phase) steer(); } else if (derby) { const was = derby.state.phase, n = derby.state.cars.filter(c => c.out).length; derby.step(some * DT, sim); if (was !== derby.state.phase || n !== derby.state.cars.filter(c => c.out).length) steer(); } else if (traffic && busy()) { if (controls.limit || (duo && mateWish.controls.limit)) { since = some * DT; steer(); since = 0; } const t = traffic; if (race) { t.guests = race.things; t.racing = race.time > 0; t.most = Math.max(3, REAL + 1 - race.reals); } if (t.ways) t.ways.time += some * DT; t.step(some * DT, sim); if (preset?.city && rail) { rail.step(some * DT, (y, a, b) => t.onTrack(y, a, b, sim)); sim.railway(rail); } if (race) { race.around = t.things.filter(o => o.car); race.step(some * DT, sim); hunt(race, t.police); steer(); } }
     }

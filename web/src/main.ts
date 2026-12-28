@@ -19,7 +19,7 @@ import { crowded, mapOf, PRESETS, type Preset } from './presets.ts';
 import { GasPedal } from './limiter.ts';
 import { drawCityChart } from './citychart.ts';
 import { Planner, type MapSite } from './planner.ts';
-import { buildsOf, heightOf, reachOf, SITES, spaces, Taken } from './site.ts';
+import { buildsOf, heightOf, reachOf, SITES, spaces, Taken, wayAlong } from './site.ts';
 import { Scene, type View, type Quality, SEATS } from './scene.ts';
 import { IMPACT, NO_INPUT, type CarFile, type Controls, type Place } from './sim.ts';
 import { Sound } from './sound.ts';
@@ -213,7 +213,7 @@ function start() {
       me.x = Math.round(((pos[nose] + pos[tail]) / 2 - (f[0] + b[0]) / 2 * c + (f[1] + b[1]) / 2 * s) * 10) / 10; me.y = Math.round(((pos[nose + 1] + pos[tail + 1]) / 2 - (f[0] + b[0]) / 2 * s - (f[1] + b[1]) / 2 * c) * 10) / 10; me.dir = ((Math.round(90 - way * 180 / Math.PI) % 360) + 360) % 360;
       const under = height(me.x, me.y, pos[nose + 2] + 0.5); if (height(me.x, me.y) - under > 1.5) me.z = under; // below a bridge
     }
-    return { id: p.id, name: p.name, height, half: reachOf(p), taken: () => takens[p.id], me, color: styles[picks.vehicle]?.color ?? COLORS[0][1], other: p.other && (land?.parked ?? p.other), show: () => {
+    return { id: p.id, name: p.name, height, half: reachOf(p), taken: () => takens[p.id], me, color: styles[picks.vehicle]?.color ?? COLORS[0][1], other: p.other && (land?.parked ?? p.other), way: land && (i => wayAlong(land, i.x, i.y, (90 - i.dir) * Math.PI / 180, height(i.x, i.y))), show: () => {
       preset = withTrailer(p); wear(wanted(), build, eachBuild()); scene.setCars(models()); scene.place(preset); if (land?.city) scene.setCity({ empty: spaces(land.city.stalls, planner.placedOn(p.id)) }); return { cars, tows: preset.tows ?? [] };
     } };
   };
@@ -322,6 +322,7 @@ function start() {
 
   for (const [id, wanted] of [['go', PRESETS.filter(p => (p.drive && !p.drag && !p.derby) || p.center)], ['walls', PRESETS.filter(p => !p.drive && !p.other && !p.center)], ['others', PRESETS.filter(p => !p.drive && p.other)]] as const)
     $(id).append(...wanted.map(p => button(p.name, () => choose(PRESETS.indexOf(p)), p.id, p.about)));
+  $('duoPlaces').append(...PRESETS.flatMap((p, k) => (['drive', 'park', 'city', 'track'].includes(p.id) ? [button(p.name, () => choose(k), p.id)] : [])));
   $('buildMenu').append(...PRESETS.filter(p => SITES.includes(p.id) || p.center).map(p => button(p.name, () => buildOn(p.id), p.id, 'Nothing placed yet')));
   // Work in the city. Who has the right car for it, and is there already, just begins.
   const jobs: JobPanel = new JobPanel(button, kind => {
@@ -1019,7 +1020,7 @@ function start() {
     const edge = HALF - across / 2, x = view ? view[0] : pos[f], y = view ? view[1] : pos[f + 1], cx = Math.max(-edge, Math.min(edge, x)), cy = Math.max(-edge, Math.min(edge, y));
     const chart = charts[here()], k = chart.width / SIZE;
     g.drawImage(chart, (cx - across / 2 + HALF) * k, (HALF - cy - across / 2) * k, across * k, across * k, 0, 0, size, size);
-    mapped = { cx, cy, across }; const spots = (r: number) => { g.strokeStyle = '#fff'; g.lineWidth = size / 200; for (const i of planner.placedOn(preset.id)) { const u = (i.x - cx) * scale + size / 2, v = (cy - i.y) * scale + size / 2; g.fillStyle = i.kind === 'car' ? COLORS[i.paint!][1] : '#e2700f'; g.beginPath(); g.rect(u - r, v - r, 2 * r, 2 * r); g.fill(); g.stroke(); } };
+    mapped = { cx, cy, across }; const spots = (r: number) => { g.strokeStyle = '#fff'; g.lineWidth = size / 200; let c = preset.other ? 2 : 1; for (const i of planner.placedOn(preset.id)) { const now = i.kind === 'car' && !i.me && c++ && i.speed && !planner.editing ? scene.spot(c - 1) : undefined, u = ((now?.[0] ?? i.x) - cx) * scale + size / 2, v = (cy - (now?.[1] ?? i.y)) * scale + size / 2; g.fillStyle = i.kind === 'car' ? COLORS[i.paint!][1] : '#e2700f'; g.beginPath(); g.rect(u - r, v - r, 2 * r, 2 * r); g.fill(); g.stroke(); } };
     if (view) { // the whole map, with a frame around what the picture shows
       spots(size / 70); const me = planner.me!, u = (me.x - cx) * scale + size / 2, v = (cy - me.y) * scale + size / 2, w = Math.max(size / 40, scene.away * 0.45 * scale), a = (x - cx) * scale + size / 2, b = (cy - y) * scale + size / 2; g.fillStyle = '#d8261c'; g.beginPath(); g.arc(u, v, size / 45, 0, 7); g.fill(); g.stroke(); g.strokeStyle = '#1b1b1b'; g.lineWidth = size / 70; g.strokeRect(a - w, b - w, 2 * w, 2 * w); g.strokeStyle = '#fff'; g.lineWidth = size / 140; g.strokeRect(a - w, b - w, 2 * w, 2 * w); return;
     }

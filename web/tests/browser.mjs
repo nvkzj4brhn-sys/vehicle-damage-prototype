@@ -535,7 +535,7 @@ async function duoTest() {
   for (const p of [host, guest]) { p.on('console', m => { if (/useProgram|Shader Error/.test(m.text())) errors.push(m.text()); }); await p.waitForFunction(() => document.body.dataset.time); await p.evaluate(u => { window.duoRelays = [u]; }, `ws://localhost:${r.address().port}`); }
   await guest.evaluate(() => { const e = document.querySelector('[data-pick=vehicle]'); e.value = 'sports'; e.dispatchEvent(new Event('change')); });
   // By code. The guest gets the code wrong first.
-  await host.locator('#menu .duoOpen').click(); await host.screenshot({ path: `${out}/duo-first.png` }); await host.click('#duoHost'); const code = await host.locator('#duoCode').textContent(); assert.match(code, /^[0-9A-Z]{4}-[0-9A-Z]{4}$/); await host.screenshot({ path: `${out}/duo-code.png` });
+  assert.ok(await host.locator('#multi .duoStart').isVisible() && !await host.locator('#multi .duoLeave').isVisible()); await host.locator('#menu .duoOpen').click(); await host.screenshot({ path: `${out}/duo-first.png` }); await host.click('#duoHost'); const code = await host.locator('#duoCode').textContent(); assert.match(code, /^[0-9A-Z]{4}-[0-9A-Z]{4}$/); await host.screenshot({ path: `${out}/duo-code.png` });
   await guest.locator('#menu .duoOpen').click(); await guest.fill('#duoEnter', 'nonsense!'); await guest.click('#duoJoin'); assert.match(await guest.locator('#duoSays').textContent(), /eight/); await guest.fill('#duoEnter', code.toLowerCase()); await guest.click('#duoJoin');
   await Promise.all([role(host, 'host'), role(guest, 'guest')]); await guest.waitForFunction(() => document.body.dataset.vehicle === 'sports sedan' && document.getElementById('duoSetup').open === false && Number(document.body.dataset.time) > 0.5, null, { timeout: 60000 }); assert.equal(await host.evaluate(() => document.body.dataset.vehicle), 'sedan sports');
   // Each drives the own car.
@@ -808,7 +808,7 @@ async function buildTest() {
   await page.click('#adds [data-v=wall]'); let [wall] = await plan('drive'); assert.ok(wall.x > 5 && wall.x < 30 && Math.abs(wall.y) < 6 && wall.dir === 270, `the wall lands in front of the car: ${JSON.stringify(wall)}`);
   const w = await at(1); await drag(w.middle, [w.middle[0] + 60, w.middle[1]]); assert.ok((await plan('drive'))[0].x > wall.x + 3, 'it follows the pointer'); await page.keyboard.press('Control+z'); assert.equal((await plan('drive'))[0].x, wall.x);
   await page.click('#adds [data-v=car]'); let car = (await plan('drive'))[1]; assert.equal(car.speed, 0); assert.ok(!car.me && (await plan('drive')).length === 2, 'the own car is not stored');
-  await page.click('#values .choice [data-v=true] >> nth=0'); await type('speed', 60); await type('near', 80); car = (await plan('drive'))[1]; assert.equal(car.speed, 60); assert.equal(car.near, 80);
+  await page.click('#values .choice [data-v="1"] >> nth=0'); await type('speed', 60); await type('near', 80); car = (await plan('drive'))[1]; assert.equal(car.speed, 60); assert.equal(car.near, 80);
   const c = await at(2), m = await at(0); await drag(c.middle, m.middle); assert.match(await text('outlook'), /overlap/); assert.ok(await page.locator('#crash').isDisabled()); await page.keyboard.press('Enter'); assert.equal(await page.evaluate(() => document.body.dataset.run), 'drive-build', 'nothing begins like that'); await page.click('#undo');
   const x0 = (await at(0)).middle; await page.keyboard.down('w'); await page.waitForTimeout(500); await page.keyboard.up('w'); assert.ok((await at(0)).middle[1] > x0[1] + 15, 'W moves the map'); assert.equal(await page.evaluate(() => document.body.dataset.run), 'drive-build');
   await page.click('#items button >> nth=0'); const me = await at(0); await drag(me.middle, [me.middle[0] - 40, me.middle[1]]); await page.screenshot({ path: `${out}/build-drive.png` });
@@ -827,6 +827,12 @@ async function buildTest() {
   await page.keyboard.press('+'); await driving('city', 1); assert.equal(await page.evaluate(() => document.body.dataset.vehicle), 'pickup'); await page.waitForFunction(() => Number(document.getElementById('limit')?.textContent) === 50, null, { timeout: 20000 });
   await page.reload(); await page.waitForFunction(() => document.body.dataset.time); await page.click('#go [data-v=drive]'); await driving('drive'); assert.match(await text('note'), /still there: 2 things/); assert.equal(await text('build'), 'Build (2)');
   await page.keyboard.press('x'); await page.waitForFunction(() => document.body.dataset.run === 'center-edit'); assert.match(await text('outlook'), /First hit/, 'the crash test center has its own plan'); assert.ok(!await page.locator('#build').isVisible());
+  // A car that drives by itself: in a circle where there are no roads, along the road where there are, and it is away before the player has touched anything.
+  const drop = async where => { if (await page.locator('#clear').isEnabled()) await page.click('#clear'); await page.click('#adds [data-v=car]'); await page.click('#values .choice [data-v="2"] >> nth=0'); if (where) await page.locator('#values .choice').nth(1).getByRole('button', { name: where }).click(); }, choices = () => page.locator('#values .choice').nth(1).locator('button').allTextContents();
+  await page.click('#menuOpen'); await page.click('#buildMenu [data-v=drive]'); await page.waitForFunction(() => document.body.dataset.run === 'drive-build'); await drop(); assert.deepEqual(await choices(), ['In a circle', 'Straight on']); await type('ring', 80); let own = (await plan('drive'))[0]; assert.equal(own.auto, 'ring'); assert.equal(own.ring, 80); assert.equal(own.speed, 50); assert.ok(!await page.locator('#values [data-k=near]').count());
+  await page.click('#values .choice [data-v="1"] >> nth=0'); own = (await plan('drive'))[0]; assert.ok(!own.auto && own.speed === 50 && await page.locator('#values [data-k=near]').count(), 'and back to waiting'); await page.click('#clear');
+  await page.click('#menuOpen'); await page.click('#buildMenu [data-v=park]'); await page.waitForFunction(() => document.body.dataset.run === 'park-build', null, { timeout: 60000 }); await page.waitForTimeout(500); await drop(); assert.deepEqual(await choices(), ['Along the road', 'In a circle', 'Straight on']); own = (await plan('park'))[0]; assert.equal(own.auto, 'road'); await page.screenshot({ path: `${out}/build-road.png` });
+  await page.click('#crash'); await driving('park', 9); assert.match(await page.evaluate(() => document.body.dataset.vehicle), /^\S+ \S+ sedan$/); await page.screenshot({ path: `${out}/build-away.png` }); assert.equal(await num(page, 'dent'), 0);
   await page.close(); console.log('build: placed, dragged, blocked, driven into, saved and found again');
 }
 
@@ -990,7 +996,7 @@ async function lookTest() {
   const both = async () => { // there and back
     const page = await open({ width: 1200, height: 760 }, {}, 'classic'); await settle(page, 0.3); assert.ok(!await has(page, 'new')); const menu = await print(page); await page.screenshot({ path: `${out}/look-classic.png` });
     await press(page, '#lookNew'); assert.ok(await has(page, 'new')); assert.ok(await page.locator('#nav').isVisible(), 'the new menu opens in place of the old one'); assert.equal(await page.evaluate(() => localStorage.getItem('look')), 'new');
-    for (const id of ['compete', 'tests', 'car', 'world', 'controls', 'settings', 'drive']) { await press(page, `#nav [data-v=${id}]`); assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#pages section[data-page]')].filter(s => s.checkVisibility()).map(s => s.dataset.page)), [id]); }
+    for (const id of ['compete', 'multi', 'tests', 'car', 'world', 'controls', 'settings', 'drive']) { await press(page, `#nav [data-v=${id}]`); assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#pages section[data-page]')].filter(s => s.checkVisibility()).map(s => s.dataset.page)), [id]); }
     await press(page, '#lookClassic'); assert.ok(!await has(page, 'new')); const again = await print(page); assert.deepEqual(again.filter((l, k) => l !== menu[k]).slice(0, 5), [], 'the classic menu is as it was'); assert.equal(again.length, menu.length);
     await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('#menu').open); const side = await print(page); await page.keyboard.press('Escape'); await press(page, '#lookNew'); await press(page, '#driveOn'); assert.ok(!await page.locator('#menu').isVisible());
     await page.keyboard.press('Escape'); await press(page, '#lookClassic'); await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('#menu').open); const last = await print(page); assert.deepEqual(last.filter((l, k) => l !== side[k]).slice(0, 5), [], 'and so is the panel beside the picture');
@@ -999,14 +1005,14 @@ async function lookTest() {
   const pages = async (name, size, more = {}) => {
     const page = await open(size, more, ''); await settle(page, 0.3); assert.ok(await has(page, 'new'), 'the new look greets a new player');
     assert.equal(await page.evaluate(() => { const l = document.querySelector('#pages .lead'); l.style.color = '#335660'; l.style.fontSize = '12px'; }).then(() => faults(page, '#pages')).then(f => f.length), 2, 'pale and tiny text is found'); await page.evaluate(() => document.querySelector('#pages .lead').removeAttribute('style'));
-    for (const id of ['drive', 'compete', 'tests', 'car', 'world', 'controls', 'settings']) {
+    for (const id of ['drive', 'build', 'compete', 'multi', 'tests', 'car', 'world', 'controls', 'settings']) {
       await press(page, `#nav [data-v=${id}]`); bad(`${name}, menu ${id}`, await faults(page, '#menu')); assert.ok(await page.evaluate(() => { const p = document.getElementById('pages'); return p.scrollWidth <= p.clientWidth && document.documentElement.scrollWidth <= innerWidth; }), `${name}: ${id} does not scroll sideways`);
       assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#pages img')].filter(i => i.checkVisibility() && i.complete && !i.naturalWidth).length), 0, 'every picture is there'); await page.screenshot({ path: `${out}/look-${name}-${id}.png` });
     }
-    for (const [page_, q, d] of [['car', '.tuneOpen', '#tune'], ['car', '.savedOpen', '#savedCars'], ['compete', '.raceOpen', '#raceSetup'], ['compete', '.derbyOpen', '#derbySetup'], ['compete', '.dragOpen', '#dragSetup'], ['compete', '.duoOpen', '#duoSetup']]) {
+    for (const [page_, q, d] of [['car', '.tuneOpen', '#tune'], ['car', '.savedOpen', '#savedCars'], ['compete', '.raceOpen', '#raceSetup'], ['compete', '.derbyOpen', '#derbySetup'], ['compete', '.dragOpen', '#dragSetup'], ['multi', '.duoOpen', '#duoSetup'], ['multi', '.duoStart', '#duoSetup']]) {
       if (!await page.locator('#menu').isVisible()) await page.evaluate(() => { document.querySelector('dialog[open]')?.close(); document.getElementById('menuOpen').click(); }); await press(page, `#nav [data-v=${page_}]`); await press(page, `#pages ${q}`); await page.waitForFunction(d => document.querySelector(d).open, d); bad(`${name}, ${d}`, await faults(page, d)); await page.evaluate(() => { for (const d of document.querySelectorAll('dialog[open]')) d.close(); });
     }
-    await page.close(); console.log(`look: seven pages and six windows on ${name}`);
+    await page.close(); console.log(`look: nine pages and seven windows on ${name}`);
   };
   const drives = async (name, size, more, which) => {
     const page = await open(size, more, ''), root = page.url();
