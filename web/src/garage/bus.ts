@@ -24,13 +24,15 @@ const DOOR = { low: 0.36, high: 2.4 }, THICK = 0.034; // THICK: of a leaf
 const rake = (z: number) => 0.13 * Math.max(0, (z - 1.05) / 1.9) ** 1.2;
 
 export function makeBus(): CarFile {
-  const shop = workshop(), { nodes, beams, surface, parts, struts, wheels, weight, ladder, tower, shell, panel, lump, bracket, wheel, near, join } = shop;
+  const shop = workshop(), { node, nodes, beams, surface, parts, struts, wheels, weight, ladder, tower, shell, panel, lump, bracket, wheel, near, join } = shop;
   const materials: CarFile['materials'] = {
     frame: { k: 2.4e7, damping: 2200, yield: 230000, break: 0.4 },
     frameEnd: { k: 1.4e7, damping: 2100, yield: 125000, break: 0.5 },     // the ends fold first
     cross: { k: 1.2e7, damping: 1500, yield: 24000, break: 0.4 },
     flange: { k: 2.1e7, damping: 2000, yield: 45000, break: 0.4 },
     floor: { k: 5.5e6, damping: 740, yield: 80000, break: 0.5 },
+    pan: { k: 1.9e6, damping: 260, yield: 7000, break: 0.3 },             // the sheet metal of the underside, between the tubes: it dents, folds and tears
+    bolt: { k: 3e6, damping: 500, yield: 16000, break: 0.35 },
     floorMount: { k: 6e6, damping: 900, yield: 80000, break: 0.5 },
     wall: { k: 2.4e6, damping: 420, yield: 20000, break: 0.55 },
     post: { k: 3.4e6, damping: 480, yield: 42000, break: 0.55 },          // the uprights and the long tubes along the edges
@@ -73,12 +75,22 @@ export function makeBus(): CarFile {
     how: (A, B, d) => {
       const right = A[1] === 0 && B[1] === 0, low = Math.min(A[0], B[0]), door = right && d[0] === 1 && (low === 7 || low === last - 2) && Math.min(A[2], B[2]) < 3;
       if (door && !(d[2] === 0 && (A[2] === 0 || A[2] === 3))) return '';                              // nothing crosses a doorway but its sill and the beam above
-      return A[2] + B[2] === 0 ? 'floor' : d[0] + d[1] + d[2] === 1 && (d[2] === 1 && A[1] % 4 === 0 || d[0] === 1 && (A[1] % 4 === 0 || A[2] % 4 === 0)) ? 'post' : A[2] === 4 && B[2] === 4 ? 'roof' : 'wall';
+      return A[2] + B[2] === 0 ? (A[1] % 4 || B[1] % 4 ? 'pan' : 'floor') : d[0] + d[1] + d[2] === 1 && (d[2] === 1 && A[1] % 4 === 0 || d[0] === 1 && (A[1] % 4 === 0 || A[2] % 4 === 0)) ? 'post' : A[2] === 4 && B[2] === 4 ? 'roof' : 'wall';
     },
-    rib: (axis, end, s, t) => (open(axis, end, s, t) ? '' : axis === 2 && !end ? 'floor' : 'rib'),
+    rib: (axis, end, s, t) => (open(axis, end, s, t) ? '' : axis === 2 && !end ? 'pan' : 'rib'),
   });
+  // The underside: one more point in the middle of every field, where the sheet metal is hit.
+  const pans = new Map<string, number>(), level = (n: number) => nodes[n].pos[2] < 0.6;
+  for (let i = 0; i < last; i++) for (let j = 0; j < 4; j++) {
+    const four = [body.get(i, j, 0), body.get(i + 1, j, 0), body.get(i + 1, j + 1, 0), body.get(i, j + 1, 0)], mid = four.map(m => nodes[m].pos), ids = new Set(four.map(m => 'n' + m)); if (!four.every(level)) continue; // the wheel housings
+    const kept = surface.filter(t => !t.every(id => ids.has(id))); surface.splice(0, surface.length, ...kept);
+    const n = node([0, 1, 2].map(k => mid.reduce((z, p) => z + p[k], 0) / 4 - (k === 2 ? 0.02 : 0)) as V, 4, 'body', zoned(mid[0][0])); pans.set(`${i},${j}`, n);
+    for (const [k, m] of four.entries()) { join(n, m, 'pan'); surface.push([n, four[(k + 1) % 4], m].map(v => 'n' + v)); }
+    for (const o of [body.ribs.get(['2', 0, i, j].join()), pans.get(`${i - 1},${j}`), pans.get(`${i},${j - 1}`)]) if (o !== undefined) join(n, o, 'pan');
+  }
   const under = [...body.walls.filter(n => nodes[n].pos[2] < 1.1), ...[...body.ribs].filter(([k]) => k.startsWith('2,0')).map(([, n]) => n)], posts = body.walls.concat([...body.ribs.values()]);
-  for (const n of rails) for (const b of near(n, under, 4)) join(n, b, 'floorMount');
+  const sides = body.walls.filter(n => level(n) && Math.abs(nodes[n].pos[1]) > 1), beside = (n: number) => near(n, sides.filter(m => nodes[m].pos[1] * nodes[n].pos[1] > 0), 3);
+  for (const n of rails) { for (const b of near(n, under, 4)) join(n, b, 'bolt'); for (const b of beside(n)) join(n, b, 'floorMount'); } // bolts to the sheet metal, cross-beams out to the tubes along the sides
   for (const [a, pair] of towers.entries()) for (const [k, n] of pair.entries()) for (const b of near(n, body.walls.filter(m => nodes[m].pos[1] * (k ? 1 : -1) > 0 && Math.abs(nodes[m].pos[0] - [FRONT, REAR][a]) < 0.7), 6)) join(n, b, 'floorMount'); // the wheel housings
 
   // The engine at the back, across the frame's end.
@@ -99,8 +111,8 @@ export function makeBus(): CarFile {
   }
 
   const hold = [-1, 1].map(s => bracket(FRONT, s, frame, X.indexOf(FRONT)));
-  const HUB = [54, 74], rest = (MASS - 10 * (HUB[0] + HUB[1]) - weight()) / (rails.length + under.length); // what is still missing up to the full weight: seats, tanks, pipes and all the rest, low down
-  for (const i of [...rails, ...under]) nodes[i].mass = r3(nodes[i].mass + rest);
+  const HUB = [54, 74], rest = (MASS - 10 * (HUB[0] + HUB[1]) - weight()) / (rails.length + sides.length + 0.25 * (under.length - sides.length)); // what is still missing up to the full weight: seats, tanks, pipes and all the rest, low down
+  for (const i of [...rails, ...under]) nodes[i].mass = r3(nodes[i].mass + rest * (rails.includes(i) || sides.includes(i) ? 1 : 0.25));
   const sprung = weight(), cg = nodes.reduce((s, n) => s + n.mass * n.pos[0], 0) / sprung, onFront = (cg - REAR) / (FRONT - REAR);
   for (const [name, ax, s] of [['FL', FRONT, 1], ['FR', FRONT, -1], ['RL', REAR, 1], ['RR', REAR, -1]] as [string, number, number][]) {
     const front = ax > 0;
@@ -181,7 +193,8 @@ export function busBody(): BodyMesh[] {
   }
   const fx = withKeys(range(tail + 0.05, nose - 0.1, 14), [FRONT - ARCH, FRONT + ARCH, REAR - ARCH, REAR + ARCH, -3.4], 0.2), fy = [0, inner, half - 0.02], wide = (x: number, y: number) => (x > nose - RF ? Math.min(y, half - 0.12) : y);
   const housed = (x: number) => Math.abs(x - FRONT) < ARCH || Math.abs(x - REAR) < ARCH;
-  grid(fx.map(x => fy.map(y => [x, wide(x, y), low + 0.03] as P)), (_i, j, m) => (j && housed(m[0]) ? null : { kind: 'liner' }));
+  const gx = withKeys(range(tail + 0.05, nose - 0.1, 60), fx, 0.08), gy = [0, 0.14, 0.28, RAIL, 0.53, inner, 0.77, 0.92, 1.07, half - 0.02]; // finer than the floor inside: from below one sees what has hit it
+  grid(gx.map(x => gy.map(y => [x, wide(x, y), low + 0.03] as P)), (_i, j, m) => (gy[j] >= inner - 0.01 && housed(m[0]) ? null : { kind: 'liner' }));
   grid(fx.filter(x => x >= -3.41).map(x => fy.map(y => [x, wide(x, y), floor] as P)), (_i, j, m) => (j && housed(m[0]) ? null : { kind: 'liner' }));
   grid(fx.filter(x => x <= -3.39).map(x => [0, half - 0.03].map(y => [x, y, BUS.deck] as P)), () => ({ kind: 'liner' })); grid([floor, BUS.deck].map(z => [0, inner, half - 0.03].map(y => [-3.4, y, z] as P)), () => ({ kind: 'liner' }));
   // Seats in pairs, two poles beside each second one, and the wall behind the driver.
@@ -215,6 +228,7 @@ export function busBody(): BodyMesh[] {
   for (const y of [-0.85, 0.15]) grid([0, 1].map(e => range(0, 1, 5).map(t => at(Math.abs(y + 0.75 * t), 1.16 + 0.3 * t + e * 0.02, 0.022)).map((p, k): P => [p[0], y + 0.75 * k / 5, p[2]])), () => ({ kind: 'plastic' }), false);
   // Below: the rails, the engine and its fan.
   for (const [a, b] of [[tail + 0.2, REAR - ARCH], [REAR - ARCH, REAR + ARCH], [REAR + ARCH, 0], [0, FRONT - ARCH], [FRONT - ARCH, FRONT + ARCH], [FRONT + ARCH, 4.7]]) for (const s of [1, -1]) block(a, b, s * (RAIL - 0.05), s * (RAIL + 0.05), 0.24, 0.32, 'metal');
+  for (const x of [-4.75, -4, -1.35, -0.4, 0.55, 1.45, 3.9, 4.7]) for (const s of [1, -1]) block(x - 0.04, x + 0.04, s * (RAIL + 0.05), s * (half - 0.09), 0.25, 0.318, 'metal'); // cross-beams out to the sides
   block(-5.08, -4.12, -0.36, 0.36, 0.4, 0.88, 'metal', 0, 'engine'); block(-4.9, -4.3, -0.16, 0.16, 0.86, 0.9, 'plastic', 0, 'engine');
 
   const V = SERVICE.bus as Record<string, View>, leaves = new Map(DOORS.flatMap((d, door) => [1, -1].map(way => [d.id + (way < 0 ? 'a' : 'b'), { door, x: way < 0 ? d.front : d.back, y: -half, way, wide: (d.front - d.back) / 2 }] as [string, Leaf & { door: number }])));

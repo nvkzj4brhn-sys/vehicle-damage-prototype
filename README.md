@@ -43,7 +43,7 @@ Pick one in the menu under Vehicles, for driving, for the crash tests and, one b
 | Pickup | 2.15 t | 5.36 m | 786 nodes, 4,139 beams |
 | Dune buggy | 0.82 t | 3.80 m | 692 nodes, 3,954 beams |
 | Le Mans hybrid | 1.08 t | 4.90 m | 778 nodes, 4,334 beams |
-| City bus | 11.2 t | 10.7 m | 682 nodes, 3,680 beams |
+| City bus | 11.2 t | 10.7 m | 726 nodes, 4,147 beams |
 | Fire truck | 13.6 t | 7.7 m | 785 nodes, 4,257 beams |
 | Truck | 8.1 t | 6.10 m | 648 nodes, 3,611 beams |
 | Tank | 45 t | 7.2 m, 9.6 with the gun | 255 nodes, 2,244 beams |
@@ -56,7 +56,7 @@ The truck is a two-axle tractor for semi-trailers: a ladder frame with cross-mem
 
 **Pickup.** Four doors, an open load bed and a 5.0-litre V8 that drives the rear wheels. The bed is hollow: its walls, its floor over the frame and its tailgate have points of their own, so a hit from behind folds the bed and leaves the cab alone. The tailgate hangs on two hinges at the bottom and falls open when its latches give. With little weight over the driven wheels the tail steps out easily in the wet; crates, a spare wheel, fuel cans, a toolbox, a cover or a roll bar for the bed are in the garage and weigh nothing. It drives in the traffic only if you choose it there.
 
-**City bus.** A low-floor bus with two double doors and a 330 hp diesel at the back. The floor, the posts between the windows, the roof and the walls are one structure and bend together. There is no hood in front to crumple, so in a frontal crash the front wall comes in toward the driver, who sits right behind the glass; a hit from behind folds the engine bay. It weighs as much as eight cars, so it needs room to stop and pushes other cars far more than they push it.
+**City bus.** A low-floor bus with two double doors and a 330 hp diesel at the back. The floor, the posts between the windows, the roof and the walls are one structure and bend together. Its underside is sheet metal between the frame, cross-beams and the tubes along the sides: a post, a boulder or a shell leaves a dent there or tears a hole, while the frame holds. There is no hood in front to crumple, so in a frontal crash the front wall comes in toward the driver, who sits right behind the glass; a hit from behind folds the engine bay. It weighs as much as eight cars, so it needs room to stop and pushes other cars far more than they push it.
 
 Its doors open and shut with **O** or the button beside the indicators. Each has two leaves that swing inward, so nothing reaches out to the people on the sidewalk, and one hears the air, and three beeps before they shut. They only open while the bus stands, and shut by themselves when it drives off; in the bus job they open by themselves at the stop. A door that a crash has broken stays as it is. The code is `web/src/doors.ts`, the tests are in `physics/tests/doors.test.ts`.
 
