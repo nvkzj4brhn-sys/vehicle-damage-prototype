@@ -11,8 +11,8 @@ export interface Piece { kind: string; geometry: THREE.BufferGeometry; material:
 export interface WheelPiece { geometry: THREE.BufferGeometry; material: THREE.Material; on: number[]; at: THREE.Matrix4[] }
 /** A leaf of a door that opens by itself, or one mesh of it. */
 export interface LeafPiece extends Piece { leaf: Leaf }
-/** How one kind of car looks. `places` and `tires`: of its four wheels. */
-export interface KindLook { vehicle: string; pieces: Piece[]; wheels: WheelPiece[]; places: number[][]; tires: { radius: number; width: number }[]; lamps: LampLook; leaves: LeafPiece[] }
+/** How one kind of car looks. `places` and `tires`: of its four wheels. `seats`: where the passengers are, see seatview.ts. */
+export interface KindLook { vehicle: string; pieces: Piece[]; wheels: WheelPiece[]; places: number[][]; tires: { radius: number; width: number }[]; lamps: LampLook; leaves: LeafPiece[]; seats?: number[] }
 const FARS = MOST + 220;                      // room for coarse copies, also of parked cars nearby
 interface Flock extends KindLook { near: THREE.InstancedMesh[]; rims: THREE.InstancedMesh[]; swings: THREE.InstancedMesh[]; far: THREE.InstancedMesh; tint: THREE.InstancedBufferAttribute; tintFar: THREE.InstancedBufferAttribute; nears: number; fars: number; lit: THREE.InstancedMesh[]; lits: number[] } // lit: the glass of the left and right indicators and the brake lights, where they are alight
 
@@ -91,6 +91,10 @@ export class Crowd {
   *lamps() { for (let o = 0; o < this.count * PACK; o += PACK) if (this.at[o + 17] && this.at[o + 11] >= 0) yield { slot: this.at[o + 11], way: this.at[o + 17] & 3, since: this.at[o + 18], red: this.at[o + 17] > 3 }; }
   /** Those within 160 m of x, y, as something to hear. `tag`: tells them from those of another crowd. Whoever is stranded and stands has switched the engine off, see others.ts. */
   *motors(tag: string, x: number, y: number) { for (let k = 0, o = 0; k < this.count; k++, o += PACK) { const p = this.at; if (!(Math.abs(p[o] - x) + Math.abs(p[o + 1] - y) < 160)) continue; const l = Math.hypot(p[o + 3], p[o + 4]) || 1; yield { key: `${tag}${k}-${p[o + 12]}`, vehicle: this.kinds[p[o + 16]]?.vehicle ?? 'sedan', x: p[o], y: p[o + 1], z: p[o + 2], hx: p[o + 3] / l, hy: p[o + 4] / l, red: p[o + 17] > 3, off: (p[o + 17] & 3) === 3, slot: p[o + 11] }; } }
+  /** The buses: which car of the list, how often it was replaced, and its slot, or -1 while it glides. */
+  *buses() { for (let k = 0, o = 0; k < this.count; k++, o += PACK) if (this.kinds[this.at[o + 16]]?.seats) yield { k, life: this.at[o + 12] & 255, slot: this.at[o + 11] }; }
+  /** Told of every bus that is drawn with its full body: which car of the list, how often it was replaced, where the places in it are, and the way there. */
+  inside?: (k: number, life: number, seats: ArrayLike<number>, at: THREE.Matrix4) => void;
   /** Police cars: place, way ahead, way up, slot or -1, and whether the lights are on. */
   *police() { for (let o = 0; o < this.count * PACK; o += PACK) if (this.at[o + 15] > 0) yield { p: this.at.subarray(o, o + 9), slot: this.at[o + 11], on: this.at[o + 15] > 1 }; }
 
@@ -107,7 +111,7 @@ export class Crowd {
       const c = this.colors[p[o + 14]] ?? this.colors[0], f = this.kinds[p[o + 16]]; if (!f) continue;
       const code = p === parked ? 0 : p[o + 17], red = code > 3, [left, right] = sides(code & 3 && alight({ way: code & 3, since: p[o + 18] }, this.clock) ? code & 3 : 0), lit = [left, right, red], shines = left || right || red, open = f.leaves.length && p !== parked && this.open ? this.open(p[o], p[o + 1], X.x, X.y) : 0;
       if (p === parked ? d < this.reach * 0.6 && still < STILL_MOST && near < NEAR_MOST : d < this.reach * (open ? 2.4 : 1) && near < NEAR_MOST) { // open doors are to be seen from farther away
-        const n = f.nears++; near++; if (p === parked) still++;
+        const n = f.nears++; near++; if (p === parked) still++; else if (f.seats) this.inside?.(o / PACK, p[o + 12] & 255, f.seats, M);
         for (const m of f.near) m.setMatrixAt(n, M); if (shines) lit.forEach((on, k) => { if (on) f.lit[k].setMatrixAt(f.lits[k]++, M); });
         f.leaves.forEach((l, k) => { if (open) { const [c, s, u, v] = swung(l.leaf, open); T.set(c, -s, 0, u, s, c, 0, v, 0, 0, 1, 0, 0, 0, 0, 1).premultiply(M); } f.swings[k].setMatrixAt(n, open ? T : M); });
         f.tint.setXYZ(n, p[o + 14] === WHITE ? -1 : c.r, c.g, c.b); // below 0: police, see `livery` in scene.ts

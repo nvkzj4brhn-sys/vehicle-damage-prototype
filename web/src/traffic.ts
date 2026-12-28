@@ -6,6 +6,7 @@ import { levelAt } from './city.ts';
 import { CityWays, parkedKind, parkedPaint, wide, type Stop } from './cityways.ts';
 import { newCop, PATROL_AREA, PATROLS, Police, type Cop } from './police.ts';
 import { BUS, kindOf, KINDS, pickKind, SEDAN, shapeOf, SLOT_KINDS, USUAL, type Kind, type Shape } from './fleet.ts';
+import { Load, ROW } from './aboard.ts';
 import { Stops } from './busstops.ts';
 import { Lamps, turnFrom, turns, type Turn } from './signals.ts';
 import type { CarFile, Sim } from './sim.ts';
@@ -62,6 +63,7 @@ export class Driver {
   gas = 0; acc = 0; was = 0; foot = { gas: 0, brake: 0 };
   stall = -1; pushed = false;                     // a parked car, and whether it has been hit
   cop?: Cop; gone = false; fixed = false;          // police; to be taken away once nobody is near; parked across the road
+  load?: Load; loaded = -1;                       // the people in a bus, and for which of its lives, see `replaced`
   off = false;                                    // nowhere at the moment: it waits until there is a place for it that nobody can see
 }
 
@@ -441,7 +443,10 @@ export class Traffic {
   /** Whether this is a bus that stands at a stop, or is about to: one may drive past. */
   private calling(c: Driver) { const h = c.halts[0]; return !!h && h.until >= 0 && !h.blinks; }
   /** This bus stops no more: whoever is still at the door waits for the next one. */
-  private quit(c: Driver) { const h = c.halts[0]; if (!h) return; if (h.until >= 0) this.stops.close(h.halt, this.clock); c.halts = []; }
+  private quit(c: Driver) { const h = c.halts[0]; if (!h) return; if (h.until >= 0) this.shut(c, h.halt); c.halts = []; }
+  private shut(c: Driver, halt: number) { this.stops.close(halt, this.clock); this.loadOf(c).shut(this.clock); }
+  /** Who is in this bus. */
+  private loadOf(c: Driver) { if (!c.load || c.loaded !== c.replaced) { c.load = new Load(c.id * 37 + c.replaced * 11); c.loaded = c.replaced; } return c.load; }
   /** Whether somebody drives past this bus, or is about to, so that it cannot pull out. Those who stand behind it wait for it. */
   private comes(c: Driver, things: Thing[]) {
     const s = c.type.shape; return things.some(t => { if (t.car === c) return false; const dx = t.x - c.px, dy = t.y - c.py, on = dx * c.hx + dy * c.hy, left = c.hx * dy - c.hy * dx, v = t.vx * c.hx + t.vy * c.hy; return v > 1.2 && on < s.nose + t.shape.tail + 1 && left > -1 && left < s.side + t.shape.side + 1.2 - c.aside && -on < s.tail + t.shape.nose + 1 + v * 3; });
@@ -453,11 +458,11 @@ export class Traffic {
     const kind = this.land.roads[c.on[c.near]].kind, curb = Math.min(0, -(HALF_WIDTH[kind] - this.middle(c, kind) - c.type.shape.side - 0.28)); if (d < 24 && !h.blinks && !c.goal) { c.goal = curb; c.rush = 99; }
     if (h.until < 0 && d < -1.3) { c.halts.shift(); c.goal = 0; return a; } // too far: a hit, or it had to swerve
     if (h.until < 0) {
-      if (v < 0.3 && Math.abs(d) < 1.3) { h.until = this.clock + this.stops.open(h.halt, this.clock, c.px, c.py, Math.atan2(c.hy, c.hx)); return Math.min(a, -1); }
+      if (v < 0.3 && Math.abs(d) < 1.3) { h.until = this.clock + this.stops.open(h.halt, this.clock, c.px, c.py, Math.atan2(c.hy, c.hx)); this.loadOf(c).stop(this.stops.through(h.halt), this.clock); return Math.min(a, -1); }
       const w = Math.min(9, Math.sqrt(2 * 0.7 * GENTLE * Math.max(0, d - 0.15))); return Math.min(a, d < 0.35 ? -2 : Math.max(-3, v > w ? (w - v) * 2 - w * w / 2 / d : (w - v) * 1.5)); // w: as fast as it may still be here
     }
     if (this.clock < h.until) return Math.min(a, -1);
-    if (!h.blinks) { h.blinks = this.clock; this.stops.close(h.halt, this.clock); c.turns.unshift({ from: c.at - 2, to: c.at + 14, way: 1 }); }
+    if (!h.blinks) { h.blinks = this.clock; this.shut(c, h.halt); c.turns.unshift({ from: c.at - 2, to: c.at + 14, way: 1 }); }
     const waits = this.clock - h.blinks; if (waits < 1.7 || (waits < 9 && this.comes(c, things))) return Math.min(a, -1);
     c.goal = 0; c.halts.shift(); return a;
   }
@@ -678,6 +683,10 @@ export class Traffic {
   slotOf(k: number) { return this.taken[k]; }
   /** Who is at the bus stops near these places, see busstops.ts. `time`: what the picture's clock says, s. */
   visits(from: { x: number; y: number }[], time: number) { return this.want && this.mix.includes(BUS) ? this.stops.pack(from, time - this.clock) : undefined; }
+  /** Who sits in the buses near these places: `ROW` numbers for each, see aboard.ts. */
+  loads(from: { x: number; y: number }[], far = 140): Uint8Array | undefined {
+    if (!this.want || !this.mix.includes(BUS)) return; const out: number[] = []; this.cars.forEach((c, k) => { if (c.kind === BUS && k < 256 && from.some(m => Math.hypot(m.x - c.px, m.y - c.py) < far)) out.push(k, c.replaced & 255, ...this.loadOf(c).settle(this.clock)); }); return out.length ? Uint8Array.from(out) : undefined;
+  }
   /** Everything the picture needs, `PACK` numbers per car. `time`: what the picture's clock says, s. */
   pack(time = this.clock): Float32Array {
     const all = this.strays.length ? [...this.cars, ...this.strays] : this.cars, out = new Float32Array(all.length * PACK);

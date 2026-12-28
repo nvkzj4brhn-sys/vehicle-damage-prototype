@@ -899,7 +899,7 @@ function start() {
       if (drag) { dragView.update(b.drag); scene.strip?.show(b.drag); }
       if (preset.park && !!race === fielded && !race?.mate) scene.updateTraffic(a, b, u);
       scene.setFire(b.flames, was.time + (t.time - was.time) * u, pos, t.vx, t.vy); sound.flames = scene.flames;
-      scene.setWater(a ?? b, b, u, was.time + (t.time - was.time) * u, pos); sound.water = scene.spraying; if (held.boost && hosing()) steerCar(); scene.setJob(jobs.kind && b.job, pos, now); scene.setStops(b.visits, was.time + (t.time - was.time) * u, t.vx, t.vy, now, jobs.kind && b.job); jobs.show(b.job, false); const bay = b.job?.bay; if (bay) { const w = Math.atan2(pos[nose + 1] - pos[tail + 1], pos[nose] - pos[tail]); document.body.dataset.ahead = ((bay.x - (pos[nose] + pos[tail]) / 2) * Math.cos(w) + (bay.y - (pos[nose + 1] + pos[tail + 1]) / 2) * Math.sin(w)).toFixed(1); } // m to the middle of the marks, below 0 behind the car: for the tests
+      scene.setWater(a ?? b, b, u, was.time + (t.time - was.time) * u, pos); sound.water = scene.spraying; if (held.boost && hosing()) steerCar(); scene.setJob(jobs.kind && b.job, pos, now); scene.setStops(b.visits, was.time + (t.time - was.time) * u, t.vx, t.vy, now, jobs.kind && b.job); scene.setSeats(b.seats, b.buses); jobs.show(b.job, false); const bay = b.job?.bay; if (bay) { const w = Math.atan2(pos[nose + 1] - pos[tail + 1], pos[nose] - pos[tail]); document.body.dataset.ahead = ((bay.x - (pos[nose] + pos[tail]) / 2) * Math.cos(w) + (bay.y - (pos[nose + 1] + pos[tail + 1]) / 2) * Math.sin(w)).toFixed(1); } // m to the middle of the marks, below 0 behind the car: for the tests
       const time = was.time + (t.time - was.time) * u, lit = scene.setSignals(b.signals, time, b.hitched, b.brakes); if (stalk.way && stalk.follow(Math.atan2(pos[nose + 1] - pos[tail + 1], pos[nose] - pos[tail]), Math.max(Math.abs(t.wheel), byMouse() && !aim.on ? Math.abs(hand.turn) : +(held.left !== held.right)), Math.hypot(t.vx, t.vy), time)) steerCar(); showBlinks(stalk.way, lit); const all = b.signals?.map(q => q?.way ?? 0).join('') ?? ''; if (document.body.dataset.signals !== all) document.body.dataset.signals = all; const red = b.brakes?.map(Number).join('') ?? ''; if (document.body.dataset.brakes !== red) document.body.dataset.brakes = red;
       scene.setHoles(pierced, was.time + (t.time - was.time) * u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
@@ -947,7 +947,7 @@ function start() {
     if (drag) { dragView.update(s.drag, true); scene.strip?.show(s.drag); }
     if (preset.park && !!race === fielded && !race?.mate) scene.updateTraffic({ traffic: m.far.a.traffic, slots: [] }, { traffic: m.far.b.traffic, slots: s.slots }, m.far.u);
     scene.setFire(m.b.flames, t.time, s.pos, t.vx, t.vy); sound.flames = scene.flames;
-    scene.setWater(m.a, m.b, m.u, t.time, s.pos); sound.water = scene.spraying; scene.setJob(undefined, s.pos, now); scene.setStops(m.b.visits, t.time, t.vx, t.vy, now); jobs.show(undefined, true);
+    scene.setWater(m.a, m.b, m.u, t.time, s.pos); sound.water = scene.spraying; scene.setJob(undefined, s.pos, now); scene.setStops(m.b.visits, t.time, t.vx, t.vy, now); scene.setSeats(m.b.seats, m.far.b.buses); jobs.show(undefined, true);
     const lit = scene.setSignals(m.b.signals, t.time, m.b.hitched, m.b.brakes);
     scene.setHoles(pierced, t.time);
     safely(() => { sound.tick(r.playing && !r.jumped && !menu.open && scene.seated && m.b.signals?.[0] ? lit : undefined, r.speed); sound.doors(scene.doorsHeard(), r.speed, r.jumped || !r.playing); if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); const own = m.b.water?.some(w => w?.lights === 2); sound.siren(own ? 1 : preset.park ? scene.siren(s.pos) : 0, r.speed, own); sound.rails(preset.city ? scene.rails(s.pos) : undefined, r.speed); engines(m.b, t.time, r.speed); } });
@@ -1078,7 +1078,7 @@ function start() {
       : s.behind ? 'Playing slower than real time: this device is at its limit'
       : `${s.rate === 1 ? 'Real time' : `Slow motion, 1/${Math.round(1 / s.rate)}`}. Physics uses ${(s.load * 100).toFixed(0)}% of real time`); $('status').classList.toggle('usual', $('status').textContent!.startsWith('Real time'));
     let civil = 0, sorts = 0; if (s.traffic) for (let o = 15; o < s.traffic.length; o += PACK) if (!s.traffic[o]) { civil++; sorts |= 1 << s.traffic[o + 1]; }
-    document.body.dataset.traffic = String(civil); document.body.dataset.kinds = KINDS.filter((_, k) => sorts >> k & 1).join(); document.body.dataset.waiting = String(scene.waiting); showChase(s);
+    document.body.dataset.traffic = String(civil); document.body.dataset.kinds = KINDS.filter((_, k) => sorts >> k & 1).join(); document.body.dataset.waiting = String(scene.waiting); document.body.dataset.seats = scene.seatsShown; showChase(s);
     $<HTMLButtonElement>('replay').disabled = !replay && !tape.ready;
     document.body.dataset.tape = `${tape.frames.length} moments, ${(tape.size / 1e6).toFixed(0)} MB`;
     document.body.dataset.marks = String(scene.tireMarks.quads); document.body.dataset.wet = String(scene.wet); document.body.dataset.time = t.time.toFixed(3);

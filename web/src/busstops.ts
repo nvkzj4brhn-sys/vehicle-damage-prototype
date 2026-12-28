@@ -47,6 +47,16 @@ export function haltsOf(land: Land): Halt[] {
 
 /** Somebody of those who set out for the stop after visit `n`, which ended at `left`: when they set out and are there, s, the way they walk, where they stand, and which way they look then. */
 interface Comer { id: number; look: number; sets: number; at: number; way: number[][]; stand: number[]; face: number }
+/** A point beside a bus that stands there: m ahead of its middle, and to the right of it. */
+const beside = (bx: number, by: number, heading: number) => { const c = Math.cos(heading), s = Math.sin(heading); return (x: number, side = SIDE) => [bx + c * x + s * side, by + s * x - c * side]; };
+type Beside = ReturnType<typeof beside>;
+/** The way into a bus, and the way out of it to the pavement. */
+const wayIn = (stand: number[], door: Beside) => [stand, door(FRONT), door(FRONT, IN), door(FRONT - 1.3, 0.35)], OUT = MIDDLE - FRONT - 0.95;
+const wayOut = (h: Halt, door: Beside) => [door(MIDDLE + 1, 0.35), door(MIDDLE, IN), door(MIDDLE), place(h, OUT, 0.4)];
+/** When the one with number `q` gets up from the seat, s after the doors begin to open: so that everybody steps onto the pavement in time. */
+const rises = (q: number, way: number[][]) => OPENS + 2.3 + q * NEXT - length(way) / PACE;
+/** What somebody looks like who gets off at visit `n`. */
+const outLook = (k: number, q: number, n: number) => Math.floor(dice(k * 3 + q, n + 0.4) * 1000);
 /** A place at a stop: m along the walk from where people wait, and m from there towards the street. */
 function place(h: Halt, d: number, s: number) {
   const f = (d + h.back) / 2, i = Math.max(0, Math.min(h.walk.length - 2, Math.floor(f))), a = h.walk[i], b = h.walk[i + 1], tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1, u = f - i;
@@ -72,6 +82,8 @@ const riders = (l: Comer[], missed: Comer[], t: number) => [...missed, ...l.filt
 /** How many get off at visit `n`. */
 const leave = (k: number, n: number) => Math.floor(dice(k + 0.7, n + 0.1) * 4.5);
 
+/** Somebody who gets on or off. */
+export interface Change { on: boolean; look: number; at: number; goes?: number }
 /** The buses at the stops. */
 export class Stops {
   readonly halts: Halt[]; private n: Int32Array; private times: Float64Array; private stood: Float64Array; // times: opened, left, before, was, older; see VISIT
@@ -80,6 +92,12 @@ export class Stops {
   open(k: number, t: number, x: number, y: number, heading: number) {
     const h = this.halts[k], T = this.times.subarray(k * 5, k * 5 + 5), [was, before, older] = T, n = this.n[k]++; T.set([t, Infinity, before, was, older]); this.stood.set([x, y, heading], k * 3);
     return Math.max(5.5, ...riders(comers(h, k, n, before), late(comers(h, k, n - 1, older), was), t).map(r => r.goes - t + 3.6), OPENS + 1.5 + leave(k, n + 1) * NEXT) + 2 * dice(k + 0.1, n);
+  }
+  /** Who goes through the doors of the bus that has just come, in order of time. `at`: when they have reached their seat, or leave it, s; `goes`: when they set out for the door: not anymore once it is shut. */
+  through(k: number): Change[] {
+    const h = this.halts[k], [opened, , before, was, older] = this.times.subarray(k * 5, k * 5 + 5), n = this.n[k], door = beside(this.stood[k * 3], this.stood[k * 3 + 1], this.stood[k * 3 + 2]), out = wayOut(h, door);
+    const off = Array.from({ length: leave(k, n) }, (_, q): Change => ({ on: false, look: outLook(k, q, n), at: opened + rises(q, out) })), on = riders(comers(h, k, n - 1, before), late(comers(h, k, n - 2, older), was), opened).map(({ c, goes }): Change => ({ on: true, look: c.look, goes, at: goes + length(wayIn(c.stand, door)) / PACE }));
+    return [...off, ...on].sort((a, b) => a.at - b.at);
   }
   close(k: number, t: number) { this.times[k * 5 + 1] = Math.min(this.times[k * 5 + 1], t); }
   /** As seen from there, up to `far` metres, `VISIT` numbers for each. `by`: s from the clock of the traffic to that of the picture. */
@@ -96,7 +114,7 @@ export function passengers(halts: Halt[], visits: Float64Array | undefined, t: n
   const out: Passenger[] = []; if (!visits) return out;
   for (let o = 0; o + VISIT <= visits.length; o += VISIT) {
     const [k, n, opened, left, before, bx, by, heading, was, older] = visits.subarray(o, o + VISIT), h = halts[k]; if (!h) continue;
-    const c = Math.cos(heading), s = Math.sin(heading), door = (x: number, side = SIDE) => [bx + c * x + s * side, by + s * x - c * side];
+    const c = Math.cos(heading), s = Math.sin(heading), door = beside(bx, by, heading);
     /** Walks from place to place; `face`: which way they look once they are there. Without that, they are gone then. `bus`: through one of its doors. */
     const walk = (id: number, look: number, way: number[][], since: number, face?: number, bus = false) => {
       let d = Math.max(0, since) * PACE, far = 0, i = 1; for (; i < way.length; i++) { const l = Math.hypot(way[i][0] - way[i - 1][0], way[i][1] - way[i - 1][1]); if (d < l) break; d -= l; far += l; }
@@ -105,13 +123,13 @@ export function passengers(halts: Halt[], visits: Float64Array | undefined, t: n
     };
     const comes = (q: Comer) => { if (t > q.sets) walk(q.id, q.look, q.way, t - q.sets, q.face); };
     for (const [from, n1] of [[opened, n], [was, n - 1]]) if (t > from && t - from < 60) for (let q = 0; q < leave(k, n1); q++) { // and those who got off go their ways
-      const lane = LANE - 0.45 * dice(n1, q), out0 = MIDDLE - FRONT - 0.95, here = from === opened, out = [...(here ? [door(MIDDLE + 1, 0.35), door(MIDDLE, IN), door(MIDDLE)] : [place(h, out0 + 0.65, 1.9)]), place(h, out0, 0.4)];
-      const since = t - from - OPENS - 2.3 - q * NEXT + length(out) / PACE; if (since > 0) walk(n1 % 9 * 10 + 5 + q, Math.floor(dice(k * 3 + q, n1 + 0.4) * 1000), [...out, place(h, out0, lane), ...trail(h, out0, ends(h, sideOf(q + 5, k + n1)), lane)], since, undefined, here); // timed from where they step onto the pavement: the same with the next bus
+      const lane = LANE - 0.45 * dice(n1, q), here = from === opened, out = here ? wayOut(h, door) : [place(h, OUT + 0.65, 1.9), place(h, OUT, 0.4)];
+      const since = t - from - rises(q, out); if (since > 0) walk(n1 % 9 * 10 + 5 + q, outLook(k, q, n1), [...out, place(h, OUT, lane), ...trail(h, OUT, ends(h, sideOf(q + 5, k + n1)), lane)], since, undefined, here); // timed from where they step onto the pavement: the same with the next bus
     }
     const now = comers(h, k, n - 1, before); // those who set out before the last bus came
     if (t < opened) { now.forEach(comes); late(comers(h, k, n - 2, older), was).forEach(comes); continue; } // it is only now coming to a stand: in a replay
     late(now, opened).forEach(comes);
-    if (t < left + 3) for (const { c: q, goes } of riders(now, late(comers(h, k, n - 2, older), was), opened)) { if (goes < Math.min(t, left)) walk(q.id, q.look, [q.stand, door(FRONT), door(FRONT, IN), door(FRONT - 1.3, 0.35)], t - goes, undefined, true); else if (t < left) comes(q); }
+    if (t < left + 3) for (const { c: q, goes } of riders(now, late(comers(h, k, n - 2, older), was), opened)) { if (goes < Math.min(t, left)) walk(q.id, q.look, wayIn(q.stand, door), t - goes, undefined, true); else if (t < left) comes(q); }
     if (t >= left) comers(h, k, n, left).forEach(comes);
   }
   return out;

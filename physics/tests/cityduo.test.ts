@@ -1,4 +1,5 @@
 // The city for two: traffic and police look after both cars, and the guest sees the same streets as the host.
+import { ROW } from '../../web/src/aboard.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cast, kindOf, KINDS, slotCars, SLOT_KINDS, USUAL } from '../../web/src/fleet.ts';
@@ -77,12 +78,13 @@ test('the guest sees whatever vehicles the host has chosen, and the people at th
   const all = KINDS.map((_, k) => k); cast(all); const every = await settle((c, vehicle) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0, DT, false, undefined, undefined, trafficSetup(vehicle)));
   const a = lane(4, 0.5), sim = await Sim.create(carFor(KIND), { ...preset, duo: true, other: { ...a, y: a.y + 14, put: true } }, 0, DT, false, a, slotCars(), setup, [carFor('sedan')], undefined, undefined, { ...setup, vehicle: 'sedan' }), traffic = new Traffic(land, every, 5), rail = new Railway(city, 5);
   traffic.players = 2; traffic.mix = all; traffic.ways!.closed = k => rail.closed(k); const h = traffic.stops.halts[20]; traffic.restart(h.x, h.y); traffic.setCount(90, sim, 60);
-  const z: Sizes = { nodes: [0, 1].map(k => sim.cars[k].nodes.length), beams: [0, 1].map(k => sim.cars[k].beams.length + sim.cars[k].struts.length) }, send = new Sender(7, z), get = new Receiver(7, z), seen = new Set<number>(); let stops = 0;
+  const z: Sizes = { nodes: [0, 1].map(k => sim.cars[k].nodes.length), beams: [0, 1].map(k => sim.cars[k].beams.length + sim.cars[k].struts.length) }, send = new Sender(7, z), get = new Receiver(7, z), seen = new Set<number>(); let stops = 0, full = 0;
   for (let i = 0; i < 40; i++) {
-    for (let k = 0; k < 25; k++) { traffic.ways!.time += 0.01; traffic.step(0.01); } sim.step(20); const time = i * 0.25, s: Snapshot = { ...look({ sim, traffic, rail } as Awaited<ReturnType<typeof two>>, 1e12 + i * 250), visits: traffic.visits([h, sim.of(1)], time) }, out = send.take(s, i * 250);
+    for (let k = 0; k < 25; k++) { traffic.ways!.time += 0.01; traffic.step(0.01); } sim.step(20); const time = i * 0.25, s: Snapshot = { ...look({ sim, traffic, rail } as Awaited<ReturnType<typeof two>>, 1e12 + i * 250), visits: traffic.visits([h, sim.of(1)], time), buses: traffic.loads([h, sim.of(1)], 600) }, out = send.take(s, i * 250);
     if (out.sure) get.change(unbundle(out.sure)); if (!out.quick) continue; const p = get.picture(out.quick, { run: 3, vehicles: [], build: 'fine' })!; assert.ok(p, `picture at ${i}`);
     for (let o = 0; o < s.traffic!.length; o += PACK) { assert.equal(p.traffic![o + 16], s.traffic![o + 16]); if (!s.traffic![o + 15]) seen.add(p.traffic![o + 16]); }
     assert.equal(p.visits?.length, s.visits?.length); s.visits?.forEach((v, k) => { assert.ok(v === p.visits![k] || Math.abs(v - p.visits![k]) < 0.16); stops++; });
+    assert.deepEqual(p.buses, s.buses); if (s.buses) { full++; for (let o = 0; o < s.buses.length; o += ROW) { const c: number = s.buses[o] * PACK; assert.equal(KINDS[p.traffic![c + 16]], 'bus'); assert.equal(p.traffic![c + 12] & 255, s.buses[o + 1]); } }
   }
-  cast(USUAL); t.diagnostic(`${seen.size} kinds of vehicles, ${stops / 10} times somebody at a stop`); assert.ok(seen.size > 9 && [...seen].some(k => k > 7) && stops > 0);
+  assert.ok(full > 5, 'and who sits in the buses'); cast(USUAL); t.diagnostic(`${seen.size} kinds of vehicles, ${stops / 10} times somebody at a stop`); assert.ok(seen.size > 9 && [...seen].some(k => k > 7) && stops > 0);
 });

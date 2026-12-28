@@ -21,6 +21,7 @@ import { arrowShape, lampLook, SignalView } from './signalview.ts';
 import { ajar, ajarBetween, SHUTTING, type Doors } from './doors.ts';
 import { alight, sides, type Signal } from './signals.ts';
 import { JobView } from './jobview.ts';
+import { SeatView, seatMarks } from './seatview.ts';
 import { StopView } from './stopview.ts';
 import { VISIT, type Bump } from './busstops.ts';
 import type { JobState } from './jobs.ts';
@@ -565,7 +566,7 @@ export class Scene {
     this.scene.environmentIntensity = 0.38;
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world); this.world.add(this.crew.group);
-    this.world.add(this.obstacles, this.tireMarks.mesh, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group, this.water.group, this.work.group, this.queues.group, this.signals.group);
+    this.world.add(this.obstacles, this.tireMarks.mesh, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group, this.water.group, this.work.group, this.queues.group, this.people.group, this.signals.group);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
@@ -699,7 +700,7 @@ export class Scene {
     this.materials.glow.color.set(GLOWS[s.glow ?? ''] ?? '#ffffff'); (this.materials.glow as THREE.MeshStandardMaterial).emissive?.set(GLOWS[s.glow ?? ''] ?? '#ffffff');
   }
   private makeCar(model: Model, paint: THREE.Material, groups: THREE.Group[], rich = false): CarView {
-    const { car, style } = model, kit = this.kit(model), { ao, own, cabin } = kit, plain = rich ? kit.rich : kit.body, body = style ? [...plain, ...extrasOf(model.vehicle, style, kit.body)] : plain, index = new Map(car.nodes.map((n, i) => [n.id, i]));
+    const { car, style } = model, kit = this.kit(model), { ao, own, cabin } = kit, plain = rich ? kit.rich : kit.body, body = [...plain, ...(style ? extrasOf(model.vehicle, style, kit.body) : []), ...(model.vehicle === 'bus' ? [seatMarks] : [])], index = new Map(car.nodes.map((n, i) => [n.id, i]));
     const beams = [...car.beams, ...car.struts].map(b => [index.get(b.a)!, index.get(b.b)!] as [number, number]);
     const wheels = car.wheels.map((w, i) => {
       return { group: groups[i], right: index.get(w.right)! * 3, left: index.get(w.left)! * 3, top: index.get(w.top)! * 3, bottom: index.get(w.bottom)! * 3 };
@@ -963,8 +964,9 @@ export class Scene {
     const { maps } = this.kit({ vehicle, car }), swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
     const at = new Map(car.nodes.map((n, i) => [n.id, i * 3])), kinds = new Map<string, THREE.BufferGeometry[]>(), leaves: LeafPiece[] = [];
     c.skin.doors = []; c.skin.update(settled, new Float32Array(car.beams.length + car.struts.length));
+    const seats = this.seatsOf(c);
     c.skin.meshes.forEach((m, i) => {
-      const from = c.meshes[i].geometry, g = new THREE.BufferGeometry();
+      if (m.kind === 'anchor') return; const from = c.meshes[i].geometry, g = new THREE.BufferGeometry();
       for (const k of ['position', 'normal', 'uv', 'color']) if (from.attributes[k]) g.setAttribute(k, from.attributes[k].clone());
       g.setIndex([...m.idx]); if (m.leaf) leaves.push({ kind: m.kind, geometry: g, material: undefined!, order: m.kind === 'glass' ? ORDER.glass : ORDER.body, shadow: false, leaf: m.leaf }); else (kinds.get(m.kind) ?? kinds.set(m.kind, []).get(m.kind)!).push(g);
     });
@@ -982,7 +984,7 @@ export class Scene {
         wheels.push({ geometry: m.geometry, material: this.rims.get(from)!, on, at: all.map(l => l[i].matrixWorld.clone()) });
       });
     }
-    return { vehicle, pieces, wheels, leaves, lamps, places: car.wheels.map(w => [0, 1, 2].map(k => (settled[at.get(w.right)! + k] + settled[at.get(w.left)! + k]) / 2)), tires: car.wheels };
+    return { vehicle, pieces, wheels, leaves, lamps, seats: seats && [...seats.pos], places: car.wheels.map(w => [0, 1, 2].map(k => (settled[at.get(w.right)! + k] + settled[at.get(w.left)! + k]) / 2)), tires: car.wheels };
   }
   private rims = new Map<THREE.Material, THREE.Material>(); // the wheels' materials once more, as traffic is drawn in another way
   private bars?: LightBars; private roofs: (Float32Array | undefined)[] = [];
@@ -1605,6 +1607,20 @@ export class Scene {
     for (const q of [this.crowd, this.second]) if (q?.group.visible) { q.clock = t; q.glow = this.signals.glow; for (const l of q.lamps()) { const c = this.real[l.slot]; if (!c?.body.visible || (this.charred.get(c) ?? 0) > 0.35) continue; const [left, right] = sides(alight(l, t) ? l.way : 0); if (left || right || l.red) list.push({ car: c, left, right, red: l.red, trailer: false }); } }
     const { x, y, z } = this.camera.position; this.signals.update(list, [x, -z, y]); return !!s?.[0] && alight(s[0], t) && !((this.charred.get(this.cars[0]) ?? 0) > 0.35);
   }
+  // ---- the people inside the buses, see aboard.ts
+  private people = new SeatView();
+  /** Who sits in the player's bus and in those of the traffic. */
+  setSeats(own: Uint8Array | undefined, buses: Uint8Array | undefined) { this.people.set(own, buses); }
+  private seatsOf(c: CarView) { return c.skin.meshes.find(m => m.kind === 'anchor' && m.pane === 'seats'); }
+  /** Right before the traffic is drawn. */
+  private fillSeats() {
+    const p = this.people, M = new THREE.Matrix4(), at = this.camera.position; p.begin(new THREE.Vector3(at.x, -at.z, at.y)); if (this.crowd) this.crowd.inside = p.any ? (k, life, seats, m) => p.theirs(k, life, seats, m) : undefined; if (!p.any) return;
+    const inside = (c: CarView | undefined) => (c?.body.visible && !((this.charred.get(c) ?? 0) > 0.12) ? this.seatsOf(c) : undefined); // whoever could leaves a bus that burns
+    const mine = this.cars[0]?.model.vehicle === 'bus' ? inside(this.cars[0]) : undefined; if (mine) p.mine(mine.pos, M.fromArray(mine.matrix));
+    if (this.crowd?.group.visible) for (const b of this.crowd.buses()) { const s = b.slot >= 0 ? inside(this.real[b.slot]) : undefined; if (s) p.theirs(b.k, b.life, s.pos, M.fromArray(s.matrix)); }
+  }
+  /** How many people are drawn inside the buses: in the player's own, and in others, for tests. */
+  get seatsShown() { return this.people.count.join('/'); }
   private work = new JobView(); private queues = new StopView();
   /** The people at the bus stops at `t`, s. `vx`, `vy`: how fast the player's car goes. `job`: what somebody works on, who have people of their own. */
   setStops(visits: Float64Array | undefined, t: number, vx: number, vy: number, now: number, job?: JobState) {
@@ -1822,7 +1838,7 @@ export class Scene {
         const eye: Eye = { x: at.x, y: -at.z, z: at.y, dx: d.x, dy: -d.z, dz: d.y, half: Math.atan(Math.tan(this.camera.fov * Math.PI / 360) * this.camera.aspect) }; this.city.update(eye, now / 1000, ...this.rail, ...this.stirred);
         if (this.town && !this.parked) this.natures[2]!.group.add((this.parked = new ParkedView(this.land, this.town.crowd)).group); still = this.town?.crowd.group.visible ? this.parked : undefined; if (this.parked) this.parked.group.visible = !!still; still?.update(eye, this.rail[0].empty);
       }
-      if (this.crowd) this.crowd.draw(at.x, -at.z, d.x / l, -d.z / l, still?.near); this.second?.draw(at.x, -at.z, d.x / l, -d.z / l);
+      this.fillSeats(); if (this.crowd) this.crowd.draw(at.x, -at.z, d.x / l, -d.z / l, still?.near); this.second?.draw(at.x, -at.z, d.x / l, -d.z / l); this.people.end();
       this.hideUnseen();
     } else if (this.preset?.yard && !this.seat && !this.hood && !this.flight) {
       // Over the stones behind the car, and high enough to see it over those in between. It rises before it gets there, so that it does not jump.

@@ -1,8 +1,10 @@
 // Which vehicles drive in the traffic, and buses that serve their stops.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { FACES, Load, PEOPLE, ROW } from '../../web/src/aboard.ts';
 import { haltsOf, passengers, Stops, type Bump, type Passenger } from '../../web/src/busstops.ts';
 import { ajarBetween } from '../../web/src/doors.ts';
+import { BUS as BODY, PLACES } from '../../web/src/garage/bus.ts';
 import { carOf } from '../../web/src/garage/index.ts';
 import { BUS, cast, cleanMix, kindOf, KINDS, MOST_SLOTS, pickKind, SLOT_KINDS, slotCars, stockOf, USUAL } from '../../web/src/fleet.ts';
 import { AVENUE, BOULEVARD, HALF_WIDTH, type Land } from '../../web/src/land.ts';
@@ -56,6 +58,22 @@ test('people wait, get on and get off, and nobody appears or disappears in plain
   }
 });
 
+test('whoever gets on takes a place in the bus, and whoever gets off leaves it at that moment', t => {
+  PLACES.forEach((p, k) => { assert.ok(Math.abs(p.y) < BODY.half - 0.27 && p.x > BODY.tail && p.x < 3.3, 'inside'); for (const q of PLACES.slice(k + 1)) assert.ok(Math.hypot(p.x - q.x, p.y - q.y) > 0.39, 'nobody sits in somebody else'); });
+  for (const id of ['city', 'park']) {
+    const stops = new Stops(lands[id]), k = 7, h = stops.halts[k], bus = { x: h.x - h.hx * 3.93 - h.hy * 3.2, y: h.y - h.hy * 3.93 + h.hx * 3.2, a: Math.atan2(h.hy, h.hx) }, count = (a: Uint8Array) => a.reduce((n, v) => n + +(v > 0), 0), inside = [2.63, 1.45].map(d => [bus.x + h.hx * d + h.hy * 0.35, bus.y + h.hy * d - h.hx * 0.35]);
+    let on = 0, off = 0, late = 0, most = 0, same = 0, was = new Map<number, Passenger>(); let load = new Load(3), first = count(load.settle(0)), next = 20, shut = Infinity, round = 0, seats = load.seats.slice(); assert.ok(first >= 5 && first < 17);
+    for (let s = 0; s < 900; s += 0.05) {
+      if (s >= next) { if (round++) { const [a, b] = [count(load.settle(s)), first + on - off]; assert.ok(a === b || b < 0 || b > PLACES.length, `${id}: ${a} people in the seats, not ${b}`); } load = new Load(round); first = count(load.settle(s)); on = off = 0; seats = load.seats.slice(); shut = s + stops.open(k, s, bus.x, bus.y, bus.a) * (round % 3 ? 1 : 0.5); load.stop(stops.through(k), s); next = s + 45; } // another bus each time, and every third is in a hurry
+      if (s >= shut) { stops.close(k, shut); load.shut(shut); shut = Infinity; }
+      const now = new Map(passengers(stops.halts, stops.pack([h], 0, 1), s).map(p => [p.id, p])), a = load.settle(s), ins = [...was].filter(([i, p]) => !now.has(i) && Math.hypot(p.x - inside[0][0], p.y - inside[0][1]) < 0.1), outs = [...now].filter(([i, p]) => !was.has(i) && Math.hypot(p.x - inside[1][0], p.y - inside[1][1]) < 0.5);
+      on += ins.length; off += outs.length; const gap = Math.abs(count(a) - (first + on - off)); late = gap ? late + 1 : 0; assert.ok(late < 3, `${id}: the seats do not follow at ${s.toFixed(2)}`); // a step or two is a matter of rounding
+      for (const [, p] of ins) same += +a.some((v, q) => v === p.look % PEOPLE + 1 && !seats[q]); most += ins.length; seats = a.slice(); was = now; assert.ok(a.every(v => v <= FACES));
+    }
+    t.diagnostic(`${id}: ${most} people sat down, ${same} of them within the same moment`); assert.ok(most > 15 && same > most * 0.6);
+  }
+});
+
 test('they step aside for a car', () => {
   const stops = new Stops(lands.city), k = stops.halts.findIndex((h, i) => passengers(stops.halts, stops.pack([h], 0, 1), 0).filter(p => p.id < (i + 1) * 100 && p.id >= i * 100).length > 2), h = stops.halts[k]; let last: Passenger[] | undefined, moved = 0;
   for (let s = 0; s < 6; s += 1 / 60) { // along the row of those who wait
@@ -72,7 +90,7 @@ test('buses pull in at their stops, wait, indicate and go on, and others get pas
       if (first) { first = false; const s = t.stops, open = s.open.bind(s); s.open = (k, at, x, y, a) => { const h = s.halts[k], stands = open(k, at, x, y, a), dx = x - h.x, dy = y - h.y; seen.push({ along: dx * h.hx + dy * h.hy, side: h.hx * dy - h.hy * dx, angle: Math.abs(Math.sin(a - Math.atan2(h.hy, h.hx))), stands }); return stands; }; }
       for (const c of t.cars) { hurt += +c.hurt; const h = c.halts[0]; if (c.kind === BUS && h?.on) codes.add(`${h.until < 0 ? 'comes' : h.blinks ? 'goes' : 'stands'}${c.lamps.way}`); if (id === 'park' && c.kind !== BUS && time > 5) { const s = c.v < 0.2 ? (stood.get(c) ?? 0) + 0.1 : 0; stood.set(c, s); worst = Math.max(worst, s); } }
     });
-    const buses = traffic.cars.filter(c => c.kind === BUS).length; t.diagnostic(`${id}: ${buses} buses stopped ${seen.length} times for ${seen.map(s => s.stands.toFixed(0)).join(', ')} s; a car waited ${worst.toFixed(0)} s at most`);
+    const rows = traffic.loads(traffic.cars.filter(c => c.kind === BUS).map(c => ({ x: c.px, y: c.py })))!, full = Array.from({ length: rows.length / ROW }, (_, k) => rows.subarray(k * ROW + 2, (k + 1) * ROW).filter(v => v).length); assert.ok(full.every(n => n > 0 && n < 28) && new Set(full).size > 2, full.join()); assert.equal(traffic.loads([{ x: 1e5, y: 0 }]), undefined); const buses = traffic.cars.filter(c => c.kind === BUS).length; t.diagnostic(`${id}: ${buses} buses stopped ${seen.length} times for ${seen.map(s => s.stands.toFixed(0)).join(', ')} s; a car waited ${worst.toFixed(0)} s at most`);
     assert.ok(buses > 3 && seen.length >= 4 && !hurt); for (const s of seen) { assert.ok(Math.abs(s.along + 3.93) < 0.5, 'its door is where people wait'); assert.ok(s.side > 1.25 + 0.5 && s.side < 3.8 && s.angle < 0.12, 'close to the curb and straight'); }
     assert.ok(codes.has('comes2') && codes.has('goes1') && !codes.has('comes1') && !codes.has('goes2'), [...codes].join()); if (id === 'park') assert.ok(worst < 45);
   }

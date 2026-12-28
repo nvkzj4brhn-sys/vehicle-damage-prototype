@@ -12,6 +12,13 @@ export const BUS = { nose: 5.12, tail: -5.55, half: 1.25, low: 0.3, floor: 0.36,
 const FRONT = 2.65, REAR = -2.65, RADIUS = 0.5, RAIL = 0.42, MASS = 11200, HEFT = MASS / 1400, ARCH = 0.58;
 /** The doors: from where to where along the right side. */
 export const DOORS = [{ id: 'doorFR', label: 'front door', back: 3.34, front: 4.52 }, { id: 'doorMR', label: 'middle door', back: -0.22, front: 1.12 }] as const;
+/** The seats in pairs: x, how high the floor is there, and on which side: 1 left, 2 right, 3 both. */
+const BENCHES: XYZ[] = [[-5.3, BUS.deck, 3], [-4.45, BUS.deck, 3], [-1.55, BUS.floor, 3], [-0.85, BUS.floor, 1], [-0.15, BUS.floor, 1], [0.55, BUS.floor, 1], [1.3, BUS.floor, 3]];
+/** Where the passengers are: x, y and z of the hips of somebody who sits, or of the soles of somebody who stands in the aisle. The seats above the wheels stay empty: test dummies sit there, and feet would end up in the wheel housing. `bench`: who sits side by side. */
+export const PLACES: { x: number; y: number; z: number; bench: number }[] = [
+  ...BENCHES.flatMap(([x, z, sides], k) => [1, -1].flatMap(s => (sides & (s > 0 ? 1 : 2) ? [0.965, 0.57].map(y => ({ x: x + 0.14, y: s * y, z: z + 0.45, bench: k * 2 + +(s > 0) })) : []))),
+  ...[-2.9, -2.1, -1.2, -0.4].map(x => ({ x, y: 0, z: BUS.floor, bench: -1 })), { x: -0.8, y: -0.75, z: BUS.floor, bench: -1 },
+];
 const DOOR = { low: 0.36, high: 2.4 }, THICK = 0.034; // THICK: of a leaf
 /** How far the front leans back at height z. */
 const rake = (z: number) => 0.13 * Math.max(0, (z - 1.05) / 1.9) ** 1.2;
@@ -179,7 +186,7 @@ export function busBody(): BodyMesh[] {
   grid(fx.filter(x => x <= -3.39).map(x => [0, half - 0.03].map(y => [x, y, BUS.deck] as P)), () => ({ kind: 'liner' })); grid([floor, BUS.deck].map(z => [0, inner, half - 0.03].map(y => [-3.4, y, z] as P)), () => ({ kind: 'liner' }));
   // Seats in pairs, two poles beside each second one, and the wall behind the driver.
   const seat = (x: number, y0: number, y1: number, z: number) => { block(x - 0.02, x + 0.42, y0, y1, z + 0.36, z + 0.45, 'interior'); block(x - 0.08, x - 0.01, y0, y1, z + 0.42, z + 0.98, 'interior', -0.14); block(x + 0.05, x + 0.3, y0 + 0.06, y1 - 0.06, z, z + 0.36, 'plastic'); };
-  for (const [x, z, sides] of [[-5.3, BUS.deck, 3], [-4.45, BUS.deck, 3], [-3.75, BUS.deck, 0], [-1.55, floor, 3], [-0.85, floor, 1], [-0.15, floor, 1], [0.55, floor, 1], [1.3, floor, 3]] as XYZ[]) for (const s of [1, -1]) if (sides & (s > 0 ? 1 : 2)) seat(x, s > 0 ? 0.36 : -1.18, s > 0 ? 1.18 : -0.36, z);
+  for (const [x, z, sides] of BENCHES) for (const s of [1, -1]) if (sides & (s > 0 ? 1 : 2)) seat(x, s > 0 ? 0.36 : -1.18, s > 0 ? 1.18 : -0.36, z);
   for (const s of [1, -1]) { for (const a of [FRONT, REAR]) seat(a - 0.25, s > 0 ? 0.66 : -1.18, s > 0 ? 1.18 : -0.66, ARCH + RADIUS - 0.36); } // on the wheel housings
   const pole = (x: number, y: number, z0 = floor) => block(x - 0.017, x + 0.017, y - 0.017, y + 0.017, z0, high - 0.05, 'metal');
   for (const x of [-1.6, 1.25, 3.3]) for (const y of [-0.36, 0.36]) pole(x, y); for (const y of [-0.36, 0.36]) pole(-3.42, y, BUS.deck); pole(0.45, -0.3);
