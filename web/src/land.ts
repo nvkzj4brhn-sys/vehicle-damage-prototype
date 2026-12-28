@@ -3,7 +3,7 @@
 import park from '../../maps/park.json' with { type: 'json' };
 import { CLEAR, circuitPlan, wallsOf, type Wall } from './circuit.ts';
 import { buildCity, type City } from './city.ts';
-import { boardWalls, carve, sandy, lay as layFine, canyon, softOf, OFFROADS, type Patch } from './offroad.ts';
+import { boardWalls, carve, sandy, lay as layFine, canyon, softOf, OFFROADS, type Patch, type SoftGround } from './offroad.ts';
 import { ASPHALT, DIRT, HALF_WIDTH, HIGHWAY, TRACK } from './roads.ts';
 export * from './roads.ts';
 
@@ -35,7 +35,7 @@ export interface Land {
   walls: Wall[];              // of the race track
   race: boolean;
   map: number;                // 0 the nature park, 1 the race track, 2 the city, 3 the off-road map
-  soft?: Uint8Array;         // where it gives way under the wheels, see SOFT in offroad.ts
+  soft?: SoftGround;         // where it gives way under the wheels, see SOFT in offroad.ts
   patches?: Patch[];          // finer ground in some places of that one, see offroad.ts
   city?: City; drawn?: Float32Array; // drawn: heights for the picture, lower where the city's own ground covers them
   start: { x: number; y: number; heading: number }; parked: { x: number; y: number; heading: number };
@@ -62,7 +62,7 @@ export function dice(i: number, j: number, k = 0): number {
   h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; h = Math.imul(h, 2246822519); h ^= h >>> 13;
   return (h >>> 0) / 4294967296;
 }
-const clamp = (v: number, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v);
+function clamp(v: number, lo = 0, hi = 1) { return v < lo ? lo : v > hi ? hi : v; } // a function, because offroad.ts needs `curve` before this file has run
 const ease = (v: number) => { v = clamp(v); return v * v * (3 - 2 * v); };
 
 /** The ground of the race track before that was built: low, long hills, and high ones around it all. */

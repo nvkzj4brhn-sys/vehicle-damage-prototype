@@ -103,7 +103,7 @@ export class Sim {
 
   private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, slots: SlotCar[] = [], setup?: Setup, others: CarFile[] = [], riders?: Riders, tows: Tow[] = [], rival?: Setup | 'easy') {
     if (car.tank) setup = undefined; // it drives the same in both ways of handling
-    this.p = p; this.setups = [setup]; if (land?.city) this.level = (x, y, z) => levelAt(land, x, y, z);
+    this.p = p; this.setups = [setup]; this.gives = !!land?.soft; if (land?.city) this.level = (x, y, z) => levelAt(land, x, y, z);
     const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle), setup.more);
     const made = new Map<string, CarFile>(); this.slots = slots.map(({ vehicle, car, setup: s }) => { const key = vehicle + (s?.more ? JSON.stringify(s.more) : ''); return { vehicle, setup: s, car: made.get(key) ?? made.set(key, adapt(car, vehicleOf(vehicle), s?.more)).get(key)! }; });
     this.slots.forEach(({ car: c }, i) => { this.slotAt.push(this.slotAt[i] + c.nodes.length); this.slotBeamAt.push(this.slotBeamAt[i] + c.beams.length + c.struts.length); });
@@ -315,6 +315,9 @@ export class Sim {
   /** Steer through a steering wheel that takes time to turn, instead of at once. */
   /** Off: the keys turn the front wheels. On: they turn a steering wheel. 'mouse': the steering is where that wheel stands. */
   smooth(how: boolean | 'mouse', car = 0) { this.p._sim_smooth(car, how === 'mouse' ? 2 : +how); }
+  /** What sticks to the tires, four per car: up to 1 mud, down to -1 sand. */
+  private gives = false;
+  soiled(): Float32Array | undefined { if (!this.gives) return; const out = new Float32Array(this.carCount * 4); for (let i = 0; i < this.carCount; i++) { const a = this.p._sim_soiled(i) >> 2; out.set(this.p.HEAPF32.subarray(a, a + 4), i * 4); } return out; }
   /** Where wheels have pressed mud or sand since the last time: column, row, depth + 32768, see ruts.ts. */
   pressed(): Uint16Array | undefined { const p = this.p, n = p._soft_news(); if (!n) return; const out = new Uint16Array(p.HEAPU8.buffer, p._soft_list(), n).slice(); p._soft_told(); return out; }
   /** The ground is as before the first wheel. */
@@ -452,7 +455,7 @@ function theLand(p: any, k: number): Land {
   p._land_size(SIDE, CELL, HALF, TREE_SIDE, TREE_CELL, land.city ? -1e9 : WATER);
   p.HEAPF32.set(land.height, p._land_height() >> 2); p.HEAPU8.set(land.firm, p._land_firm()); p.HEAPF32.set(standing[k], p._land_trees() >> 2);
   for (const q of land.patches ?? []) { const at = p._land_patch(q.along, q.across, q.cell, q.left, q.low) >> 2; p.HEAPF32.set(q.height, at); p.HEAPU8.set(q.firm, p._land_patch_firm()); } // the memory may grow, so first the one, then the other
-  if (land.soft) { const at = p._land_soft(SOFT.side, SOFT.cell, SOFT.left, SOFT.low); p.HEAPU8.set(land.soft, at); }
+  if (land.soft) { const { map, cells } = land.soft, at = p._land_soft(SOFT.block, SOFT.many, SOFT.cell, SOFT.left, SOFT.low, cells.length / SOFT.block ** 2); p.HEAPU8.set(cells, at); p.HEAPU8.set(new Uint8Array(map.buffer), p._land_soft_map()); }
   if (land.city) { const { detail: d, decks } = land.city; p._city_size(FINE.side, FINE.tile, FINE.n, FINE.unit, d.cells.length / FINE.n ** 2); p.HEAPU8.set(new Uint8Array(d.map.buffer), p._city_map()); p.HEAPU8.set(new Uint8Array(d.cells.buffer), p._city_cells()); for (let i = 0; i < decks.length; i += DECK) p._city_deck(...decks.subarray(i, i + DECK)); p._city_done(); }
   return land;
 }

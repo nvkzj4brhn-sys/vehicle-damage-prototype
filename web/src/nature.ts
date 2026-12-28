@@ -40,16 +40,16 @@ export function mottles() {
 /** 0 dry, 1 rain, 2 snow, 3 frost. */
 export const weather = { value: 0 };
 /** `rut`: for the pieces where wheels have pressed the sand, see ruts.ts. */
-function groundMaterial(spots: THREE.Texture, roads: boolean, race = false, dry = false, rut = false) {
+function groundMaterial(spots: THREE.Texture, roads: boolean, race = false, dry = false, rut = false, fine = false) { // fine: the finer ground of an obstacle: `paint` lies on it, `beside` is how far the middle of the road is
   const m = new THREE.MeshLambertMaterial();
   m.onBeforeCompile = s => {
     s.uniforms.spots = { value: spots }; s.uniforms.weather = weather; if (dry) Object.assign(s.uniforms, HOLE.uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-      attribute float woods; varying float vWoods; varying vec3 vPlace; varying float vUp; ${rut ? 'attribute float pressed; varying float vPressed;' : ''} ${roads ? 'attribute vec4 side; attribute vec2 along; varying vec4 vSide; varying vec2 vAlong;' : ''}`)
+      attribute float woods; varying float vWoods; varying vec3 vPlace; varying float vUp; ${rut ? 'attribute float pressed; varying float vPressed;' : ''} ${fine ? 'attribute vec4 paint; attribute float beside; varying vec4 vPaint; varying float vBeside;' : ''} ${roads ? 'attribute vec4 side; attribute vec2 along; varying vec4 vSide; varying vec2 vAlong;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vWoods = woods; vPlace = (modelMatrix * vec4(position, 1.0)).xyz; vUp = normal.z; ${rut ? 'vPressed = pressed;' : ''} ${roads ? 'vSide = side; vAlong = along;' : ''}`);
+      vWoods = woods; vPlace = (modelMatrix * vec4(position, 1.0)).xyz; vUp = normal.z; ${rut ? 'vPressed = pressed;' : ''} ${fine ? 'vPaint = paint; vBeside = beside;' : ''} ${roads ? 'vSide = side; vAlong = along;' : ''}`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D spots; uniform float weather; varying float vWoods; varying vec3 vPlace; varying float vUp; ${rut ? 'varying float vPressed;' : dry ? HOLE.head : ''} ${roads ? `varying vec4 vSide; varying vec2 vAlong;
+      uniform sampler2D spots; uniform float weather; varying float vWoods; varying vec3 vPlace; varying float vUp; ${fine ? 'varying vec4 vPaint; varying float vBeside;' : ''} ${rut ? 'varying float vPressed;' : dry ? HOLE.head : ''} ${roads ? `varying vec4 vSide; varying vec2 vAlong;
       float stripe(float at, float wide, float blur) { return clamp((wide * 0.5 - abs(at)) / blur + 0.5, 0.0, 1.0) * min(1.0, wide / blur); }` : ''}`)
       .replace('#include <map_fragment>', `
       ${dry && !rut ? HOLE.test('vPlace') : ''}
@@ -86,14 +86,17 @@ function groundMaterial(spots: THREE.Texture, roads: boolean, race = false, dry 
       float joined = max(tar, dirt), middle = smoothstep(1.7 + blur.x, 1.7, far.x) * (1.0 - joined);
       float wayLines = max(max(stripe(far.x - 2.25, 0.16, blur.x), stripe(far.x - 9.65, 0.16, blur.x)) * (1.0 - joined), stripe(far.x - 5.95, 0.14, blur.x) * smoothstep(0.0, 0.03, 0.34 - fract(vAlong.x / 12.0)));
       ground = mix(ground, mix(mix(asphalt, chalk, wayLines), grass, middle), way);` : ''}
+      ${fine ? `float rag = (close.g - 0.5) * 1.1 + (wide.r - 0.5) * 0.9, soft = max(fwidth(vBeside), 0.02), rutsD = smoothstep(0.6, 0.1, abs(vBeside - 1.15)); // the road as above
+      ground = mix(ground, mix(vec3(0.33, 0.215, 0.125), vec3(0.50, 0.35, 0.215), close.b * 0.6 + wide.g * 0.5) * (0.7 + 0.55 * grain) * (1.08 - 0.2 * rutsD), smoothstep(${HALF_WIDTH[DIRT].toFixed(1)} + 0.3 + soft, ${HALF_WIDTH[DIRT].toFixed(1)} - 0.3, vBeside + rag * 0.5) * (1.0 - vWoods));
+      ground = mix(ground, vPaint.rgb * (0.72 + 0.56 * mix(grain, close.g, 0.4)), vPaint.a);` : ''}
       float sealed = ${roads ? 'max(tar, way)' : '0.0'};
       if (weather > 2.5) ground = mix(ground, vec3(0.62, 0.68, 0.72), 0.28 + 0.2 * grain);
       else if (weather > 1.5) ground = mix(ground, vec3(0.80, 0.83, 0.87) * (0.86 + 0.2 * grain), mix(0.95, 0.72 + 0.4 * (wide.g - 0.5), sealed) * smoothstep(0.55, 0.75, vUp));
       else if (weather > 0.5) ground *= mix(0.72, 0.5, sealed);
-      ${rut ? 'ground *= vPressed > 0.0 ? 1.0 - 0.3 * smoothstep(0.02, 0.5, vPressed) : 1.0 - 0.35 * max(vPressed, -0.3);' : ''}
+      ${rut ? `ground *= vPressed > 0.0 ? 1.0 - ${fine ? '(0.3 + 0.15 * vPaint.a)' : '0.3'} * smoothstep(0.02, 0.5, vPressed) : 1.0 - 0.35 * max(vPressed, -0.3);` : ''}
       diffuseColor.rgb = ground;`);
   };
-  m.customProgramCacheKey = () => `ground${roads}${race}${dry}${rut}`;
+  m.customProgramCacheKey = () => `ground${roads}${race}${dry}${rut}${fine}`;
   return m;
 }
 
@@ -210,6 +213,7 @@ export class Nature {
   readonly group = new THREE.Group();
   readonly environment: THREE.Texture;
   readonly rutted?: THREE.Material; // sand that wheels have pressed
+  readonly obstacle?: THREE.Material; readonly obstacleRut?: THREE.Material; // the ground of what lies on the long road, and where it is pressed
   private land: Land;
   private plain: THREE.Material;
   private paved: THREE.Material;
@@ -232,7 +236,7 @@ export class Nature {
   constructor(land: Land, renderer: THREE.WebGLRenderer) {
     this.land = land;
     const spots = mottles();
-    this.plain = groundMaterial(spots, false, false, !!land.patches); this.paved = groundMaterial(spots, true, land.race, !!land.patches); if (land.soft) this.rutted = groundMaterial(spots, false, false, true, true);
+    this.plain = groundMaterial(spots, false, false, !!land.patches); this.paved = groundMaterial(spots, true, land.race, !!land.patches); if (land.soft) { this.rutted = groundMaterial(spots, false, false, true, true); this.obstacle = groundMaterial(spots, false, false, true, false, true); this.obstacleRut = groundMaterial(spots, false, false, true, true, true); }
     const idx: number[] = [];
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) { const a = j * RING + i; idx.push(a, a + 1, a + RING, a + 1, a + RING + 1, a + RING); } // the same diagonal as groundAt
     const rim: number[] = []; for (let k = 0; k < GRID; k++) rim.push(k); for (let k = 0; k < GRID; k++) rim.push(k * RING + GRID); for (let k = GRID; k > 0; k--) rim.push(GRID * RING + k); for (let k = GRID; k > 0; k--) rim.push(k * RING);

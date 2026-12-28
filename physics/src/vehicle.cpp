@@ -506,7 +506,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   if (terrain) {
     Terrain::Spot s = terrain->smoothAt(hub.x, hub.y, hub.z);
     firm = s.firm; double a, b;
-    if (soft) sink(car, w, hub, v, axis, radius, dt);
+    if (soft) { sink(car, w, hub, v, axis, radius, dt); soil(car, w, hub, radius, firm, dt); }
     if (Terrain::Spot under{-1e9, {}, 0}; !terrain->fineSide || !terrain->uneven(hub.x, hub.y, 1.1 * radius) || terrain->onDeck(hub.x, hub.y, hub.z, under)) {
       const Terrain* const p = terrain->patches.empty() ? nullptr : terrain->patchAt(hub.x, hub.y);
       if (soft && (w.sunk > 0 || soft->near(hub.x, hub.y, 1.1 * radius))) {  // as deep as it stands itself, or as others have pressed it
@@ -589,7 +589,10 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   grip *= 1 - (kReal || w.steered ? kFlatGrip : 0.15) * lost;  // the easy handling does not let the tail go
   if (w.mired && !car.tracked) {  // mud fills the tread of a spinning tire, sand runs away under it; coarse tread throws the mud out again
     const double coarse = kReal ? car.tune.loose : 0.3; const double in = std::min(1.0, w.sunk / 0.12);
-    grip *= (1 - (w.muddy ? 0.26 - 0.14 * coarse : 0) * in) * (1 - (w.muddy ? 0.5 - 0.22 * coarse : 0.3) * in * std::clamp((std::fabs(w.slid) - 0.6) / 4, 0.0, 1.0));
+    grip *= (1 - (w.muddy ? 0.32 - 0.16 * coarse : 0.34 - 0.22 * coarse) * in) * (1 - (w.muddy ? 0.52 - 0.24 * coarse : 0.45 - 0.15 * coarse) * in * std::clamp((std::fabs(w.slid) - 0.6) / 4, 0.0, 1.0)) * (kReal ? 1 + 0.26 * car.tune.knobs * in : 1);
+  }
+  else if ((w.caked > 0 || w.dusty > 0) && !car.tracked) {  // on firm ground it runs on what still sticks to it
+    const double coarse = kReal ? car.tune.loose : 0.3; grip *= (1 - (0.42 - 0.15 * coarse - (kReal ? 0.1 * car.tune.knobs : 0)) * w.caked) * (1 - 0.12 * w.dusty);
   }
   const double inBody = kBodyBrake * w.braked;
   w.most = tires.peak * grip * (kReal ? 1 + kLongGrip * std::min(1.0, on.grip / 0.3) : 1) * load * reach;

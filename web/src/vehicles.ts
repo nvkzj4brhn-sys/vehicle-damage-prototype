@@ -43,7 +43,7 @@ export function tuneOf(v: Vehicle, { aids, manual, front, lock, more, air }: Omi
   const { torque, ...engine } = v.engine, { gear, ...gearbox } = v.gearbox;
   const t = {
     real: 1, abs: +(aids !== 'none'), tc: +(aids === 'all'), esc: +(aids === 'all'), manual: +manual,
-    ...(v.suspension as Record<string, number>), ...(v.tires as Record<string, number>), ...engine, ...gearbox, ...driveOf(v, front), ...(v.brakes as Record<string, number>), ...(v.steering as { steerMax: number; steerTime: number; ackermann: number }), ...(lock ? { steerMax: lock * Math.PI / 180 } : {}), ...(v.air as Record<string, number>), ...(v.hybrid as Record<string, number> | undefined),
+    ...(v.suspension as Record<string, number>), ...(v.tires as unknown as Record<string, number>), ...engine, ...gearbox, ...driveOf(v, front), ...(v.brakes as Record<string, number>), ...(v.steering as { steerMax: number; steerTime: number; ackermann: number }), ...(lock ? { steerMax: lock * Math.PI / 180 } : {}), ...(v.air as Record<string, number>), ...(v.hybrid as Record<string, number> | undefined),
     ...Object.fromEntries(torque.map((n, i) => [`torque${i}`, n])), gears: gear.length, ...Object.fromEntries(gear.map((n, i) => [`gear${i + 1}`, n])),
   } as unknown as Record<string, number>;
   return more || air ? upgrade(v, t, more ?? {}, air) : t;

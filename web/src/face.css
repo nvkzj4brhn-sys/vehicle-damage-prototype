@@ -44,7 +44,7 @@ body.new:not(.park):not(.replaying) #bar #fly,body.new.duo #bar #pause,body.new:
 #hudLeft{position:absolute;left:var(--gap);top:70px;z-index:2;display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:calc(100% - 28px);pointer-events:none}
 #hudRight{position:absolute;right:calc(var(--gap) + var(--side));top:var(--gap);z-index:2;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
 #hudLow{position:absolute;right:calc(var(--gap) + var(--side));bottom:var(--gap);z-index:2;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
-:is(#hudLeft,#hudRight,#hudLow)>*{pointer-events:auto}#cluster,#map,#signs{pointer-events:none!important}
+:is(#hudLeft,#hudRight,#hudLow)>*{pointer-events:auto}#cluster,#signs{pointer-events:none!important}
 body.new :is(#hudLeft,#hudRight,#hudLow) :is(#police,#job,#cable,#pump,#faults,#windows,#map,#limit,#gasSays,#race,#laps,#trail,#drag,#tender,#gauge){position:static!important;inset:auto!important}
 body.new :is(#job,#cable,#pump,#faults){width:320px;max-width:100%;padding:12px 14px;box-shadow:inset 5px 0 0 var(--edge)}
 body.new #job{--edge:#4d9dff}body.new #job.news{--edge:var(--hi)}body.new #cable{--edge:#ff9a3d}body.new #pump{--edge:#3fc472}body.new #faults{--edge:var(--hi)}body.new #faults.hot{--edge:#ff5344}

@@ -1,7 +1,8 @@
 // The picture of the off-road map's fine ground: rocks, ledges, logs and mud, and the boards at the trails. The shapes come from offroad.ts.
 import * as THREE from 'three';
 import { dice, groundAt, noise, type Land } from './land.ts';
-import { boardsOf, HUES, LEVELS, TONES, TRIALS, type Board, type Patch } from './offroad.ts';
+import { boardsOf, HUES, LEVELS, patchAt, TONES, TRIALS, type Board, type Patch } from './offroad.ts';
+import { beside } from './longroad.ts';
 import { HOLE, RutView, type Ruts } from './ruts.ts';
 import { grain } from './yardview.ts';
 
@@ -19,6 +20,8 @@ function paint(x: number, y: number, h: number, out: number, stone: number, c: T
   return c.multiplyScalar(speck * Math.max(0.42, Math.min(1.16, 0.98 + out * 3)));
 }
 
+/** What lies on the ground of an obstacle is painted; the ground itself looks like the wide one around it. */
+const bare = (stone: number) => stone === TONES.sand || stone === TONES.road || stone === TONES.dune;
 /** A finer piece of ground: near the camera with every height, further off with every second and fourth, and from far away all in one. */
 class Fine {
   private tiles: { ci: number; cj: number; x: number; y: number; looks: (THREE.Mesh | undefined)[]; made: boolean[] }[] = []; private whole: THREE.Mesh; private l: Patch; private group: THREE.Group; private material: THREE.Material; private order: number;
@@ -27,18 +30,18 @@ class Fine {
     for (let cj = 0; cj < l.across - 1; cj += CHUNK) for (let ci = 0; ci < l.along - 1; ci += CHUNK) this.tiles.push({ ci, cj, x: l.left + (ci + CHUNK / 2) * l.cell, y: l.low + (cj + CHUNK / 2) * l.cell, looks: [], made: [] });
   }
   private piece(ci: number, cj: number, endI: number, endJ: number, step: number) {
-    const { along, across, cell, left, low, height: h } = this.l, across1 = across - 1, along1 = along - 1, is: number[] = [], js: number[] = [], pos: number[] = [], normal: number[] = [], hue: number[] = [], uv: number[] = [], idx: number[] = [], c = new THREE.Color();
+    const { along, across, cell, left, low, height: h } = this.l, across1 = across - 1, along1 = along - 1, is: number[] = [], js: number[] = [], pos: number[] = [], normal: number[] = [], hue: number[] = [], uv: number[] = [], idx: number[] = [], c = new THREE.Color(), site = this.l.site, tint: number[] = [], far: number[] = [], pale: number[] = [];
     for (let i = ci; i < endI; i += step) is.push(i); is.push(endI); for (let j = cj; j < endJ; j += step) js.push(j); js.push(endJ);
     for (const j of js) for (const i of is) {
       const o = j * along + i, x = left + i * cell, y = low + j * cell, a = Math.min(i, step), b = Math.min(along1 - i, step), d = Math.min(j, step), e = Math.min(across1 - j, step), sx = (h[o + b] - h[o - a]) / ((a + b) * cell), sy = (h[o + e * along] - h[o - d * along]) / ((d + e) * cell), k = 1 / Math.hypot(sx, sy, 1);
       pos.push(x, y, h[o]); normal.push(-sx * k, -sy * k, k); let around = 0; for (const [p, q] of RING) around += h[Math.min(across1, Math.max(0, j + q)) * along + Math.min(along1, Math.max(0, i + p))];
-      paint(x, y, h[o], h[o] - around / RING.length, this.l.stone[o], c); hue.push(c.r, c.g, c.b); uv.push((x + h[o] * 0.7) / 2.5, (y + h[o] * 0.7) / 2.5); // steep faces keep their grain
+      paint(x, y, h[o], h[o] - around / RING.length, this.l.stone[o], c); if (site !== undefined) { const s = this.l.stone[o]; tint.push(c.r, c.g, c.b, +!bare(s)); far.push(beside(site, x, y)); pale.push(+(s === TONES.dune)); continue; } hue.push(c.r, c.g, c.b); uv.push((x + h[o] * 0.7) / 2.5, (y + h[o] * 0.7) / 2.5); // steep faces keep their grain
     }
     const n = is.length, m = js.length; for (let j = 0; j + 1 < m; j++) for (let i = 0; i + 1 < n; i++) { const a = j * n + i; idx.push(a, a + 1, a + n, a + 1, a + n + 1, a + n); } // with step 1 the same triangles as in groundAt
     const rim: number[] = []; for (let i = 0; i < n; i++) rim.push(i); for (let j = 1; j < m; j++) rim.push(j * n + n - 1); for (let i = n - 2; i >= 0; i--) rim.push((m - 1) * n + i); for (let j = m - 2; j > 0; j--) rim.push(j * n);
-    const from = pos.length / 3; for (const v of rim) { pos.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2] - 0.7); normal.push(normal[v * 3], normal[v * 3 + 1], normal[v * 3 + 2]); hue.push(hue[v * 3], hue[v * 3 + 1], hue[v * 3 + 2]); uv.push(uv[v * 2], uv[v * 2 + 1]); } // hangs down all around, hiding gaps to coarser neighbours
+    const from = pos.length / 3; for (const v of rim) { pos.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2] - 0.7); normal.push(normal[v * 3], normal[v * 3 + 1], normal[v * 3 + 2]); if (site !== undefined) { tint.push(...tint.slice(v * 4, v * 4 + 4)); far.push(far[v]); pale.push(pale[v]); continue; } hue.push(hue[v * 3], hue[v * 3 + 1], hue[v * 3 + 2]); uv.push(uv[v * 2], uv[v * 2 + 1]); } // hangs down all around, hiding gaps to coarser neighbours
     rim.forEach((a, k) => { const b = rim[(k + 1) % rim.length], s = from + k, t = from + (k + 1) % rim.length; idx.push(a, s, b, b, s, t); });
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(hue, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3)); if (site !== undefined) { g.setAttribute('paint', new THREE.Float32BufferAttribute(tint, 4)); g.setAttribute('beside', new THREE.Float32BufferAttribute(far, 1)); g.setAttribute('woods', new THREE.Float32BufferAttribute(pale, 1)); } else { g.setAttribute('color', new THREE.Float32BufferAttribute(hue, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); } g.setIndex(idx);
     const mesh = new THREE.Mesh(g, this.material); mesh.receiveShadow = true; mesh.castShadow = step < 4; mesh.renderOrder = this.order; this.group.add(mesh); return mesh;
   }
   /** `due`: what one of all of them may build in this picture; `all`: everything at once, before a drive begins. */
@@ -67,10 +70,10 @@ function earth(map: THREE.Texture, rut: boolean) {
 
 export class OffroadView {
   group = new THREE.Group(); readonly ruts: RutView; private fine: Fine[];
-  constructor(land: Land, order: number, marks: number, ruts: Ruts, sand: THREE.Material) {
-    const map = grain(), material = earth(map, false), lanes = land.patches![land.patches!.length - 1], { along, across, cell, left, low, height: h } = lanes;
-    this.ruts = new RutView(ruts, land, earth(map, true), sand, order, (x, y, z, c) => { const i = Math.max(3, Math.min(along - 4, Math.round((x - left) / cell))), j = Math.max(3, Math.min(across - 4, Math.round((y - low) / cell))); let around = 0; for (const [p, q] of RING) around += h[(j + q) * along + i + p]; paint(x, y, z, z - around / RING.length, lanes.stone[j * along + i], c); }); this.group.add(this.ruts.group);
-    this.fine = land.patches!.map(p => new Fine(p, this.group, material, order)); this.boards(boardsOf(land), order); this.lines(land, marks);
+  constructor(land: Land, order: number, marks: number, ruts: Ruts, sand: THREE.Material, [own, ownRut]: THREE.Material[]) {
+    const map = grain(), material = earth(map, false), place = [0, 0, 0];
+    this.ruts = new RutView(ruts, land, { mud: earth(map, true), sand, site: ownRut }, order, (x, y, z, c) => { const lanes = patchAt(land.patches, x, y); if (!lanes) { paint(x, y, groundAt(land.height, x, y, place)[0], 0, TONES.sand, c); return TONES.sand; } const { along, across, cell, left, low, height: h } = lanes, i = Math.max(3, Math.min(along - 4, Math.round((x - left) / cell))), j = Math.max(3, Math.min(across - 4, Math.round((y - low) / cell))); let around = 0; for (const [p, q] of RING) around += h[(j + q) * along + i + p]; paint(x, y, z, z - around / RING.length, lanes.stone[j * along + i], c); return lanes.stone[Math.round((y - low) / cell) * along + Math.round((x - left) / cell)]; }); this.group.add(this.ruts.group);
+    this.fine = land.patches!.map(p => new Fine(p, this.group, p.site === undefined ? material : own, order)); this.boards(boardsOf(land), order); this.lines(land, marks);
   }
   look(x: number, y: number, all = false) { let first: { far: number; build: () => void } | undefined; for (const f of this.fine) { const d = f.look(x, y, all); if (d && (!first || d.far < first.far)) first = d; } first?.build(); this.ruts.look(x, y, all); }
 

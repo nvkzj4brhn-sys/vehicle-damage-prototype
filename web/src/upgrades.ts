@@ -100,7 +100,7 @@ export function upgrade(v: Vehicle, t: Record<string, number>, u: Upgrades, air?
     if (t.driveF > 0 && t.driveF < 1) { t.preC = pre * heavy; t.rampC = ramp; }
   }
   const tires = TIRES[u.tires ?? ''];
-  if (tires) { t.gripF *= tires.front; t.gripR *= tires.rear; t.loose = tires.loose ?? t.loose; t.bald = tires.bald ?? 0; }
+  if (tires) { t.gripF *= tires.front; t.gripR *= tires.rear; t.loose = tires.loose ?? t.loose; t.bald = tires.bald ?? 0; if (u.tires === 'rough') t.knobs = 1; }
   if (u.tireWide !== undefined) { // half as wide again: 6% more grip, and a bit more to push through the air
     const wide = u.tireWide / 100, hold = wide ** 0.15; t.gripF *= hold; t.gripR *= hold; t.drag *= 1 + 0.12 * (wide - 1); t.bald = Math.max(0, Math.min(1, (t.bald ?? 0) + 0.35 * (wide - 1)));
   }

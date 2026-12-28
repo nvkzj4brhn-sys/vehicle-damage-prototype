@@ -1,13 +1,15 @@
 // The off-road map: a red desert canyon with a wall of hill climbs, five rock trails, lanes with logs, ditches and mud, dunes and a creek.
 // The wide ground is the usual grid of land.ts, one height every 2 m. Where there are rocks, ledges and logs, finer grids lie in it. z is up, metres.
 import { boulder, off } from './crawl.ts';
+import { backOn, layLong, LONG_ROAD, LONG_WAY, longSigns, SITES, softThere, TONES } from './longroad.ts';
+export { backOn, TONES };
 import { CELL, dice, groundAt, HALF, noise, SIDE, WATER, type RoadPlan } from './land.ts';
 import { DIRT, TRACK } from './roads.ts';
 
 /** A finer piece of ground instead of the wide one: `stone` says what lies there, see TONES. */
-export interface Patch { along: number; across: number; cell: number; left: number; low: number; height: Float32Array; firm: Uint8Array; stone: Uint8Array }
+export interface Patch { along: number; across: number; cell: number; left: number; low: number; height: Float32Array; firm: Uint8Array; stone: Uint8Array; /** Which obstacle of the long road it is, if it is one. */ site?: number }
 /** `level`: 1 easy … 5 for experts. `way`: the line to drive, from the start to the finish. `climb`: metres from its foot to the top; `steep`: degrees. */
-export interface Trial { id: string; name: string; kind: 'climb' | 'crawl' | 'lane'; level: number; way: number[][]; wide: number; about: string; climb?: number; steep?: string }
+export interface Trial { id: string; name: string; kind: 'climb' | 'crawl' | 'lane' | 'road'; level: number; way: number[][]; wide: number; about: string; climb?: number; steep?: string }
 
 const clamp = (v: number, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v);
 const ease = (v: number) => { v = clamp(v); return v * v * (3 - 2 * v); };
@@ -16,8 +18,8 @@ const hump = (x: number, at: number, long: number) => (Math.abs(x - at) < long /
 /** How deep inside a rectangle, negative outside. */
 const within = (x: number, y: number, [x0, x1, y0, y1]: number[]) => Math.min(x - x0, x1 - x, y - y0, y1 - y);
 
-/** How high the camp and the rock trails lie, and what stone, wood and mud are called in `stone`; from 10 on each boulder has a tone of its own. */
-export const FLOOR = 50, TONES = { sand: 0, slab: 1, wood: 2, mud: 3, red: 4 };
+/** How high the camp and the rock trails lie. */
+export const FLOOR = 50;
 export const HUES = ['', '#2f7d4f', '#1f63a8', '#c26a10', '#b3261e', '#1b1c1e'], LEVELS = ['', 'Easy', 'Medium', 'Hard', 'Very hard', 'Experts'];
 
 // ---- The hill climbs: side by side in one wall, their crest at y = 320 ----
@@ -67,6 +69,7 @@ export const OFFROADS: RoadPlan[] = [
   { name: 'Rim Trail', kind: TRACK, closed: true, grade: 0.24, points: [[60, -462], [300, -480], [520, -410], [610, -210], [625, 0], [570, 210], [450, 420], [310, 640], [60, 690], [-200, 670], [-430, 520], [-620, 320], [-660, 60], [-640, -190], [-500, -400], [-250, -430], [-80, -400]] },
   { name: 'Creek Trail', kind: TRACK, grade: 0.24, points: [[-70, -212], [-84, -260], [-88, -330], [-80, -400]] },
   { name: 'Lookout Trail', kind: TRACK, grade: 0.23, even: 40, points: [[570, 210], [660, 236], [780, 262], [890, 320], [925, 420], [890, 520], [790, 565], [690, 535], [650, 450], [680, 380], [740, 390], [775, 420]] },
+  LONG_ROAD,
 ];
 
 // ---- The fine places ----
@@ -112,15 +115,16 @@ export const TRIALS: Trial[] = [
   { id: 'wall', name: 'THE WALL', kind: 'climb', level: 5, wide: 13, climb: wallAt(1e9), steep: '14° to 56°', way: [[WALL.x, WALL.foot - 16], [WALL.x, WALL.foot + WALL.long + 6]], about: 'Gets steeper all the way, up to 56 degrees. Hardly anything reaches the top: how high do you get?' },
   ...ROCKS.map((r): Trial => ({ id: r.id, name: r.name, kind: 'crawl', level: r.level, wide: 9, way: r.way, about: r.about })),
   ...STRIPS.map((s, k): Trial => ({ id: s.id, name: s.name, kind: 'lane', level: s.level, wide: s.half + 3, way: [[LANE_X[1] - 6, middle(k)], [LANE_X[0] + 6, middle(k)]], about: s.about })),
-  { id: 'dunes', name: 'DUNE RUN', kind: 'lane', level: 3, wide: 45, way: [[-212, -30], [-330, 20], [-420, -60], [-330, -170], [-216, -120]], about: 'A round through soft sand, over ridges up to 9 m high' },
+  { id: 'dunes', name: 'DUNE RUN', kind: 'lane', level: 3, wide: 45, way: [[-212, -30], [-355, 65], [-400, -80], [-330, -170], [-216, -120]], about: 'A round through soft sand, over ridges up to 9 m high' },
   { id: 'ford', name: 'THE FORD', kind: 'lane', level: 2, wide: 14, way: [[12, -248], [12, -352]], about: 'Down the bank, through the creek and up the other side' },
+  { id: 'long', name: 'THE LONG HAUL', kind: 'road', level: 3, wide: 9, way: LONG_WAY, about: `${(LONG_WAY.length * 4 / 1000).toFixed(1)} km of dirt road with ${SITES.length} obstacles: mud, sand, logs, rocks and boulders` },
 ];
 /** Where a drive can begin, for the menu. */
-export const PLACES = [{ id: 'camp', name: 'Base camp', x: 0, y: 8, heading: 0.9 }, ...TRIALS.map(t => { const [[x, y], [u, v]] = t.way, a = Math.atan2(v - y, u - x); return { id: t.id, name: `${{ climb: 'Hill climb', crawl: 'Rock crawling', lane: 'Lane' }[t.kind]}: ${t.name.charAt(0)}${t.name.slice(1).toLowerCase()} (${LEVELS[t.level].toLowerCase()})`, x: x - 7 * Math.cos(a), y: y - 7 * Math.sin(a), heading: a }; })];
+export const PLACES = [{ id: 'camp', name: 'Base camp', x: 0, y: 8, heading: 0.9 }, ...TRIALS.map(t => { const [[x, y], [u, v]] = t.way, a = Math.atan2(v - y, u - x); return { id: t.id, name: `${{ climb: 'Hill climb', crawl: 'Rock crawling', lane: 'Lane', road: 'Long road' }[t.kind]}: ${t.name.charAt(0)}${t.name.slice(1).toLowerCase()} (${LEVELS[t.level].toLowerCase()})`, x: x - 7 * Math.cos(a), y: y - 7 * Math.sin(a), heading: a }; })];
 
 /** Shapes the wide ground before the roads are built. Sets `hard` where nothing may change it any more and `clear` where nothing may grow. */
 export function carve(height: Float32Array, firm: Uint8Array, hard: Float32Array, clear: Float32Array) {
-  firm.fill(66); const rock = [LEFT - 14, RIGHT + 14, -206, 92], play = [LANE_X[0] - 8, LANE_X[1] + 8, LOW - 4, LANE_Y + 4], ford = TRIALS.at(-1)!.way;
+  firm.fill(66); const rock = [LEFT - 14, RIGHT + 14, -206, 92], play = [LANE_X[0] - 8, LANE_X[1] + 8, LOW - 4, LANE_Y + 4], ford = TRIALS.find(t => t.id === 'ford')!.way;
   for (let j = 0; j < SIDE; j++) { const y = j * CELL - HALF; for (let i = 0; i < SIDE; i++) {
     const x = i * CELL - HALF, o = j * SIDE + i; let h = height[o];
     const c = y > -640 && y < -240 ? off(CREEK, x, y) + 3 * noise(x / 30, y / 30) : 99; if (c < BED + 36) { h += (WATER - FORD + 0.05 * noise(x / 6, y / 6) - h) * (1 - ease((c - BED) / 36)); if (c < BED + 3) { firm[o] = 150; clear[o] = 0; hard[o] = 1; } }
@@ -135,22 +139,28 @@ export function carve(height: Float32Array, firm: Uint8Array, hard: Float32Array
     if (Math.abs(x - ford[0][0]) < 9 && y < ford[0][1] + 6 && y > ford[1][1] - 6) clear[o] = 0;
     height[o] = h;
   } }
+  for (const q of SITES) for (let y = q.rect[2]; y <= q.rect[3]; y += CELL) for (let x = q.rect[0]; x <= q.rect[1]; x += CELL) clear[Math.round((y + HALF) / CELL) * SIDE + Math.round((x + HALF) / CELL)] = 0;
 }
 
-/** Where the ground gives way, for the physics and the picture of it: `SOFT.side` x `SOFT.side` places. cm that a wheel can press it at most, and 100 more for mud. */
-export const SOFT = { left: -640, low: -440, cell: 0.5, side: 2048 };
-export function softOf(firm: Uint8Array, patches: Patch[]): Uint8Array {
-  const { left, low, cell, side } = SOFT, out = new Uint8Array(side * side), l = patches[patches.length - 1], right = l.left + (l.along - 1) * l.cell, top = l.low + (l.across - 1) * l.cell, spot = (v: number, from: number) => Math.round((v - from) / cell);
+/** Where the ground gives way, for the physics and the picture of it: places `cell` apart, in blocks of `block` x `block`, `many` x `many` of them. Only those exist where something is soft. */
+export const SOFT = { left: -1072, low: -472, cell: 0.5, block: 64, many: 68, size: 2176 };
+/** `map`: which of the blocks in `cells` is where, or -1. `cells`: cm that a wheel can press the ground at most, and 100 more for mud. */
+export interface SoftGround { map: Int16Array; cells: Uint8Array }
+export function softOf(firm: Uint8Array, patches: Patch[]): SoftGround {
+  const { left, low, cell, block, many } = SOFT, map = new Int16Array(many * many).fill(-1), blocks: Uint8Array[] = [], put = (i: number, j: number, v: number) => { if (v < 1) return; const b = Math.floor(j / block) * many + Math.floor(i / block); if (map[b] < 0) map[b] = blocks.push(new Uint8Array(block * block)) - 1; blocks[map[b]][(j % block) * block + i % block] = v; }, l = patches[ROCKS.length], right = l.left + (l.along - 1) * l.cell, top = l.low + (l.across - 1) * l.cell, spot = (v: number, from: number) => Math.round((v - from) / cell);
   for (let j = spot(l.low, low) + 1; j < spot(top, low); j++) for (let i = spot(l.left, left) + 1; i < spot(right, left); i++) {
-    const x = left + i * cell, y = low + j * cell, k = at(y); if (STRIPS[k]?.deep && l.stone[Math.round((y - l.low) / l.cell) * l.along + Math.round((x - l.left) / l.cell)] === TONES.mud) out[j * side + i] = 100 + 100 * Math.max(0.06, STRIPS[k].deep!(LANE_X[0] + LANE_X[1] - x, middle(k) - y));
+    const x = left + i * cell, y = low + j * cell, k = at(y); if (STRIPS[k]?.deep && l.stone[Math.round((y - l.low) / l.cell) * l.along + Math.round((x - l.left) / l.cell)] === TONES.mud) put(i, j, 100 + 100 * Math.max(0.06, STRIPS[k].deep!(LANE_X[0] + LANE_X[1] - x, middle(k) - y)));
   }
   const wide = (v: number) => Math.round((v + HALF) / CELL), step = 4; // the dunes, where no road goes through
   for (let y = DUNES[2]; y < DUNES[3]; y += step) for (let x = DUNES[0]; x < DUNES[1]; x += step) {
     let road = false; for (let b = -2; b <= step + 2; b += CELL) for (let a = -2; a <= step + 2; a += CELL) if (firm[wide(y + b) * SIDE + wide(x + a)] > 90) road = true; if (road) continue;
-    for (let j = spot(y, low); j < spot(y + step, low); j++) for (let i = spot(x, left); i < spot(x + step, left); i++) { const d = 40 * ease((ease(within(left + i * cell, low + j * cell, DUNES) / 34) - 0.3) / 0.5); out[j * side + i] = d < 6 ? 0 : d; }
+    for (let j = spot(y, low); j < spot(y + step, low); j++) for (let i = spot(x, left); i < spot(x + step, left); i++) { const d = 40 * ease((ease(within(left + i * cell, low + j * cell, DUNES) / 34) - 0.3) / 0.5); put(i, j, d < 6 ? 0 : d); }
   }
-  return out;
+  for (const q of SITES) if (q.kind === 'mud' || q.kind === 'sand') for (let j = spot(q.rect[2], low) + 1; j < spot(q.rect[3], low); j++) for (let i = spot(q.rect[0], left) + 1; i < spot(q.rect[1], left); i++) { const [deep, mud] = softThere(q, left + i * cell, low + j * cell); if (deep > 0.05) put(i, j, deep * 100 + 100 * +mud); }
+  const cells = new Uint8Array(blocks.length * block * block); blocks.forEach((b, k) => cells.set(b, k * block * block)); return { map, cells };
 }
+/** The finer ground at a place, if there is some. */
+export function patchAt(patches: Patch[] | undefined, x: number, y: number): Patch | undefined { if (patches) for (const p of patches) if (x > p.left && y > p.low && x < p.left + (p.along - 1) * p.cell && y < p.low + (p.across - 1) * p.cell) return p; }
 /** Which of the lanes this is in, or -1. */
 const at = (y: number) => STRIPS.findIndex((s, k) => Math.abs(y - middle(k)) < s.half + 1.7);
 
@@ -179,7 +189,7 @@ export function lay(height: Float32Array): Patch[] {
   }
   out.push(make(LANE_X[0], LANE_X[1], LOW, LANE_Y, 0.25, (x, y) => { const k = at(y); if (k < 0) return 0; const s = STRIPS[k], side = middle(k) - y; return s.height(LANE_X[0] + LANE_X[1] - x, side) * /* they are driven the other way */ (s.id === 'tilt' ? ease((s.half + 1.7 - Math.abs(side)) / 0.8) : ease((s.half + 0.6 - Math.abs(side)) / (s.tone ? 1.6 : 0.6))); },
     (x, y, h) => { const k = at(y), s = STRIPS[k]; if (s?.firm && h < -0.06) return [s.firm, s.tone!]; return [s?.id === 'logs' && h > 0.04 ? 150 : 116, s?.id === 'logs' && h > 0.04 ? TONES.wood : TONES.sand]; }));
-  return out;
+  out.push(...layLong(make)); return out;
 }
 
 /** A solid board: where it stands, which way it faces, half its width, how high its upper edge is, and what is on it: a title, a line below, and its color. */
@@ -192,6 +202,7 @@ export function boardsOf(land: { height: Float32Array }): Board[] {
     const [sx, sy] = side(w[0], w[1], aside), [fx, fy] = side(end, [2 * end[0] - was[0], 2 * end[1] - was[1]], aside); put(sx, sy, Math.atan2(ay - by, ax - bx), 1.5, 2.5, [t.name, t.kind === 'climb' ? `${LEVELS[t.level]}, ${t.steep}, ${Math.round(t.climb!)} m` : LEVELS[t.level], HUES[t.level]]); put(fx, fy, Math.atan2(was[1] - end[1], was[0] - end[0]), 1.1, 1.9, ['FINISH', '', '#1b1c1e']);
     if (t.kind === 'climb') { const foot = groundAt(land.height, ax, ay)[0]; let next = 10; for (let y = ay; y < end[1]; y += 0.5) if (groundAt(land.height, ax, y)[0] - foot >= next) { put(ax + aside + 0.6, y, -Math.PI / 2, 0.7, 1.3, [`${next} m`, '', HUES[t.level]]); next += 10; } }
   }
+  for (const s of longSigns()) put(s.x, s.y, s.yaw, 0.9, 1.7, s.text);
   put(9, 34, -2.0, 1.7, 2.7, ['HILL CLIMBS', '↑  north', '#8a4b1f']); put(34, 6, Math.PI + 0.1, 1.7, 2.7, ['ROCK TRAILS', '↑  east', '#8a4b1f']); put(-6, -32, 1.4, 1.7, 2.7, ['LANES, FORD', '↑  south', '#8a4b1f']); put(-33, 4, 0, 1.7, 2.7, ['DUNES', '↑  west', '#8a4b1f']);
   return out;
 }

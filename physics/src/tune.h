@@ -11,7 +11,7 @@
   X(barF) X(barR)  /* anti-roll bars, N/m between the two struts of an axle */ \
   X(gripF) X(gripR) X(slide) /* friction at `loadRef`; share of it left when sliding fast */ \
   X(loadSense) X(loadRef) /* share of grip lost per doubling of the load; N */ \
-  X(treadF) X(treadR) X(loose) X(bald) /* stiffness of the tread, 1 = ordinary; 0 road tire, 1 off-road tire; 1 no grooves to let water out */ \
+  X(treadF) X(treadR) X(loose) X(bald) X(knobs) /* stiffness of the tread, 1 = ordinary; 0 road tire, 1 off-road tire; 1 no grooves to let water out; 1 deep blocks that bite into mud and sand */ \
   X(torque0) X(torque1) X(torque2) X(torque3) X(torque4) X(torque5) X(torque6) X(torque7) /* N m at full gas, evenly spaced from 0 to redline */ \
   X(blown) X(lag) X(spool) X(warms) X(frail) /* share of the torque that waits for a turbo; s it takes; rpm where it is awake; heat made against heat the radiator takes, 0 = as built; share of an overloaded engine used up per s at full power */ \
   X(nitro) X(nitroFor) /* share of torque that nitrous oxide adds while the driver asks for it; s a full bottle lasts */ \

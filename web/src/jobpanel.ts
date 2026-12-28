@@ -32,9 +32,9 @@ export class JobPanel {
     $('jobBar').style.width = `${(s.hold * 100).toFixed(0)}%`; $('jobHold').hidden = !s.hold; const late = s.left !== undefined && s.left < 0; say('jobLeft', s.left === undefined ? '' : `${late ? '+' : ''}${Math.floor(Math.abs(s.left) / 60)}:${String(Math.floor(Math.abs(s.left) % 60)).padStart(2, '0')}`); $('jobLeft').classList.toggle('late', late); say('jobDone', s.done ? `${s.done} done, ${(s.stars / s.done).toFixed(1)} ★` : '');
   }
   /** The way and the goal on the small map. `to`: from places to the picture. */
-  draw(g: CanvasRenderingContext2D, to: (x: number, y: number) => number[], size: number) {
+  draw(g: CanvasRenderingContext2D, to: (x: number, y: number) => number[], size: number, whole = size) {
     const s = this.now, at = s && (s.mark ?? (s.bay && [s.bay.x, s.bay.y])); if (!at) return;
     if (this.route.length > 3) { for (const [w, color] of [[size / 32, '#fff'], [size / 50, '#1763b8']] as const) { g.beginPath(); for (let i = 0; i < this.route.length; i += 2) { const [u, v] = to(this.route[i], this.route[i + 1]); g.lineTo(u, v); } g.lineWidth = w; g.lineJoin = g.lineCap = 'round'; g.strokeStyle = color; g.stroke(); } }
-    const r = size / 24, edge = (v: number) => Math.max(r + 2, Math.min(size - r - 2, v)), [u, v] = to(at[0], at[1]).map(edge); g.beginPath(); g.arc(u, v, r, 0, 7); g.fillStyle = '#f7c600'; g.fill(); g.lineWidth = size / 90; g.strokeStyle = '#1b1b1b'; g.stroke(); g.beginPath(); g.arc(u, v, r * 0.38, 0, 7); g.fillStyle = '#1b1b1b'; g.fill();
+    const r = size / 24, edge = (v: number) => Math.max(r + 2, Math.min(whole - r - 2, v)), [u, v] = to(at[0], at[1]).map(edge); g.beginPath(); g.arc(u, v, r, 0, 7); g.fillStyle = '#f7c600'; g.fill(); g.lineWidth = size / 90; g.strokeStyle = '#1b1b1b'; g.stroke(); g.beginPath(); g.arc(u, v, r * 0.38, 0, 7); g.fillStyle = '#1b1b1b'; g.fill();
   }
 }

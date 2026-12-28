@@ -9,8 +9,10 @@ constexpr double kPress = 0.03;                    // s that the ground takes to
 constexpr double kPrint = 0.22, kPrintMore = 0.8;  // m of tire that lie on the ground, and how much more per m it sinks
 constexpr double kDigFrom = 1.2, kDigs = 0.0075, kDigMost = 0.07;  // m/s the tread slides before it digs; m/s down per m/s more; at most
 constexpr double kLip = 0.3, kLipMore = 1.6;       // m over which a wheel comes up again out of its hole, and how much more per m it is deep
+constexpr double kCakedFor = 75;                   // m a tire full of mud rolls slowly until a third of it is left
 constexpr double kUnit = 0.0005;                   // m per step of the stored depth
 
+static double sq(double v) { return v * v; }
 void Soft::clear() { std::fill(map.begin(), map.end(), -1); tiles.clear(); news.clear(); }
 short Soft::cellAt(int i, int j) const {
   if (i < 0 || j < 0 || i >= kSide || j >= kSide) return 0;
@@ -34,7 +36,8 @@ bool Soft::near(double x, double y, double r) const {
 }
 Soft::Kind Soft::at(double x, double y) const {
   const int i = int((x - left) / cell + 0.5), j = int((y - low) / cell + 0.5); if (side == 0 || x < left || y < low || i >= side || j >= side) return {};
-  const int d = deep[size_t(j) * side + i]; return {d >= 100 ? (d - 100) * 0.01 : d * 0.01, d >= 100};
+  const int b = blocks[size_t(j / block) * many + i / block]; if (b < 0) return {};
+  const int d = deep[(size_t(b) * block + j % block) * block + i % block]; return {d >= 100 ? (d - 100) * 0.01 : d * 0.01, d >= 100};
 }
 // Presses a stretch of a rut: as wide as the tire, with sloping sides, and what is pushed aside lies next to it.
 void Soft::stamp(double x, double y, Vec3 way, double half, double depth) {
@@ -50,6 +53,21 @@ void Soft::stamp(double x, double y, Vec3 way, double half, double depth) {
     if (want > 0 ? want < c + 3 : (c > 0 || want > c - 3)) continue;  // it is as deep, or a wheel has been there
     c = short(want); news.push_back((unsigned short)(i)); news.push_back((unsigned short)(j)); news.push_back((unsigned short)(want + 32768));
   }
+}
+
+// What sticks to the tire: mud fills the tread and stays there until the turning wheel has thrown it off; sand trickles out soon. Water washes both away.
+void World::soil(Car& car, Wheel& w, Vec3 hub, double radius, double firm, double dt) {
+  const double turns = std::fabs(w.spin) * radius, coarse = car.tune.real > 0 ? car.tune.loose : 0.3;
+  if (car.tracked) return;
+  if (w.mired && w.load > 60) {
+    const double much = std::min(1.0, w.sunk / 0.07) * turns * dt;
+    if (w.muddy) { w.caked += (1 - w.caked) * std::min(1.0, much / 1.6); w.dusty = 0; } else { w.dusty += (1 - w.dusty) * std::min(1.0, much / 1.6); w.caked -= w.caked * std::min(1.0, much / 14); }
+    return;
+  }
+  if (w.caked < 1e-3 && w.dusty < 1e-3) { w.caked = w.dusty = 0; return; }
+  if (terrain && hub.z - radius < terrain->water - 0.03) { w.caked -= w.caked * std::min(1.0, turns * dt / 5); w.dusty -= w.dusty * std::min(1.0, turns * dt / 2); return; }
+  const double thrown = turns / kCakedFor * (1 + sq(turns / 14)) * (0.75 + 0.9 * coarse) + (firm > 0.3 ? std::fabs(w.slid) / 9 : 0);  // the faster it turns, the harder it throws
+  w.caked -= w.caked * std::min(1.0, thrown * dt); w.dusty -= w.dusty * std::min(1.0, turns * dt / 14);
 }
 
 // How deep the wheel stands in the ground, and with what force that holds it back.
@@ -72,7 +90,7 @@ void World::sink(Car& car, Wheel& w, Vec3 hub, Vec3 v, Vec3 axis, double radius,
   if (kind.depth > 0.05 && !car.tracked) if (const double slides = std::fabs(w.slid) - kDigFrom; slides > 0 && w.sunk < std::min(kind.depth + 0.06, 0.85 * radius)) w.sunk += std::min(kDigMost, kDigs * slides) * std::min(1.0, load / 1500) * dt;
   // The force that presses new ground, and that lifts the wheel out of a hole it has dug.
   const double fresh = 0.5 * hard * wide * std::max(0.12 * w.sunk * w.sunk, w.sunk * w.sunk - before * before) * (kind.depth > 0 ? 1 : 0), climb = load * std::max(0.0, w.sunk - to) / lip;
-  const double thick = kind.mud ? 0.5 * load * w.sunk : 0;  // it sticks to the wheel and has to be pushed along
+  const double thick = (kind.mud ? 0.5 : 0.9) * load * w.sunk;  // mud sticks to the wheel and has to be pushed along, sand piles up before it
   w.haul = std::min(fresh + climb + thick, 1.1 * load) * std::clamp(along / 0.05, -1.0, 1.0);
   const Vec3 back = way * (-0.5 * w.haul); push(w.right, back); push(w.left, back); e_.tires += w.haul * along * dt + load * std::max(0.0, w.sunk - was);
   if (const double gone = std::hypot(hub.x - w.printX, hub.y - w.printY); gone > 0.04 || w.sunk > w.printed + 0.004) { w.printX = hub.x; w.printY = hub.y; w.printed = w.sunk; soft.stamp(hub.x, hub.y, way, 0.5 * wide, w.sunk); }

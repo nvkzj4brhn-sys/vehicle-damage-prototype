@@ -179,8 +179,10 @@ void World::realForces(Car& car, double dt) {
   // Traction control closes the throttle when a driven wheel spins faster than its tire can use.
   double spinning = 0;
   for (int k = 0; k < 4; k++) if (on[k] && (k < 2 ? t.driveF > 0 || t.eMotor > 0 : t.driveF < 1)) spinning = std::max(spinning, std::fabs(car.wheels[k].slip) * (car.wheels[k].slip * car.forwardSpeed < 0));
+  double bogged = 0; for (const Wheel& w : car.wheels) if (w.mired) bogged = std::max(bogged, std::min(1.0, w.sunk / 0.05));  // in mud and sand it lets them spin: throttled down there the car would stay where it is
   const double allowed = std::clamp(1.2 * best, 0.05, 0.2);
   double keep = t.tc > 0 && car.gas > 0 && car.drift == 0 ? std::clamp(1 - (spinning - allowed) / 0.1, 0.0, 1.0) : 1;
+  if (bogged > 0 && keep < 1) keep = std::clamp(1 - (spinning - allowed - 0.3 * bogged) / (0.1 + 0.4 * bogged), 0.0, 1.0);
   car.held += (keep - car.held) * std::min(1.0, dt * (keep < car.held ? 60 : t.tcBack > 0 ? t.tcBack : 8));
   const double throttle = car.gas * car.held * (1 - 0.9 * std::max(tooMuch, 0.6 * tooLittle)) * (1 - 0.9 * over) * (drive.shiftTimer > 0 ? 0 : 1);
 

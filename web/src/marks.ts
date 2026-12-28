@@ -8,13 +8,14 @@ export class TireMarks {
   readonly mesh: THREE.Mesh;
   private pos = new Float32Array(MOST * 12); private look = new Float32Array(MOST * 8); // look: how dark, and when
   private next = 0; private used = 0; private from = -1; private count = 0; private ends = new Map<string, End>(); private base = 0; private last = 0; private uniforms = { now: { value: 0 } };
-  constructor(order: number) {
+  /** `hue`: of what is left behind, rubber unless said otherwise. */
+  constructor(order: number, hue = 'vec3(.012)') {
     const g = new THREE.BufferGeometry(), index = new Uint16Array(MOST * 6); for (let i = 0; i < MOST; i++) index.set([0, 1, 2, 2, 1, 3].map(k => k + i * 4), i * 6);
     g.setIndex(new THREE.BufferAttribute(index, 1)); g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('look', new THREE.BufferAttribute(this.look, 2).setUsage(THREE.DynamicDrawUsage)); g.setDrawRange(0, 0);
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -10, uniforms: this.uniforms,
       vertexShader: 'attribute vec2 look; uniform float now; varying float a; varying float far; void main() { vec4 p = modelViewMatrix * vec4(position, 1.); far = -p.z; a = look.y <= now ? look.x : 0.; gl_Position = projectionMatrix * p; vec4 near = projectionMatrix * vec4(p.xyz * .996, 1.); gl_Position.z = near.z / near.w * gl_Position.w; }',
-      fragmentShader: 'varying float a; varying float far; void main() { float o = a * (1. - smoothstep(120., 260., far)); if (o < .004) discard; gl_FragColor = vec4(vec3(.012), o);\n#include <colorspace_fragment>\n}',
+      fragmentShader: `varying float a; varying float far; void main() { float o = a * (1. - smoothstep(120., 260., far)); if (o < .004) discard; gl_FragColor = vec4(${hue}, o);\n#include <colorspace_fragment>\n}`,
     });
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = order; this.mesh.visible = false;
   }

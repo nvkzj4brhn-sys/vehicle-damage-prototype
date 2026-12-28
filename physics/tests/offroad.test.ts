@@ -12,16 +12,17 @@ import type { Upgrades } from '../../web/src/upgrades.ts';
 const preset = { ...PRESETS.find(p => p.id === 'offroad')!, other: undefined }; await Sim.create(carOf('sedan', 'basic'), preset, 0); const land = parkLand(3)!, height = (x: number, y: number) => groundAt(land.height, x, y)[0];
 const CRAWLER: Upgrades = { engine: 'cams', final: 130, diff: 'locked', tires: 'rough', tireSize: 116, height: 50, spring: 80, damping: 120, barF: 20, barR: 20 }; // as in the garage
 
-test('twenty trails, each with a start place on firm, level ground that nothing stands on', () => {
-  assert.equal(TRIALS.length, 20); assert.equal(new Set(PLACES.map(p => p.id)).size, 21);
+test('the trails, and a long road, each with a start place on firm, level ground that nothing stands on', () => {
+  assert.equal(TRIALS.length, 21); assert.equal(new Set(PLACES.map(p => p.id)).size, 22);
   for (const p of PLACES) {
     for (const w of land.walls) { const dx = p.x - w.x, dy = p.y - w.y, a = dx * Math.cos(w.yaw) + dy * Math.sin(w.yaw), b = -dx * Math.sin(w.yaw) + dy * Math.cos(w.yaw); assert.ok(Math.abs(a) > w.halfX + 1.5 || Math.abs(b) > w.halfY + 1.5, `a sign at the start of ${p.id}`); }
     const c = Math.cos(p.heading), s = Math.sin(p.heading), z = [[2, 1], [2, -1], [-2, 1], [-2, -1]].map(([f, l]) => height(p.x + f * c - l * s, p.y + f * s + l * c)); assert.ok(Math.max(...z) - Math.min(...z) < 1.4, `${p.id} starts on a slope`);
   }
 });
 test('the fine ground meets the wide one without a step', t => {
-  let most = 0; for (const p of land.patches!) { const w = (p.along - 1) * p.cell, d = (p.across - 1) * p.cell; for (let u = 1; u < w; u += 1.7) for (const [y, o] of [[p.low, 1], [p.low + d, -1]]) most = Math.max(most, Math.abs(height(p.left + u, y + o * 0.03) - height(p.left + u, y - o * 0.03))); for (let u = 1; u < d; u += 1.7) for (const [x, o] of [[p.left, 1], [p.left + w, -1]]) most = Math.max(most, Math.abs(height(x + o * 0.03, p.low + u) - height(x - o * 0.03, p.low + u))); }
-  t.diagnostic(`at most ${(most * 100).toFixed(1)} cm`); assert.ok(most < 0.06);
+  let most = 0; const step = (x: number, y: number, dx: number, dy: number) => { const h = (k: number) => height(x + dx * k, y + dy * k); most = Math.max(most, Math.abs(h(0.03) - h(-0.03)) - Math.abs(h(0.09) - h(0.03))); }; // beyond the slope that is there anyway
+  for (const p of land.patches!) { const w = (p.along - 1) * p.cell, d = (p.across - 1) * p.cell; for (let u = 1; u < w; u += 1.7) for (const [y, o] of [[p.low, 1], [p.low + d, -1]]) step(p.left + u, y, 0, o); for (let u = 1; u < d; u += 1.7) for (const [x, o] of [[p.left, 1], [p.left + w, -1]]) step(x, p.low + u, o, 0); }
+  t.diagnostic(`at most ${(most * 100).toFixed(1)} cm`); assert.ok(most < 0.05);
 });
 test('the clock starts and stops at the lines, and remembers the best', () => {
   const hill = TRIALS.find(t => t.id === 'hill2')!, [[x, y0], [, y1]] = hill.way, c = new Trails(), drive = (from: number, to: number, side = 0) => { let new_ = false; for (let k = 0; from + k * 0.5 <= to; k++) new_ = c.update(x + side, from + k * 0.5, 50 + k * 0.1, k * 0.1, 'suv') || new_; return new_; };
@@ -29,7 +30,7 @@ test('the clock starts and stops at the lines, and remembers the best', () => {
   assert.equal(c.near(x, y0 + 40), hill); for (let k = 0; k < 40 && c.run!.state === 'on'; k++) c.update(x + k, y0 + 40, 58, 20, 'suv'); assert.equal(c.run!.state, 'over'); assert.ok(c.best('suv', hill).high! > 7); assert.equal(c.best('suv', hill).time, undefined);
   c.reset(); assert.ok(drive(y0 - 8, y1 + 2)); assert.equal(c.run!.state, 'done'); const time = c.best('suv', hill).time!; assert.ok(Math.abs(time - (y1 - y0) / 5) < 0.3, String(time)); assert.equal(c.best('sedan', hill).time, undefined);
   const again = new Trails(); again.restore(JSON.parse(JSON.stringify(c.bests))); assert.equal(again.best('suv', hill).time, time); again.restore({ 'suv hill1': { time: 'x' }, y: null }); assert.deepEqual(again.best('suv', TRIALS[0]), {});
-  assert.ok(Math.abs(along(TRIALS.find(t => t.id === 'dunes')!, -330, 20).s - Math.hypot(118, 50)) < 0.1);
+  assert.ok(Math.abs(along(TRIALS.find(t => t.id === 'dunes')!, -355, 65).s - Math.hypot(143, 95)) < 0.1);
 });
 /** A driver who follows the trail with just the pedal it takes. */
 async function drive(vehicle: string, id: string, kmh: number, secs: number, more: Upgrades = {}) {

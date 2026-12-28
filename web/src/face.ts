@@ -31,7 +31,7 @@ const KEYS: [string, [string, string][]][] = [
   ['Going places', [['Esc', 'Menu'], ['Tab', 'Panel on the right'], ['0', 'Free drive'], ['N', 'Nature park, then the city'], ['X', 'Crash test center'], ['+', 'Build on this map; again: drive on'], ['1 – 9', 'Crash tests'], ['G', 'Garage']]],
   ['Building', [['W A S D', 'Move the map; C tilts it'], ['Arrows', 'Move what is chosen, with Shift 1 m'], ['Q E', 'Turn it'], ['Del', 'Remove it; Ctrl + Z undoes'], ['Enter', 'Drive']]],
   ['Tank and fire truck', [['Click', 'Tank: fire. Right click: sight'], ['E', 'Other shell'], ['Q', 'Sight and zoom'], ['L', 'Stabilizer; fire truck: water cannon'], ['O', 'Mouse aim on or off']]],
-  ['Everything else', [['V', 'Next way of steering'], ['H', 'Easy or realistic handling'], ['M', 'Sound'], ['J U', 'See and mark hits'], ['E Q', 'Gears up and down, with manual gears']]],
+  ['Everything else', [['V', 'Next way of steering'], ['H', 'Easy or realistic handling'], ['M', 'Sound'], ['Shift M', 'Whole map, or click the small one'], ['J U', 'See and mark hits'], ['E Q', 'Gears up and down, with manual gears']]],
 ];
 /** In which part of the panel each piece of it belongs; what is in none of them is in the menu. */
 const TABS: [string, string, string][] = [

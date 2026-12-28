@@ -87,7 +87,7 @@
     "id": "buggy", "name": "Dune buggy", "about": "140 hp at the rear, 820 kg, long soft suspension and paddle tires. No doors, no windows, a cage of tubes",
     "body": { "mass": 820, "front": 0.4, "cog": 0.46, "lift": 0, "track": 0.08, "lightest": 0.6, "camberF": -0.5, "camberR": -1, "toeF": 0.1, "toeR": 0.2 },
     "suspension": { "springF": 13000, "springR": 18500, "progressF": 130000, "progressR": 170000, "compressF": 3000, "compressR": 3300, "reboundF": 4900, "reboundR": 5300, "barF": 3000, "barR": 8000 },
-    "tires": { "gripF": 1.45, "gripR": 1.22, "slide": 0.92, "loadSense": 0.05, "loadRef": 2010, "treadF": 1, "treadR": 1.25, "loose": 1 },
+    "tires": { "gripF": 1.45, "gripR": 1.22, "slide": 0.92, "loadSense": 0.05, "loadRef": 2010, "treadF": 1, "treadR": 1.25, "loose": 1, "knobs": 2 },
     "engine": { "torque": [90, 150, 185, 205, 210, 200, 180, 140], "idle": 900, "redline": 6500, "flywheel": 0.09, "clutch": 420, "engineBrake": 35 },
     "gearbox": { "gear": [3.4, 2.1, 1.45, 1.08, 0.86], "reverse": 3.4, "final": 4.6, "shiftTime": 0.16 },
     "drive": { "driveF": 0, "preF": 0, "preR": 10, "preC": 0, "rampF": 0, "rampR": 0.1, "rampC": 0 },

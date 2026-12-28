@@ -30,20 +30,24 @@ API float* land_height() { return land.height.data(); }
 /** Finer ground in one place; the heights go where this points, how firm it is where the next one does. */
 API float* land_patch(int along, int across, double cell, double left, double low) {
   Terrain p; p.side = along; p.rows = across; p.cell = cell; p.left = left; p.low = low; p.height.assign(size_t(along) * across, 0); p.firm.assign(size_t(along) * across, 255);
-  land.patches.push_back(std::move(p)); return land.patches.back().height.data();
+  land.patches.push_back(std::move(p)); land.mapPatch(); return land.patches.back().height.data();
 }
 API unsigned char* land_patch_firm() { return land.patches.back().firm.data(); }
 API unsigned char* land_firm() { return land.firm.data(); }
 API float* land_trees() { return land.trees.data(); }
 API void sim_land() { w->terrain = &land; w->soft = soft.side ? &soft : nullptr; }
-/** Where the land gives way: `side` x `side` places `cell` apart, see Soft. 0 for none. What was pressed is gone. */
-API unsigned char* land_soft(int side, double cell, double left, double low) { soft.clear(); soft.side = side; soft.cell = cell; soft.left = left; soft.low = low; soft.deep.assign(size_t(side) * side, 0); return soft.deep.data(); }
+/** Where the land gives way: `many` x `many` blocks of `block` x `block` places `cell` apart, see Soft. What was pressed is gone. Which block is where goes to land_soft_map, the `count` blocks to where this points. */
+API unsigned char* land_soft(int block, int many, double cell, double left, double low, int count) { soft.clear(); soft.side = block * many; soft.block = block; soft.many = many; soft.cell = cell; soft.left = left; soft.low = low; soft.blocks.assign(size_t(many) * many, -1); soft.deep.assign(size_t(count) * block * block, 0); return soft.deep.data(); }
+API short* land_soft_map() { return soft.blocks.data(); }
 API void soft_clear() { soft.clear(); if (w) for (Car& c : w->cars) for (Wheel& x : c.wheels) x.printX = 1e9; }  // those that stand in it press their hollow anew
 /** What wheels have pressed since the last time: how many numbers, and where they are. */
 API int soft_news() { return int(soft.news.size()); }
 API unsigned short* soft_list() { return soft.news.data(); }
 API void soft_told() { soft.news.clear(); }
 API double soft_press(double x, double y) { return soft.press(x, y); }
+/** What sticks to the first four tires: up to 1 mud, down to -1 sand. */
+API float* sim_soiled(int car) { static float a[4]; const Car& c = w->cars[car]; for (int k = 0; k < 4; k++) { const Wheel& x = c.wheels[k % c.wheels.size()]; a[k] = c.tracked ? 0 : float(x.caked > 0.03 || x.caked > x.dusty ? x.caked : -x.dusty); } return a; }
+API void sim_soil(int car, int wheel, double mud) { w->cars[car].wheels[wheel].caked = mud; }  // for tests
 API double sim_sunk(int car, int wheel) { return w->cars[car].wheels[wheel].sunk; }
 API void sim_wheel_broad(int wheel, double by) { w->cars.back().wheels[wheel].broad = by; }
 // The same for the patch of bumps and rocks on the flat map: `left`, `low` is its first corner.

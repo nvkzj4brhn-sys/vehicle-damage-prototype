@@ -1,10 +1,11 @@
 // What wheels have pressed into mud and sand, for the picture. The physics (soft.cpp) says which places became deeper, and when: so the replay can take it back.
 // Small fine pieces of ground lie where a wheel has been; the wide ground has a hole there.
 import * as THREE from 'three';
+import { beside } from './longroad.ts';
 import { groundAt, type Land } from './land.ts';
-import { sandy, SOFT, TONES } from './offroad.ts';
+import { patchAt, sandy, SOFT, TONES } from './offroad.ts';
 
-const CELL = 0.1, TILE = 40, MANY = 256, SIDE = TILE * MANY, UNIT = 0.0005, WIDE = CELL * TILE; // as in the physics
+const CELL = 0.1, TILE = 40, MANY = SOFT.size / (CELL * TILE), SIDE = TILE * MANY, UNIT = 0.0005, WIDE = CELL * TILE; // as in the physics
 const LOG = 600000, NEAR = 22, FAR = 105, RING = TILE + 1, EDGE = TILE + 3, RIM = TILE * 4;     // changes that can be taken back; m up to which every place is drawn, and up to which any
 
 export class Ruts {
@@ -44,34 +45,35 @@ const holes = new Uint8Array(MANY * MANY), mask = new THREE.DataTexture(holes, M
 const IN = (0.05 / (MANY * WIDE)).toFixed(8); // it goes on a little under their edge, so that not a dot stays open
 export const HOLE = { uniforms: { rutHoles: { value: mask } }, head: 'uniform sampler2D rutHoles;', test: (place: string) => `{ vec2 r = (vec2(${place}.x, -${place}.z) - vec2(${SOFT.left.toFixed(1)}, ${SOFT.low.toFixed(1)})) / ${(MANY * WIDE).toFixed(1)}; if (r.x > 0.0 && r.y > 0.0 && r.x < 1.0 && r.y < 1.0 && min(min(texture2D(rutHoles, r + vec2(${IN}, ${IN})).r, texture2D(rutHoles, r - vec2(${IN}, ${IN})).r), min(texture2D(rutHoles, r + vec2(${IN}, -${IN})).r, texture2D(rutHoles, r - vec2(${IN}, -${IN})).r)) > 0.5) discard; }` };
 
-interface Piece { mesh: THREE.Mesh; base: Float32Array; sand: boolean; x: number; y: number }
-/** `hue`: the color of the ground at a place that is not sand. */
+type Sort = 'mud' | 'sand' | 'site'; // of the lanes, of the dunes, of an obstacle on the long road
+interface Piece { mesh: THREE.Mesh; base: Float32Array; sort: Sort; x: number; y: number }
+/** `hue`: the color of the ground at a place that is not sand; gives back what lies there. */
 export class RutView {
-  readonly group = new THREE.Group(); private ruts: Ruts; private land: Land; private mud: THREE.Material; private sand: THREE.Material; private order: number; private hue: (x: number, y: number, h: number, out: THREE.Color) => void;
-  private pieces = new Map<number, Piece>(); private free: { sand: THREE.BufferGeometry[]; mud: THREE.BufferGeometry[] } = { sand: [], mud: [] }; private fine: THREE.BufferAttribute; private rough: THREE.BufferAttribute; private rim: number[] = []; private turn = 0; private from = [1e9, 0];
-  constructor(ruts: Ruts, land: Land, mud: THREE.Material, sand: THREE.Material, order: number, hue: (x: number, y: number, h: number, out: THREE.Color) => void) {
-    this.ruts = ruts; this.land = land; this.mud = mud; this.sand = sand; this.order = order; this.hue = hue;
+  readonly group = new THREE.Group(); private ruts: Ruts; private land: Land; private looks: Record<Sort, THREE.Material>; private order: number; private hue: (x: number, y: number, h: number, out: THREE.Color) => number;
+  private pieces = new Map<number, Piece>(); private free: Record<Sort, THREE.BufferGeometry[]> = { sand: [], mud: [], site: [] }; private fine: THREE.BufferAttribute; private rough: THREE.BufferAttribute; private rim: number[] = []; private turn = 0; private from = [1e9, 0];
+  constructor(ruts: Ruts, land: Land, looks: Record<Sort, THREE.Material>, order: number, hue: (x: number, y: number, h: number, out: THREE.Color) => number) {
+    this.ruts = ruts; this.land = land; this.looks = looks; this.order = order; this.hue = hue;
     for (let i = 0; i < TILE; i++) this.rim.push(i); for (let j = 0; j < TILE; j++) this.rim.push(j * RING + TILE); for (let i = TILE; i > 0; i--) this.rim.push(TILE * RING + i); for (let j = TILE; j > 0; j--) this.rim.push(j * RING);
     const index = (s: number) => { const l: number[] = []; for (let j = 0; j < TILE; j += s) for (let i = 0; i < TILE; i += s) { const a = j * RING + i, b = a + s, c = a + s * RING, d = c + s; l.push(a, b, c, b, d, c); } this.rim.forEach((a, k) => { const b = this.rim[(k + 1) % RIM], p = RING * RING + k, q = RING * RING + (k + 1) % RIM; l.push(a, p, b, b, p, q); }); return new THREE.Uint16BufferAttribute(l, 1); };
     this.fine = index(1); this.rough = index(4);
   }
   /** How many pieces there are, for tests. */
   get count() { return this.pieces.size; }
-  private drop(k: number) { const p = this.pieces.get(k)!; this.group.remove(p.mesh); const l = this.free[p.sand ? 'sand' : 'mud']; if (l.length < 40) l.push(p.mesh.geometry); else p.mesh.geometry.dispose(); this.pieces.delete(k); holes[k] = 0; mask.needsUpdate = true; }
+  private drop(k: number) { const p = this.pieces.get(k)!; this.group.remove(p.mesh); const l = this.free[p.sort]; if (l.length < 40) l.push(p.mesh.geometry); else p.mesh.geometry.dispose(); this.pieces.delete(k); holes[k] = 0; mask.needsUpdate = true; }
   private make(k: number) {
-    const x = SOFT.left + (k % MANY) * WIDE, y = SOFT.low + Math.floor(k / MANY) * WIDE, sand = sandy(x + WIDE / 2, y + WIDE / 2) > 0.1, total = RING * RING + RIM, base = new Float32Array(EDGE * EDGE), g = [0, 0, 0], c = new THREE.Color();
+    const x = SOFT.left + (k % MANY) * WIDE, y = SOFT.low + Math.floor(k / MANY) * WIDE, site = patchAt(this.land.patches, x + WIDE / 2, y + WIDE / 2)?.site, sort: Sort = site !== undefined ? 'site' : sandy(x + WIDE / 2, y + WIDE / 2) > 0.1 ? 'sand' : 'mud', sand = sort === 'sand', total = RING * RING + RIM, base = new Float32Array(EDGE * EDGE), g = [0, 0, 0], c = new THREE.Color();
     for (let j = 0; j < EDGE; j++) for (let i = 0; i < EDGE; i++) base[j * EDGE + i] = groundAt(this.land.height, x + (i - 1) * CELL, y + (j - 1) * CELL, g)[0];
-    const shape = this.free[sand ? 'sand' : 'mud'].pop() ?? new THREE.BufferGeometry();
-    if (!shape.attributes.position) { shape.setAttribute('position', new THREE.BufferAttribute(new Float32Array(total * 3), 3)); shape.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(total * 4), 4, true)); shape.setAttribute('pressed', new THREE.BufferAttribute(new Float32Array(total), 1)); if (sand) shape.setAttribute('woods', new THREE.BufferAttribute(new Float32Array(total), 1)); else { shape.setAttribute('color', new THREE.BufferAttribute(new Float32Array(total * 3), 3)); shape.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(total * 2), 2)); } }
+    const shape = this.free[sort].pop() ?? new THREE.BufferGeometry();
+    if (!shape.attributes.position) { shape.setAttribute('position', new THREE.BufferAttribute(new Float32Array(total * 3), 3)); shape.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(total * 4), 4, true)); shape.setAttribute('pressed', new THREE.BufferAttribute(new Float32Array(total), 1)); if (sand) shape.setAttribute('woods', new THREE.BufferAttribute(new Float32Array(total), 1)); else if (site !== undefined) for (const [n, wide] of [['woods', 1], ['beside', 1], ['paint', 4]] as const) shape.setAttribute(n, new THREE.BufferAttribute(new Float32Array(total * wide), wide)); else { shape.setAttribute('color', new THREE.BufferAttribute(new Float32Array(total * 3), 3)); shape.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(total * 2), 2)); } }
     const a = shape.attributes as Record<string, THREE.BufferAttribute>, own = (v: number) => (v < RING * RING ? v : this.rim[v - RING * RING]);
     for (let v = 0; v < total; v++) {
       const o = own(v), i = o % RING, j = Math.floor(o / RING), px = x + i * CELL, py = y + j * CELL; a.position.array[v * 3] = i * CELL; a.position.array[v * 3 + 1] = j * CELL;
-      if (sand) a.woods.array[v] = this.woods(px, py); else { const h = base[(j + 1) * EDGE + i + 1]; this.hue(px, py, h, c); a.color.array.set([c.r, c.g, c.b], v * 3); a.uv.array.set([(px + h * 0.7) / 2.5, (py + h * 0.7) / 2.5], v * 2); }
+      if (sand) a.woods.array[v] = this.woods(px, py); else if (site !== undefined) { const s = this.hue(px, py, base[(j + 1) * EDGE + i + 1], c); a.paint.array.set([c.r, c.g, c.b, +(s !== TONES.sand && s !== TONES.road && s !== TONES.dune)], v * 4); a.woods.array[v] = +(s === TONES.dune); a.beside.array[v] = beside(site, px, py); } else { const h = base[(j + 1) * EDGE + i + 1]; this.hue(px, py, h, c); a.color.array.set([c.r, c.g, c.b], v * 3); a.uv.array.set([(px + h * 0.7) / 2.5, (py + h * 0.7) / 2.5], v * 2); }
     }
-    for (const n of sand ? ['woods'] : ['color', 'uv']) a[n].needsUpdate = true;
+    for (const n of sand ? ['woods'] : site !== undefined ? ['woods', 'paint', 'beside'] : ['color', 'uv']) a[n].needsUpdate = true;
     const mid = base[Math.floor(EDGE * EDGE / 2)]; shape.boundingSphere = new THREE.Sphere(new THREE.Vector3(WIDE / 2, WIDE / 2, mid), 5); shape.setIndex(this.fine);
-    const mesh = new THREE.Mesh(shape, sand ? this.sand : this.mud); mesh.position.set(x, y, 0); mesh.receiveShadow = true; mesh.renderOrder = this.order; this.group.add(mesh);
-    const p: Piece = { mesh, base, sand, x: x + WIDE / 2, y: y + WIDE / 2 }; this.pieces.set(k, p); this.shape(k, p); holes[k] = 255; mask.needsUpdate = true;
+    const mesh = new THREE.Mesh(shape, this.looks[sort]); mesh.position.set(x, y, 0); mesh.receiveShadow = true; mesh.renderOrder = this.order; this.group.add(mesh);
+    const p: Piece = { mesh, base, sort, x: x + WIDE / 2, y: y + WIDE / 2 }; this.pieces.set(k, p); this.shape(k, p); holes[k] = 255; mask.needsUpdate = true;
   }
   /** As the picture of the wide ground has it: between its corners. */
   private woods(x: number, y: number) { const f = 2, i = Math.floor(x / f) * f, j = Math.floor(y / f) * f, u = (x - i) / f, v = (y - j) / f; return (1 - v) * ((1 - u) * sandy(i, j) + u * sandy(i + f, j)) + v * ((1 - u) * sandy(i, j + f) + u * sandy(i + f, j + f)); }
@@ -124,6 +126,6 @@ export class Spray {
 }
 /** What wheels stand on here: 0 firm ground, 1 mud, 2 sand. */
 export function softAt(land: Land, x: number, y: number) {
-  const p = land.patches?.[land.patches.length - 1]; if (!p) return 0; const i = Math.round((x - p.left) / p.cell), j = Math.round((y - p.low) / p.cell); if (i > 0 && j > 0 && i < p.along - 1 && j < p.across - 1) return p.stone[j * p.along + i] === TONES.mud ? 1 : 0;
+  const p = patchAt(land.patches, x, y); if (p) { const s = p.stone[Math.round((y - p.low) / p.cell) * p.along + Math.round((x - p.left) / p.cell)]; return s === TONES.mud ? 1 : s === TONES.dune ? 2 : 0; }
   return x < -205 && x > -560 && y > -250 && y < 125 && sandy(x, y) > 0.6 ? 2 : 0;
 }

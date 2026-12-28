@@ -5,6 +5,8 @@ import { TRIALS, type Trial } from './offroad.ts';
 export interface Best { time?: number; high?: number }
 export interface Run { trail: Trial; began: number; at: number; part: number; high: number; foot: number; state: 'on' | 'done' | 'over'; time: number; record?: 'time' | 'high' }
 
+/** What a repair on the long road costs, s. */
+export const COST = 10;
 const lengths = new Map<Trial, number[]>();
 /** How far along its way each corner is. */
 const marks = (t: Trial) => { let l = lengths.get(t); if (!l) { l = [0]; for (let i = 1; i < t.way.length; i++) l.push(l[i - 1] + Math.hypot(t.way[i][0] - t.way[i - 1][0], t.way[i][1] - t.way[i - 1][1])); lengths.set(t, l); } return l; };
@@ -23,6 +25,8 @@ export class Trails {
   run?: Run; bests: Record<string, Best> = {}; private was = new Map<Trial, number>();
   /** After a repair or a jump to another place. */
   reset() { this.run = undefined; this.was.clear(); }
+  /** Put back onto the long road: the clock goes on, and that costs `COST` seconds. `began` is before the new drive's start. */
+  resume(x: number, y: number) { const r = this.run; if (!r || r.trail.kind !== 'road' || r.state === 'done') return this.reset(); this.was.clear(); r.state = 'on'; r.began = -(r.time += COST); r.at = Math.max(0, along(r.trail, x, y).s); }
   static key = (vehicle: string, t: Trial) => `${vehicle} ${t.id}`;
   best(vehicle: string, t: Trial): Best { return this.bests[Trails.key(vehicle, t)] ?? {}; }
   /** The trail that a place belongs to, and that Repair goes back to the start of. */

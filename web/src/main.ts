@@ -17,6 +17,7 @@ import { JobPanel } from './jobpanel.ts';
 import { jobOf, type JobKind } from './jobs.ts';
 import { crowded, mapOf, PRESETS, type Preset } from './presets.ts';
 import { GasPedal } from './limiter.ts';
+import { Atlas } from './atlas.ts';
 import { drawCityChart } from './citychart.ts';
 import { Planner, type MapSite } from './planner.ts';
 import { buildsOf, heightOf, reachOf, SITES, spaces, Taken, wayAlong } from './site.ts';
@@ -47,8 +48,8 @@ import { RaceView } from './raceview.ts';
 import { MOST, PACK } from './traffic.ts';
 import { SIDES, writeForces, writeImpact } from './forces.ts';
 import { setFine } from './land.ts';
-import { HUES, LEVELS, PLACES, TRIALS } from './offroad.ts';
-import { Trails } from './trails.ts';
+import { backOn, HUES, LEVELS, PLACES, TRIALS } from './offroad.ts';
+import { COST, Trails } from './trails.ts';
 import { STARTS } from './yard.ts';
 import { GROUNDS, LOCK, standard, vehicleOf, VEHICLES, WEATHER, type Tuning, type Aids, type Setup } from './vehicles.ts';
 import type { Detail, FromWorker, Snapshot, ToWorker } from './worker.ts';
@@ -158,7 +159,7 @@ function start() {
     wear(data.vehicles, data.build, data.builds);
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
     if (data.ruts || data.whole) scene.ruts.add(data.ruts ?? new Uint16Array(), data.stats.time, data.whole);
-    scene.layMarks(data, [1, 0.4][ground()] ?? 0); scene.layFuel(data);
+    scene.layMarks(data, [1, 0.4][ground()] ?? 0); scene.layMud(data); scene.layFuel(data);
     shots.add(data.shots); pierced.add(data.holes, data.asleep.length, data.slots); snaps.push(data);
     if (snaps.length > 40) snaps.shift();
     maxDent = Math.max(maxDent, data.stats.dent); otherDent = Math.max(otherDent, data.stats.otherDent);
@@ -198,7 +199,7 @@ function start() {
     if (!race && fielded) { fielded = false; scene.setField(); lead(lands[2]?.city?.lights ?? []); }
     if (race && !here) raceView.begin(race); if (duo?.role === 'host') duo.game = { bold: derby?.bold, course: race?.course, laps: race?.laps, length: drag?.length, mix: kinds, anew: !here || duo.game.anew };
     if (crowded(preset) && !lands[0] && !lands[2]) kinds.forEach((id, k) => setTimeout(() => scene.expect(KINDS[id]), 60 + k * 30)); // the cars of the traffic, while the park is being built
-    const again = here && preset.rough && !put ? trailBack(by) : undefined; trails.reset(); showTrail();
+    const again = here && preset.rough && !put ? trailBack(by) : undefined; if (again && !by) trails.resume(again.x, again.y); else trails.reset(); showTrail();
     pictures = 0; tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps(); if (stalk.way || ajarWish) { stalk.reset(); ajarWish = false; steerCar(); }
     tell(); if (following) return sync();
     playing = kinds.join(); jobs.begin(); const level = scene.ruts.fresh; if (level) { scene.ruts.fresh = false; leveled = run; } send({ type: 'start', level, mix: kinds, job: jobs.kind && preset.city && !race && !duo?.role ? { kind: jobs.kind, anew: !here, seed: spot?.[5] ? +spot[5] : undefined } : undefined, left: !here && spot?.[4] ? +spot[4] : undefined, duo: duo?.role ? { setup: duo.friend.easy && !drag ? undefined : duo.friend.setup, by } : undefined, riders: manned() && !duo?.role && !derby ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, derby, layout: preset.center || preset.derby ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, placed: preset.placed, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: put ?? (preset.yard ? home ?? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? again : asked), race: race?.mate ? { ...race, rivals: [] } : race });
@@ -208,7 +209,7 @@ function start() {
   /** Other kinds of vehicles have been chosen for the traffic: they begin to drive, around the same place. */
   function recast() { if (kinds.join() === playing || !preset.park || preset.race || preset.rough || (race && here() !== 2) || duo?.role === 'guest' || menu.open || raceView.dialog.open || (preset.duo && !preset.city)) return; crash(); }
   /** How fast the physics should run. */
-  const tell = () => send({ type: 'rate', rate: duo?.role ? 1 : paused || replay || planner.editing || menu.open || raceView.dialog.open || dragView.dialog.open || derbyView.dialog.open || document.querySelector<HTMLDialogElement>('#savedCars')!.open || workshop?.open || document.hidden ? 0 : rate });
+  const tell = () => send({ type: 'rate', rate: duo?.role ? 1 : paused || replay || planner.editing || menu.open || atlas.open || raceView.dialog.open || dragView.dialog.open || derbyView.dialog.open || document.querySelector<HTMLDialogElement>('#savedCars')!.open || workshop?.open || document.hidden ? 0 : rate });
   document.addEventListener('visibilitychange', tell); // nobody watches: the car waits, and the processor rests
   /** Build mode on a map: the drive waits, everything can be put where one likes, and then it goes on from there. */
   const canBuild = () => SITES.includes(preset.id) && !race && !duo?.role;
@@ -588,6 +589,7 @@ function start() {
   speed.oninput = sync;
   speed.onchange = () => crash();
   addEventListener('keydown', e => {
+    if (atlas.open) return atlas.key(e);
     const typing = (e.target as HTMLElement).matches?.('input:not([type=range],[type=checkbox]),select'), sliding = (e.target as HTMLElement).matches?.('input[type=range]') && /^(Arrow|Page|Home|End)/.test(e.key);
     if (typing || sliding && !replay) return;
     if (replay && !menu.open && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -619,7 +621,7 @@ function start() {
     else if (k === 'z' && (preset.park || replay)) setFlying(!scene.flying);
     else if (k === 'j' && (pierced.cars.size || scene.flying)) seeHits();
     else if (k === 'u') markHoles();
-    else if (k === 'm') mute();
+    else if (k === 'm') { if (e.shiftKey) openAtlas(); else mute(); }
     else if (k === 'v') setSteering(STEERINGS[(STEERINGS.indexOf(steering) + 1) % STEERINGS.length]);
     else if (k === 'h' && preset.drive) pick('handling', picks.handling === 'easy' ? 'realistic' : 'easy');
     else if (k === 'g' && preset.drive) openTune();
@@ -960,7 +962,7 @@ function start() {
       scene.setHoles(pierced, was.time + (t.time - was.time) * u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
-      if (paused || menu.open) safely(() => sound.hush());
+      if (paused || menu.open || atlas.open && !duo?.role) safely(() => sound.hush());
       else safely(() => { sound.doors(scene.doorsHeard(), rate); sound.tick(scene.seated && b.signals?.[0] ? lit : undefined, rate); sound.update(stats, !!preset.drive, pedal(snaps.at(-1)!), rate, scene.glassDamage); const own = stats && snaps.at(-1)!.water?.some(w => w?.lights === 2); sound.siren(own ? 1 : preset.park ? scene.siren(pos) : 0, rate, own); sound.rails(preset.city ? scene.rails(pos) : undefined, rate); engines(snaps.at(-1)!, time, rate); });
       if (byMouse() && preset.drive) turnHand(now);
       else if (steering === 'smooth' && preset.drive) $('rim').style.transform = `rotate(${(-120 * (was.wheel + (t.wheel - was.wheel) * u)).toFixed(1)}deg)`;
@@ -1018,37 +1020,45 @@ function start() {
 
   /** Where the small map shows what, while building: `across` metres around `cx`, `cy`. */
   let mapped = { cx: 0, cy: 0, across: 1 };
-  $('map').addEventListener('click', e => { if (!planner.editing || !planner.site) return; const r = $('map').getBoundingClientRect(), { cx, cy, across } = mapped; planner.look(cx + ((e.clientX - r.left) / r.width - 0.5) * across, cy - ((e.clientY - r.top) / r.height - 0.5) * across); });
+  const atlas = new Atlas(() => { tell(); if (atlas.open && charts[here()] && lately) safely(() => place(...lately!)); }, (x, y) => { if (!planner.editing || !planner.site) return false; planner.look(x, y); return true; });
+  let lately: [Float32Array, [number, number]?] | undefined; // what the maps showed last
+  const openAtlas = () => { const land = lands[here()]; if (!land || !preset.park || !charts[here()] || !planner.editing && !snaps.length || document.querySelector('dialog[open]')) return; letAim(); atlas.show(land, preset.city ? 'City' : preset.rough ? 'Off-road canyon' : preset.race ? 'Race track' : 'Nature park', planner.editing ? 'Click a place to go there.' : duo?.role ? 'The game goes on while the map is open.' : 'The game waits while the map is open.'); };
+  $('map').addEventListener('click', e => { if (!planner.editing || !planner.site) return openAtlas(); const r = $('map').getBoundingClientRect(), { cx, cy, across } = mapped; planner.look(cx + ((e.clientX - r.left) / r.width - 0.5) * across, cy - ((e.clientY - r.top) / r.height - 0.5) * across); });
   /** The small map: north up, with the car as an arrow. `view`: while building, the place that is looked at, and what is there. */
   function place(pos: Float32Array, view?: [number, number]) {
-    const c = $<HTMLCanvasElement>('map'), size = Math.round(c.clientWidth * Math.min(devicePixelRatio, 2)); if (!size) return;
+    lately = [pos, view]; const c = $<HTMLCanvasElement>('map'), sharp = Math.min(devicePixelRatio, 2), size = Math.round(c.clientWidth * sharp), across = view ? SIZE * (preset.city ? 0.6 : preset.rough ? 0.4 : 1) : preset.city ? 760 : preset.rough ? 640 : 1500, edge = HALF - across / 2, x = view ? view[0] : pos[nose], y = view ? view[1] : pos[nose + 1], cx = Math.max(-edge, Math.min(edge, x)), cy = Math.max(-edge, Math.min(edge, y));
+    if (size) { paintMap(c, size, size, cx, cy, across, pos, view); mapped = { cx, cy, across }; }
+    if (atlas.open) { const big = atlas.canvas, wide = Math.round(big.clientWidth * sharp); if (wide) paintMap(big, wide, 300 * sharp, atlas.cx, atlas.cy, atlas.across, pos, view, sharp); }
+  }
+  /** One of the maps: `size` pixels wide, its signs as on a map of `mark` pixels. `names`: with names, and how many pixels are one of the page. */
+  function paintMap(c: HTMLCanvasElement, size: number, mark: number, cx: number, cy: number, across: number, pos: Float32Array, view?: [number, number], names = 0) {
     if (c.width !== size) c.width = c.height = size;
-    const g = c.getContext('2d')!, across = view ? SIZE * (preset.city ? 0.6 : preset.rough ? 0.4 : 1) : preset.city ? 760 : preset.rough ? 640 : 1500, scale = size / across, f = nose, b = tail;
-    const edge = HALF - across / 2, x = view ? view[0] : pos[f], y = view ? view[1] : pos[f + 1], cx = Math.max(-edge, Math.min(edge, x)), cy = Math.max(-edge, Math.min(edge, y));
-    const chart = charts[here()], k = chart.width / SIZE;
+    const g = c.getContext('2d')!, scale = size / across, f = nose, b = tail, x = view ? view[0] : pos[f], y = view ? view[1] : pos[f + 1], to = (px: number, py: number): [number, number] => [(px - cx) * scale + size / 2, (cy - py) * scale + size / 2];
+    const chart = charts[here()], k = chart.width / SIZE; g.imageSmoothingQuality = names ? 'high' : 'low';
     g.drawImage(chart, (cx - across / 2 + HALF) * k, (HALF - cy - across / 2) * k, across * k, across * k, 0, 0, size, size);
-    mapped = { cx, cy, across }; const spots = (r: number) => { g.strokeStyle = '#fff'; g.lineWidth = size / 200; let c = preset.other ? 2 : 1; for (const i of planner.placedOn(preset.id)) { const now = i.kind === 'car' && !i.me && c++ && i.speed && !planner.editing ? scene.spot(c - 1) : undefined, u = ((now?.[0] ?? i.x) - cx) * scale + size / 2, v = (cy - (now?.[1] ?? i.y)) * scale + size / 2; g.fillStyle = i.kind === 'car' ? COLORS[i.paint!][1] : '#e2700f'; g.beginPath(); g.rect(u - r, v - r, 2 * r, 2 * r); g.fill(); g.stroke(); } };
+    const spots = (r: number) => { g.strokeStyle = '#fff'; g.lineWidth = mark / 200; let c = preset.other ? 2 : 1; for (const i of planner.placedOn(preset.id)) { const now = i.kind === 'car' && !i.me && c++ && i.speed && !planner.editing ? scene.spot(c - 1) : undefined, u = ((now?.[0] ?? i.x) - cx) * scale + size / 2, v = (cy - (now?.[1] ?? i.y)) * scale + size / 2; g.fillStyle = i.kind === 'car' ? COLORS[i.paint!][1] : '#e2700f'; g.beginPath(); g.rect(u - r, v - r, 2 * r, 2 * r); g.fill(); g.stroke(); } };
     if (view) { // the whole map, with a frame around what the picture shows
-      spots(size / 70); const me = planner.me!, u = (me.x - cx) * scale + size / 2, v = (cy - me.y) * scale + size / 2, w = Math.max(size / 40, scene.away * 0.45 * scale), a = (x - cx) * scale + size / 2, b = (cy - y) * scale + size / 2; g.fillStyle = '#d8261c'; g.beginPath(); g.arc(u, v, size / 45, 0, 7); g.fill(); g.stroke(); g.strokeStyle = '#1b1b1b'; g.lineWidth = size / 70; g.strokeRect(a - w, b - w, 2 * w, 2 * w); g.strokeStyle = '#fff'; g.lineWidth = size / 140; g.strokeRect(a - w, b - w, 2 * w, 2 * w); return;
+      spots(mark / 70); const me = planner.me!, u = (me.x - cx) * scale + size / 2, v = (cy - me.y) * scale + size / 2, w = Math.max(mark / 40, scene.away * 0.45 * scale), a = (x - cx) * scale + size / 2, b = (cy - y) * scale + size / 2; g.fillStyle = '#d8261c'; g.beginPath(); g.arc(u, v, mark / 45, 0, 7); g.fill(); g.stroke(); g.strokeStyle = '#1b1b1b'; g.lineWidth = mark / 70; g.strokeRect(a - w, b - w, 2 * w, 2 * w); g.strokeStyle = '#fff'; g.lineWidth = mark / 140; g.strokeRect(a - w, b - w, 2 * w, 2 * w); if (names) atlas.names(g, to, size, names, [[me.x, me.y], [x, y]]); return;
     }
-    if (preset.placed) spots(size / 55);
-    for (const [k, p] of (stations()?.places ?? []).entries()) pumpSign(g, p, cx, cy, scale, size, gauge.low && k === nearest());
-    jobs.draw(g, (px, py) => [(px - cx) * scale + size / 2, (cy - py) * scale + size / 2], size);
-    if (race && course) drawRoute(g, course, (px, py) => [(px - cx) * scale + size / 2, (cy - py) * scale + size / 2], size);
-    g.fillStyle = '#1f5fa8'; g.strokeStyle = '#fff'; g.lineWidth = size / 160; const dots: [number, number, number, string?][] = []; if (!race || race.rivals.length && here() === 2) for (const [x, y, cop] of scene.trafficSpots()) dots.push([x, y, cop]); if (race) for (const [x, y] of scene.rivalSpots()) dots.push([x, y, 0, COATS[dots.reduce((n, d) => n + +!!d[3], 0)]]);
+    if (preset.placed) spots(mark / 55);
+    for (const [k, p] of (stations()?.places ?? []).entries()) pumpSign(g, p, cx, cy, scale, size, mark, gauge.low && k === nearest());
+    jobs.draw(g, to, mark, size);
+    if (race && course) drawRoute(g, course, to, mark);
+    g.fillStyle = '#1f5fa8'; g.strokeStyle = '#fff'; g.lineWidth = mark / 160; const dots: [number, number, number, string?][] = []; if (!race || race.rivals.length && here() === 2) for (const [x, y, cop] of scene.trafficSpots()) dots.push([x, y, cop]); if (race) for (const [x, y] of scene.rivalSpots()) dots.push([x, y, 0, COATS[dots.reduce((n, d) => n + +!!d[3], 0)]]);
     for (const [tx, ty, cop, coat] of dots) {
-      if (cop) g.fillStyle = cop > 1 ? (performance.now() % 700 < 350 ? '#d8261c' : '#0b63ce') : '#1b1b1b'; else g.fillStyle = coat ?? (race ? '#7e8a94' : '#1f5fa8'); const u = (tx - cx) * scale + size / 2, v = (cy - ty) * scale + size / 2; if (u < -4 || v < -4 || u > size + 4 || v > size + 4) continue; g.beginPath(); g.arc(u, v, size / (cop > 1 ? 34 : cop ? 48 : coat ? 40 : 62), 0, 7); g.fill(); g.stroke(); }
-    const e = scene.engine; if (e?.blue) { const edge = (v: number) => Math.max(8, Math.min(size - 8, v)), u = edge((e.x - cx) * scale + size / 2), v = edge((cy - e.y) * scale + size / 2); g.fillStyle = performance.now() % 700 < 350 ? '#d8261c' : '#0b63ce'; g.beginPath(); g.arc(u, v, size / 30, 0, 7); g.fill(); g.stroke(); } // the fire truck that is on its way, at the edge when farther away
-    const arrow = (px: number, py: number, way: number, u: number, color: string) => { g.save(); g.translate(px, py); g.rotate(-way); g.beginPath(); g.moveTo(u * 1.1, 0); g.lineTo(-u * 0.8, u * 0.75); g.lineTo(-u * 0.4, 0); g.lineTo(-u * 0.8, -u * 0.75); g.closePath(); g.fillStyle = color; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = size / 110; g.stroke(); g.restore(); };
-    if (duo?.role && cars[1]) { const at = (id: string) => (car.nodes.length + cars[1].nodes.findIndex(n => n.id === id)) * 3, o = at(cars[1].frame.front), q = at(cars[1].frame.back), edge = (v: number) => Math.max(8, Math.min(size - 8, v)), u = edge((pos[o] - cx) * scale + size / 2), v = edge((cy - pos[o + 1]) * scale + size / 2); arrow(u, v, Math.atan2(pos[o + 1] - pos[q + 1], pos[o] - pos[q]), size / 19, duo.friend.color ?? COLORS[1][1]); } // the friend, at the edge when farther away
-    arrow((x - cx) * scale + size / 2, (cy - y) * scale + size / 2, Math.atan2(pos[f + 1] - pos[b + 1], pos[f] - pos[b]), size / 22, '#d8261c');
+      if (cop) g.fillStyle = cop > 1 ? (performance.now() % 700 < 350 ? '#d8261c' : '#0b63ce') : '#1b1b1b'; else g.fillStyle = coat ?? (race ? '#7e8a94' : '#1f5fa8'); const u = (tx - cx) * scale + size / 2, v = (cy - ty) * scale + size / 2; if (u < -4 || v < -4 || u > size + 4 || v > size + 4) continue; g.beginPath(); g.arc(u, v, mark / (cop > 1 ? 34 : cop ? 48 : coat ? 40 : 62), 0, 7); g.fill(); g.stroke(); }
+    if (names) atlas.names(g, to, size, names, [[x, y], ...(stations()?.places ?? [])]);
+    const e = scene.engine; if (e?.blue) { const edge = (v: number) => Math.max(8, Math.min(size - 8, v)), u = edge((e.x - cx) * scale + size / 2), v = edge((cy - e.y) * scale + size / 2); g.fillStyle = performance.now() % 700 < 350 ? '#d8261c' : '#0b63ce'; g.beginPath(); g.arc(u, v, mark / 30, 0, 7); g.fill(); g.stroke(); } // the fire truck that is on its way, at the edge when farther away
+    const arrow = (px: number, py: number, way: number, u: number, color: string) => { g.save(); g.translate(px, py); g.rotate(-way); g.beginPath(); g.moveTo(u * 1.1, 0); g.lineTo(-u * 0.8, u * 0.75); g.lineTo(-u * 0.4, 0); g.lineTo(-u * 0.8, -u * 0.75); g.closePath(); g.fillStyle = color; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = mark / 110; g.stroke(); g.restore(); };
+    if (duo?.role && cars[1]) { const at = (id: string) => (car.nodes.length + cars[1].nodes.findIndex(n => n.id === id)) * 3, o = at(cars[1].frame.front), q = at(cars[1].frame.back), edge = (v: number) => Math.max(8, Math.min(size - 8, v)), u = edge((pos[o] - cx) * scale + size / 2), v = edge((cy - pos[o + 1]) * scale + size / 2); arrow(u, v, Math.atan2(pos[o + 1] - pos[q + 1], pos[o] - pos[q]), mark / 19, duo.friend.color ?? COLORS[1][1]); } // the friend, at the edge when farther away
+    arrow((x - cx) * scale + size / 2, (cy - y) * scale + size / 2, Math.atan2(pos[f + 1] - pos[b + 1], pos[f] - pos[b]), mark / 22, '#d8261c');
   }
 
   /** Which gas station is the nearest one, by its number. */
   const nearest = () => { const p = snaps.at(-1)?.pos, all = stations(), n = p && all?.nearest(p[nose], p[nose + 1], snaps.at(-1)!.stirred); return n ? all!.places.findIndex(q => q[0] === n.at[0] && q[1] === n.at[1]) : -1; };
   /** A gas station on the small map. `wanted`: it is shown at the edge even when it is farther away. */
-  function pumpSign(g: CanvasRenderingContext2D, [x, y]: [number, number], cx: number, cy: number, scale: number, size: number, wanted: boolean) {
-    const r = size / 26, edge = (v: number) => (wanted ? Math.max(r + 3, Math.min(size - r - 3, v)) : v), u = edge((x - cx) * scale + size / 2), v = edge((cy - y) * scale + size / 2); if (u < -r || v < -r || u > size + r || v > size + r) return;
+  function pumpSign(g: CanvasRenderingContext2D, [x, y]: [number, number], cx: number, cy: number, scale: number, size: number, mark: number, wanted: boolean) {
+    const r = mark / 26, edge = (v: number) => (wanted ? Math.max(r + 3, Math.min(size - r - 3, v)) : v), u = edge((x - cx) * scale + size / 2), v = edge((cy - y) * scale + size / 2); if (u < -r || v < -r || u > size + r || v > size + r) return;
     g.save(); g.translate(u, v); g.scale(r / 10, r / 10); g.beginPath(); g.rect(-10, -10, 20, 20); g.fillStyle = wanted ? '#e0a800' : '#1f7a3a'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
     g.fillStyle = '#fff'; g.fillRect(-6, -6, 8, 13); g.fillStyle = wanted ? '#e0a800' : '#1f7a3a'; g.fillRect(-4.2, -4, 4.4, 3.6); g.beginPath(); g.moveTo(2, 0); g.lineTo(5, 0.5); g.lineTo(5, 5); g.moveTo(5, 0.5); g.lineTo(5.6, -3); g.lineTo(3, -6); g.lineWidth = 1.7; g.strokeStyle = '#fff'; g.stroke(); g.restore();
   }
@@ -1082,8 +1092,8 @@ function start() {
 
   // ---- the trails of the off-road map
   const trails = new Trails(); try { trails.restore(JSON.parse(localStorage.getItem('trails') ?? 'null')); } catch { /* private window, or not ours */ }
-  /** Repair goes back to the start of the trail that was being tried. */
-  function trailBack(by: number): Place | undefined { const p = snaps.at(-1)?.pos, f = by && cars[1] ? (car.nodes.length + cars[1].nodes.findIndex(n => n.id === cars[1].frame.front)) * 3 : nose, t = p && (f === nose ? trails.near(p[f], p[f + 1]) : Trails.on(p[f], p[f + 1])), at = t && PLACES.find(q => q.id === t.id); return at && { x: at.x, y: at.y, heading: at.heading }; }
+  /** Repair goes back to the start of the trail that was being tried; on the long road only to before the last obstacle. */
+  function trailBack(by: number): Place | undefined { const p = snaps.at(-1)?.pos, f = by && cars[1] ? (car.nodes.length + cars[1].nodes.findIndex(n => n.id === cars[1].frame.front)) * 3 : nose, t = p && (f === nose ? trails.near(p[f], p[f + 1]) : Trails.on(p[f], p[f + 1])), at = t && PLACES.find(q => q.id === t.id); if (t?.kind === 'road') return backOn(p![f], p![f + 1]); return at && { x: at.x, y: at.y, heading: at.heading }; }
   let pointed = false; // where the trails are, once a visit
   function trailOn(s: Snapshot) {
     if (!pointed && s.stats.time > 0.4) { pointed = true; note(`Follow the colored signs, or pick a trail in the panel${document.body.classList.contains('new') ? ' (Tab, World)' : ''}.`); }
@@ -1094,8 +1104,10 @@ function start() {
   function showTrail() {
     const r = trails.run; $('trail').classList.toggle('seen', !!r); if (!r) return; const t = r.trail;
     say('trailName', t.name.charAt(0) + t.name.slice(1).toLowerCase()); say('trailLevel', LEVELS[t.level]); say('trailNow', lapTime(r.time).slice(0, -2)); say('trailWhat', t.climb ? 'Height' : 'Way'); say('trailFar', t.climb ? `${Math.max(0, r.high).toFixed(0)} of ${t.climb.toFixed(0)} m` : `${Math.round(r.part * 100)} %`); say('trailBest', bestOf(t) || '–');
-    say('trailSays', r.state === 'done' ? (r.record ? 'Done. Your best with this vehicle' : 'Done') : r.state === 'over' ? (r.record ? 'Your highest climb with this vehicle. R: try again' : 'Off the trail. R: back to its start') : r.time < 6 ? t.about : '');
+    say('trailSays', r.state === 'done' ? (r.record ? 'Done. Your best with this vehicle' : 'Done') : r.state === 'over' ? (r.record ? 'Your highest climb with this vehicle. R: try again' : t.kind === 'road' ? `Off the road. R: back onto it, for ${COST} s` : 'Off the trail. R: back to its start') : r.time < 6 ? t.about : soiled(snaps.at(-1)?.soil));
   }
+  /** What sticks to the tires, and what that does on firm ground. */
+  function soiled(soil?: Float32Array) { if (!soil) return ''; let mud = 0, sand = 0; for (let k = 0; k < 4; k++) { mud += Math.max(0, soil[k]) / 4; sand += Math.max(0, -soil[k]) / 4; } return mud > 0.25 ? `Tires full of mud, ${Math.round(mud * 100)} %: slippery until it has flown off` : sand > 0.5 ? 'Sand on the tires: a little less grip' : ''; }
   /** All of them in the panel, with the best result of this vehicle. */
   function smoothGround() {
     if (duo?.role === 'guest') return note('The host smooths the ground.'); scene.ruts.clear(); scene.ruts.fresh = false; leveled = run; worker.postMessage({ type: 'level' } satisfies ToWorker); duo?.smoothed(); note('Mud and sand are smooth again.');
@@ -1103,7 +1115,7 @@ function start() {
   function listTrails() {
     const go = (id: string) => { if (duo?.role === 'guest') return note('The host chooses the trail.'); const p = PLACES.find(q => q.id === id)!; crash(true, 0, { x: p.x, y: p.y, heading: p.heading }); (document.activeElement as HTMLElement | null)?.blur(); }, set = (...b: HTMLElement[]) => { const d = document.createElement('div'); d.className = 'set'; d.append(...b); return d; };
     const rows = (kind: string) => set(...TRIALS.filter(t => t.kind === kind).map(t => { const b = button('', () => go(t.id), t.id), dot = document.createElement('i'), best = document.createElement('span'); dot.style.background = HUES[t.level]; best.textContent = bestOf(t); b.append(dot, t.name.charAt(0) + t.name.slice(1).toLowerCase(), best); b.title = `${LEVELS[t.level]}. ${t.about}`; return b; })), head = (s: string) => { const h = document.createElement('h3'); h.textContent = s; return h; };
-    $('trailList').replaceChildren(set(button('Base camp', () => go('camp'), 'camp')), head('Hill climbs'), rows('climb'), head('Rock crawling'), rows('crawl'), head('Logs, mud, sand and water'), rows('lane'), set(button('Smooth out all ruts', smoothGround, 'level', 'They stay until then, also after a repair')));
+    $('trailList').replaceChildren(set(button('Base camp', () => go('camp'), 'camp')), head('Long road'), rows('road'), head('Hill climbs'), rows('climb'), head('Rock crawling'), rows('crawl'), head('Logs, mud, sand and water'), rows('lane'), set(button('Smooth out all ruts', smoothGround, 'level', 'They stay until then, also after a repair')));
   }
   listTrails();
 

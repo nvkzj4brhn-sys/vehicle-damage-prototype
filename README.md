@@ -399,6 +399,15 @@ As at a real strip, a lane's clock starts when its car has rolled one foot (30 c
 
 `web/src/drag.ts` holds the lights, clocks and drivers, `web/src/dragview.ts` the windows, `web/src/stripview.ts` the picture; `physics/tests/drag.test.ts` checks them.
 
+## The whole map
+
+On every map with a small map in the corner, a click or tap on it opens the whole map, large. **Shift + M** does the same.
+
+- The mouse wheel, two fingers or **+** and **−** zoom, dragging or the arrow keys move it, **Whole map** goes back to everything. **Esc**, **M**, **Close** or a click beside it closes it.
+- It shows your car as a red arrow, traffic, police, gas stations, the way of a job or race, street names in the city, and in the canyon the start of each trail in its color and every obstacle on the long road. Names that find no room appear when you zoom in.
+- Alone, the game waits while the map is open. With two players it goes on.
+- While you build on a map, a click on the small map jumps there, as before. There **Shift + M** opens the large one, and a click on it jumps to that place.
+
 ## The nature park
 
 A second map of 4 by 4 km with about 32 km of roads: a 10 km highway loop, winding asphalt roads over a 211 m high pass, dirt roads and narrow forest tracks, with some 139,000 trees, rocks, a lake and a lodge. Trees and rocks are solid. Dirt and grass grip less than asphalt. Deep water stops the engine. Repairing puts the car on the nearest road.
@@ -419,7 +428,7 @@ The land is computed when the park first opens (`web/src/land.ts`), so physics a
 
 ## The off-road canyon
 
-A map for driving where there is no road: a red desert canyon with a base camp in the middle and twenty trails around it. No traffic and no police.
+A map for driving where there is no road: a red desert canyon with a base camp in the middle twenty trails around it and a dirt road of 4.4 km full of obstacles. No traffic and no police.
 
 | Kind | Trails |
 |---|---|
@@ -427,6 +436,7 @@ A map for driving where there is no road: a red desert canyon with a base camp i
 | Rock crawling | Pebble creek, boulder alley, stairs, slick rock and Hammer canyon, a gorge with boulders and four waterfalls up to 75 cm |
 | Lanes | Logs, twister, whoops, side slope, ditches, mud and a bog, all about 135 m long and harder towards the end |
 | Sand and water | A round through the dunes and a ford through the creek |
+| Long road | [The Long Haul](#the-long-haul), 4.4 km along the north cliffs with 27 obstacles |
 
 Every trail has a colored sign, line and dot on the map: green is easy, blue medium, orange hard, red very hard and black for experts. A click in the list in the panel (in the new look: Tab, World) takes you to its start. The clock starts at the first line and stops at the last one. The best time is kept for each vehicle, on a climb you have not finished the greatest height. Repair puts you back to the start of the trail.
 
@@ -444,6 +454,31 @@ The set is a click in the garage: a locked differential, tall all-terrain tires,
 
 The rocks are part of the ground, in squares of 20 cm. They do not roll away.
 
+### The Long Haul
+
+A dirt road of 4.4 km. It leaves Rim Trail in the east, runs around the lookout and below the north cliffs, and comes back to Rim Trail in the west. In the list under the trails it is **Long road: The long haul**. A sign stands about 20 m before each obstacle and says what comes, others count the kilometers.
+
+| Obstacle | How many | What it is |
+|---|---|---|
+| Mud | 9 | A shallow hole, rows of three holes, old ruts, two bogs with one better side, and stretches of 60 and 70 m |
+| Sand | 6 | Pits, waves, and a dune that lies across the road |
+| Fallen logs | 5 | Thin ones and thick ones to climb over, and half ones to drive around |
+| Rocks | 4 | Up to 14 cm, and up to 24 cm high |
+| Boulders | 3 | Two slaloms and a narrow gate |
+
+The clock runs from one end to the other. **Repair** puts the car back onto the road before the obstacle and costs 10 seconds, so nobody has to start again from the beginning.
+
+Which cars get through, measured one obstacle at a time with a run-up of 20 to 25 km/h, over rocks and logs 11 km/h:
+
+| | Gets through |
+|---|---|
+| SUV, pickup, rally car | All 27, without damage |
+| Sedan with all-terrain tires | 23. Two stretches of old ruts, the thick logs and one row of sand waves are too much |
+| Sedan, standard | 16. It gets stuck in most of the mud, in the sand waves and on the thick logs |
+| Truck | 9. It is too heavy for mud and sand and too low for the logs |
+
+The logs and boulders are fixed, like the rocks. `web/src/longroad.ts` lays out the road, and `physics/tests/longroad.test.ts` drives parts of it.
+
 ### Mud, sand and ruts
 
 In the mud, the bog and the dunes the ground gives way under the wheels, and what they press down stays.
@@ -453,11 +488,20 @@ In the mud, the bog and the dunes the ground gives way under the wheels, and wha
 - **Who spins the wheels digs in.** Mud clogs the tread, the wheel digs deeper, and in the end the car rests on its belly. Coarse off-road tires clog less. Getting out: back and forth gently, or with the winch.
 - **The ruts stay**, also after a repair, until another map is chosen or **Smooth out all ruts** is pressed below the trails. The replay shows them as they came to be, and a second player sees the same ones.
 
-With a run-up of 14 to 25 km/h, SUV, pickup and rally car get through the bog. Sedan, hatchback and truck get stuck in it.
+With a run-up of 14 to 25 km/h, SUV, pickup and rally car get through the bog. Sedan, hatchback and truck get stuck in it. The round through the dunes needs a run-up: SUV and rally car manage it at 30 km/h, the dune buggy at 50, the pickup not at all.
 
-How it works: the pressure under a tire grows evenly with depth (a simple form of Bekker's formula from the study of vehicles on soft ground). From this come the depth and the force that holds the wheel back. The ruts are kept every 10 cm. What is simplified: the ground is only pressed down and heaped up beside the wheel, it does not flow back, and mud does not dry. Only wheels and tracks leave a mark, not a body that slides along. The numbers are chosen to feel right, not measured on real soil. The rest of the canyon, and all other maps, are as firm as before.
+**What mud and sand do to the tires:**
 
-`web/src/offroad.ts` lays out the canyon and its trails, `web/src/offroadview.ts` draws the fine ground and the signs, `web/src/trails.ts` is the clock, and `physics/tests/offroad.test.ts` drives nine of them. The soft ground is in `physics/src/soft.cpp`, its picture in `web/src/ruts.ts`, and its tests in `physics/tests/ruts.test.ts`.
+- **Grip.** Wheels that are sunk in hold less when they pull, brake and steer, and still less when they spin. How much depends on the tread: slicks and road tires suffer most, all-terrain tires least. Full gas from a standstill for three seconds in the sand: the sedan stays at 0 km/h on its own tires and reaches 22 on all-terrain tires (road: 47 to 49).
+- **Mud sticks.** It fills the tread, and afterwards the car is slippery on firm ground too: a sedan with full tires needs about 1.8 times the distance to stop. After some 80 m most of it has flown off, sooner at speed, and water washes it off. Sand sticks only a little.
+- **It can be seen**: brown tires, clods that fly off, and dirty tracks on the road. The card of the trail says how full the tires are.
+- **Traction control** lets the wheels spin more in mud and sand than on the road. Otherwise it would throttle the engine until the car stands still.
+
+Only the tires get dirty, not the body.
+
+How it works: the pressure under a tire grows evenly with depth (a simple form of Bekker's formula from the study of vehicles on soft ground). From this come the depth and the force that holds the wheel back. The ruts are kept every 10 cm. What is simplified: the ground is only pressed down and heaped up beside the wheel, it does not flow back, and mud does not dry. Only wheels and tracks leave a mark, not a body that slides along. The numbers are chosen to feel right, not measured on real soil. All other maps are as firm as before.
+
+`web/src/offroad.ts` lays out the canyon and its trails, `web/src/offroadview.ts` draws the fine ground and the signs, `web/src/trails.ts` is the clock, and `physics/tests/offroad.test.ts` drives nine of them. The long road is in `web/src/longroad.ts`. The soft ground is in `physics/src/soft.cpp`, its picture in `web/src/ruts.ts`, and its tests in `physics/tests/ruts.test.ts`.
 
 ## The city
 
@@ -653,7 +697,8 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 | `web/src/doors.ts` | The doors of the bus: how the leaves swing, and when they open and shut |
 | `web/src/circuit.ts`, `web/src/circuitview.ts` | The race track, its clock, and how it is drawn |
 | `web/src/land.ts`, `web/src/nature.ts` | The nature park: its ground, roads and trees, and how they are drawn |
-| `web/src/offroad.ts`, `web/src/offroadview.ts`, `web/src/trails.ts` | The off-road canyon: its ground and trails, how they look, and the clock |
+| `web/src/offroad.ts`, `web/src/longroad.ts`, `web/src/offroadview.ts`, `web/src/trails.ts` | The off-road canyon: its ground, trails and long road, how they look, and the clock |
+| `web/src/atlas.ts` | The whole map, large |
 | `web/src/cityplan.ts`, `web/src/citylots.ts`, `web/src/city.ts`, `web/src/cityprops.ts`, `web/src/carpark.ts` | The city: streets, what stands between them, the ground for the physics, and the things that can be knocked over |
 | `web/src/cityview.ts`, `web/src/citymesh.ts`, `web/src/citypaint.ts`, `web/src/cityshapes.ts`, `web/src/parkedview.ts`, `web/src/trainview.ts` | How the city is drawn |
 | `web/src/cityways.ts`, `web/src/rail.ts` | Rules of the road in the city, and its trains and level crossings |
