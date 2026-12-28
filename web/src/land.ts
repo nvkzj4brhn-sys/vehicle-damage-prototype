@@ -39,6 +39,7 @@ export interface Land {
   areas?: Area[];             // of that last one: what lies beyond the city, see region.ts. `roads` has those of all of them
   soft?: SoftGround;         // where it gives way under the wheels, see SOFT in offroad.ts
   patches?: Patch[];          // finer ground in some places of that one, see offroad.ts
+  joints?: Int32Array;        // for the page: where roads meet, see `jointsOf` in crossways.ts
   city?: City; drawn?: Float32Array; // drawn: heights for the picture, lower where the city's own ground covers them
   start: { x: number; y: number; heading: number }; parked: { x: number; y: number; heading: number };
 }

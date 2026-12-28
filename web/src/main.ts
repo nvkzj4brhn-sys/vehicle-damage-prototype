@@ -17,7 +17,8 @@ import { JobPanel } from './jobpanel.ts';
 import { jobOf, type JobKind } from './jobs.ts';
 import { crowded, mapOf, PRESETS, type Preset } from './presets.ts';
 import { GasPedal } from './limiter.ts';
-import { Atlas } from './atlas.ts';
+import { Atlas, trailheads } from './atlas.ts';
+import { Signpost } from './signpost.ts';
 import { drawCityChart, tone } from './citychart.ts';
 import { Planner, type MapSite } from './planner.ts';
 import { buildsOf, heightOf, keepOn, reachOf, SITES, spaces, Taken, wayAlong } from './site.ts';
@@ -969,7 +970,7 @@ function start() {
       if (drag) { dragView.update(b.drag); scene.strip?.show(b.drag); }
       if (preset.park && !!race === fielded && !race?.mate) scene.updateTraffic(a, b, u);
       scene.setFire(b.flames, was.time + (t.time - was.time) * u, pos, t.vx, t.vy); sound.flames = scene.flames;
-      scene.setWater(a ?? b, b, u, was.time + (t.time - was.time) * u, pos); sound.water = scene.spraying; if (held.boost && hosing()) steerCar(); scene.setJob(jobs.kind && b.job, pos, now); scene.setStops(b.visits, was.time + (t.time - was.time) * u, t.vx, t.vy, now, jobs.kind && b.job); scene.setSeats(b.seats, b.buses); jobs.show(b.job, false); const bay = b.job?.bay; if (bay) { const w = Math.atan2(pos[nose + 1] - pos[tail + 1], pos[nose] - pos[tail]); document.body.dataset.ahead = ((bay.x - (pos[nose] + pos[tail]) / 2) * Math.cos(w) + (bay.y - (pos[nose + 1] + pos[tail + 1]) / 2) * Math.sin(w)).toFixed(1); } // m to the middle of the marks, below 0 behind the car: for the tests
+      scene.setWater(a ?? b, b, u, was.time + (t.time - was.time) * u, pos); sound.water = scene.spraying; if (held.boost && hosing()) steerCar(); scene.setJob(jobs.kind && b.job, pos, now); scene.setStops(b.visits, was.time + (t.time - was.time) * u, t.vx, t.vy, now, jobs.kind && b.job); scene.setSeats(b.seats, b.buses); jobs.show(b.job, false); guide(pos, t, now); const bay = b.job?.bay; if (bay) { const w = Math.atan2(pos[nose + 1] - pos[tail + 1], pos[nose] - pos[tail]); document.body.dataset.ahead = ((bay.x - (pos[nose] + pos[tail]) / 2) * Math.cos(w) + (bay.y - (pos[nose + 1] + pos[tail + 1]) / 2) * Math.sin(w)).toFixed(1); } // m to the middle of the marks, below 0 behind the car: for the tests
       const time = was.time + (t.time - was.time) * u, lit = scene.setSignals(b.signals, time, b.hitched, b.brakes); if (stalk.way && stalk.follow(Math.atan2(pos[nose + 1] - pos[tail + 1], pos[nose] - pos[tail]), Math.max(Math.abs(t.wheel), byMouse() && !aim.on ? Math.abs(hand.turn) : +(held.left !== held.right)), Math.hypot(t.vx, t.vy), time)) steerCar(); showBlinks(stalk.way, lit); const all = b.signals?.map(q => q?.way ?? 0).join('') ?? ''; if (document.body.dataset.signals !== all) document.body.dataset.signals = all; const red = b.brakes?.map(Number).join('') ?? ''; if (document.body.dataset.brakes !== red) document.body.dataset.brakes = red;
       scene.setHoles(pierced, was.time + (t.time - was.time) * u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
@@ -1018,7 +1019,7 @@ function start() {
     if (drag) { dragView.update(s.drag, true); scene.strip?.show(s.drag); }
     if (preset.park && !!race === fielded && !race?.mate) scene.updateTraffic({ traffic: m.far.a.traffic, slots: [] }, { traffic: m.far.b.traffic, slots: s.slots }, m.far.u);
     scene.setFire(m.b.flames, t.time, s.pos, t.vx, t.vy); sound.flames = scene.flames;
-    scene.setWater(m.a, m.b, m.u, t.time, s.pos); sound.water = scene.spraying; scene.setJob(undefined, s.pos, now); scene.setStops(m.b.visits, t.time, t.vx, t.vy, now); scene.setSeats(m.b.seats, m.far.b.buses); jobs.show(undefined, true);
+    scene.setWater(m.a, m.b, m.u, t.time, s.pos); sound.water = scene.spraying; scene.setJob(undefined, s.pos, now); scene.setStops(m.b.visits, t.time, t.vx, t.vy, now); scene.setSeats(m.b.seats, m.far.b.buses); jobs.show(undefined, true); guide(s.pos, t, now, true);
     const lit = scene.setSignals(m.b.signals, t.time, m.b.hitched, m.b.brakes);
     scene.setHoles(pierced, t.time);
     safely(() => { sound.tick(r.playing && !r.jumped && !menu.open && scene.seated && m.b.signals?.[0] ? lit : undefined, r.speed); sound.doors(scene.doorsHeard(), r.speed, r.jumped || !r.playing); if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); const own = m.b.water?.some(w => w?.lights === 2); sound.siren(own ? 1 : preset.park ? scene.siren(s.pos) : 0, r.speed, own); sound.rails(preset.city ? scene.rails(s.pos) : undefined, r.speed); engines(m.b, t.time, r.speed); } });
@@ -1032,9 +1033,22 @@ function start() {
 
   /** Where the small map shows what, while building: `across` metres around `cx`, `cy`. */
   let mapped = { cx: 0, cy: 0, across: 1 };
-  const atlas = new Atlas(() => { tell(); if (atlas.open && charts[here()] && lately) safely(() => place(...lately!)); }, (x, y) => { if (!planner.editing || !planner.site) return false; planner.look(x, y); return true; });
+  const atlas = new Atlas(() => { tell(); if (atlas.open && charts[here()] && lately) safely(() => place(...lately!)); }, (x, y) => {
+    if (planner.editing && planner.site) { planner.look(x, y); return true; } const land = lands[here()]; if (!land || !routes()) return false; const near = atlas.across / atlas.canvas.clientWidth * 15, g = signpost.goal, close = (q: { x: number; y: number }) => Math.hypot(q.x - x, q.y - y) < near;
+    if (g && (close(g) || close({ x: g.x, y: g.y + near * 1.3 }))) signpost.remove(); else { const known = landmarks(land).filter(close).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]; signpost.set(land, known?.x ?? x, known?.y ?? y, known?.name); } return false;
+  });
+  /** The waypoint: picked on the large map, where there are roads to choose from. */
+  const routes = () => !!preset.park && !preset.race && !race, signpost = new Signpost(() => note('You have arrived.')), landmarks = (land: Land) => [...(stations()?.places ?? []).map(([x, y]) => ({ x, y, name: 'Gas station' })), ...trailheads(land)];
+  $('jobQuit').addEventListener('click', e => { if (!jobs.lent) return; e.stopImmediatePropagation(); signpost.remove(); }, { capture: true });
+  signpost.redraw = () => { if (!atlas.open) return; $('atlasSays').textContent = hint(); if (lately) safely(() => place(...lately!)); };
+  const hint = () => `${planner.editing ? 'Click a place to go there.' : routes() ? signpost.says() : ''} ${planner.editing ? '' : duo?.role ? 'The game goes on while the map is open.' : 'The game waits while the map is open.'}`.trim();
+  /** Every picture: where the car is on its way there. */
+  function guide(pos: Float32Array, t: { vx: number; vy: number }, now: number, still = false) {
+    signpost.on(lands[here()]); const l = Math.hypot(pos[nose] - pos[tail], pos[nose + 1] - pos[tail + 1]) || 1, at = [pos[nose], pos[nose + 1], pos[nose + 2]]; signpost.follow({ x: at[0], y: at[1], z: at[2], hx: (pos[nose] - pos[tail]) / l, hy: (pos[nose + 1] - pos[tail + 1]) / l, v: Math.hypot(t.vx, t.vy) }, now, still || atlas.open && !duo?.role);
+    const on = routes() && !still; jobs.lent = on && !jobs.kind && !!signpost.goal; signpost.show(on && !jobs.kind); scene.setWay(on ? signpost.goal : undefined, signpost.pilot, at);
+  }
   let lately: [Float32Array, [number, number]?] | undefined; // what the maps showed last
-  const openAtlas = () => { const land = lands[here()]; if (!land || !preset.park || !charts[here()] || !planner.editing && !snaps.length || document.querySelector('dialog[open]')) return; letAim(); atlas.show(land, preset.region ? 'Whole region' : preset.city ? 'City' : preset.rough ? 'Off-road canyon' : preset.race ? 'Race track' : 'Nature park', planner.editing ? 'Click a place to go there.' : duo?.role ? 'The game goes on while the map is open.' : 'The game waits while the map is open.'); };
+  const openAtlas = () => { const land = lands[here()]; if (!land || !preset.park || !charts[here()] || !planner.editing && !snaps.length || document.querySelector('dialog[open]')) return; letAim(); atlas.show(land, preset.region ? 'Whole region' : preset.city ? 'City' : preset.rough ? 'Off-road canyon' : preset.race ? 'Race track' : 'Nature park', hint()); };
   $('map').addEventListener('click', e => { if (!planner.editing || !planner.site) return openAtlas(); const r = $('map').getBoundingClientRect(), { cx, cy, across } = mapped; planner.look(cx + ((e.clientX - r.left) / r.width - 0.5) * across, cy - ((e.clientY - r.top) / r.height - 0.5) * across); });
   /** The small map: north up, with the car as an arrow. `view`: while building, the place that is looked at, and what is there. */
   function place(pos: Float32Array, view?: [number, number]) {
@@ -1054,6 +1068,7 @@ function start() {
     }
     if (preset.placed) spots(mark / 55);
     for (const [k, p] of (stations()?.places ?? []).entries()) if (across < 5000 || (gauge.low && k === nearest())) pumpSign(g, p, cx, cy, scale, size, mark, gauge.low && k === nearest());
+    if (routes()) signpost.draw(g, to, mark, size);
     jobs.draw(g, to, mark, size);
     if (race && course) drawRoute(g, course, to, mark);
     g.fillStyle = '#1f5fa8'; g.strokeStyle = '#fff'; g.lineWidth = mark / 160; const dots: [number, number, number, string?][] = []; if (!race || race.rivals.length && preset.city) for (const [x, y, cop] of scene.trafficSpots()) dots.push([x, y, cop]); if (race) for (const [x, y] of scene.rivalSpots()) dots.push([x, y, 0, COATS[dots.reduce((n, d) => n + +!!d[3], 0)]]);

@@ -443,6 +443,20 @@ On every map with a small map in the corner, a click or tap on it opens the whol
 - Alone, the game waits while the map is open. With two players it goes on.
 - While you build on a map, a click on the small map jumps there, as before. There **Shift + M** opens the large one, and a click on it jumps to that place.
 
+### Waypoints
+
+A click or tap on the large map sets a waypoint, and the way there is shown.
+
+- **On both maps** as a violet line that follows the roads, with a pin at the end. A dashed line leads from the last road to a place beside it.
+- **On the road** as violet arrows in your lane for the next 270 m, and as a column of light where it ends.
+- **In a box** at the top left: the next turn, the name of the road you turn into, and how far it is.
+- Whoever takes another road gets a new way. One-way ramps, the highway's two sides and all trails count; paved roads are preferred, and the Long Haul only comes up when there is no other way.
+- A click close to a gas station, the base camp or the start of a trail picks exactly that.
+- To remove it: click on it, press **Remove waypoint** above the map, or **Remove** in the box. It goes away by itself when you arrive or change the map.
+- It works in the nature park, the city, the canyon and the whole region, for each of two players on their own. During a race and on the race track there is none. While you do a job, the box shows the job; the waypoint stays on the maps and on the road.
+
+`web/src/waypoint.ts` finds the way, `web/src/signpost.ts` holds the box and the line on the maps, `web/src/wayview.ts` draws the arrows; `physics/tests/waypoint.test.ts` tries 150 random trips on each of the four maps and follows some of them.
+
 ## The whole region
 
 City, nature park and canyon in one map of about 8 by 8 km, with no loading on the way. In the menu under **Whole region**. The three single maps are still there, exactly as they were.

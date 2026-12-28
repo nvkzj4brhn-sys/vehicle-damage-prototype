@@ -47,7 +47,7 @@ body.new:not(.park):not(.replaying) #bar #fly,body.new.duo #bar #pause,body.new:
 :is(#hudLeft,#hudRight,#hudLow)>*{pointer-events:auto}#cluster,#signs{pointer-events:none!important}
 body.new :is(#hudLeft,#hudRight,#hudLow) :is(#police,#job,#cable,#pump,#faults,#windows,#map,#limit,#gasSays,#race,#laps,#trail,#drag,#tender,#gauge){position:static!important;inset:auto!important}
 body.new :is(#job,#cable,#pump,#faults){width:320px;max-width:100%;padding:12px 14px;box-shadow:inset 5px 0 0 var(--edge)}
-body.new #job{--edge:#4d9dff}body.new #job.news{--edge:var(--hi)}body.new #cable{--edge:#ff9a3d}body.new #pump{--edge:#3fc472}body.new #faults{--edge:var(--hi)}body.new #faults.hot{--edge:#ff5344}
+body.new #job{--edge:#4d9dff}body.new.routed #job{--edge:#b26bff}body.new.routed #jobTurn{color:#cf9dff}body.new #job.news{--edge:var(--hi)}body.new #cable{--edge:#ff9a3d}body.new #pump{--edge:#3fc472}body.new #faults{--edge:var(--hi)}body.new #faults.hot{--edge:#ff5344}
 body.new #cable dt{color:var(--soft)}body.new #cable button.on{background:var(--hi);color:var(--dark)}body.new #jobTurn{color:#7dbbff;width:auto;min-width:20px;flex:none}body.new #job output{flex:none}body.new #jobRoad{border-color:#ffffff2e}body.new #jobLeft.late{color:#ff9d92}body.new #jobHold i{background:#3fc472}
 body.new #police{max-width:100%}body.new #windows{padding:0;max-width:calc(100vw - 260px - var(--side))}body.new #windows th{color:var(--soft)}body.new #windows dt{color:var(--soft)}
 body.new #dummies td i{background:#ffffff26}

@@ -16,6 +16,8 @@ function namesOf(land: Land): [string, number, number][] {
   return [...best].sort((a, b) => b[1].long - a[1].long).map(([name, p]) => [name, p.x, p.y]);
 }
 
+/** Where each trail of the canyon begins. */
+export const trailheads = (land: Land) => { const dry = dryOf(land); return dry ? [{ x: dry.dx, y: dry.dy, name: 'Base camp' }, ...TRIALS.map(t => ({ x: t.way[0][0] + dry.dx, y: t.way[0][1] + dry.dy, name: t.name.charAt(0) + t.name.slice(1).toLowerCase() }))] : []; };
 export class Atlas {
   readonly dialog = $<HTMLDialogElement>('atlas'); readonly canvas = $<HTMLCanvasElement>('atlasView');
   cx = 0; cy = 0; across = SIZE; private most = SIZE; private roads: [string, number, number][] = []; private land?: Land; private fingers = new Map<number, [number, number]>(); private moved = 0; private pick: (x: number, y: number) => boolean; private changed: () => void;

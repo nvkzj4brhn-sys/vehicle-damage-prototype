@@ -22,6 +22,8 @@ import { arrowShape, lampLook, SignalView } from './signalview.ts';
 import { ajar, ajarBetween, SHUTTING, type Doors } from './doors.ts';
 import { alight, sides, type Signal } from './signals.ts';
 import { JobView } from './jobview.ts';
+import { WayView } from './wayview.ts';
+import type { Goal, Pilot } from './waypoint.ts';
 import { SeatView, seatMarks } from './seatview.ts';
 import { StopView } from './stopview.ts';
 import { VISIT, type Bump } from './busstops.ts';
@@ -588,7 +590,7 @@ export class Scene {
     this.scene.environmentIntensity = 0.38;
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world); this.world.add(this.crew.group);
-    this.world.add(this.obstacles, this.tireMarks.mesh, this.mudMarks.mesh, this.spray.points, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group, this.water.group, this.work.group, this.queues.group, this.people.group, this.signals.group);
+    this.world.add(this.obstacles, this.tireMarks.mesh, this.mudMarks.mesh, this.spray.points, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group, this.water.group, this.work.group, this.way.group, this.queues.group, this.people.group, this.signals.group);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
@@ -1725,7 +1727,7 @@ export class Scene {
   }
   /** How many people are drawn inside the buses: in the player's own, and in others, for tests. */
   get seatsShown() { return this.people.count.join('/'); }
-  private work = new JobView(); private queues = new StopView();
+  private way = new WayView(); private work = new JobView(); private queues = new StopView();
   /** The people at the bus stops at `t`, s. `vx`, `vy`: how fast the player's car goes. `job`: what somebody works on, who have people of their own. */
   setStops(visits: Float64Array | undefined, t: number, vx: number, vy: number, now: number, job?: JobState) {
     if (!this.land || !this.park) return; const { x, y, z } = this.camera.position, cars: Bump[] = [];
@@ -1734,6 +1736,8 @@ export class Scene {
   }
   get waiting() { return this.queues.count; }
   /** What a job shows: where to stop, and who waits there. `now`: ms. */
+  /** The waypoint: arrows on the road and where it ends; `at`: the player's car. */
+  setWay(goal: Goal | undefined, pilot: Pilot | undefined, at: number[]) { const { x, y, z } = this.camera.position; this.way.update(goal, pilot, at, [x, -z, y], (px, py, pz) => this.groundHeight(px, py, pz)); }
   setJob(s: JobState | undefined, pos: Float32Array, now: number) { const { x, y, z } = this.camera.position; this.work.update(s, [x, -z, y], [pos[0], pos[1], pos[2]], now, (px, py, pz) => this.groundHeight(px, py, pz)); }
   private triad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) { const x = b.clone().sub(a).normalize(), z = x.clone().cross(c.clone().sub(a)).normalize(); return new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z).setPosition(a); }
   private lampSpots = new WeakMap<CarView, { mesh: number; on: number[]; side: number }[]>();

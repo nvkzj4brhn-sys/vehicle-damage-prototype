@@ -118,7 +118,7 @@ export class Guide {
   }
 }
 /** What lies open in the search for the shortest way: the cheapest one comes out first, and each only once. */
-class Queue {
+export class Queue {
   readonly cost: Float64Array; private heap: number[] = []; private worth: number[] = []; private done: Uint8Array;
   constructor(n: number) { this.cost = new Float64Array(n).fill(Infinity); this.done = new Uint8Array(n); }
   /** Says whether that is a better way than those known so far. */

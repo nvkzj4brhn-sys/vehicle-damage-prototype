@@ -31,6 +31,7 @@ import { DT, NO_INPUT, parkLand, Sim, trafficSetup, type CarReport, type Place, 
 import { Drag, type DragSetup, type DragState } from './drag.ts';
 import { Job, type JobKind, type JobState, type Stray } from './jobs.ts';
 import { Streets } from './route.ts';
+import { jointsOf } from './crossways.ts';
 import type { Setup } from './vehicles.ts';
 import type { Riders, Window } from './dummies.ts';
 
@@ -312,7 +313,8 @@ function give(chosen: Preset) {
   if (!chosen.park || sent.has(chosen.id)) return; sent.add(chosen.id);
   const whole = parkLand(mapOf(chosen))!; woods.set(whole.map, whole.areas ? forest(whole) : whole.trees.slice()); const all: ArrayBufferLike[] = [], lists = (l: Land) => all.push(l.trees.buffer, l.treeKind.buffer, l.treeHeight.buffer, l.woods.buffer, ...[...l.tiles.values()].flatMap(t => [t.side.buffer, t.along.buffer])), bare = (l: Land): Land => (l.soft ? { ...l, soft: { map: new Int16Array(0), cells: new Uint8Array(0) } } : l); lists(whole); for (const a of whole.areas ?? []) lists(a.land);
   if (whole.city) for (const c of whole.city.chunks) all.push(c.place.buffer, c.info.buffer, c.look.buffer, c.index.buffer);
-  const land: Land = whole.city ? { ...whole, city: { ...whole.city, solids: [], meetings: [] }, areas: whole.areas?.map(a => ({ ...a, land: bare(a.land) })) } : bare(whole); // the page does not need those
+  const joints = jointsOf(whole); all.push(joints.buffer);
+  const land: Land = whole.city ? { ...whole, joints, city: { ...whole.city, solids: [], meetings: [] }, areas: whole.areas?.map(a => ({ ...a, land: bare(a.land) })) } : { ...bare(whole), joints }; // the page does not need those
   self.postMessage({ type: 'land', land }, { transfer: all as Transferable[] });
 }
 const alone = { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, stands = async (list?: number[]) => { cast(list); await settle((c, vehicle) => Sim.create(c, alone, 0, DT, false, undefined, undefined, trafficSetup(vehicle)), [...new Set(SLOT_KINDS)].filter(k => !settled[k]), settled); };
