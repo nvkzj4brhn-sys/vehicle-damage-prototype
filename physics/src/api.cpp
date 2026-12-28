@@ -7,6 +7,7 @@
 static std::unique_ptr<World> w;
 static Soft soft;  // mud and sand on the land, and what is left of the wheels in it
 static Terrain land, yard;  // kept between worlds: they are large and never change
+static Terrain* bed = &land;  // the one being filled in: the land, or another one beside it
 static std::vector<float> outPos, outStrain;
 static std::vector<int> engineNodes, outParts;
 static double stats[64];
@@ -15,9 +16,14 @@ static double stats[64];
 API void sim_create() { w = std::make_unique<World>(); engineNodes.clear(); }
 // Room for the hilly ground; the caller fills it in once, then every world can use it.
 API void land_size(int side, double cell, double half, int treeSide, double treeCell, double water) {
-  land.side = land.rows = side; land.left = land.low = -half; land.cell = cell; land.half = half; land.treeSide = treeSide; land.treeCell = treeCell; land.water = water;
+  bed = &land; land.beyond.clear(); land.side = land.rows = side; land.left = land.low = -half; land.cell = cell; land.half = half; land.treeSide = treeSide; land.treeCell = treeCell; land.water = water;
   land.height.resize(size_t(side) * side); land.firm.resize(size_t(side) * side); land.trees.resize(size_t(treeSide) * treeSide * 3);
   land.fineSide = 0; land.fineMap.clear(); land.fineCells.clear(); land.decks.clear(); land.patches.clear(); soft.clear(); soft.side = 0;
+}
+// Another land of the same size beside it, with its middle there; what is filled in from now on belongs to that one.
+API void land_beside(double x, double y, double water) {
+  Terrain t; t.side = t.rows = land.side; t.cell = land.cell; t.half = land.half; t.left = x - land.half; t.low = y - land.half; t.treeSide = land.treeSide; t.treeCell = land.treeCell; t.water = water;
+  t.height.resize(land.height.size()); t.firm.resize(land.firm.size()); t.trees.resize(land.trees.size()); land.beyond.push_back(std::move(t)); bed = &land.beyond.back();
 }
 // A city on it: `side` squares each way, `many` of them with `count` x `count` heights in steps of `unit`; and room for bridges. Then city_done.
 API void city_size(int side, double tile, int count, double unit, int many) { land.fineSide = side; land.fineTile = tile; land.fineCount = count; land.fineUnit = unit; land.fineMap.assign(size_t(side) * side, 128); land.fineCells.assign(size_t(many) * count * count, 0); }
@@ -26,15 +32,15 @@ API signed char* city_cells() { return land.fineCells.data(); }
 API void city_deck(double ax, double ay, double az, double bx, double by, double bz, double lo, double hi, double under) { land.decks.push_back({{ax, ay, az}, {bx, by, bz}, lo, hi, under}); }
 API void city_done() { land.finish(); }
 API double land_height_at(double x, double y, double z) { return land.at(x, y, z).height; }
-API float* land_height() { return land.height.data(); }
+API float* land_height() { return bed->height.data(); }
 /** Finer ground in one place; the heights go where this points, how firm it is where the next one does. */
 API float* land_patch(int along, int across, double cell, double left, double low) {
   Terrain p; p.side = along; p.rows = across; p.cell = cell; p.left = left; p.low = low; p.height.assign(size_t(along) * across, 0); p.firm.assign(size_t(along) * across, 255);
-  land.patches.push_back(std::move(p)); land.mapPatch(); return land.patches.back().height.data();
+  bed->patches.push_back(std::move(p)); bed->mapPatch(); return bed->patches.back().height.data();
 }
-API unsigned char* land_patch_firm() { return land.patches.back().firm.data(); }
-API unsigned char* land_firm() { return land.firm.data(); }
-API float* land_trees() { return land.trees.data(); }
+API unsigned char* land_patch_firm() { return bed->patches.back().firm.data(); }
+API unsigned char* land_firm() { return bed->firm.data(); }
+API float* land_trees() { return bed->trees.data(); }
 API void sim_land() { w->terrain = &land; w->soft = soft.side ? &soft : nullptr; }
 /** Where the land gives way: `many` x `many` blocks of `block` x `block` places `cell` apart, see Soft. What was pressed is gone. Which block is where goes to land_soft_map, the `count` blocks to where this points. */
 API unsigned char* land_soft(int block, int many, double cell, double left, double low, int count) { soft.clear(); soft.side = block * many; soft.block = block; soft.many = many; soft.cell = cell; soft.left = left; soft.low = low; soft.blocks.assign(size_t(many) * many, -1); soft.deep.assign(size_t(count) * block * block, 0); return soft.deep.data(); }

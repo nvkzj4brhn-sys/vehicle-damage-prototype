@@ -42,7 +42,8 @@ import { sightAngle, ZOOMS } from './shells.ts';
 import { radiator, type Stats } from './sim.ts';
 import { ANCHORS, cabinOf, wheelShape, type Cabin, type CabinMesh } from './garage/cabin.ts';
 import { bodyOf, sizeOf } from './structures.ts';
-import { groundAt, HALF, WATER, type Land } from './land.ts';
+import { groundAt, HALF, keepIn, placeIn, WATER, type Land } from './land.ts';
+import { propsOf } from './cityprops.ts';
 import { above, SLAB, walled, type CarPark } from './carpark.ts';
 import { levelAt } from './city.ts';
 import { CityView, type Eye } from './cityview.ts';
@@ -544,6 +545,9 @@ export class Scene {
   private preset?: Preset;
   private driving = false;
   private land?: Land;
+  /** What only some maps have, by map: the region has all of it. */
+  private views: { city?: CityView; parked?: ParkedView; rough?: OffroadView; roadside?: RoadsideView; at: { dx: number; dy: number } }[] = [];
+  private get extras() { return this.land ? this.views[this.land.map] : undefined; }
   private nature?: Nature; private natures: (Nature | undefined)[] = []; private lands: (Land | undefined)[] = []; // the park and the race track
   private crowd?: Crowd;      // traffic gliding along
   private real: CarView[] = []; // traffic cars that are real at the moment, one per slot
@@ -951,7 +955,7 @@ export class Scene {
   }
 
   setPreset(p: Preset) {
-    if (this.preset?.id !== p.id || p.center) { this.ruts.clear(); this.mudMarks.clear(); this.tireMarks.clear(); this.spill.clear(); this.fires.clear(); }
+    if (this.preset?.id !== p.id || p.center) { this.ruts.clear(); for (const v of this.views) v?.rough?.ruts.empty(); this.mudMarks.clear(); this.tireMarks.clear(); this.spill.clear(); this.fires.clear(); }
     this.center = !!p.center; this.focus = 0; this.ground = undefined;
     this.place(p);
     this.setPark(!!p.park);
@@ -1137,20 +1141,29 @@ export class Scene {
     return out;
   }
 
-  private roadside?: RoadsideView; private stirred: [Float32Array | undefined, Float32Array | undefined, number] = [undefined, undefined, 1];
+  private stirred: [Float32Array | undefined, Float32Array | undefined, number] = [undefined, undefined, 1];
   /** What has been hit beside the park's roads, see roadsideview.ts. */
   setStirred(now?: Float32Array, was?: Float32Array, u = 1) { this.stirred = [now, was, u]; }
-  private city?: CityView; private parked?: ParkedView; private rail: [CityState, CityState | undefined, number] = [{}, undefined, 1];
+  private rail: [CityState, CityState | undefined, number] = [{}, undefined, 1];
   /** Trains, gates, traffic lights and which parked cars have been hit: between two states, `u` of the way. */
   setCity(now: CityState, was?: CityState, u = 1) { this.rail = [now, was, u]; }
 
+  /** Of what has been hit in the region, that which does not belong to the city. The physics counts through all of it. */
+  private outside(l?: Float32Array) {
+    if (!l) return l; let out = this.beyond.get(l); if (out) return out; this.own ??= propsOf(this.land!).reduce((n, f) => n + f.pieces.length, 0);
+    const a: number[] = []; for (let o = 0; o < l.length; o += 8) if (l[o] >= this.own) a.push(l[o] - this.own, ...l.subarray(o + 1, o + 8)); this.beyond.set(l, out = Float32Array.from(a)); return out;
+  }
+  private beyond = new WeakMap<Float32Array, Float32Array>(); private own?: number;
+
   setLand(land: Land) {
-    if (land.map === 0) roadside(land); // while its list of trees is whole, as in the physics
+    if (land.map === 0 || land.areas) roadside(land); // while its list of trees is whole, as in the physics
     const k = land.map, nature = this.natures[k] = new Nature(land, this.renderer); this.lands[k] = land;
     nature.setRich(!this.plain); this.world.add(nature.group);
-    if (land.city) nature.group.add((this.city = new CityView(land, { ground: ORDER.ground - 0.2, things: ORDER.obstacles, glass: ORDER.glass })).group);
-    if (land.patches) nature.group.add((this.rough = new OffroadView(land, ORDER.obstacles, ORDER.marks, this.ruts, nature.rutted!, [nature.obstacle!, nature.obstacleRut!])).group);
-    if (land.map === 0) nature.group.add((this.roadside = new RoadsideView(land, ORDER.obstacles, { rail: beam(), post: outlined(C) })).group);
+    const v: Scene['views'][number] = this.views[k] = { at: { dx: 0, dy: 0 } };
+    if (land.city) nature.group.add((v.city = new CityView(land, { ground: ORDER.ground - 0.2, things: ORDER.obstacles, glass: ORDER.glass })).group);
+    const dry = land.patches ? { land, nature, dx: 0, dy: 0 } : land.areas?.map((a, i) => ({ ...a, nature: nature.areas[i].nature })).find(a => a.land.patches);
+    if (dry) { dry.nature.group.add((v.rough = new OffroadView(dry.land, ORDER.obstacles, ORDER.marks, this.ruts, dry.nature.rutted!, [dry.nature.obstacle!, dry.nature.obstacleRut!], land.areas && [dry.dx, dry.dy])).group); v.at = dry; }
+    if (land.map === 0 || land.areas) nature.group.add((v.roadside = new RoadsideView(land, ORDER.obstacles, { rail: beam(), post: outlined(C) })).group);
     if (k !== (this.preset ? mapOf(this.preset) : 0)) { nature.group.visible = false; return; }
     this.land = land; this.nature = nature;
     this.setPark(this.park);
@@ -1264,9 +1277,9 @@ export class Scene {
   }
   private ground?: Height; // while building on a map
   /** Moves the view over the map, `right` and `up` on the plan in metres; the camera keeps its distance to the ground below. */
-  glide(right: number, up: number, limit: number) {
+  glide(right: number, up: number, keep: (x: number, y: number) => [number, number]) {
     const t = this.controls.target, c = this.camera.position, d = this.camera.getWorldDirection(new THREE.Vector3()), l = Math.hypot(d.x, d.z), [ux, uz] = l > 0.05 ? [d.x / l, d.z / l] : [0, -1];
-    const x = Math.max(-limit, Math.min(limit, t.x - uz * right + ux * up)), z = Math.max(-limit, Math.min(limit, t.z + ux * right + uz * up)), y = this.ground?.(x, -z) ?? 0, by = new THREE.Vector3(x - t.x, (y - t.y) * 0.2, z - t.z); t.add(by); c.add(by);
+    const [x, south] = keep(t.x - uz * right + ux * up, -(t.z + ux * right + uz * up)), z = -south, y = this.ground?.(x, -z) ?? 0, by = new THREE.Vector3(x - t.x, (y - t.y) * 0.2, z - t.z); t.add(by); c.add(by);
   }
   /** How far the camera is from what it looks at, m. */
   get away() { return this.camera.position.distanceTo(this.controls.target); }
@@ -1309,7 +1322,7 @@ export class Scene {
     if (!this.flight) return;
     const d = this.lookingAt(), p = this.camera.position;
     p.addScaledVector(d, ahead); p.x -= Math.sin(this.flight.yaw) * right; p.z += Math.cos(this.flight.yaw) * right; p.y += up;
-    const edge = HALF - 5; p.set(Math.max(-edge, Math.min(edge, p.x)), Math.min(p.y, 600), Math.max(-edge, Math.min(edge, p.z)));
+    const [x, y] = keepIn(!!this.land?.areas && this.park, HALF - 5, p.x, -p.z); p.set(x, Math.min(p.y, 600), -y);
   }
   private lookingAt() { const { yaw, pitch } = this.flight!; return new THREE.Vector3(Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)); }
   private freeCamera() {
@@ -1526,7 +1539,10 @@ export class Scene {
   private onTurret([x, y, z]: readonly number[]) { const g = this.gun, right = new THREE.Vector3(-g.flat.z, 0, g.flat.x); return g.at.clone().addScaledVector(g.flat, x - g.middle[0]).addScaledVector(right, -y).add(new THREE.Vector3(0, z - g.middle[1], 0)); }
   private steam = new Steam();
   /** Mud and sand: what the wheels have pressed, and what they throw up. */
-  readonly ruts = new Ruts(); private spray = new Spray(7); get rutted() { return this.rough?.ruts.count ?? 0; }
+  readonly ruts = new Ruts(); private spray = new Spray(7); get rutted() { return this.extras?.rough?.ruts.count ?? 0; }
+  /** 1 mud, 2 sand, and how far wheels have pressed the ground there. */
+  private soft(x: number, y: number) { const p = placeIn(this.land!, x, y); return p.land.soft ? softAt(p.land, p.x, p.y) : 0; }
+  private pressed(x: number, y: number) { const { dx, dy } = this.extras!.at; return this.ruts.press(x - dx, y - dy); }
   readonly tireMarks = new TireMarks(ORDER.marks + 0.5); readonly mudMarks = new TireMarks(ORDER.marks + 0.45, 'vec3(.07, .04, .023)');
   /** What sticks to the tires of the player's cars. */
   private soilTires(soil: Float32Array) {
@@ -1538,7 +1554,7 @@ export class Scene {
     for (const [k, c] of this.cars.slice(0, this.count).entries()) {
       if (!c.tracks) c.wheels.forEach((w, i) => {
         if (i > 3) return; const r = w.right + at, l = w.left + at, x = (s.pos[r] + s.pos[l]) / 2, y = (s.pos[r + 1] + s.pos[l + 1]) / 2, own = c.model.car.wheels[i], low = (s.pos[r + 2] + s.pos[l + 2]) / 2 - own.radius * (c.model.tires?.tall ?? 1), much = s.soil![k * 4 + i]; let ax = s.pos[l] - s.pos[r], ay = s.pos[l + 1] - s.pos[r + 1]; const n = Math.hypot(ax, ay) || 1; ax /= n; ay /= n;
-        const ground = much > 0.04 ? this.groundHeight(x, y) : 0; m.lay(`m${k}-${i}`, '', s.stats.time, x, y, ground + 0.014, own.width * (c.model.tires?.wide ?? 1) / 2, ax, ay, much > 0.04 && low - ground < 0.06 && !softAt(this.land!, x, y) ? 1.1 + 4.4 * much : 0);
+        const ground = much > 0.04 ? this.groundHeight(x, y) : 0; m.lay(`m${k}-${i}`, '', s.stats.time, x, y, ground + 0.014, own.width * (c.model.tires?.wide ?? 1) / 2, ax, ay, much > 0.04 && low - ground < 0.06 && !this.soft(x, y) ? 1.1 + 4.4 * much : 0);
       });
       at += c.model.car.nodes.length * 3;
     }
@@ -1561,10 +1577,10 @@ export class Scene {
   }
   /** What wheels throw up. For every picture, also in the replay. `spin` and `skids`: four per car. */
   throwMud(time: number, s: { stats: { time: number }; pos: Float32Array; spin: number[]; soil?: Float32Array }, was: { stats: { time: number }; pos: Float32Array; spin: number[] }, reverse: boolean[]) {
-    const land = this.land; if (!land?.soft || !this.park) return; const list: Parameters<Spray['update']>[1] = [], dt = s.stats.time - was.stats.time; let at = 0; if (s.soil) this.soilTires(s.soil);
+    if (!this.extras?.rough || !this.park) return; const list: Parameters<Spray['update']>[1] = [], dt = s.stats.time - was.stats.time; let at = 0; if (s.soil) this.soilTires(s.soil);
     for (const [k, c] of this.cars.slice(0, this.count).entries()) {
       const { wheels, nodes } = c.model.car, f = at + c.frame[0], b = at + c.frame[1], dx = s.pos[f] - s.pos[b], dy = s.pos[f + 1] - s.pos[b + 1], n = Math.hypot(dx, dy) || 1, ahead = [dx / n, dy / n];
-      c.wheels.forEach((w, i) => { if (i > 3) return; const r = w.right + at, l = w.left + at, x = (s.pos[r] + s.pos[l]) / 2, y = (s.pos[r + 1] + s.pos[l + 1]) / 2, here = softAt(land, x, y), sticks = s.soil?.[k * 4 + i] ?? 0, on = here || (sticks > 0.12 ? 1 : 0); if (!on) return; const radius = wheels[i].radius * (c.model.tires?.tall ?? 1), z = (s.pos[r + 2] + s.pos[l + 2]) / 2 - radius, ground = this.groundHeight(x, y) - this.ruts.press(x, y); if (z > ground + 0.1) return;
+      c.wheels.forEach((w, i) => { if (i > 3) return; const r = w.right + at, l = w.left + at, x = (s.pos[r] + s.pos[l]) / 2, y = (s.pos[r + 1] + s.pos[l + 1]) / 2, here = this.soft(x, y), sticks = s.soil?.[k * 4 + i] ?? 0, on = here || (sticks > 0.12 ? 1 : 0); if (!on) return; const radius = wheels[i].radius * (c.model.tires?.tall ?? 1), z = (s.pos[r + 2] + s.pos[l + 2]) / 2 - radius, ground = this.groundHeight(x, y) - this.pressed(x, y); if (z > ground + 0.1) return;
         const v = dt > 0 ? ((s.pos[r] - was.pos[r]) * ahead[0] + (s.pos[r + 1] - was.pos[r + 1]) * ahead[1]) / dt : 0, turned = (s.spin[k * 4 + i] ?? 0) - (was.spin[k * 4 + i] ?? 0), tread = dt > 0 ? Math.min(30, Math.abs(Math.atan2(Math.sin(turned), Math.cos(turned))) * radius / dt) : 0, slides = Math.min(14, Math.max(0, tread - Math.abs(v) - 0.3)), much = 2.5 * slides + 1.1 * Math.max(0, tread - 1.5); if (much < 0.5) return; const back = v < -0.5 && slides < 1 ? 1 : reverse[k] ? 1 : -1;
         list.push({ id: `${k}-${i}`, at: [x + ahead[0] * back * radius * 0.7, y + ahead[1] * back * radius * 0.7, z + 0.12], dir: [ahead[0] * back, ahead[1] * back], v: 1.2 + 0.55 * slides + 0.3 * tread, many: here ? Math.min(130, much * (on === 1 ? 7 : 4)) : Math.min(60, sticks * 3.5 * Math.max(0, tread - 2)), /* on firm ground it flies off the tires */ sand: on === 2 }); });
       at += nodes.length * 3;
@@ -1933,11 +1949,11 @@ export class Scene {
       const jumped = this.lookedFrom.distanceTo(at) > 60; this.nature.update(at.x, -at.z, at.y, now / 1000, (x, y, z, r) => this.inView(x, y, z, r), this.warm > 0 || jumped); // after a jump: everything at once
       this.lookedFrom.copy(at);
       const d = this.camera.getWorldDirection(new THREE.Vector3()), l = Math.hypot(d.x, d.z) || 1; let still: ParkedView | undefined;
-      if (this.land?.map === 0) this.roadside?.update(at.x, -at.z, ...this.stirred);
-      else if (this.land?.patches) this.rough?.look(at.x, -at.z, this.warm > 0 || jumped);
-      else if (this.land?.city && this.city) {
-        const eye: Eye = { x: at.x, y: -at.z, z: at.y, dx: d.x, dy: -d.z, dz: d.y, half: Math.atan(Math.tan(this.camera.fov * Math.PI / 360) * this.camera.aspect) }; this.city.update(eye, now / 1000, ...this.rail, ...this.stirred);
-        if (this.town && !this.parked) this.natures[2]!.group.add((this.parked = new ParkedView(this.land, this.town.crowd)).group); still = this.town?.crowd.group.visible ? this.parked : undefined; if (this.parked) this.parked.group.visible = !!still; still?.update(eye, this.rail[0].empty);
+      const v = this.extras; if (v?.roadside) { const [now, was, u] = this.stirred; if (this.land!.city) v.roadside.update(at.x, -at.z, this.outside(now), this.outside(was), u); else v.roadside.update(at.x, -at.z, now, was, u); }
+      if (v?.rough) v.rough.look(at.x - v.at.dx, -at.z - v.at.dy, this.warm > 0 || jumped);
+      if (this.land?.city && v?.city) {
+        const eye: Eye = { x: at.x, y: -at.z, z: at.y, dx: d.x, dy: -d.z, dz: d.y, half: Math.atan(Math.tan(this.camera.fov * Math.PI / 360) * this.camera.aspect) }; v.city.update(eye, now / 1000, ...this.rail, ...this.stirred);
+        if (this.town && !v.parked) this.nature.group.add((v.parked = new ParkedView(this.land, this.town.crowd)).group); still = this.town?.crowd.group.visible ? v.parked : undefined; if (v.parked) v.parked.group.visible = !!still; still?.update(eye, this.rail[0].empty);
       }
       this.fillSeats(); if (this.crowd) this.crowd.draw(at.x, -at.z, d.x / l, -d.z / l, still?.near); this.second?.draw(at.x, -at.z, d.x / l, -d.z / l); this.people.end();
       this.hideUnseen();

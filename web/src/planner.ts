@@ -1,4 +1,5 @@
 // The setup screen of the crash test center: drag cars and obstacles on the plan, set their values in the panel. The same screen builds on the maps, see `MapSite`.
+import { keepIn } from './land.ts';
 import { angle, apart, AREA, BREAKABLE, clash, COLORS, compass, EXAMPLES, HIGHWAY, lookAhead, make, MOST_CARS, MOST_OBSTACLES, MOST_PIECES, NAMES, NEAR, outline, pieceCount, restore, RING, RINGS, shape, SIZES, TOP_SPEED, toPreset, turns, type Auto, type Item, type Kind, type Shape, type Size, type Outlook } from './center.ts';
 import { KINDS } from './fleet.ts';
 import type { Crossing, Foreseen } from './foresee.ts';
@@ -17,7 +18,7 @@ const HANDLE = 11, FINGER = 24; // px: the turning handle, and how near a click 
 const store = { get(k: string) { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } }, set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } } };
 /** A map to build on. `me`: the player's car as it stands there now, `other`: the car that belongs to the free drive. */
 export interface MapSite {
-  id: string; name: string; height: Height; half: number; taken: () => Taken | undefined; me: Item; color: string; other?: { x: number; y: number; heading: number };
+  id: string; name: string; height: Height; half: number; keep: (x: number, y: number) => [number, number]; taken: () => Taken | undefined; me: Item; color: string; other?: { x: number; y: number; heading: number };
   /** Where there are roads: the way a car takes along the one beside it, if there is any. */
   way?: (i: Item) => [number, number][] | undefined;
   /** Whether others drive there, and the parked cars of a city: x, y, z and yaw. */
@@ -139,7 +140,7 @@ export class Planner {
   private crossings: (Crossing & { a: Item })[] = []; private crowd?: number; private asked = 0; private later = 0; // the traffic in the way of those, how much of it there is, none known: still being looked at
   private stuck?: [Item, number]; // on a map: something that would stand inside a building or a tree, and what that is
   private changed() {
-    this.stale = true; if (this.site) { this.outlook = { overlap: clash(this.items) }; this.stuck = undefined; for (const i of this.items) { const what = this.blocked(i); if (what !== undefined) { this.stuck = [i, what]; break; } } const { site } = this; this.meetings = this.outlook.overlap ? [] : forecast(this.items, site.height, site.half, site.taken(), site.stalls && this.parked(site.stalls)); this.inquire(); } else { this.meetings = []; this.outlook = lookAhead(this.items); this.stuck = undefined; }
+    this.stale = true; if (this.site) { this.outlook = { overlap: clash(this.items) }; this.stuck = undefined; for (const i of this.items) { const what = this.blocked(i); if (what !== undefined) { this.stuck = [i, what]; break; } } const { site } = this; this.meetings = this.outlook.overlap ? [] : forecast(this.items, site.height, site.keep, site.taken(), site.stalls && this.parked(site.stalls)); this.inquire(); } else { this.meetings = []; this.outlook = lookAhead(this.items); this.stuck = undefined; }
     this.tell();
   }
   /** Asks for the traffic, as soon as nothing has been moved for a moment. */
@@ -181,12 +182,12 @@ export class Planner {
   private settle(item: Item) {
     const { x, y } = item, others = this.items.filter(o => o !== item).flatMap(outline), far = (s: Shape, q: Shape) => Math.hypot(s.x - q.x, s.y - q.y) > Math.hypot(s.a, s.b) + Math.hypot(q.a, q.b) + 0.3;
     for (let k = 0; k < 400; k++) {
-      const r = 0.8 * Math.sqrt(k), a = k * 2.4; item.x = this.limit(round(x + r * Math.cos(a))); item.y = this.limit(round(y + r * Math.sin(a)));
+      const r = 0.8 * Math.sqrt(k), a = k * 2.4; [item.x, item.y] = this.limit(round(x + r * Math.cos(a)), round(y + r * Math.sin(a)));
       const own = outline(item); if (!others.some(q => own.some(s => !far(s, q) && apart(s, q) < 0.3)) && this.blocked(item) === undefined) return;
     }
     item.x = x; item.y = y; // no room anywhere near: then the player has to see to it
   }
-  private limit(v: number) { const most = this.site?.half ?? AREA; return Math.min(most, Math.max(-most, v)); }
+  private limit(x: number, y: number): [number, number] { return this.site?.keep(x, y) ?? keepIn(false, AREA, x, y); }
   private add(kind: Kind) {
     const [x, y] = this.scene.middle, me = this.me; if (me) { const turned = Math.round(me.dir / 5) * 5; return this.drop(make(kind, x, y, (turned + (kind === 'car' || kind === 'ramp' ? 0 : kind === 'light' ? 270 : 180)) % 360, kind === 'car' ? { speed: 0, near: 40, paint: this.site?.other ? 2 : 1 } : {})); } this.drop(make(kind, x, y, kind === 'car' || kind === 'ramp' ? 90 : kind === 'light' ? 0 : 270));
   }
@@ -205,7 +206,7 @@ export class Planner {
     if (k === 'z' && (e.ctrlKey || e.metaKey)) { this.undo(); return true; }
     if (e.ctrlKey || e.metaKey || e.altKey) return false; if (this.site && /^Key[WASD]$/.test(e.code)) { this.held.add(e.code); return true; } if (!i) return false;
     const by: Record<string, [number, number]> = { arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, step], arrowdown: [0, -step] };
-    if (by[k]) { i.x = this.limit(round(i.x + by[k][0])); i.y = this.limit(round(i.y + by[k][1])); delete i.z; }
+    if (by[k]) { [i.x, i.y] = this.limit(round(i.x + by[k][0]), round(i.y + by[k][1])); delete i.z; }
     else if ((k === 'q' || k === 'e') && turns(i.kind)) i.dir = (i.dir + (k === 'e' ? 5 : 355)) % 360;
     else if (k === 'delete' || k === 'backspace') { this.remove(); return true; }
     else return false;
@@ -286,7 +287,7 @@ export class Planner {
     ways.forEach(([t, on], k) => { const b = this.button(t, () => { pick(k); this.commit(); }, String(k)); b.setAttribute('aria-pressed', String(on)); set.append(b); }); box.append(label, set); if (hint) { const s = document.createElement('small'); s.textContent = hint; box.append(s); } return box;
   }
   /** Shows another place of the map. */
-  look(x: number, y: number) { if (this.site) this.scene.planCamera(this.above, [this.limit(x), this.limit(y)], 40, this.site.height); }
+  look(x: number, y: number) { if (this.site) this.scene.planCamera(this.above, this.limit(x, y), 40, this.site.height); }
   /** Brings it into view, if it is somewhere else on the map. */
   private visit(i: Item) { if (!this.site) return; const [x, y] = this.scene.middle, d = Math.hypot(i.x - x, i.y - y); if (d > this.scene.away * 0.35) this.scene.planCamera(this.above, [i.x, i.y], 24, this.site.height); }
   private number(i: Item, k: 'x' | 'y' | 'dir' | 'speed' | 'slide' | 'near' | 'ring' | Size, lo: number, hi: number, step: number, also: (v: number) => void) {
@@ -338,7 +339,7 @@ export class Planner {
   }
   private pull(e: PointerEvent) {
     const i = this.items[this.chosen], p = this.scene.toGround(...this.at(e)), d = this.drag!; if (!p || !i) return;
-    if (d.what === 'move') { const x = this.limit(round(p[0] + d.dx)), y = this.limit(round(p[1] + d.dy)); if (x === i.x && y === i.y) return; i.x = x; i.y = y; delete i.z; }
+    if (d.what === 'move') { const [x, y] = this.limit(round(p[0] + d.dx), round(p[1] + d.dy)); if (x === i.x && y === i.y) return; i.x = x; i.y = y; delete i.z; }
     else { const dir = Math.round(compass(Math.atan2(p[1] - i.y, p[0] - i.x)) / 5) * 5 % 360; if (dir === i.dir) return; i.dir = dir; }
     d.moved = true; this.changed();
     for (const n of $('values').querySelectorAll<HTMLInputElement>('input[type=number]')) { const k = n.dataset.k as 'x' | 'y' | 'dir'; n.value = String(i[k]); const r = n.closest('div')!.querySelector<HTMLInputElement>('input[type=range]'); if (r) r.value = n.value; }
@@ -362,7 +363,7 @@ export class Planner {
   }
   /** The same on a map: everything stands on the ground there. */
   private build(site: MapSite) {
-    const now = performance.now(), dt = Math.min(0.1, (now - this.then) / 1000), on = (k: string) => +this.held.has('Key' + k), right = on('D') - on('A'), up = on('W') - on('S'), step = this.scene.away * 1.1 * dt; this.then = now; this.scene.glide(right * step, up * step, site.half);
+    const now = performance.now(), dt = Math.min(0.1, (now - this.then) / 1000), on = (k: string) => +this.held.has('Key' + k), right = on('D') - on('A'), up = on('W') - on('S'), step = this.scene.away * 1.1 * dt; this.then = now; this.scene.glide(right * step, up * step, site.keep);
     if (!this.stale) return; this.stale = false;
     const { cars, tows } = site.show(), me = this.me!, list = [me, ...(site.other ? [site.other] : []), ...this.items.filter(i => i.kind === 'car' && !i.me)].map((i, k) => stand(cars[k], site.height, 'kind' in i ? { x: i.x, y: i.y, heading: angle(i.dir), z: i.z } : i)), n = list.length;
     tows.forEach((t, k) => list.push(behind(cars[t.behind], list[t.behind], cars[n + k], site.height)));

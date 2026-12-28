@@ -92,13 +92,18 @@ struct Terrain {
   std::vector<Terrain> patches;  // finer ground in some places instead of this one, with rocks and ledges; they do not overlap
   // Which of them may lie in each square of 64 m: -1 none, -2 several, or its number.
   static constexpr double kPatchCell = 64; static constexpr int kPatchSide = 64; std::vector<short> patchMap;
+  // Other lands beside this one, each with its own grid of the same width; their trees are given in the numbers of the world. Only the first land has some.
+  std::vector<Terrain> beyond;
+  const Terrain& here(double x, double y) const { for (const Terrain& t : beyond) if (t.covers(x, y, 0)) return t; return *this; }
+  bool edge(double x, double y) const { return x < left + 3 || y < low + 3 || x > left + (side - 1) * cell - 3 || y > low + (rows - 1) * cell - 3; }
+  Spot across(double x, double y) const;  // smoothAt where two lands meet
   void mapPatch() {
     const int k = int(patches.size()) - 1; const Terrain& p = patches[k]; if (!k) patchMap.assign(size_t(kPatchSide) * kPatchSide, -1);
-    const auto to = [this](double v) { return std::clamp(int((v + half) / kPatchCell), 0, kPatchSide - 1); };
-    for (int j = to(p.low); j <= to(p.low + (p.rows - 1) * p.cell); j++) for (int i = to(p.left); i <= to(p.left + (p.side - 1) * p.cell); i++) { short& m = patchMap[size_t(j) * kPatchSide + i]; m = m == -1 ? short(k) : short(-2); }
+    const auto to = [](double v, double from) { return std::clamp(int((v - from) / kPatchCell), 0, kPatchSide - 1); };
+    for (int j = to(p.low, low); j <= to(p.low + (p.rows - 1) * p.cell, low); j++) for (int i = to(p.left, left); i <= to(p.left + (p.side - 1) * p.cell, left); i++) { short& m = patchMap[size_t(j) * kPatchSide + i]; m = m == -1 ? short(k) : short(-2); }
   }
   const Terrain* patchAt(double x, double y) const {
-    const int i = int((x + half) / kPatchCell), j = int((y + half) / kPatchCell);
+    const int i = int((x - left) / kPatchCell), j = int((y - low) / kPatchCell);
     if (i >= 0 && j >= 0 && i < kPatchSide && j < kPatchSide) { const int k = patchMap[size_t(j) * kPatchSide + i]; if (k == -1) return nullptr; if (k >= 0) return patches[k].covers(x, y, 0) ? &patches[k] : nullptr; }
     for (const Terrain& p : patches) if (p.covers(x, y, 0)) return &p; return nullptr;
   }
@@ -109,9 +114,14 @@ struct Terrain {
   Spot cityAt(double x, double y, double z, bool smooth) const;
   double cityTop(double x0, double y0, double x1, double y1) const;
   // The ground for something at height z: a bridge only if that is not above it.
-  Spot at(double x, double y, double z) const { if (fineSide) return cityAt(x, y, z, false); if (!patches.empty()) if (const Terrain* p = patchAt(x, y)) return p->at(x, y); return at(x, y); }
-  Spot smoothAt(double x, double y, double z) const { if (fineSide) return cityAt(x, y, z, true); if (!patches.empty()) if (const Terrain* p = patchAt(x, y)) return p->smoothAt(x, y); return smoothAt(x, y); }
-  double top(double x0, double y0, double x1, double y1) const { if (fineSide) return cityTop(x0, y0, x1, y1); double most = highest(x0, y0, x1, y1); for (const Terrain& p : patches) if (x1 > p.left && y1 > p.low && x0 < p.left + (p.side - 1) * p.cell && y0 < p.low + (p.rows - 1) * p.cell) most = std::max(most, p.highest(x0, y0, x1, y1)); return most; }
+  Spot at(double x, double y, double z) const { if (!beyond.empty()) if (const Terrain& t = here(x, y); &t != this) return t.at(x, y, z); if (fineSide) return cityAt(x, y, z, false); if (!patches.empty()) if (const Terrain* p = patchAt(x, y)) return p->at(x, y); return at(x, y); }
+  Spot smoothAt(double x, double y, double z) const { if (!beyond.empty()) { const Terrain& t = here(x, y); if (t.edge(x, y)) return across(x, y); if (&t != this) return t.smoothAt(x, y, z); } if (fineSide) return cityAt(x, y, z, true); if (!patches.empty()) if (const Terrain* p = patchAt(x, y)) return p->smoothAt(x, y); return smoothAt(x, y); }
+  double top(double x0, double y0, double x1, double y1) const {
+    if (beyond.empty()) return topHere(x0, y0, x1, y1);
+    const auto meets = [&](const Terrain& t) { return x1 > t.left && y1 > t.low && x0 < t.left + (t.side - 1) * t.cell && y0 < t.low + (t.rows - 1) * t.cell; };
+    double most = -1e9; for (const Terrain& t : beyond) if (meets(t)) most = std::max(most, t.topHere(x0, y0, x1, y1)); return most < -1e8 || meets(*this) ? std::max(most, topHere(x0, y0, x1, y1)) : most;
+  }
+  double topHere(double x0, double y0, double x1, double y1) const { if (fineSide) return cityTop(x0, y0, x1, y1); double most = highest(x0, y0, x1, y1); for (const Terrain& p : patches) if (x1 > p.left && y1 > p.low && x0 < p.left + (p.side - 1) * p.cell && y0 < p.low + (p.rows - 1) * p.cell) most = std::max(most, p.highest(x0, y0, x1, y1)); return most; }
   bool covers(double x, double y, double more) const { return x > left - more && y > low - more && x < left + (side - 1) * cell + more && y < low + (rows - 1) * cell + more; }
 };
 // Mud and sand: how deep it can be pressed, and how far it has been, every 10 cm, in tiles that are made where a wheel comes along. See soft.cpp.

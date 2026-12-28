@@ -43,7 +43,7 @@ export class Ruts {
 /** Where the fine pieces lie, for the ground below them: it is left out there. */
 const holes = new Uint8Array(MANY * MANY), mask = new THREE.DataTexture(holes, MANY, MANY, THREE.RedFormat); mask.needsUpdate = true;
 const IN = (0.05 / (MANY * WIDE)).toFixed(8); // it goes on a little under their edge, so that not a dot stays open
-export const HOLE = { uniforms: { rutHoles: { value: mask } }, head: 'uniform sampler2D rutHoles;', test: (place: string) => `{ vec2 r = (vec2(${place}.x, -${place}.z) - vec2(${SOFT.left.toFixed(1)}, ${SOFT.low.toFixed(1)})) / ${(MANY * WIDE).toFixed(1)}; if (r.x > 0.0 && r.y > 0.0 && r.x < 1.0 && r.y < 1.0 && min(min(texture2D(rutHoles, r + vec2(${IN}, ${IN})).r, texture2D(rutHoles, r - vec2(${IN}, ${IN})).r), min(texture2D(rutHoles, r + vec2(${IN}, -${IN})).r, texture2D(rutHoles, r - vec2(${IN}, -${IN})).r)) > 0.5) discard; }` };
+export const HOLE = { uniforms: { rutHoles: { value: mask } }, head: 'uniform sampler2D rutHoles;', test: (place: string, [dx, dy]: number[] = [0, 0]) => `{ vec2 r = (vec2(${place}.x, -${place}.z) - vec2(${(SOFT.left + dx).toFixed(1)}, ${(SOFT.low + dy).toFixed(1)})) / ${(MANY * WIDE).toFixed(1)}; if (r.x > 0.0 && r.y > 0.0 && r.x < 1.0 && r.y < 1.0 && min(min(texture2D(rutHoles, r + vec2(${IN}, ${IN})).r, texture2D(rutHoles, r - vec2(${IN}, ${IN})).r), min(texture2D(rutHoles, r + vec2(${IN}, -${IN})).r, texture2D(rutHoles, r - vec2(${IN}, -${IN})).r)) > 0.5) discard; }` };
 
 type Sort = 'mud' | 'sand' | 'site'; // of the lanes, of the dunes, of an obstacle on the long road
 interface Piece { mesh: THREE.Mesh; base: Float32Array; sort: Sort; x: number; y: number }
@@ -59,6 +59,8 @@ export class RutView {
   }
   /** How many pieces there are, for tests. */
   get count() { return this.pieces.size; }
+  /** Before another map is shown: the holes belong to all of them. */
+  empty() { for (const k of [...this.pieces.keys()]) this.drop(k); this.from = [1e9, 0]; }
   private drop(k: number) { const p = this.pieces.get(k)!; this.group.remove(p.mesh); const l = this.free[p.sort]; if (l.length < 40) l.push(p.mesh.geometry); else p.mesh.geometry.dispose(); this.pieces.delete(k); holes[k] = 0; mask.needsUpdate = true; }
   private make(k: number) {
     const x = SOFT.left + (k % MANY) * WIDE, y = SOFT.low + Math.floor(k / MANY) * WIDE, site = patchAt(this.land.patches, x + WIDE / 2, y + WIDE / 2)?.site, sort: Sort = site !== undefined ? 'site' : sandy(x + WIDE / 2, y + WIDE / 2) > 0.1 ? 'sand' : 'mud', sand = sort === 'sand', total = RING * RING + RIM, base = new Float32Array(EDGE * EDGE), g = [0, 0, 0], c = new THREE.Color();

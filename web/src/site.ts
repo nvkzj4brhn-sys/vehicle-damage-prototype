@@ -3,7 +3,7 @@ import { build, CONCRETE, railAlong, type BondDef, type LinkDef, type PieceDef }
 import { angle, apart, BREAKABLE, breakDef, outline, points, RING, shape, type Auto, type Item, type Shape } from './center.ts';
 import { levelAt } from './city.ts';
 import { propsOf } from './cityprops.ts';
-import { groundAt, HALF, LANES, nearestRoad, WATER, type Land } from './land.ts';
+import { groundAt, HALF, keepIn, LANES, nearestRoad, WATER, type Land } from './land.ts';
 import type { Preset } from './presets.ts';
 import { roadside } from './roadside.ts';
 import { sizeOf, type Build } from './structures.ts';
@@ -11,8 +11,9 @@ import type { Thing } from './traffic.ts';
 import { buildYard, yardAt } from './yard.ts';
 
 /** Where one can build, and how much there may be. The player's own car is red unless painted, so no other one is. */
-export const SITES = ['drive', 'park', 'city', 'track', 'offroad'], MOST_PUT = 7, MOST_BUILT = 60, MOST_BITS = 1500;
-export const reachOf = (p: Pick<Preset, 'park'>) => (p.park ? HALF - 20 : 300);
+export const SITES = ['drive', 'park', 'city', 'track', 'offroad', 'region'], MOST_PUT = 7, MOST_BUILT = 60, MOST_BITS = 1500;
+/** Within which numbers all places lie, and which one is the nearest that is on the map. */
+export const reachOf = (p: Pick<Preset, 'park' | 'region'>) => (p.region ? 3 * HALF : p.park ? HALF - 20 : 300), keepOn = (p: Pick<Preset, 'park' | 'region'>) => (x: number, y: number) => keepIn(!!p.region, p.park ? HALF - 20 : 300, x, y);
 /** The ground at a place, on top of a bridge if there is one; `z`: only what is not above that height. */
 export type Height = (x: number, y: number, z?: number) => number;
 export function heightOf(p: Pick<Preset, 'park' | 'yard'>, land?: Land): Height {
@@ -137,19 +138,20 @@ export function takenOn(land: Land, trees: Float32Array, parked = false): Float3
   for (const b of [...land.buildings, ...land.walls]) put(b.x, b.y, b.halfX, b.halfY, b.yaw, b.base - 3, b.base + b.height, 0);
   for (const b of land.city?.solids ?? []) put(b.x, b.y, b.hx, b.hy, b.yaw, b.bottom, b.top, 0);
   for (let q = 0; q < trees.length; q += 3) if (trees[q + 2] > 0) put(trees[q], trees[q + 1], trees[q + 2], 0, 0, -1e4, 1e4, 1);
-  for (const f of land.city ? propsOf(land) : land.race ? [] : roadside(land).fixtures) for (const p of f.pieces) { const ground = p.ground ?? groundAt(land.height, p.at[0], p.at[1])[0]; if (p.at[2] - p.half[2] < ground + 2.4) put(p.at[0], p.at[1], p.half[0], p.round ? 0 : p.half[1], p.yaw, p.at[2] - p.half[2], p.at[2] + p.half[2], 2); }
+  const fixed = (l: Land) => (l.city ? propsOf(l) : l.race ? [] : roadside(l).fixtures); for (const { land: l, dx, dy } of land.areas ?? []) for (const b of [...l.buildings, ...l.walls]) put(b.x + dx, b.y + dy, b.halfX, b.halfY, b.yaw, b.base - 3, b.base + b.height, 0);
+  for (const f of land.areas ? [...fixed(land), ...roadside(land).fixtures] : fixed(land)) for (const p of f.pieces) { const ground = p.ground ?? groundAt(land.height, p.at[0], p.at[1])[0]; if (p.at[2] - p.half[2] < ground + 2.4) put(p.at[0], p.at[1], p.half[0], p.round ? 0 : p.half[1], p.yaw, p.at[2] - p.half[2], p.at[2] + p.half[2], 2); }
   if (parked) { const { x, y, heading } = land.parked, s = shape({ kind: 'car', x, y, dir: 90 - heading * 180 / Math.PI }), z = groundAt(land.height, x, y)[0]; put(s.x, s.y, s.a, s.b, s.yaw, z - 1, z + 2, 4); }
   return Float32Array.from(out);
 }
 const CELL = 12;
 export class Taken {
-  private cells = new Map<number, number[]>(); private all: Float32Array; private wet: boolean;
-  constructor(all: Float32Array, lake = false) {
+  private cells = new Map<number, number[]>(); private all: Float32Array; private wet: boolean | 'outside';
+  constructor(all: Float32Array, lake: boolean | 'outside' = false) { // outside: only beyond the city
     this.all = all; this.wet = lake; for (let o = 0; o < all.length; o += EACH_TAKEN) { const r = Math.hypot(all[o + 2], all[o + 3]); for (let i = Math.floor((all[o] - r) / CELL); i <= Math.floor((all[o] + r) / CELL); i++) for (let j = Math.floor((all[o + 1] - r) / CELL); j <= Math.floor((all[o + 1] + r) / CELL); j++) { const k = i * 65536 + j, l = this.cells.get(k); if (l) l.push(o); else this.cells.set(k, [o]); } }
   }
   /** What a car or whoever stands there at height `z` would stick in, if anything: a place in `WHAT`. */
   at(s: Shape, z: number): number | undefined {
-    if (this.wet && z < WATER - 0.25) return 3; const r = Math.hypot(s.a, s.b), { all } = this;
+    if (this.wet && z < WATER - 0.25 && (this.wet !== 'outside' || s.x > HALF || s.y < -HALF)) return 3; const r = Math.hypot(s.a, s.b), { all } = this;
     for (let i = Math.floor((s.x - r) / CELL); i <= Math.floor((s.x + r) / CELL); i++) for (let j = Math.floor((s.y - r) / CELL); j <= Math.floor((s.y + r) / CELL); j++) for (const o of this.cells.get(i * 65536 + j) ?? [])
       if (all[o + 5] < z + 1.6 && all[o + 6] > z + 0.25 && apart(s, { x: all[o], y: all[o + 1], a: all[o + 2], b: all[o + 3] || all[o + 2], yaw: all[o + 4], round: !all[o + 3] }) < 0.05) return all[o + 7];
   }

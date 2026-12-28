@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { build } from '../../web/src/breakable.ts';
 import { apart, BREAKABLE, compass, make, outline, restore, type Item } from '../../web/src/center.ts';
 import { levelAt } from '../../web/src/city.ts';
-import { groundAt, HALF_WIDTH, HIGHWAY, LANES, type Land } from '../../web/src/land.ts';
+import { groundAt, HALF_WIDTH, HIGHWAY, keepIn, LANES, type Land } from '../../web/src/land.ts';
 import { mapOf, PRESETS, type Preset } from '../../web/src/presets.ts';
 import { Placed } from '../../web/src/placed.ts';
 import { NO_INPUT, parkLand, Sim, type Place } from '../../web/src/sim.ts';
@@ -14,6 +14,7 @@ import { settle, Traffic } from '../../web/src/traffic.ts';
 import { clearRoad, clearSpot, heightOf, lay, MOST_PUT, roadAt, spaces, Taken, takenBy, takenOn, wayAlong } from '../../web/src/site.ts';
 import { forecast, PARKED } from '../../web/src/forecast.ts';
 import { carFor, KIND } from './which.ts';
+const edge = (x: number, y: number) => keepIn(false, 1980, x, y);
 
 const preset = (id: string) => PRESETS.find(p => p.id === id)!;
 const landOf = async (p: Preset) => { if (p.park && !parkLand(mapOf(p))) await Sim.create(carFor('sedan'), p, 0); return p.park ? parkLand(mapOf(p)) : undefined; };
@@ -137,7 +138,7 @@ test('the traffic goes round what stands on the road, or waits, and never begins
 
 test('in the city a crash test car goes its way at full speed from the first moment on, and hits what was foretold when it was', { skip: KIND !== 'sedan' && 'one car is enough' }, async t => {
   const base = preset('city'), land = (await landOf(base))!, h = heightOf(base, land), taken = new Taken(takenOn(land, land.trees)), stalls = land.city!.stalls, st = land.start, me: Place = { x: st.x, y: st.y, heading: st.heading }, own = make('car', me.x, me.y, wayOf(me.heading), { speed: 0, me: true, paint: 0 });
-  const back = ahead(me, 40), look = (items: Item[]) => { const now = performance.now(), m = forecast([own, ...items], h, 1980, taken, stalls); return { m, ms: performance.now() - now }; };
+  const back = ahead(me, 40), look = (items: Item[]) => { const now = performance.now(), m = forecast([own, ...items], h, edge, taken, stalls); return { m, ms: performance.now() - now }; };
   const plans: [string, Item[]][] = [
     ['your car', [make('car', back.x, back.y, wayOf(me.heading) + 180, { speed: 50, auto: 'line', paint: 1 })]],
     ['each other', [make('car', back.x, back.y, wayOf(me.heading) + 180, { speed: 40, auto: 'line', paint: 1, vehicle: 'suv' }), make('car', ...Object.values(ahead(me, 8)) as [number, number], wayOf(me.heading), { speed: 60, auto: 'line', paint: 2 })]],
@@ -151,12 +152,12 @@ test('in the city a crash test car goes its way at full speed from the first mom
   }
   // Those that wait and those that go round are foretold without a time; who drives in the traffic, and what lies behind the first thing, is not there.
   const q = (d: number, more: Partial<Item>) => make('car', ...Object.values(ahead(me, d)) as [number, number], wayOf(me.heading) + 180, { paint: 1, speed: 50, ...more }), waits = look([q(40, { near: 30 })]).m[0]; assert.ok(waits.b === own && waits.t === undefined && Math.abs(waits.far - 35) < 3); assert.deepEqual(look([q(40, { auto: 'road' }), q(60, { speed: 0 })]).m, []);
-  const two = [q(30, { auto: 'line', speed: 30 }), q(60, { speed: 0, paint: 2 }), q(90, { auto: 'line', speed: 90, paint: 3 })], m = look(two).m; assert.equal(m[0].b, own); assert.equal(m[1].b, two[1]); const [x, y, , yaw] = stalls, stall = forecast([make('car', x - 7 * Math.cos(yaw), y - 7 * Math.sin(yaw), wayOf(yaw), { speed: 30, auto: 'line', paint: 1 })], h, 1980, undefined, stalls)[0]; assert.equal(stall.what, PARKED); const flat = forecast([make('car', 0, 0, 90, { speed: 30, auto: 'ring', ring: 40, paint: 1 }), make('pole', 0, 40, 0)], () => 0, 300)[0]; assert.ok(flat.b!.kind === 'pole' && Math.abs(flat.far - (Math.PI * 20 - 2.6)) < 1.5, `${flat.far}`);
+  const two = [q(30, { auto: 'line', speed: 30 }), q(60, { speed: 0, paint: 2 }), q(90, { auto: 'line', speed: 90, paint: 3 })], m = look(two).m; assert.equal(m[0].b, own); assert.equal(m[1].b, two[1]); const [x, y, , yaw] = stalls, stall = forecast([make('car', x - 7 * Math.cos(yaw), y - 7 * Math.sin(yaw), wayOf(yaw), { speed: 30, auto: 'line', paint: 1 })], h, edge, undefined, stalls)[0]; assert.equal(stall.what, PARKED); const flat = forecast([make('car', 0, 0, 90, { speed: 30, auto: 'ring', ring: 40, paint: 1 }), make('pole', 0, 40, 0)], () => 0, (x, y) => keepIn(false, 300, x, y))[0]; assert.ok(flat.b!.kind === 'pole' && Math.abs(flat.far - (Math.PI * 20 - 2.6)) < 1.5, `${flat.far}`);
 });
 
 test('in the city a crash test car runs into a parked car just as foretold, and one that joins the traffic keeps to the speed limit', { skip: KIND !== 'sedan' && 'one car is enough' }, async t => {
   const base = preset('city'), land = (await landOf(base))!, h = heightOf(base, land), { stalls } = land.city!, taken = new Taken(takenOn(land, land.trees)); let i: Item | undefined, m: ReturnType<typeof forecast>[number] | undefined;
-  for (let k = 0; k < stalls.length && !i; k += 40) { const [x, y, , yaw] = stalls.subarray(k, k + 4), c = make('car', x - 9 * Math.sin(yaw), y + 9 * Math.cos(yaw), wayOf(yaw - Math.PI / 2), { speed: 50, auto: 'line', paint: 1 }); if (taken.at(outline(c)[0], h(c.x, c.y)) !== undefined || spaces(stalls, [c]).length) continue; const [f] = forecast([c], h, 1980, taken, stalls); if (f?.what === PARKED && f.far > 4) { i = c; m = f; } }
+  for (let k = 0; k < stalls.length && !i; k += 40) { const [x, y, , yaw] = stalls.subarray(k, k + 4), c = make('car', x - 9 * Math.sin(yaw), y + 9 * Math.cos(yaw), wayOf(yaw - Math.PI / 2), { speed: 50, auto: 'line', paint: 1 }); if (taken.at(outline(c)[0], h(c.x, c.y)) !== undefined || spaces(stalls, [c]).length) continue; const [f] = forecast([c], h, edge, taken, stalls); if (f?.what === PARKED && f.far > 4) { i = c; m = f; } }
   assert.ok(i && m); const settled = await settle((c, vehicle) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0, undefined, false, undefined, undefined, { vehicle, aids: 'abs', manual: false }));
   const go = async (item: Item, seconds: number, each: (now: number, o: ReturnType<Sim['of']>) => void) => {
     const s = await Sim.create(carFor(KIND), { ...base, placed: [item], tows: [] }, 0, undefined, false, undefined, slotCars(), undefined, [carFor('sedan')], undefined, []), p = new Placed([item], h, s), tr = new Traffic(land, settled, 3); tr.strict = true; tr.built = { things: p.things, spots: p.spots, taken: spaces(stalls, [item]) }; tr.restart(item.x, item.y); tr.most = 3; const own = p.follow(s, land, tr); tr.setCount(item.auto === 'road' ? 0 : 5, s, 60);
@@ -173,7 +174,7 @@ test('in the city a crash test car runs into a parked car just as foretold, and 
 test('who of the traffic gets in the way is foretold, comes, and is solid even far from the player', { skip: KIND !== 'sedan' && 'one car is enough' }, async t => {
   const base = preset('city'), land = (await landOf(base))!, h = heightOf(base, land), { stalls } = land.city!, taken = new Taken(takenOn(land, land.trees)), st = land.start, me = make('car', st.x, st.y, wayOf(st.heading), { speed: 0, me: true, paint: 0 }), how = { ground: 0, count: 60, patrols: 2, mix: USUAL, closed: () => false };
   const settled = await settle((c, vehicle) => Sim.create(c, { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 0, undefined, false, undefined, undefined, { vehicle, aids: 'abs', manual: false }));
-  const look = (i: Item) => { const [m] = forecast([me, i], h, 1980, taken, stalls), now = performance.now(); return { m, f: foresee(land, settled, [i], me, h, how, [m?.t]), ms: performance.now() - now }; };
+  const look = (i: Item) => { const [m] = forecast([me, i], h, edge, taken, stalls), now = performance.now(); return { m, f: foresee(land, settled, [i], me, h, how, [m?.t]), ms: performance.now() - now }; };
   let met = 0, far = 0, clear = 0, slowest = 0;
   for (let k = 0; k < 4000 && !(met >= 2 && far && clear); k++) {
     const r = land.roads[(k * 37) % land.roads.length].points, q = 4 + (k * 11) % Math.max(1, r.length / 3 - 9), x = r[q * 3], y = r[q * 3 + 1], away = Math.hypot(x - st.x, y - st.y), i = make('car', x, y, Math.round(wayOf(Math.atan2(r[q * 3 + 4] - y, r[q * 3 + 3] - x))) % 360, { speed: 40, auto: 'line', paint: 1 });

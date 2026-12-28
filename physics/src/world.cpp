@@ -126,6 +126,18 @@ Terrain::Spot Terrain::smoothAt(double x, double y) const {
   }
   return {h, unit({-sx / cell, -sy / cell, 1}), at(x, y).firm};
 }
+Terrain::Spot Terrain::across(double x, double y) const {
+  const double gx = (x - left) / cell, gy = (y - low) / cell; const int i = int(std::floor(gx + 0.5)), j = int(std::floor(gy + 0.5)); const double u = gx - i, v = gy - j;
+  const double wx[] = {0.5 * (0.5 - u) * (0.5 - u), 0.75 - u * u, 0.5 * (0.5 + u) * (0.5 + u)}, dx[] = {u - 0.5, -2 * u, u + 0.5};
+  const double wy[] = {0.5 * (0.5 - v) * (0.5 - v), 0.75 - v * v, 0.5 * (0.5 + v) * (0.5 + v)}, dy[] = {v - 0.5, -2 * v, v + 0.5};
+  double h = 0, sx = 0, sy = 0;
+  for (int b = 0; b < 3; b++) for (int a = 0; a < 3; a++) {
+    const double X = left + (i + a - 1) * cell, Y = low + (j + b - 1) * cell; const Terrain& t = here(X, Y);
+    const double z = t.height[size_t(std::clamp(int(std::lround((Y - t.low) / cell)), 0, rows - 1)) * side + std::clamp(int(std::lround((X - t.left) / cell)), 0, side - 1)];
+    h += z * wx[a] * wy[b]; sx += z * dx[a] * wy[b]; sy += z * wx[a] * dy[b];
+  }
+  return {h, unit({-sx / cell, -sy / cell, 1}), here(x, y).at(x, y).firm};
+}
 double Terrain::highest(double x0, double y0, double x1, double y1) const {
   auto to = [&](double v, double from, int many, int up) { return std::clamp(int(std::floor((v - from) / cell)) + up, 0, many - 1); };
   double top = -1e9;
@@ -374,7 +386,7 @@ void World::updateParts() {
 
 // A forest has far too many trees to check. Those near a part get a place among the poles, and keep it until they are far away again.
 void World::findTrees() {
-  const Terrain& t = *terrain;
+  const auto landOf = [&](int k) -> const Terrain& { return k ? terrain->beyond[size_t(k - 1)] : *terrain; }; const int lands = 1 + int(terrain->beyond.size()), many = terrain->treeSide * terrain->treeSide;
   auto gap = [&](const Part& p, const float* tree) {
     return std::max({p.bounds.lo.x - tree[0], tree[0] - p.bounds.hi.x, p.bounds.lo.y - tree[1], tree[1] - p.bounds.hi.y});
   };
@@ -384,24 +396,27 @@ void World::findTrees() {
     for (size_t k = 0; k < cars.size(); k++) sides_[(treePosts_ + place) * cars.size() + k].clear();
   };
   for (int k = 0; k < kTreePlaces; k++) if (nearTrees_[k] >= 0) {
-    const float* tree = &t.trees[nearTrees_[k] * 3];
+    const float* tree = &landOf(nearTrees_[k] / many).trees[size_t(nearTrees_[k] % many) * 3];
     bool wanted = false;
     for (const Part& p : parts) if (gap(p, tree) < kTreeSide + 0.5) { wanted = true; break; }
     if (!wanted) { nearTrees_[k] = -1; put(k, nullptr); }
   }
   for (const Part& p : parts) {
     if (cars[p.car].asleep) continue;
-    auto to = [&](double v) { return std::clamp(int(std::floor((v + t.half) / t.treeCell)), 0, t.treeSide - 1); };
-    for (int j = to(p.bounds.lo.y - kTreeSide); j <= to(p.bounds.hi.y + kTreeSide); j++)
-      for (int i = to(p.bounds.lo.x - kTreeSide); i <= to(p.bounds.hi.x + kTreeSide); i++) {
-        int id = j * t.treeSide + i;
-        const float* tree = &t.trees[id * 3];
+    for (int l = 0; l < lands; l++) {
+      const Terrain& t = landOf(l); if (lands > 1 && !(t.covers(p.bounds.lo.x, p.bounds.lo.y, 60) || t.covers(p.bounds.hi.x, p.bounds.hi.y, 60))) continue;
+    auto to = [&](double v, double from) { return std::clamp(int(std::floor((v - from) / t.treeCell)), 0, t.treeSide - 1); };
+    for (int j = to(p.bounds.lo.y - kTreeSide, t.low); j <= to(p.bounds.hi.y + kTreeSide, t.low); j++)
+      for (int i = to(p.bounds.lo.x - kTreeSide, t.left); i <= to(p.bounds.hi.x + kTreeSide, t.left); i++) {
+        const int place_ = j * t.treeSide + i, id = l * many + place_;
+        const float* tree = &t.trees[size_t(place_) * 3];
         if (tree[2] <= 0 || gap(p, tree) > kTreeSide || std::find(nearTrees_.begin(), nearTrees_.end(), id) != nearTrees_.end()) continue;
         auto place = std::find(nearTrees_.begin(), nearTrees_.end(), -1);
         if (place == nearTrees_.end()) return;
         *place = id;
         put(int(place - nearTrees_.begin()), tree);
       }
+    }
   }
 }
 
@@ -1041,7 +1056,7 @@ void World::groundForces(Car& c, double dt) {
   for (int i = c.firstNode; i < c.endNode; i++) {
     force[i].z -= nodes[i].mass * kGravity;
     if (terrain || (yard && parts[partOf_[i]].groundTop > 0 && yard->covers(pos[i].x, pos[i].y, 0))) {
-      const Terrain& t = terrain ? *terrain : *yard;
+      const Terrain& t = terrain ? terrain->here(pos[i].x, pos[i].y) : *yard;
       if (pos[i].z < t.water) {  // the water carries part of the weight and slows everything down
         double lift = kFloat * nodes[i].mass * kGravity, k = kWaterDrag * nodes[i].mass;
         force[i] = force[i] - vel[i] * k; force[i].z += lift;

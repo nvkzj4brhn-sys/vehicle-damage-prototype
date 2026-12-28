@@ -278,8 +278,8 @@ World::Met World::trace(Vec3 a, Vec3 b, int out) const {
     if (a.z + d.z * u < top) take(u, what, index, unit({ox + d.x * u, oy + d.y * u, 0}));
   };
   if (terrain) {
-    const Terrain& t = *terrain; auto to = [&](double v) { return std::clamp(int(std::floor((v + t.half) / t.treeCell)), 0, t.treeSide - 1); };
-    for (int j = to(std::min(a.y, b.y) - 1); j <= to(std::max(a.y, b.y) + 1); j++) for (int i = to(std::min(a.x, b.x) - 1); i <= to(std::max(a.x, b.x) + 1); i++)
+    const Terrain& t = terrain->here(0.5 * (a.x + b.x), 0.5 * (a.y + b.y)); auto to = [&](double v, double from) { return std::clamp(int(std::floor((v - from) / t.treeCell)), 0, t.treeSide - 1); };
+    for (int j = to(std::min(a.y, b.y) - 1, t.low); j <= to(std::max(a.y, b.y) + 1, t.low); j++) for (int i = to(std::min(a.x, b.x) - 1, t.left); i <= to(std::max(a.x, b.x) + 1, t.left); i++)
       if (const float* o = &t.trees[(j * t.treeSide + i) * 3]; o[2] > 0) pole(o[0], o[1], o[2], t.at(o[0], o[1]).height + 7, 6, i);
     for (int i = 0; i < treePoles_; i++) if (const Pole& o = poles[size_t(i)]; o.height < 1e8) pole(o.x, o.y, o.radius, o.height, 3, i);  // one that somebody has put there
   } else for (size_t i = 0; i < poles.size(); i++) pole(poles[i].x, poles[i].y, poles[i].radius, 3, 3, int(i));

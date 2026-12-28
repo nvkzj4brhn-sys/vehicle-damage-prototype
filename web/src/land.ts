@@ -4,6 +4,7 @@ import park from '../../maps/park.json' with { type: 'json' };
 import { CLEAR, circuitPlan, wallsOf, type Wall } from './circuit.ts';
 import { buildCity, type City } from './city.ts';
 import { boardWalls, carve, sandy, lay as layFine, canyon, softOf, OFFROADS, type Patch, type SoftGround } from './offroad.ts';
+import { buildRegion, type Area, type Join } from './region.ts';
 import { ASPHALT, DIRT, HALF_WIDTH, HIGHWAY, TRACK } from './roads.ts';
 export * from './roads.ts';
 
@@ -34,7 +35,8 @@ export interface Land {
   roads: Road[]; buildings: Building[];
   walls: Wall[];              // of the race track
   race: boolean;
-  map: number;                // 0 the nature park, 1 the race track, 2 the city, 3 the off-road map
+  map: number;                // 0 the nature park, 1 the race track, 2 the city, 3 the off-road map, 4 all but the race track, side by side
+  areas?: Area[];             // of that last one: what lies beyond the city, see region.ts. `roads` has those of all of them
   soft?: SoftGround;         // where it gives way under the wheels, see SOFT in offroad.ts
   patches?: Patch[];          // finer ground in some places of that one, see offroad.ts
   city?: City; drawn?: Float32Array; // drawn: heights for the picture, lower where the city's own ground covers them
@@ -86,9 +88,18 @@ export function wild(x: number, y: number): number {
   return Math.max(h, 12);
 }
 
-/** The off-road map has finer ground in some places. From now on `groundAt` knows about it. */
-let patched: Float32Array | undefined, patches: Patch[] = [];
-export function setFine(l: Land) { if (l.patches) { /* once in every thread */ patched = l.height; patches = l.patches; } }
+/** The off-road map has finer ground in some places, and the region other ground beyond its border. From now on `groundAt` knows about it, because the heights do. */
+interface Heights extends Float32Array { fine?: Patch[]; beyond?: Area[] }
+export function setFine(l: Land) { /* once in every thread */ (l.height as Heights).fine = l.patches; (l.height as Heights).beyond = l.areas; for (const a of l.areas ?? []) setFine(a.land); }
+/** The part of the region a place lies in, unless it is the city. */
+export const areaAt = (areas: Area[] | undefined, x: number, y: number): Area | undefined => { if (areas && (x > HALF || y < -HALF)) for (const a of areas) if (Math.abs(x - a.dx) <= HALF && Math.abs(y - a.dy) <= HALF) return a; };
+/** The same, together with the land there and the place in its own numbers. */
+export function placeIn(land: Land, x: number, y: number): { land: Land; x: number; y: number } { const a = areaAt(land.areas, x, y); return a ? { land: a.land, x: x - a.dx, y: y - a.dy } : { land, x, y }; }
+/** The nearest place that is not beyond the border: `most` from the middle, or in the region as far from the outer borders of all three maps. */
+export function keepIn(region: boolean, most: number, x: number, y: number): [number, number] {
+  const c = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v); if (!region) return [c(x, -most, most), c(y, -most, most)];
+  const p: [number, number] = [c(x, -most, SIZE + most), c(y, -most, most)], q: [number, number] = [c(x, -most, most), c(y, -SIZE - most, most)]; return Math.hypot(p[0] - x, p[1] - y) <= Math.hypot(q[0] - x, q[1] - y) ? p : q;
+}
 /** Height and rise along x and y in a grid of its own, on the flat triangles that are drawn. */
 export function gridAt(l: { along: number; across: number; cell: number; left: number; low: number; height: Float32Array }, x: number, y: number, out = [0, 0, 0]): number[] {
   const gx = (x - l.left) / l.cell, gy = (y - l.low) / l.cell;
@@ -101,7 +112,8 @@ export function gridAt(l: { along: number; across: number; cell: number; left: n
 // --- Ground queries ------------------------------------------------------------------------------------------------------
 /** Height and slope of the ground: flat triangles between the grid's corners, the same ones that are drawn. */
 export function groundAt(height: Float32Array, x: number, y: number, out = [0, 0, 0]): number[] {
-  if (height === patched) for (const p of patches) if (x > p.left && y > p.low && x < p.left + (p.along - 1) * p.cell && y < p.low + (p.across - 1) * p.cell) return gridAt(p, x, y, out);
+  const { fine, beyond } = height as Heights; if (beyond) { const a = areaAt(beyond, x, y); if (a) return groundAt(a.land.height, x - a.dx, y - a.dy, out); }
+  if (fine) for (const p of fine) if (x > p.left && y > p.low && x < p.left + (p.along - 1) * p.cell && y < p.low + (p.across - 1) * p.cell) return gridAt(p, x, y, out);
   const gx = clamp((x + HALF) / CELL, 0, SIDE - 1.001), gy = clamp((y + HALF) / CELL, 0, SIDE - 1.001), i = Math.floor(gx), j = Math.floor(gy), u = gx - i, v = gy - j, o = j * SIDE + i;
   const b = height[o + 1], c = height[o + SIDE];
   if (u + v < 1) { const a = height[o]; out[1] = (b - a) / CELL; out[2] = (c - a) / CELL; out[0] = a + (b - a) * u + (c - a) * v; }
@@ -150,7 +162,7 @@ export function curve(points: number[][], closed = false, step = 2): number[][] 
 }
 
 /** Height along a road: follows the ground, but evened out and never too steep. `fixed` heights belong to roads it crosses. */
-function profile(ground: number[], fixed: number[], kind: number, closed: boolean, over = EVEN[kind], grade = GRADE[kind]): number[] {
+export function profile(ground: number[], fixed: number[], kind: number, closed: boolean, over = EVEN[kind], grade = GRADE[kind]): number[] {
   const n = ground.length, keep = (h: number[]) => { for (let i = 0; i < n; i++) if (!Number.isNaN(fixed[i])) h[i] = fixed[i]; if (closed) h[n - 1] = h[0]; };
   let h = ground.map(v => Math.max(v, WATER + 1.6));
   keep(h);
@@ -172,30 +184,17 @@ function profile(ground: number[], fixed: number[], kind: number, closed: boolea
   return h;
 }
 
-export function buildLand(map = 0): Land {
-  if (map === 2) return buildCity();
-  const race = map === 1, rough = map === 3;
-  const plan: { roads: RoadPlan[]; lot?: number } = race ? circuitPlan() : rough ? { roads: OFFROADS } : park as unknown as { roads: RoadPlan[]; lot: number }, open = race ? meadow : rough ? canyon : wild;
-  const height = new Float32Array(SIDE * SIDE), firm = new Uint8Array(SIDE * SIDE).fill(GRASS), woods = new Uint8Array(SIDE * SIDE);
-  // The hills on a coarse grid, then smooth curves in between.
-  const K = 4, coarse = SIZE / CELL / K + 3, base = new Float32Array(coarse * coarse);
-  for (let j = 0; j < coarse; j++) for (let i = 0; i < coarse; i++) base[j * coarse + i] = open((i - 1) * K * CELL - HALF, (j - 1) * K * CELL - HALF);
-  const w = Array.from({ length: K }, (_, k) => { const t = k / K; return [(1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (-3 * t ** 3 + 3 * t * t + 3 * t + 1) / 6, t ** 3 / 6]; });
-  const rows = new Float32Array(coarse * SIDE), at = (i: number, k: number) => Math.min(i + k, coarse - 1);
-  for (let j = 0; j < coarse; j++) for (let x = 0; x < SIDE; x++) { const i = Math.floor(x / K), q = w[x % K], o = j * coarse; rows[j * SIDE + x] = base[o + i] * q[0] + base[o + at(i, 1)] * q[1] + base[o + at(i, 2)] * q[2] + base[o + at(i, 3)] * q[3]; }
-  for (let y = 0; y < SIDE; y++) { const j = Math.floor(y / K), q = w[y % K]; for (let x = 0; x < SIDE; x++) height[y * SIDE + x] = rows[j * SIDE + x] * q[0] + rows[at(j, 1) * SIDE + x] * q[1] + rows[at(j, 2) * SIDE + x] * q[2] + rows[at(j, 3) * SIDE + x] * q[3]; }
-
-  const hard = new Float32Array(SIDE * SIDE);   // 1 where a road or a yard has already set the ground
-  const clear = new Float32Array(SIDE * SIDE).fill(99); // distance to the nearest road's edge
+/** What a road is laid into. `hard`: 1 where a road or a yard has already set the ground. `clear`: metres to the nearest road's edge. */
+export interface Bed { height: Float32Array; firm: Uint8Array; hard: Float32Array; clear: Float32Array; tiles: Map<number, RoadTile>; roads: Road[] }
+/** A road whose course and height are known already. `wide`: times the usual width, by how far along. */
+export interface Made { line: number[][]; up: number[]; wide: (along: number) => number; most: number }
+/** Lays roads into the ground, one after the other: those before set the height where they meet. */
+export function layer({ height, firm, hard, clear, tiles, roads }: Bed, race = false) {
   const sumW = new Float32Array(SIDE * SIDE), sumH = new Float32Array(SIDE * SIDE), near = new Int32Array(SIDE * SIDE), nearD = new Float32Array(SIDE * SIDE).fill(1e9);
-  const tiles = new Map<number, RoadTile>(), roads: Road[] = [];
-  if (rough) carve(height, firm, hard, clear);
-  const all = plan.roads.slice().sort((a, b) => a.kind - b.kind);
-
-  const lay = (r: RoadPlan, width = r.wide ?? 1, level = false) => {
-    const line = curve(r.points, r.closed), n = line.length, kind = r.kind, half = HALF_WIDTH[kind] * width, edge = SHOULDER[kind] + (race && r.closed ? 13 : 0), reach = REACH[kind] + half - HALF_WIDTH[kind] + edge - SHOULDER[kind]; // beside a race track the ground stays level for a while
-    const onOther = line.map(([x, y]) => { const o = Math.round((y + HALF) / CELL) * SIDE + Math.round((x + HALF) / CELL); return hard[o] > 0.98 ? groundAt(height, x, y)[0] : NaN; });
-    let up = profile(line.map(([x, y]) => groundAt(height, x, y)[0]), onOther, kind, !!r.closed, r.even, r.grade);
+  const lay = (r: RoadPlan, width = r.wide ?? 1, level = false, made?: Made) => {
+    const line = made?.line ?? curve(r.points, r.closed), n = line.length, kind = r.kind, usual = HALF_WIDTH[kind] * width, edge = SHOULDER[kind] + (race && r.closed ? 13 : 0), reach = REACH[kind] + usual * (made?.most ?? 1) - HALF_WIDTH[kind] + edge - SHOULDER[kind]; // beside a race track the ground stays level for a while
+    const onOther = made ? [] : line.map(([x, y]) => { const o = Math.round((y + HALF) / CELL) * SIDE + Math.round((x + HALF) / CELL); return hard[o] > 0.98 ? groundAt(height, x, y)[0] : NaN; });
+    let up = made?.up ?? profile(line.map(([x, y]) => groundAt(height, x, y)[0]), onOther, kind, !!r.closed, r.even, r.grade);
     if (level) { const known = onOther.filter(v => !Number.isNaN(v)), m = known.length ? known[0] : up.reduce((s, v) => s + v / n, 0); up = up.map(() => m); }
     const touched: number[] = [], cells = Math.ceil(reach / CELL);
     line.forEach(([x, y], k) => {
@@ -217,7 +216,7 @@ export function buildLand(map = 0): Land {
         const d = Math.hypot(x - ax - t * ex, y - ay - t * ey);
         if (d < side) { side = d; along = (k + t) * 2; left = ex * (y - ay) - ey * (x - ax) >= 0 ? 1 : -1; past = !r.closed && ((k === 0 && raw < 0) || (k === n - 2 && raw > 1)); }
       }
-      const out = side - half - edge, h = sumH[o] / sumW[o], bank = clamp(2.4 * Math.abs(h - height[o]), 5, reach - half - edge);
+      const width1 = made ? made.wide(along) : 1, half = usual * width1, out = side - half - edge, h = sumH[o] / sumW[o], bank = clamp(2.4 * Math.abs(h - height[o]), 5, reach - half - edge);
       const share = 1 - ease(out / bank), was = hard[o];
       height[o] += (h - height[o]) * share * (1 - was);
       hard[o] = Math.max(was, 1 - ease(out / 4));
@@ -230,7 +229,7 @@ export function buildLand(map = 0): Land {
         const key = (b * TILES + a) * 4 + kind, e = (j - b * TILE) * (TILE + 1) + i - a * TILE;
         let t = tiles.get(key);
         if (!t) tiles.set(key, t = { side: new Float32Array((TILE + 1) ** 2).fill(FAR), along: new Float32Array((TILE + 1) ** 2) });
-        if (side < Math.abs(t.side[e])) { t.side[e] = left * (past ? side + FAR : side / width); t.along[e] = along; }
+        if (side < Math.abs(t.side[e])) { t.side[e] = left * (past ? side + FAR : side / (width * width1)); t.along[e] = along; }
       }
       sumW[o] = sumH[o] = 0; nearD[o] = 1e9;
     }
@@ -240,7 +239,30 @@ export function buildLand(map = 0): Land {
     roads.push(road);
     return road;
   };
-  for (const kind of [HIGHWAY, ASPHALT]) for (const r of all) if (r.kind === kind) lay(r);
+  return lay;
+}
+
+export function buildLand(map = 0, join?: Join): Land {
+  if (map === 2) return buildCity(join); if (map === 4) return buildRegion();
+  const race = map === 1, rough = map === 3;
+  const plan: { roads: RoadPlan[]; lot?: number } = race ? circuitPlan() : rough ? { roads: OFFROADS } : park as unknown as { roads: RoadPlan[]; lot: number }, open = race ? meadow : rough ? canyon : wild;
+  const height = new Float32Array(SIDE * SIDE), firm = new Uint8Array(SIDE * SIDE).fill(GRASS), woods = new Uint8Array(SIDE * SIDE);
+  // The hills on a coarse grid, then smooth curves in between.
+  const K = 4, coarse = SIZE / CELL / K + 3, base = new Float32Array(coarse * coarse);
+  for (let j = 0; j < coarse; j++) for (let i = 0; i < coarse; i++) base[j * coarse + i] = (join?.raw ?? open)((i - 1) * K * CELL - HALF, (j - 1) * K * CELL - HALF);
+  const w = Array.from({ length: K }, (_, k) => { const t = k / K; return [(1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (-3 * t ** 3 + 3 * t * t + 3 * t + 1) / 6, t ** 3 / 6]; });
+  const rows = new Float32Array(coarse * SIDE), at = (i: number, k: number) => Math.min(i + k, coarse - 1);
+  for (let j = 0; j < coarse; j++) for (let x = 0; x < SIDE; x++) { const i = Math.floor(x / K), q = w[x % K], o = j * coarse; rows[j * SIDE + x] = base[o + i] * q[0] + base[o + at(i, 1)] * q[1] + base[o + at(i, 2)] * q[2] + base[o + at(i, 3)] * q[3]; }
+  for (let y = 0; y < SIDE; y++) { const j = Math.floor(y / K), q = w[y % K]; for (let x = 0; x < SIDE; x++) height[y * SIDE + x] = rows[j * SIDE + x] * q[0] + rows[at(j, 1) * SIDE + x] * q[1] + rows[at(j, 2) * SIDE + x] * q[2] + rows[at(j, 3) * SIDE + x] * q[3]; }
+
+  const hard = new Float32Array(SIDE * SIDE);   // 1 where a road or a yard has already set the ground
+  const clear = new Float32Array(SIDE * SIDE).fill(99); // distance to the nearest road's edge
+  const tiles = new Map<number, RoadTile>(), roads: Road[] = [];
+  if (rough) carve(height, firm, hard, clear);
+  const all = plan.roads.slice().sort((a, b) => a.kind - b.kind);
+
+  const bed: Bed = { height, firm, hard, clear, tiles, roads }, lay = layer(bed, race);
+  for (const kind of [HIGHWAY, ASPHALT]) { for (const r of all) if (r.kind === kind) lay(r); if (kind === HIGHWAY) join?.pass(bed, lay); }
 
   const buildings: Building[] = []; let start: Land['start'], parked: Land['parked'];
   if (rough) start = parked = { x: 0, y: 8, heading: 0.9 };

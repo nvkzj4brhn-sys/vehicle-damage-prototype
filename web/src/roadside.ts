@@ -1,7 +1,7 @@
 // What stands beside the roads of the nature park: warning signs ahead of sharp bends and crests, arrow boards around the outside of bends, and
 // guardrails where the ground falls away. Worked out from the roads themselves, the same for the physics and for the picture.
 import { railAlong, type BondDef, type LinkDef, type PieceDef } from './breakable.ts';
-import { ASPHALT, CELL, groundAt, HALF, HALF_WIDTH, HIGHWAY, SIDE, TRACK, TREE_CELL, TREE_SIDE, type Land, type Road } from './land.ts';
+import { areaAt, ASPHALT, CELL, groundAt, HALF, HALF_WIDTH, HIGHWAY, SIDE, TRACK, TREE_CELL, TREE_SIDE, type Land, type Road } from './land.ts';
 
 /** `left`, `right`: a bend that way; `twistLeft`: several, the first to the left; `crest`: the road beyond cannot be seen; `arrowLeft`: a board that shows which way it goes on; `bus`: buses stop here. */
 export type SignKind = 'left' | 'right' | 'twistLeft' | 'twistRight' | 'crest' | 'arrowLeft' | 'arrowRight' | 'bus';
@@ -21,13 +21,19 @@ const PLATE = 0.45, BOARD = 0.36, POLE = 0.03;
 const STOPS = 520, ROOM = 16, EVEN = 90; // m along the country road from one bus stop to the next; m a bus needs before and after it; and how straight the road is there, m of radius
 
 const known = new WeakMap<Land, Roadside>();
-export function roadside(land: Land): Roadside { let r = known.get(land); if (!r) known.set(land, r = build(land)); return r; }
+export function roadside(land: Land): Roadside { let r = known.get(land); if (!r) known.set(land, r = land.areas ? whole(land) : build(land)); return r; }
+/** Of the region: the two roads over the passes, and what stands in the areas beside the city, in the numbers of the world. */
+function whole(land: Land): Roadside {
+  const all = build(land, land.roads.slice(land.areas![0].road - land.areas!.length, land.areas![0].road));
+  for (const { land: l, dx, dy } of land.areas!) { const r = roadside(l); all.signs.push(...r.signs.map(s => ({ ...s, x: s.x + dx, y: s.y + dy }))); all.fixtures.push(...r.fixtures.map(f => ({ ...f, pieces: f.pieces.map(p => ({ ...p, at: [p.at[0] + dx, p.at[1] + dy, p.at[2]] as PieceDef['at'] })), bonds: f.bonds.map(b => ({ ...b, at: [b.at[0] + dx, b.at[1] + dy, b.at[2]] as BondDef['at'] })), sign: f.sign && { ...f.sign, x: f.sign.x + dx, y: f.sign.y + dy } }))); }
+  return all;
+}
 
-function build(land: Land): Roadside {
+function build(land: Land, roads = land.roads): Roadside {
   const bends: Bend[] = [], crests: Roadside['crests'] = [], signs: Sign[] = [], rails: Roadside['rails'] = [], height = (x: number, y: number) => groundAt(land.height, x, y)[0];
-  const firm = (x: number, y: number) => land.firm[Math.round((y + HALF) / CELL) * SIDE + Math.round((x + HALF) / CELL)];
+  const firm = (x: number, y: number) => { const a = areaAt(land.areas, x, y); return a ? firmOf(a.land, x - a.dx, y - a.dy) : firmOf(land, x, y); }, firmOf = (land: Land, x: number, y: number) => land.firm[Math.round((y + HALF) / CELL) * SIDE + Math.round((x + HALF) / CELL)];
   if (land.race || land.patches) return { bends, crests, signs, rails, fixtures: [] };
-  for (const road of land.roads) {
+  for (const road of roads) {
     if (road.kind === HIGHWAY) continue;
     const p = road.points, n = p.length / 3, half = HALF_WIDTH[road.kind], wrap = (i: number) => (road.closed ? (i + n - 1) % (n - 1) : Math.max(0, Math.min(n - 1, i)));
     const at = (i: number) => { const o = wrap(i) * 3; return [p[o], p[o + 1], p[o + 2]]; };
@@ -99,8 +105,8 @@ function build(land: Land): Roadside {
     }
   }
   // ---- bus stops along the country roads, where they are straight and there is room to stand: one on each side
-  for (const road of land.roads) {
-    if (road.kind !== ASPHALT) continue; const p = road.points, n = p.length / 3, half = HALF_WIDTH[road.kind], at = (i: number) => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], way = (i: number) => Math.atan2(p[i * 3 + 4] - p[i * 3 - 2], p[i * 3 + 3] - p[i * 3 - 3]);
+  for (const road of roads) {
+    if (road.kind !== ASPHALT || land.areas) continue; const p = road.points, n = p.length / 3, half = HALF_WIDTH[road.kind], at = (i: number) => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], way = (i: number) => Math.atan2(p[i * 3 + 4] - p[i * 3 - 2], p[i * 3 + 3] - p[i * 3 - 3]);
     const good = (i: number, dir: number) => {
       const reach = ROOM / 2 + 4; if (i < reach + 12 || i > n - reach - 13) return false;
       for (let k = i - reach; k <= i + reach; k += 3) { const [x, y, z] = at(k), h = way(k), t = Math.abs(angle(way(k + 3) - way(k - 3))) / 12; if (t > 1 / EVEN || land.roads.some(o => o !== road && nearer(o, x, y, 14 + HALF_WIDTH[o.kind]))) return false; if (Math.abs(k - i) < 5) for (const m of [half + 0.6, half + 1.6, half + 2.4]) { const sx = x + Math.sin(h) * m * dir, sy = y - Math.cos(h) * m * dir; if (Math.abs(height(sx, sy) - z) > 0.7 || firm(sx, sy) > 75 || branches(land, sx, sy) || rails.some(r => r.line.some(q => Math.hypot(q[0] - sx, q[1] - sy) < 2))) return false; } }
@@ -120,7 +126,8 @@ function post(s: Sign): Fixture {
 }
 
 /** Whether a tree is so close that its branches could hide what stands here. */
-function branches(land: Land, x: number, y: number) {
+function branches(land: Land, x: number, y: number): boolean {
+  const a = areaAt(land.areas, x, y); if (a) return branches(a.land, x - a.dx, y - a.dy);
   const ci = Math.floor((x + HALF) / TREE_CELL), cj = Math.floor((y + HALF) / TREE_CELL);
   for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) { const q = (j * TREE_SIDE + i) * 3; if (land.trees[q + 2] > 0 && Math.hypot(land.trees[q] - x, land.trees[q + 1] - y) < 4.2) return true; }
   return false;

@@ -304,14 +304,16 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
 };
 
 const woods = new Map<number, Float32Array>(), standing = new Map<string, Float32Array>(); // the trees of each map, which the page takes away; and all that stands there
-function takenAt(p: Preset): Float32Array { let l = standing.get(p.id); if (!l) { const land = p.park ? parkLand(mapOf(p)) : undefined; standing.set(p.id, l = land ? takenOn(land, woods.get(land.map) ?? land.trees, !!p.other) : takenBy(p)); } return l.slice(); }
+function takenAt(p: Preset): Float32Array { let l = standing.get(p.id); if (!l) { const land = p.park ? parkLand(mapOf(p)) : undefined; standing.set(p.id, l = land ? takenOn(land, woods.get(land.map) ?? forest(land), !!p.other) : takenBy(p)); } return l.slice(); }
+/** All trees, in the region those of all three maps. */
+const forest = (land: Land) => { if (!land.areas) return land.trees; const l: number[] = []; for (const { land: a, dx, dy } of [{ land, dx: 0, dy: 0 }, ...land.areas]) for (let q = 0; q < a.trees.length; q += 3) if (a.trees[q + 2] > 0) l.push(a.trees[q] + dx, a.trees[q + 1] + dy, a.trees[q + 2]); return Float32Array.from(l); };
 /** The page draws the park or the track. Lists that only the picture needs are handed over instead of copied. */
 function give(chosen: Preset) {
   if (!chosen.park || sent.has(chosen.id)) return; sent.add(chosen.id);
-  const whole = parkLand(mapOf(chosen))!; woods.set(whole.map, whole.trees.slice()); const all = [...whole.tiles.values()].flatMap(t => [t.side.buffer, t.along.buffer]);
+  const whole = parkLand(mapOf(chosen))!; woods.set(whole.map, whole.areas ? forest(whole) : whole.trees.slice()); const all: ArrayBufferLike[] = [], lists = (l: Land) => all.push(l.trees.buffer, l.treeKind.buffer, l.treeHeight.buffer, l.woods.buffer, ...[...l.tiles.values()].flatMap(t => [t.side.buffer, t.along.buffer])), bare = (l: Land): Land => (l.soft ? { ...l, soft: { map: new Int16Array(0), cells: new Uint8Array(0) } } : l); lists(whole); for (const a of whole.areas ?? []) lists(a.land);
   if (whole.city) for (const c of whole.city.chunks) all.push(c.place.buffer, c.info.buffer, c.look.buffer, c.index.buffer);
-  const land: Land = whole.city ? { ...whole, city: { ...whole.city, solids: [], meetings: [] } } : whole.soft ? { ...whole, soft: { map: new Int16Array(0), cells: new Uint8Array(0) } } : whole; // the page does not need those
-  self.postMessage({ type: 'land', land }, { transfer: [land.trees.buffer, land.treeKind.buffer, land.treeHeight.buffer, land.woods.buffer, ...all] as Transferable[] });
+  const land: Land = whole.city ? { ...whole, city: { ...whole.city, solids: [], meetings: [] }, areas: whole.areas?.map(a => ({ ...a, land: bare(a.land) })) } : bare(whole); // the page does not need those
+  self.postMessage({ type: 'land', land }, { transfer: all as Transferable[] });
 }
 const alone = { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, stands = async (list?: number[]) => { cast(list); await settle((c, vehicle) => Sim.create(c, alone, 0, DT, false, undefined, undefined, trafficSetup(vehicle)), [...new Set(SLOT_KINDS)].filter(k => !settled[k]), settled); };
 /** Tells the page which kinds of vehicles drive, if they are others than it knows. */

@@ -2,9 +2,14 @@
 import { PORTAL, RAIL_Y } from './cityplan.ts';
 import { AVENUE, BOULEVARD, HALF, HIGHWAY, HOME, RAMP, SIDE, SIZE, STREET, type Land } from './land.ts';
 
+/** The color of the ground on the map of the region: green, and red earth in the south as in the picture. `z`: m south of the city's middle. */
+export function tone(wood: number, light: number, wet: boolean, z: number): number[] {
+  if (wet) return [120, 170, 196]; let s = Math.max(0, Math.min(1, (z - 1650) / 800)); s = s * s * (3 - 2 * s); const green = [214 - 74 * wood, 219 - 42 * wood, 180 - 64 * wood], red = [222 + 18 * wood, 186 + 36 * wood, 146 + 34 * wood]; return green.map((v, k) => (v + (red[k] - v) * s) * light);
+}
+
 export function drawCityChart(land: Land): HTMLCanvasElement {
   const N = 2048, city = land.city!, step = (SIDE - 1) / N, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d')!, img = g.createImageData(N, N), k = N / SIZE, px = (x: number) => (x + HALF) * k, py = (y: number) => (HALF - y) * k;
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const o = Math.min(SIDE - 2, Math.floor((N - 1 - y) * step) + 1) * SIDE + Math.min(SIDE - 2, Math.floor(x * step)), h = land.height[o], light = Math.max(0.7, Math.min(1.25, 1 - (land.height[o + 1] - land.height[o + SIDE]) * 0.3)), wood = land.woods[o] / 255, q = (y * N + x) * 4; img.data[q] = (206 - 74 * wood) * light; img.data[q + 1] = (216 - 42 * wood) * light; img.data[q + 2] = (176 - 64 * wood) * light; img.data[q + 3] = 255; if (h < -1e9) break; }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const o = Math.min(SIDE - 2, Math.floor((N - 1 - y) * step) + 1) * SIDE + Math.min(SIDE - 2, Math.floor(x * step)), h = land.height[o], light = Math.max(0.7, Math.min(1.25, 1 - (land.height[o + 1] - land.height[o + SIDE]) * 0.3)), wood = land.woods[o] / 255, q = (y * N + x) * 4; img.data[q] = (206 - 74 * wood) * light; img.data[q + 1] = (216 - 42 * wood) * light; img.data[q + 2] = (176 - 64 * wood) * light; img.data[q + 3] = 255; if (land.areas) img.data.set(tone(wood, light, false, (y / N - 0.5) * SIZE), q); if (h < -1e9) break; }
   g.putImageData(img, 0, 0); g.lineJoin = g.lineCap = 'round';
   const area = (p: number[][], color: string) => { g.fillStyle = color; g.beginPath(); for (const [x, y] of p) g.lineTo(px(x), py(y)); g.fill(); };
   for (const b of city.blocks) area(b.poly, b.kind === 5 ? '#cfdcae' : '#dcd9cf');

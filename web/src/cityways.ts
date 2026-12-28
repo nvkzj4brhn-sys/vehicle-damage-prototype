@@ -1,6 +1,7 @@
 // How the traffic finds its way through the city: which way to go at a junction, where to stop, and when to go on. Traffic lights, stop and yield signs, level crossings, left turns
 // that wait for those who come towards them, and the ramps of the highway. Used by the drivers in traffic.ts. Also the parked cars, which are only pictures until something is about to touch them.
-import { AVENUE, BOULEVARD, HALF_WIDTH, HIGHWAY, HOME, RAMP, STREET, type Land } from './land.ts';
+import { ASPHALT, AVENUE, BOULEVARD, DIRT, HALF_WIDTH, HIGHWAY, HOME, RAMP, STREET, TRACK, type Land } from './land.ts';
+import { LINK, useful } from './crossways.ts';
 import { lightAt, type City, type Meeting } from './city.ts';
 import type { Shape } from './fleet.ts';
 import { turnFrom, turns, type Turn } from './signals.ts';
@@ -10,7 +11,7 @@ import type { Driver, Thing, Traffic } from './traffic.ts';
 /** Two lanes or more each way. */
 export const wide = (kind: number) => kind === HIGHWAY || kind === AVENUE || kind === BOULEVARD;
 /** How often a road of this sort is chosen, and driven on. */
-const LIKED: Record<number, number> = { [HIGHWAY]: 1, [STREET]: 0.6, [HOME]: 0.22, [AVENUE]: 0.9, [BOULEVARD]: 1, [RAMP]: 0.55 };
+const LIKED: Record<number, number> = { [HIGHWAY]: 1, [STREET]: 0.6, [HOME]: 0.22, [AVENUE]: 0.9, [BOULEVARD]: 1, [RAMP]: 0.55, [ASPHALT]: 1, [DIRT]: 0.35 };
 const RAILS = 9.6, ONTO = 1.6; // m from the middle of the tracks to where one stops; s between two cars where a ramp joins the highway
 
 /** A junction or a level crossing on the way of a driver. All but the last are metres along that way, where the middle of the car is then. */
@@ -41,7 +42,9 @@ export class CityWays {
   }
 
   /** Whether a road goes on to another junction from point `i`. */
-  leads(road: number, i: number, dir: number) { const r = this.land.roads[road]; return (!r.oneway || dir > 0) && (r.closed || this.city.meetings[road].some(m => (m.i - i) * dir > 5)); }
+  leads(road: number, i: number, dir: number) { const r = this.land.roads[road]; return (!r.oneway || dir > 0) && (r.closed || this.city.meetings[road].some(m => (m.i - i) * dir > 5 && useful(this.land.roads, road, m))); }
+  /** Whether the next thing on this road is the place where its two lanes become one, at the edge of the city: one keeps to the right there. */
+  narrows(road: number, i: number, dir: number) { let best = Infinity, link = false; for (const m of this.city.meetings[road]) { const d = (m.i - i) * dir; if (d > 0 && d < best) { best = d; link = m.node === LINK; } } return link; }
   /** The same for the fire brigade, which also drives into streets that end somewhere. */
   private takes(c: Driver, road: number, i: number, dir: number) { const r = this.land.roads[road]; return this.leads(road, i, dir) || (!!c.crew?.busy && !r.oneway && (dir > 0 ? r.points.length / 3 - 1 - i : i) > 9); }
   /** How likely a car is on this road at the start. */
@@ -64,16 +67,16 @@ export class CityWays {
     const [, , hx, hy] = T.lane(c, e.road, k / 3, e.dir, false), start = last();
     const stop: Stop = { at: 0, wait: 0, out: 0, kind: 'junction', node: 0, crossing: rails, rule: 0, light: -1, group: 0, turn: 0, x, y, hx, hy, road: e.road, go: false, clear: true, waited: 0, stood: 0 }, line = (l: number) => Math.max(start - 1, start + far * step - l - nose - 0.3);
     if (rails >= 0) { stop.kind = 'rails'; stop.at = stop.wait = line(RAILS); stop.out = start + far * step + RAILS - 1; c.stops.push(stop); walk(far); return; }
-    const pick = this.choose(c, meet, hx, hy, k / 3), rule = meet[0].rule[e.dir > 0 ? 1 : 0], m = pick.meeting ?? meet[0], o = roads[m.other], ring = e.road === 0 || m.other === 0;
+    const pick = this.choose(c, meet, hx, hy, k / 3), rule = meet[0].rule[e.dir > 0 ? 1 : 0], m = pick.meeting ?? meet[0], o = roads[m.other], ring = e.road === 0 || m.other === 0; if (m.node === LINK) return this.link(c, m, far, walk);
     Object.assign(stop, { node: m.node, rule: rule.stop, light: m.light, group: rule.group, turn: pick.turn, at: line(Math.max(rule.line, 1)) }); stop.wait = stop.at;
     if (!pick.meeting) { // straight on
       walk(far); stop.out = last() + (ring ? 0 : HALF_WIDTH[o.kind] + 2 + tail);
       if (!ring) c.stops.push(stop);
       return;
     }
-    const w = HALF_WIDTH[o.kind] / pick.slant, big = T.heavy(c) ? 2 : 0, before = ring ? (e.road === 0 ? 34 : 18) : w + (pick.right ? 3.4 + big : 1), after = ring ? (e.road === 0 ? 14 : 36) : HALF_WIDTH[r.kind] / pick.slant + (pick.right ? 3.4 + big : 2);
+    const w = HALF_WIDTH[o.kind] / pick.slant, big = T.heavy(c) ? 2 : 0, before = ring ? (e.road === 0 ? 34 : 18) : r.kind === HIGHWAY ? 28 : w + (pick.right ? 3.4 + big : 1), after = ring ? (e.road === 0 ? 14 : 36) : o.kind === HIGHWAY ? 28 : HALF_WIDTH[r.kind] / pick.slant + (pick.right ? 3.4 + big : 2);
     const from = Math.max(0, far - Math.ceil(before / step)); walk(from);
-    const a = c.x.length - 1, [, , tx, ty] = T.lane(c, e.road, e.i, e.dir, e.fast), on = o.points.length / 3, i1 = m.j + pick.dir * Math.ceil(after / 2), to = o.closed ? (i1 + on - 1) % (on - 1) : Math.min(Math.max(i1, 0), on - 1), fast = wide(o.kind) && !ring && (pick.turn > 0 ? T.rolls(c) < 0.75 : T.rolls(c) < 0.2) && !T.heavy(c);
+    const a = c.x.length - 1, [, , tx, ty] = T.lane(c, e.road, e.i, e.dir, e.fast), on = o.points.length / 3, i1 = m.j + pick.dir * Math.ceil(after / 2), to = o.closed ? (i1 + on - 1) % (on - 1) : Math.min(Math.max(i1, 0), on - 1), fast = wide(o.kind) && !ring && (pick.turn > 0 ? T.rolls(c) < 0.75 : T.rolls(c) < 0.2) && !T.heavy(c) && !this.narrows(m.other, m.j, pick.dir);
     const [x1, y1, ux, uy] = T.lane(c, m.other, to, pick.dir, fast), x0 = c.x[a], y0 = c.y[a], z0 = c.z[a], z1 = o.points[to * 3 + 2], l = Math.hypot(x1 - x0, y1 - y0), h = l * (ring ? 0.42 : pick.right ? 0.48 : 0.27), // two who turn left towards each other pass on the near side of the middle
       steps = Math.max(2, Math.ceil(l / 1.5));
     const curve = c.d[a], leaves = e.road === 0, turn: Turn | undefined = ring || turns(tx, ty, ux, uy) ? { from: turnFrom(curve, T.paceOn(r.kind), c.stops[c.stops.length - 1]?.out), to: 0, way: ring ? (leaves ? 2 : 1) : pick.turn > 0 ? 1 : 2 } : undefined; e.road = m.other; e.i = to; e.dir = pick.dir; e.fast = fast;
@@ -86,6 +89,13 @@ export class CityWays {
     if (stop.turn > 0) { stop.clear = false; stop.wait = Math.max(stop.at, curve + before - 4.4 - nose); }
     c.stops.push(stop);
   }
+  /** From the boulevard onto the country road, or back: `far` points up to where they meet, and while the road is still wide from one lane into the other. */
+  private link(c: Driver, m: Meeting, far: number, walk: (steps: number) => void) {
+    const e = c.end, T = this.traffic, out = this.land.roads[m.other].kind === ASPHALT, N = 45, road = out ? m.other : e.road, p = this.land.roads[road].points, put = (i: number, dir: number, off: number, u: number) => { const [x, y, tx, ty] = T.lane(c, road, i, dir, false); T.add(c, x + off * u * ty, y - off * u * tx, road, dir, p[i * 3 + 2]); };
+    const beside = (i: number, dir: number, from: number, k: number, way: number, fast: boolean) => { const [x, y, tx, ty] = T.lane(c, road, i, dir, false), [a, b] = T.lane(c, from, k, way, fast); return (a - x) * ty - (b - y) * tx; }, soft = (u: number) => u * u * (3 - 2 * u);
+    if (out) { walk(far); const off = beside(0, 1, e.road, m.i, e.dir, e.fast); for (let i = 1; i <= N; i++) put(i, 1, off, 1 - soft(i / N)); Object.assign(e, { road, i: N, dir: 1, fast: false }); }
+    else { const way = m.j === 0 ? 1 : -1, fast = !T.heavy(c) && T.rolls(c) < 0.4, off = beside(0, -1, m.other, m.j, way, fast), n = e.i; for (let i = n - 1; i >= 0; i--) put(i, -1, off, soft((n - i) / n)); Object.assign(e, { road: m.other, i: m.j, dir: way, fast }); }
+  }
   /** Which way to go. Whoever wants to turn left has to be in the left lane already, and the other way round, so nobody has to cut across. */
   private choose(c: Driver, meet: Meeting[], hx: number, hy: number, i: number): Exit {
     const all = this.exits(c, meet, hx, hy, i), T = this.traffic; if (!all.length) return { dir: c.end.dir, turn: 0, weight: 1, right: false, slant: 1 };
@@ -95,13 +105,14 @@ export class CityWays {
   /** Where one can go on from point `i` of the road, on which one drives along (hx, hy). Those with blue lights may turn from any lane. */
   exits(c: Driver, meet: Meeting[], hx: number, hy: number, i: number): Exit[] {
     const e = c.end, { roads } = this.land, r = roads[e.road], T = this.traffic, all: Exit[] = [], ends = meet[0].end || !this.takes(c, e.road, i, e.dir); // or it goes nowhere from here
-    if (!ends) all.push({ dir: e.dir, turn: 0, weight: e.road === 0 ? 1.6 : 1.5 * (LIKED[r.kind] ?? 1) + 0.3, right: false, slant: 1 });
+    const lone = e.fast && !c.crew?.busy && wide(r.kind) && !ends && this.narrows(e.road, i, e.dir); // the left lane ends behind this junction
+    if (!ends && !(lone && meet.some(m => m.node < 1e5))) all.push({ dir: e.dir, turn: 0, weight: e.road === 0 ? 1.6 : 1.5 * (LIKED[r.kind] ?? 1) + 0.3, right: false, slant: 1 });
     for (const m of meet) for (const dir of [1, -1]) {
-      const o = roads[m.other], n = o.points.length / 3; if (!this.takes(c, m.other, m.j, dir)) continue;
+      const o = roads[m.other], n = o.points.length / 3; if (!this.takes(c, m.other, m.j, dir) || (!c.crew?.busy && !useful(roads, e.road, m))) continue;
       const [, , ux, uy] = T.lane(c, m.other, o.closed ? m.j : Math.min(Math.max(m.j + dir * 5, 1), n - 2), dir, false), cross = hx * uy - hy * ux, along = hx * ux + hy * uy, ring = e.road === 0 || m.other === 0;
       if (ring ? along < 0.7 || e.fast : along < -0.78) continue;
-      const left = cross > 0; if (wide(r.kind) && !ends && !ring && left !== e.fast && !c.crew?.busy) continue;
-      all.push({ meeting: m, dir, turn: ring ? 0 : left ? 1 : -1, weight: (LIKED[o.kind] ?? 0.5) * (left ? 0.8 : 1) * (T.heavy(c) && (o.kind === HOME || o.kind === STREET) ? 0.05 : 1) * (T.line(c, m.other) ? 1 : 0.02) * (wide(r.kind) && ends && left !== e.fast ? 0.02 : 1), right: !left && !ring, slant: Math.max(0.6, Math.abs(cross)) });
+      const left = cross > 0; if (wide(r.kind) && !ends && !ring && left !== e.fast && !c.crew?.busy) continue; if (left && !ring && !c.crew?.busy && (r.kind === HIGHWAY || o.kind === HIGHWAY)) continue; // a strip of grass lies in the middle
+      all.push({ meeting: m, dir, turn: ring ? 0 : left ? 1 : -1, weight: (LIKED[o.kind] ?? 0.5) * (left ? 0.8 : 1) * (T.heavy(c) && (o.kind === HOME || o.kind === STREET || o.kind === DIRT) ? 0.05 : 1) * (T.line(c, m.other) ? 1 : 0.02) * (wide(r.kind) && ends && left !== e.fast ? 0.02 : 1), right: !left && !ring, slant: Math.max(0.6, Math.abs(cross)) });
     }
     return all;
   }

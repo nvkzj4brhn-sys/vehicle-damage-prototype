@@ -58,20 +58,20 @@ class Fine {
 }
 
 /** The fine ground, with holes where wheels have pressed it; or those places. */
-function earth(map: THREE.Texture, rut: boolean) {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, map }); m.customProgramCacheKey = () => `earth${rut}`;
+function earth(map: THREE.Texture, rut: boolean, at?: number[]) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, map }); m.customProgramCacheKey = () => `earth${rut}${at ?? ''}`;
   m.onBeforeCompile = s => {
     if (!rut) Object.assign(s.uniforms, HOLE.uniforms); const own = rut ? 'varying float vPressed;' : 'varying vec3 vPlace;';
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${rut ? 'attribute float pressed; ' : ''}${own}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${rut ? 'vPressed = pressed;' : 'vPlace = (modelMatrix * vec4(position, 1.0)).xyz;'}`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${own}${rut ? '' : HOLE.head}`).replace('#include <map_fragment>', `${rut ? '' : HOLE.test('vPlace')}\n#include <map_fragment>\n${rut ? 'diffuseColor.rgb *= vPressed > 0.0 ? 1.0 - 0.5 * smoothstep(0.02, 0.9, vPressed) : 1.0 - 0.9 * max(vPressed, -0.4);' : ''}`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${own}${rut ? '' : HOLE.head}`).replace('#include <map_fragment>', `${rut ? '' : HOLE.test('vPlace', at)}\n#include <map_fragment>\n${rut ? 'diffuseColor.rgb *= vPressed > 0.0 ? 1.0 - 0.5 * smoothstep(0.02, 0.9, vPressed) : 1.0 - 0.9 * max(vPressed, -0.4);' : ''}`);
   };
   return m;
 }
 
 export class OffroadView {
   group = new THREE.Group(); readonly ruts: RutView; private fine: Fine[];
-  constructor(land: Land, order: number, marks: number, ruts: Ruts, sand: THREE.Material, [own, ownRut]: THREE.Material[]) {
-    const map = grain(), material = earth(map, false), place = [0, 0, 0];
+  constructor(land: Land, order: number, marks: number, ruts: Ruts, sand: THREE.Material, [own, ownRut]: THREE.Material[], at?: number[]) {
+    const map = grain(), material = earth(map, false, at), place = [0, 0, 0];
     this.ruts = new RutView(ruts, land, { mud: earth(map, true), sand, site: ownRut }, order, (x, y, z, c) => { const lanes = patchAt(land.patches, x, y); if (!lanes) { paint(x, y, groundAt(land.height, x, y, place)[0], 0, TONES.sand, c); return TONES.sand; } const { along, across, cell, left, low, height: h } = lanes, i = Math.max(3, Math.min(along - 4, Math.round((x - left) / cell))), j = Math.max(3, Math.min(across - 4, Math.round((y - low) / cell))); let around = 0; for (const [p, q] of RING) around += h[(j + q) * along + i + p]; paint(x, y, z, z - around / RING.length, lanes.stone[j * along + i], c); return lanes.stone[Math.round((y - low) / cell) * along + Math.round((x - left) / cell)]; }); this.group.add(this.ruts.group);
     this.fine = land.patches!.map(p => new Fine(p, this.group, p.site === undefined ? material : own, order)); this.boards(boardsOf(land), order); this.lines(land, marks);
   }

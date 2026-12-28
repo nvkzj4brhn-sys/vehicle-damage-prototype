@@ -6,6 +6,7 @@ import { sendFirst } from './crowd.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { drawCircuit } from './circuitview.ts';
 import { levelAt } from './city.ts';
+import { raw } from './region.ts';
 import { ASPHALT, BIRCH, CELL, dice, FAR, groundAt, HALF, HALF_WIDTH, HIGHWAY, OAK, PINE, ROCK, SIDE, SIZE, SPRUCE, TILE, TILES, TREE_CELL, TREE_SIDE, TRACK, DIRT, WATER, type Land } from './land.ts';
 
 export const HAZE = '#bfd0da';
@@ -40,10 +41,10 @@ export function mottles() {
 /** 0 dry, 1 rain, 2 snow, 3 frost. */
 export const weather = { value: 0 };
 /** `rut`: for the pieces where wheels have pressed the sand, see ruts.ts. */
-function groundMaterial(spots: THREE.Texture, roads: boolean, race = false, dry = false, rut = false, fine = false) { // fine: the finer ground of an obstacle: `paint` lies on it, `beside` is how far the middle of the road is
+function groundMaterial(spots: THREE.Texture, roads: boolean, race = false, dry = false, rut = false, fine = false, at?: number[]) { // at: where the middle of this map lies in the region; there the green country turns into red earth behind the city;  fine: the finer ground of an obstacle: `paint` lies on it, `beside` is how far the middle of the road is
   const m = new THREE.MeshLambertMaterial();
   m.onBeforeCompile = s => {
-    s.uniforms.spots = { value: spots }; s.uniforms.weather = weather; if (dry) Object.assign(s.uniforms, HOLE.uniforms);
+    s.uniforms.spots = { value: spots }; s.uniforms.weather = weather; if (dry) Object.assign(s.uniforms, HOLE.uniforms); const green = `mix(grass, needles, ${dry ? '0.0' : 'vWoods * smoothstep(0.1, 0.45, vWoods + close.g * 0.3 - 0.15)'})`, own = dry ? 'vWoods' : '0.0';
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       attribute float woods; varying float vWoods; varying vec3 vPlace; varying float vUp; ${rut ? 'attribute float pressed; varying float vPressed;' : ''} ${fine ? 'attribute vec4 paint; attribute float beside; varying vec4 vPaint; varying float vBeside;' : ''} ${roads ? 'attribute vec4 side; attribute vec2 along; varying vec4 vSide; varying vec2 vAlong;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -52,19 +53,22 @@ function groundMaterial(spots: THREE.Texture, roads: boolean, race = false, dry 
       uniform sampler2D spots; uniform float weather; varying float vWoods; varying vec3 vPlace; varying float vUp; ${fine ? 'varying vec4 vPaint; varying float vBeside;' : ''} ${rut ? 'varying float vPressed;' : dry ? HOLE.head : ''} ${roads ? `varying vec4 vSide; varying vec2 vAlong;
       float stripe(float at, float wide, float blur) { return clamp((wide * 0.5 - abs(at)) / blur + 0.5, 0.0, 1.0) * min(1.0, wide / blur); }` : ''}`)
       .replace('#include <map_fragment>', `
-      ${dry && !rut ? HOLE.test('vPlace') : ''}
+      ${dry && !rut ? HOLE.test('vPlace', at) : ''}
       vec2 q = vPlace.xz;
       vec4 close = texture2D(spots, q * 0.31), wide = texture2D(spots, q * 0.021), huge = texture2D(spots, q * 0.0031);
       float grain = close.r, patchy = wide.g * 0.6 + huge.a * 0.4;
       vec3 grass = mix(vec3(0.105, 0.165, 0.035), vec3(0.265, 0.275, 0.085), smoothstep(0.32, 0.68, patchy)) * (0.55 + 0.9 * grain);
       vec3 needles = mix(vec3(0.075, 0.062, 0.03), vec3(0.10, 0.115, 0.035), smoothstep(0.4, 0.62, wide.g)) * (0.5 + grain);
-      ${dry ? `vec3 ground = mix(mix(vec3(0.31, 0.155, 0.08), vec3(0.47, 0.265, 0.14), smoothstep(0.3, 0.7, patchy)), vec3(0.62, 0.41, 0.235), vWoods) * (0.66 + 0.68 * mix(grain, 0.5, vWoods * 0.6)); // red earth, and the pale sand of the dunes
+      ${at ? `float red = smoothstep(1650.0, 2450.0, vPlace.z + 900.0 * (huge.a - 0.5) + 160.0 * (wide.g - 0.5)), layer = sin(vPlace.y * 0.62 + 2.2 * (wide.g - 0.5) + 1.3 * sin(vPlace.y * 0.21)) * 0.5 + 0.5;
+      vec3 ground = mix(${green}, mix(mix(vec3(0.31, 0.155, 0.08), vec3(0.47, 0.265, 0.14), smoothstep(0.3, 0.7, patchy)), vec3(0.62, 0.41, 0.235), ${own}) * (0.66 + 0.68 * mix(grain, 0.5, ${own} * 0.6)), red);
+      vec3 stone = mix(mix(vec3(0.20, 0.19, 0.17), vec3(0.34, 0.325, 0.30), close.g) * (0.55 + 0.75 * wide.r), mix(vec3(0.27, 0.115, 0.065), vec3(0.55, 0.32, 0.20), 0.75 * layer + 0.25 * close.g) * (0.62 + 0.62 * wide.r), red);`
+      : dry ? `vec3 ground = mix(mix(vec3(0.31, 0.155, 0.08), vec3(0.47, 0.265, 0.14), smoothstep(0.3, 0.7, patchy)), vec3(0.62, 0.41, 0.235), vWoods) * (0.66 + 0.68 * mix(grain, 0.5, vWoods * 0.6)); // red earth, and the pale sand of the dunes
       float layer = sin(vPlace.y * 0.62 + 2.2 * (wide.g - 0.5) + 1.3 * sin(vPlace.y * 0.21)) * 0.5 + 0.5;
       vec3 stone = mix(vec3(0.27, 0.115, 0.065), vec3(0.55, 0.32, 0.20), 0.75 * layer + 0.25 * close.g) * (0.62 + 0.62 * wide.r);`
       : `vec3 ground = mix(grass, needles, vWoods * smoothstep(0.1, 0.45, vWoods + close.g * 0.3 - 0.15));
       vec3 stone = mix(vec3(0.20, 0.19, 0.17), vec3(0.34, 0.325, 0.30), close.g) * (0.55 + 0.75 * wide.r);`}
-      float high = ${dry ? '0.0 *' : ''} smoothstep(185.0, 300.0, vPlace.y + 60.0 * (wide.g - 0.5));
-      ground = mix(ground, stone, smoothstep(${dry ? '0.86, 0.74' : '0.80, 0.68'}, vUp + 0.12 * (close.g - 0.5)) * ${dry ? '(1.0 - 0.9 * vWoods)' : '0.92'});
+      float high = ${at ? '(1.0 - red) *' : dry ? '0.0 *' : ''} smoothstep(185.0, 300.0, vPlace.y + 60.0 * (wide.g - 0.5));
+      ground = mix(ground, stone, smoothstep(${at ? '0.80 + 0.06 * red, 0.68 + 0.06 * red' : dry ? '0.86, 0.74' : '0.80, 0.68'}, vUp + 0.12 * (close.g - 0.5)) * ${at ? `mix(0.92, 1.0 - 0.9 * ${own}, red)` : dry ? '(1.0 - 0.9 * vWoods)' : '0.92'});
       ground = mix(ground, mix(stone, vec3(0.19, 0.21, 0.09), 0.45), high * 0.7);
       ground = mix(vec3(0.29, 0.25, 0.17) * (0.6 + 0.7 * grain), ground, smoothstep(${WATER.toFixed(1)}, ${(WATER + 1.3).toFixed(1)}, vPlace.y + close.g * 0.5)); // shore
       ${roads ? `
@@ -96,7 +100,7 @@ function groundMaterial(spots: THREE.Texture, roads: boolean, race = false, dry 
       ${rut ? `ground *= vPressed > 0.0 ? 1.0 - ${fine ? '(0.3 + 0.15 * vPaint.a)' : '0.3'} * smoothstep(0.02, 0.5, vPressed) : 1.0 - 0.35 * max(vPressed, -0.3);` : ''}
       diffuseColor.rgb = ground;`);
   };
-  m.customProgramCacheKey = () => `ground${roads}${race}${dry}${rut}${fine}`;
+  m.customProgramCacheKey = () => `ground${roads}${race}${dry}${rut}${fine}${at ?? ''}`;
   return m;
 }
 
@@ -209,7 +213,14 @@ const send = (l: THREE.InstancedMesh) => { if (!l.count) return; sendFirst(l.ins
 
 /** Whether trees right in front of the camera let one look through them: for the camera behind the car, not for the driver. */
 export const seeThrough = { value: 1 };
+/** What all maps draw with. Made once. */
+let kit: { spots: THREE.Texture; leaves: THREE.Texture; shapes: THREE.BufferGeometry[]; bark: THREE.Material; pictures?: THREE.Texture } | undefined;
+/** Where one of the maps of the region lies, and the ground beyond its borders. */
+interface Spot { dx: number; dy: number; beyond: (x: number, y: number) => number }
+
 export class Nature {
+  /** The maps beside this one, see region.ts. Each counts from its own middle. */
+  readonly areas: { nature: Nature; dx: number; dy: number }[] = []; private spot?: Spot;
   readonly group = new THREE.Group();
   readonly environment: THREE.Texture;
   readonly rutted?: THREE.Material; // sand that wheels have pressed
@@ -233,10 +244,13 @@ export class Nature {
   private clock = { value: 0 };
   private rich = true;
 
-  constructor(land: Land, renderer: THREE.WebGLRenderer) {
-    this.land = land;
-    const spots = mottles();
-    this.plain = groundMaterial(spots, false, false, !!land.patches); this.paved = groundMaterial(spots, true, land.race, !!land.patches); if (land.soft) { this.rutted = groundMaterial(spots, false, false, true, true); this.obstacle = groundMaterial(spots, false, false, true, false, true); this.obstacleRut = groundMaterial(spots, false, false, true, true, true); }
+  constructor(land: Land, renderer: THREE.WebGLRenderer, spot?: Spot) {
+    this.land = land; const H = land.height, beyond = (l: Land | undefined, dx: number, dy: number) => (x: number, y: number) => { x += dx; y += dy; const h = l ? l.height : H, i = Math.round((x + HALF) / CELL), j = Math.round((y + HALF) / CELL); return i >= 0 && j >= 0 && i < SIDE && j < SIDE ? h[j * SIDE + i] : NaN; };
+    if (land.areas) { this.spot = spot = { dx: 0, dy: 0, beyond: (x, y) => { for (const a of land.areas!) { const h = beyond(a.land, -a.dx, -a.dy)(x, y); if (h === h) return h; } return NaN; } }; for (const { land: l, dx, dy } of land.areas) { const nature = new Nature(l, renderer, { dx, dy, beyond: beyond(undefined, dx, dy) }); nature.group.position.set(dx, dy, 0); this.areas.push({ nature, dx, dy }); this.group.add(nature.group); } }
+    this.spot = spot; const at = spot && [spot.dx, spot.dy];
+    if (!kit) { const leaves = foliage(), bark = new THREE.MeshLambertMaterial({ map: leaves, vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide }); bark.onBeforeCompile = thinned; kit = { spots: mottles(), leaves, shapes: SPECIES.map(treeShape), bark }; }
+    const { spots, shapes, bark } = kit;
+    this.plain = groundMaterial(spots, false, false, !!land.patches, false, false, at); this.paved = groundMaterial(spots, true, land.race, !!land.patches, false, false, at); if (land.soft) { this.rutted = groundMaterial(spots, false, false, true, true); this.obstacle = groundMaterial(spots, false, false, true, false, true, at); this.obstacleRut = groundMaterial(spots, false, false, true, true, true); }
     const idx: number[] = [];
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) { const a = j * RING + i; idx.push(a, a + 1, a + RING, a + 1, a + RING + 1, a + RING); } // the same diagonal as groundAt
     const rim: number[] = []; for (let k = 0; k < GRID; k++) rim.push(k); for (let k = 0; k < GRID; k++) rim.push(k * RING + GRID); for (let k = GRID; k > 0; k--) rim.push(GRID * RING + k); for (let k = GRID; k > 0; k--) rim.push(k * RING);
@@ -246,15 +260,12 @@ export class Nature {
     this.root = this.piece(-HALF, -HALF, SIZE);
 
     // Trees: real shapes close by, flat pictures of the same shapes farther away.
-    const leaves = foliage(), shapes = SPECIES.map(treeShape);
-    const bark = new THREE.MeshLambertMaterial({ map: leaves, vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide });
-    bark.onBeforeCompile = thinned;
     const many = (g: THREE.BufferGeometry, m: THREE.Material, n: number, shadow: boolean) => {
       const o = new THREE.InstancedMesh(g, m, n); o.setColorAt(0, new THREE.Color(1, 1, 1)); o.count = 0; o.frustumCulled = false; o.castShadow = shadow; o.receiveShadow = true; o.renderOrder = ORDER.trees; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(o); return o;
     };
     for (const s of shapes) { this.near.push(many(s, bark, 500, true)); this.mid.push(many(s, bark, 1600, false)); }
     this.rocks = many(rockShape(), new THREE.MeshLambertMaterial({ color: land.patches ? '#a86a4a' : '#8d8a83', vertexColors: true }), 700, true);
-    this.plant(this.portraits(renderer, shapes, bark));
+    this.plant(kit.pictures ??= this.portraits(renderer, shapes, bark));
 
     this.grass = many(this.tuft(), this.blades(), 5200, false);
     this.grass.renderOrder = ORDER.grass;
@@ -275,6 +286,8 @@ export class Nature {
     lake.position.z = WATER; lake.renderOrder = ORDER.water; if (!land.city) this.group.add(lake);
 
     for (const b of land.buildings) this.group.add(lodge(b));
+    if (spot && !land.areas) { this.environment = spots; return; } // the sky is that of the map in the middle
+    if (land.areas) this.group.add(this.corner());
     const sky = this.sky(spots); this.group.add(sky);
     const alone = new THREE.Scene(), copy = sky.clone(); copy.rotation.x = 0; alone.add(copy);
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -282,10 +295,16 @@ export class Nature {
     pmrem.dispose();
   }
   private rim: number[];
+  /** What one sees behind the mountains where none of the three maps lies: only hills. */
+  private corner() {
+    const n = 96, wide = SIZE / n, pos: number[] = [], woods: number[] = [], idx: number[] = [];
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = HALF + i * wide, y = -HALF - j * wide; pos.push(x, y, raw(x, y) - (i && j ? 0 : 3)); woods.push(x > HALF + 900 && y > -HALF - 1500 ? 0.6 : 0); if (i < n && j < n) { const a = j * (n + 1) + i; idx.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('woods', new THREE.Float32BufferAttribute(woods, 1)); g.setIndex(idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, this.plain); m.renderOrder = ORDER.ground; return m;
+  }
 
   /** Fewer trees with full shape, and coarser ground, for slow devices. */
-  setRich(on: boolean) { if (on !== this.rich) { this.rich = on; this.around.treesNear.value = on ? 110 : 45; this.around.treesAt.value.x = 1e9; this.grass.visible = on && weather.value < 1.5; } }
-  setWeather(kind: number) { weather.value = kind; this.grass.visible = this.rich && kind < 1.5; }
+  setRich(on: boolean) { for (const a of this.areas) a.nature.setRich(on); if (on !== this.rich) { this.rich = on; this.around.treesNear.value = on ? 110 : 45; this.around.treesAt.value.x = 1e9; this.grass.visible = on && weather.value < 1.5; } }
+  setWeather(kind: number) { for (const a of this.areas) a.nature.setWeather(kind); weather.value = kind; this.grass.visible = this.rich && kind < 1.5; }
 
   /** `z`: whoever is above a bridge there stands on it. */
   heightAt(x: number, y: number, z?: number) { return this.land.city ? levelAt(this.land, x, y, z) : groundAt(this.land.height, x, y)[0]; }
@@ -304,12 +323,13 @@ export class Nature {
     const pos = new Float32Array(total * 3), normal = new Int8Array(total * 4), woods = new Uint8Array(total), H = land.drawn ?? land.height;
     let paved = false;
     const t0 = Math.floor(i0 / TILE), t1 = Math.ceil((i0 + p.size / CELL) / TILE), u0 = Math.floor(j0 / TILE), u1 = Math.ceil((j0 + p.size / CELL) / TILE);
-    if (!land.city) for (let b = u0; b < u1 && !paved; b++) for (let a = t0; a < t1 && !paved; a++) for (let k = 0; k < 4; k++) if (land.tiles.has((b * TILES + a) * 4 + k)) { paved = true; break; }
+    if (!land.city || land.areas) for (let b = u0; b < u1 && !paved; b++) for (let a = t0; a < t1 && !paved; a++) for (let k = 0; k < 4; k++) if (land.tiles.has((b * TILES + a) * 4 + k)) { paved = true; break; }
     const side = paved ? new Float32Array(total * 4) : undefined, along = paved ? new Float32Array(total * 2) : undefined, begin = [NaN, NaN];
     for (let j = 0, o = 0; j < RING; j++) for (let i = 0; i < RING; i++, o++) {
       const a = i0 + i * step, b = j0 + j * step, at = b * SIDE + a;
       const l = a >= step ? H[at - step] : H[at], r = a + step < SIDE ? H[at + step] : H[at], d = b >= step ? H[at - step * SIDE] : H[at], u = b + step < SIDE ? H[at + step * SIDE] : H[at];
-      const nx = (l - r) / (2 * step * CELL), ny = (d - u) / (2 * step * CELL), q = 127 / Math.hypot(nx, ny, 1);
+      let nx = (l - r) / (2 * step * CELL), ny = (d - u) / (2 * step * CELL); if (this.spot && (a < step || b < step || a + step >= SIDE || b + step >= SIDE)) { const x = a * CELL - HALF, y = b * CELL - HALF, w = step * CELL, side = (p: number, q: number, own: number) => { if (Math.abs(p) <= HALF && Math.abs(q) <= HALF) return own; const h = this.spot!.beyond(p, q); return h === h ? h : own; }; nx = (side(x - w, y, l) - side(x + w, y, r)) / (2 * w); ny = (side(x, y - w, d) - side(x, y + w, u)) / (2 * w); } // the light does not show where one map ends
+      const q = 127 / Math.hypot(nx, ny, 1);
       pos[o * 3] = i * step * CELL; pos[o * 3 + 1] = j * step * CELL; pos[o * 3 + 2] = H[at];
       normal[o * 4] = nx * q; normal[o * 4 + 1] = ny * q; normal[o * 4 + 2] = q; woods[o] = land.woods[at];
       if (side && along) {
@@ -412,7 +432,7 @@ export class Nature {
   /** Puts the full tree shapes around the viewer. */
   private gather(x: number, y: number) {
     const { trees, treeKind, treeHeight } = this.land, far = this.around.treesNear.value, close = Math.min(48, far), rockFar = 260;
-    this.around.treesAt.value.set(x, -y);
+    this.around.treesAt.value.set(x + (this.spot?.dx ?? 0), -y - (this.spot?.dy ?? 0));
     const lists = [...this.near, ...this.mid, this.rocks]; for (const l of lists) l.count = 0;
     const m = new THREE.Matrix4(), cell = (v: number) => Math.min(TREE_SIDE - 1, Math.max(0, Math.floor((v + HALF) / TREE_CELL))), tint = new THREE.Color();
     for (let j = cell(y - rockFar); j <= cell(y + rockFar); j++) for (let i = cell(x - rockFar); i <= cell(x + rockFar); i++) {
@@ -504,6 +524,12 @@ export class Nature {
 
   /** Once per picture, with the viewer's place. `all`: make everything now instead of bit by bit. */
   update(x: number, y: number, z: number, time: number, inView: InView, all = false) {
+    let busy = false; for (const { nature, dx, dy } of this.areas) if (Math.abs(x - dx) < HALF && Math.abs(y - dy) < HALF) busy = nature.show(x - dx, y - dy, z, time, (a, b, c, r) => inView(a + dx, b + dy, c, r), all, busy); // first where the viewer is
+    busy = this.show(x, y, z, time, inView, all, busy);
+    for (const { nature, dx, dy } of this.areas) if (Math.abs(x - dx) >= HALF || Math.abs(y - dy) >= HALF) busy = nature.show(x - dx, y - dy, z, time, (a, b, c, r) => inView(a + dx, b + dy, c, r), all, busy);
+  }
+  /** Gives back whether it has made something: only one map does so in a picture. */
+  private show(x: number, y: number, z: number, time: number, inView: InView, all: boolean, busy: boolean) {
     this.tick++; this.missing = undefined;
     for (const m of this.shown) m.visible = false;
     this.shown = [];
@@ -511,9 +537,11 @@ export class Nature {
     this.choose(this.root, x, y, z, all);
     for (const m of this.shown) m.visible = true;
     // One kind of work per picture.
-    if (Math.hypot(x - this.around.treesAt.value.x, -y - this.around.treesAt.value.y) > 9 || all) this.gather(x, y);
-    else if (this.rich && Math.hypot(x - this.grassAt.x, y - this.grassAt.y) > 5) this.sow(x, y);
-    else if (this.missing) this.build(this.missing);
+    const t = this.around.treesAt.value, X = x + (this.spot?.dx ?? 0), Y = y + (this.spot?.dy ?? 0), out = Math.max(Math.abs(x), Math.abs(y)) - HALF; // out: how far beyond this map
+    if (busy && !all) { /* another map makes something */ } else if (out > 270) { if (this.missing) { this.build(this.missing); busy = true; } if (t.x < 1e8) { t.x = 1e9; for (const l of [...this.near, ...this.mid, this.rocks]) l.count = 0; this.standing = []; this.grass.count = 0; this.grassAt.x = 1e9; } }
+    else if ((busy = Math.hypot(X - t.x, -Y - t.y) > 9 || all)) this.gather(x, y);
+    else if ((busy = this.rich && Math.hypot(x - this.grassAt.x, y - this.grassAt.y) > 5)) this.sow(x, y);
+    else if ((busy = !!this.missing)) this.build(this.missing!);
     this.pickTrees(inView);
     if (this.made.length > 420) { // forget what has not been seen for longest
       this.made.sort((a, b) => b.used - a.used);
@@ -521,8 +549,8 @@ export class Nature {
     }
     for (const f of this.forests) {
       const d = Math.max(0, Math.hypot(f.x - x, f.y - y) - 360), share = Math.max(this.rich ? 0.34 : 0.2, Math.min(1, (this.rich ? 1.5 : 1.1) - d / 1100));
-      (f.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.ceil(f.count * share);
+      (f.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.ceil(f.count * share); if (this.spot) f.mesh.visible = d < 2900; // beyond that is only haze
     }
-    this.clock.value = time % 1000;
+    this.clock.value = time % 1000; return busy;
   }
 }

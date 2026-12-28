@@ -4,7 +4,7 @@
 // nearest nodes of the same part, blended smoothly, so nearby points always move alike: no cracks and no spikes.
 import { buildYard, yardAt, type Yard } from './yard.ts';
 import { levelAt } from './city.ts';
-import { groundAt, HALF, TREE_CELL, TREE_SIDE, type Land } from './land.ts';
+import { groundAt, HALF, placeIn, TREE_CELL, TREE_SIDE, type Land } from './land.ts';
 import { swung, type Leaf } from './doors.ts';
 import type { Preset } from './presets.ts';
 import type { Laid } from './site.ts';
@@ -229,8 +229,8 @@ export class Skin {
   private findTrees(x: number, y: number) {
     if (!this.land || Math.hypot(x - this.treesAt[0], y - this.treesAt[1]) < 3) return;
     this.treesAt = [x, y]; this.solids.length = this.fixed;
-    const { trees } = this.land, cell = (v: number) => Math.min(TREE_SIDE - 1, Math.max(0, Math.floor((v + HALF) / TREE_CELL)));
-    for (let j = cell(y - 11); j <= cell(y + 11); j++) for (let i = cell(x - 11); i <= cell(x + 11); i++) { const q = (j * TREE_SIDE + i) * 3; if (trees[q + 2] > 0) this.addPole({ x: trees[q], y: trees[q + 1], radius: trees[q + 2] }); }
+    const here = placeIn(this.land, x, y), { trees } = here.land, dx = x - here.x, dy = y - here.y, cell = (v: number) => Math.min(TREE_SIDE - 1, Math.max(0, Math.floor((v + HALF) / TREE_CELL)));
+    for (let j = cell(here.y - 11); j <= cell(here.y + 11); j++) for (let i = cell(here.x - 11); i <= cell(here.x + 11); i++) { const q = (j * TREE_SIDE + i) * 3; if (trees[q + 2] > 0) this.addPole({ x: trees[q] + dx, y: trees[q + 1] + dy, radius: trees[q + 2] }); }
   }
 
   /** `lazy`: parts that only moved, without changing shape, get a new `matrix` instead of new points. Saves most of the work. */

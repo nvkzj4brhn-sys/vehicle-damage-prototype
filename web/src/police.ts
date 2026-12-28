@@ -109,7 +109,7 @@ export class Police {
   // --- Seeing ------------------------------------------------------------------------------------------------------------
   /** Whether no hill and no building is in between. */
   open(ax: number, ay: number, bx: number, by: number) {
-    if (this.walls) { const s = Math.sqrt(this.walls.length), m = Math.ceil(Math.hypot(bx - ax, by - ay) / 3); for (let k = 1; k < m; k++) if (this.walls[Math.floor((ay + (by - ay) * k / m + HALF) / WALLS) * s + Math.floor((ax + (bx - ax) * k / m + HALF) / WALLS)]) return false; return true; }
+    if (this.walls) { const s = Math.sqrt(this.walls.length), m = Math.ceil(Math.hypot(bx - ax, by - ay) / 3); for (let k = 1; k < m; k++) { const i = Math.floor((ax + (bx - ax) * k / m + HALF) / WALLS), j = Math.floor((ay + (by - ay) * k / m + HALF) / WALLS); if (i >= 0 && i < s && this.walls[j * s + i]) return false; } if (!this.land.areas || Math.max(ax, bx, -ay, -by) < 1160) return true; }
     const h = this.land.height, n = Math.ceil(Math.hypot(bx - ax, by - ay) / 9), za = groundAt(h, ax, ay, G)[0] + 1.3, zb = groundAt(h, bx, by, G)[0] + 1.1;
     for (let k = 1; k < n; k++) { const u = k / n; if (groundAt(h, ax + (bx - ax) * u, ay + (by - ay) * u, G)[0] > za + (zb - za) * u) return false; }
     return true;

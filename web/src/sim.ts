@@ -141,6 +141,7 @@ export class Sim {
       park(); tow([mine], () => [v * cos, v * sin, v * (ground[1] * cos + ground[2] * sin)], (x, y) => (land.city ? levelAt(land, x, y, (at.z ?? -1e9) + 0.6) : groundAt(land.height, x, y)[0])); this.late?.();
       this.slots.forEach(({ car }, i) => load(p, car, car.nodes.map(n => n.pos), 1e5 + i * 1000, 0));
       for (const b of [...land.buildings, ...land.walls]) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.base + b.height, b.yaw);
+      for (const { land: l, dx, dy } of land.areas ?? []) for (const b of [...l.buildings, ...l.walls]) p._sim_box(b.x + dx, b.y + dy, b.halfX, b.halfY, b.base + b.height, b.yaw);
       if (land.city) this.buildCity(p, land);
     } else if (preset.cars) {
       preset.cars.forEach((c, k) => {
@@ -191,7 +192,7 @@ export class Sim {
     for (const q of laid?.people ?? []) standAt(p, q.x, q.y, q.yaw, q.z);
     this.dummyCount = this.aboard.reduce((a, b) => a + b, 0) + (preset.people?.length ?? 0) + (laid?.people.length ?? 0);
     if (land?.city) for (const f of propsOf(land)) { p._sim_group(); const first = this.erect(p, f); if (f.boom) this.booms[f.boom.crossing * 2 + (this.booms[f.boom.crossing * 2] === undefined ? 0 : 1)] = p._sim_arm(first + f.boom.piece, ...f.boom.pivot, f.boom.yaw, 9000); this.fixed += f.pieces.length; }
-    else if (land && preset.park) for (const f of roadside(land).fixtures) { p._sim_group(); this.erect(p, f); this.fixed += f.pieces.length; } // after everything else that is made of pieces
+    if (land && preset.park && (!land.city || land.areas)) for (const f of roadside(land).fixtures) { p._sim_group(); this.erect(p, f); this.fixed += f.pieces.length; } // after everything else that is made of pieces
     this.setups[1] = mate; if (preset.derby) this.cars.forEach((c, k) => { if (k > (rival ? 1 : 0)) this.setups[k] = trafficSetup(c.name); });
     put.forEach((c, i) => { if (!this.cars[base + i].tank) this.setups[base + i] = trafficSetup(c.vehicle); }); this.putAt = base; this.putCount = put.length;
     this.cars.forEach((c, k) => {
@@ -460,17 +461,20 @@ let physics: Promise<any> | undefined; const made: (Land | undefined)[] = []; le
 
 /** The park or the race track, built on first use and then handed to the physics. */
 function theLand(p: any, k: number): Land {
-  const land = made[k] ??= buildLand(k); if (land.city) propsOf(land); else roadside(land); // now, while its list of trees is whole
+  const land = made[k] ??= buildLand(k); if (land.city) propsOf(land); if (!land.city || land.areas) roadside(land); // now, while its list of trees is whole
   if (laid === k) return land;
   laid = k; standing[k] ??= land.trees.slice(); // the picture takes its own list away
   p._land_size(SIDE, CELL, HALF, TREE_SIDE, TREE_CELL, land.city ? -1e9 : WATER);
-  p.HEAPF32.set(land.height, p._land_height() >> 2); p.HEAPU8.set(land.firm, p._land_firm()); p.HEAPF32.set(standing[k], p._land_trees() >> 2);
-  for (const q of land.patches ?? []) { const at = p._land_patch(q.along, q.across, q.cell, q.left, q.low) >> 2; p.HEAPF32.set(q.height, at); p.HEAPU8.set(q.firm, p._land_patch_firm()); } // the memory may grow, so first the one, then the other
-  if (land.soft) { const { map, cells } = land.soft, at = p._land_soft(SOFT.block, SOFT.many, SOFT.cell, SOFT.left, SOFT.low, cells.length / SOFT.block ** 2); p.HEAPU8.set(cells, at); p.HEAPU8.set(new Uint8Array(map.buffer), p._land_soft_map()); }
+  const fill = (land: Land, trees: Float32Array, dx: number, dy: number) => {
+  p.HEAPF32.set(land.height, p._land_height() >> 2); p.HEAPU8.set(land.firm, p._land_firm()); p.HEAPF32.set(trees, p._land_trees() >> 2);
+  for (const q of land.patches ?? []) { const at = p._land_patch(q.along, q.across, q.cell, q.left + dx, q.low + dy) >> 2; p.HEAPF32.set(q.height, at); p.HEAPU8.set(q.firm, p._land_patch_firm()); } // the memory may grow, so first the one, then the other
+  if (land.soft) { const { map, cells } = land.soft, at = p._land_soft(SOFT.block, SOFT.many, SOFT.cell, SOFT.left + dx, SOFT.low + dy, cells.length / SOFT.block ** 2); p.HEAPU8.set(cells, at); p.HEAPU8.set(new Uint8Array(map.buffer), p._land_soft_map()); }
+  }; fill(land, standing[k], 0, 0);
+  land.areas?.forEach((a, i) => { p._land_beside(a.dx, a.dy, WATER); fill(a.land, (beside[i] ??= a.land.trees.map((v, q) => (q % 3 === 0 ? v + a.dx : q % 3 === 1 ? v + a.dy : v))), a.dx, a.dy); });
   if (land.city) { const { detail: d, decks } = land.city; p._city_size(FINE.side, FINE.tile, FINE.n, FINE.unit, d.cells.length / FINE.n ** 2); p.HEAPU8.set(new Uint8Array(d.map.buffer), p._city_map()); p.HEAPU8.set(new Uint8Array(d.cells.buffer), p._city_cells()); for (let i = 0; i < decks.length; i += DECK) p._city_deck(...decks.subarray(i, i + DECK)); p._city_done(); }
   return land;
 }
-const standing: Float32Array[] = [];
+const standing: Float32Array[] = [], beside: Float32Array[] = []; // beside: those of the areas around the city
 /** The bumps and rocks of the free drive, likewise. */
 function theYard(p: any) {
   if (yardThere) return;

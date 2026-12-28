@@ -41,7 +41,8 @@ export function haltsOf(land: Land): Halt[] {
     if (t.kind !== 'shelter' || land.city.crossings.some(c => Math.hypot(c.x - t.x, RAIL_Y - t.y) < 60)) continue; // not beside the railway: whoever waits behind a bus must not stand on it
     let best = 1e18, road = -1;
     land.roads.forEach((r, k) => { if (r.kind === AVENUE || r.kind === BOULEVARD) for (let i = 0; i < r.points.length; i += 3) { const d = (r.points[i] - t.x) ** 2 + (r.points[i + 1] - t.y) ** 2; if (d < best) { best = d; road = k; } } }); if (road >= 0) add(road, t.x, t.y, undefined, true);
-  } else for (const s of roadside(land).signs) if (s.kind === 'bus') add(land.roads.findIndex(r => r.name === s.road), s.x, s.y, s.z, false);
+  }
+  const from = land.areas?.[0].road ?? 0; if (from || !land.city) for (const s of roadside(land).signs) if (s.kind === 'bus') add(land.roads.findIndex((r, k) => k >= from && r.name === s.road), s.x, s.y, s.z, false);
   return all;
 }
 

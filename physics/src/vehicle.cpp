@@ -230,7 +230,7 @@ void World::useFuel(Car& car, double dt) {
 
 void World::engineHealth(Car& car, double dt) {
   Drivetrain& drive = car.drive;
-  if (terrain && pos[car.frameFront].z < terrain->water - kDrowned) car.drowned = true;
+  if (terrain && pos[car.frameFront].z < terrain->here(pos[car.frameFront].x, pos[car.frameFront].y).water - kDrowned) car.drowned = true;
   if (!car.engineBeams.empty() && ++car.healthTick % 40 == 1) {  // it runs worse with each torn mount, and not at all without any
     double strain = 0;
     for (int i : car.engineBeams) strain += beams[i].alive ? std::min(strainOf(i), 0.5) : 1;
@@ -506,11 +506,11 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     }
   };
   if (terrain) {
-    Terrain::Spot s = terrain->smoothAt(hub.x, hub.y, hub.z);
+    const Terrain& here = terrain->here(hub.x, hub.y); Terrain::Spot s = terrain->smoothAt(hub.x, hub.y, hub.z);
     firm = s.firm; double a, b;
     if (soft) { sink(car, w, hub, v, axis, radius, dt); soil(car, w, hub, radius, firm, dt); }
-    if (Terrain::Spot under{-1e9, {}, 0}; !terrain->fineSide || !terrain->uneven(hub.x, hub.y, 1.1 * radius) || terrain->onDeck(hub.x, hub.y, hub.z, under)) {
-      const Terrain* const p = terrain->patches.empty() ? nullptr : terrain->patchAt(hub.x, hub.y);
+    if (Terrain::Spot under{-1e9, {}, 0}; !here.fineSide || !here.uneven(hub.x, hub.y, 1.1 * radius) || here.onDeck(hub.x, hub.y, hub.z, under)) {
+      const Terrain* const p = here.patches.empty() ? nullptr : here.patchAt(hub.x, hub.y);
       if (soft && (w.sunk > 0 || soft->near(hub.x, hub.y, 1.1 * radius))) {  // as deep as it stands itself, or as others have pressed it
         const double sx = -s.up.x / s.up.z, sy = -s.up.y / s.up.z;
         disc([&](double x, double y) { return (p ? p->smoothAt(x, y).height : s.height + sx * (x - hub.x) + sy * (y - hub.y)) - std::max(w.sunk, soft->press(x, y)); }, 0);

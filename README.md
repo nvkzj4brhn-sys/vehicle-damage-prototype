@@ -443,6 +443,18 @@ On every map with a small map in the corner, a click or tap on it opens the whol
 - Alone, the game waits while the map is open. With two players it goes on.
 - While you build on a map, a click on the small map jumps there, as before. There **Shift + M** opens the large one, and a click on it jumps to that place.
 
+## The whole region
+
+City, nature park and canyon in one map of about 8 by 8 km, with no loading on the way. In the menu under **Whole region**. The three single maps are still there, exactly as they were.
+
+- **East Pass Road**, 1.6 km: Grand Boulevard goes on over the mountains in the east, up to 63 m above the city, and ends at the highway of the nature park.
+- **Canyon Pass Road**, 3.7 km: Central Boulevard goes on over the mountains in the south. Behind the top the woods thin out, the ground turns red, and the road ends at the base camp of the canyon.
+- Everything of the three maps works in it: traffic, police, trains, gas stations, jobs, the fire truck, trails with their clock, mud, sand and ruts, building, and the whole map. The traffic uses East Pass Road both ways, and a police chase goes on over it.
+- What it does not do: nobody but you drives to the canyon. Jobs stay in the city, races start on the single maps, and two players use those too. The mountains between park and canyon can be seen but not reached.
+- Building it takes about 12 s the first time, against 5 s for the city alone, and it needs about 200 MB more memory.
+
+`web/src/region.ts` puts the three side by side: every map keeps its own ground and its own numbers, and near a border both follow the same hills. `web/src/crossways.ts` joins their roads for the traffic. `physics/tests/region.test.ts` checks that there is no step at the borders, drives across both, counts the traffic over the pass and lets a car burn there.
+
 ## The nature park
 
 A second map of 4 by 4 km with about 32 km of roads: a 10 km highway loop, winding asphalt roads over a 211 m high pass, dirt roads and narrow forest tracks, with some 139,000 trees, rocks, a lake and a lodge. Trees and rocks are solid. Dirt and grass grip less than asphalt. Deep water stops the engine. Repairing puts the car on the nearest road.
@@ -742,6 +754,7 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 | `web/src/land.ts`, `web/src/nature.ts` | The nature park: its ground, roads and trees, and how they are drawn |
 | `web/src/offroad.ts`, `web/src/longroad.ts`, `web/src/offroadview.ts`, `web/src/trails.ts` | The off-road canyon: its ground, trails and long road, how they look, and the clock |
 | `web/src/atlas.ts` | The whole map, large |
+| `web/src/region.ts`, `web/src/crossways.ts` | The whole region: three maps side by side, the two pass roads, and how all roads meet |
 | `web/src/cityplan.ts`, `web/src/citylots.ts`, `web/src/city.ts`, `web/src/cityprops.ts`, `web/src/carpark.ts` | The city: streets, what stands between them, the ground for the physics, and the things that can be knocked over |
 | `web/src/cityview.ts`, `web/src/citymesh.ts`, `web/src/citypaint.ts`, `web/src/cityshapes.ts`, `web/src/parkedview.ts`, `web/src/trainview.ts` | How the city is drawn |
 | `web/src/cityways.ts`, `web/src/rail.ts` | Rules of the road in the city, and its trains and level crossings |

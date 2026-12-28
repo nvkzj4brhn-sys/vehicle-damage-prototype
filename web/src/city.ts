@@ -1,5 +1,6 @@
 // Builds the city: the ground with its curbs, the streets for the traffic, what is solid, and what is drawn. Everything comes from the plan in cityplan.ts and citylots.ts.
-import { CELL, crownAt, HALF, HIGHWAY, noise, plant, RAMP, SIDE, TREE_CELL, TREE_SIDE, type Land, type Road } from './land.ts';
+import { areaAt, CELL, crownAt, groundAt, HALF, HIGHWAY, noise, plant, RAMP, SIDE, TREE_CELL, TREE_SIDE, layer, type Land, type Road } from './land.ts';
+import type { Join } from './region.ts';
 import { BED, CURB, FOOT, HUMP, place, Plan, PORTAL, RAIL_Y, RAMP_HALF, relief, RING_HALF, SUNK, TRACKS, WALL, type Rim } from './cityplan.ts';
 import { decksOf, wallsOf, type CarPark } from './carpark.ts';
 import { Contents, GROUND, within, type Isle, type Part, type Roof, type Round, type Thing } from './citylots.ts';
@@ -43,10 +44,10 @@ const clamp = (v: number, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v);
 const ease = (v: number) => { v = clamp(v); return v * v * (3 - 2 * v); };
 export const GRIDSTEP = 8; // m: the city's ground is level between points this far apart, so that what is drawn and what is driven on agree
 
-export function buildCity(): Land {
-  const plan = new Plan(); plan.outline();
+export function buildCity(join?: Join): Land {
+  const plan = new Plan(!!join); plan.outline();
   const { ring } = plan, height = new Float32Array(SIDE * SIDE), K = GRIDSTEP / CELL, n = (SIDE - 1) / K + 1, coarse = new Float32Array(n * n);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) coarse[j * n + i] = relief(i * GRIDSTEP - HALF, j * GRIDSTEP - HALF);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) coarse[j * n + i] = (join?.raw ?? relief)(i * GRIDSTEP - HALF, j * GRIDSTEP - HALF);
   // Level triangles between the points of the coarse grid, split the same way as those of the fine one.
   const flat = (x: number, y: number) => {
     const gx = clamp((x + HALF) / GRIDSTEP, 0, n - 1.001), gy = clamp((y + HALF) / GRIDSTEP, 0, n - 1.001), i = Math.floor(gx), j = Math.floor(gy), u = gx - i, v = gy - j, o = j * n + i, b = coarse[o + 1], c = coarse[o + n];
@@ -65,6 +66,7 @@ export function buildCity(): Land {
   for (let k = 0; k < n1; k++) { const [x, y] = ring.pts[k], [lx, ly] = ring.left[k], ci = Math.round((x + HALF) / CELL), cj = Math.round((y + HALF) / CELL); for (let j = cj - 24; j <= cj + 24; j++) for (let i = ci - 24; i <= ci + 24; i++) { const dx = i * CELL - HALF - x, dy = j * CELL - HALF - y, o = j * SIDE + i; if (Math.abs(dx * ly - dy * lx) > ring.step) continue; const d = Math.sqrt(dx * dx + dy * dy); if (d < 46 && d < beside[o]) { beside[o] = d; whose[o] = k; } } }
   for (let o = 0; o < beside.length; o++) { const d = beside[o], k = whose[o]; if (d > 90) continue; clear[o] = Math.min(clear[o], d - 15); if (out[o] > 10) height[o] += (ring.pts[k][2] - 0.32 - height[o]) * clamp((3.2 - ring.elev[k]) / 2) * (1 - ease((d - 14.5) / 24)); }
   for (let i = 0; i < SIDE; i++) { const x = i * CELL - HALF; if (Math.abs(x) > PORTAL + 9) continue; const level = flat(x, RAIL_Y); for (let j = at(0, RAIL_Y - 90); j < at(0, RAIL_Y + 90); j += SIDE) { const o = Math.floor(j / SIDE) * SIDE + i, d = Math.abs(Math.floor(j / SIDE) * CELL - HALF - RAIL_Y); clear[o] = Math.min(clear[o], d - 10); if (out[o] < 12) continue; const free = ease((Math.abs(x) - PORTAL + 60) / 60); height[o] += (level - height[o]) * (1 - ease((d - 9) / clamp(2 * Math.abs(height[o] - level), 8, 70 - 45 * free))); } }
+  const hard = new Float32Array(join ? out.length : 0), tiles: Land['tiles'] = new Map(); if (join) for (let o = 0; o < hard.length; o++) hard[o] = Math.max(1 - ease((out[o] - 14) / 30), 1 - ease((beside[o] - 46) / 20));
   const ground = (x: number, y: number) => { const o = at(x, y); return out[o] < 12 ? flat(x, y) : bilinear(height, x, y); };
 
   const contents = new Contents(plan, ground), decks = makeDecks(plan), humps = makeHumps(plan);
@@ -76,6 +78,7 @@ export function buildCity(): Land {
   const tint = (poly: number[][], v: number) => scan(poly, -HALF, CELL, SIDE, (j, a, b) => firm.fill(v, j * SIDE + a, j * SIDE + b + 1)), SOFT: Record<number, number> = { [GROUND.lawn]: 52, [GROUND.gravel]: 150, [GROUND.sand]: 105, [GROUND.path]: 170 };
   for (const f of contents.fills) if (SOFT[f.kind]) tint(f.poly, SOFT[f.kind]); for (const p of contents.patches) if (p.kind !== GROUND.paint) tint(p.poly, SOFT[p.kind] ?? 255);
   for (let i = 0; i < SIDE; i++) for (let j = at(0, RAIL_Y - 6); j <= at(0, RAIL_Y + 6); j += SIDE) { const o = Math.floor(j / SIDE) * SIDE + i, x = i * CELL - HALF; if (Math.abs(x) < PORTAL && !contents.crossings.some(c => Math.abs(c.x - x) < c.half + 5)) firm[o] = 140; }
+  if (join) { const bed = { height, firm, hard, clear, tiles, roads: [] }; join.pass(bed, layer(bed)); } // the roads out of the city
 
   // Streets for the traffic. The ring first, then the streets as they are, then the ramps, each over its whole length.
   const roads: Road[] = [{ name: 'City Ring', kind: HIGHWAY, closed: true, points: Float32Array.from(ring.pts.flat()) }], where = plan.streets.map(st => (st.ramp !== undefined ? -1 : roads.push({ name: st.name, kind: st.sort.kind, closed: false, points: Float32Array.from(st.pts.flatMap(([x, y]) => [x, y, ground(x, y)])) }) - 1));
@@ -123,11 +126,12 @@ export function buildCity(): Land {
   const full = contents.stalls.filter(s => s.full).concat(contents.garaged), stalls = new Float32Array(full.length * 4); full.forEach((s, i) => stalls.set([s.x, s.y, ground(s.x, s.y) + s.up, s.yaw], i * 4));
   const first = plan.streets.findIndex(s => s.name === 'Fourth Street'), st = place(plan.streets[first], 335, -1.65), start = { x: st.x, y: st.y, heading: Math.PI / 2 }, parked = { ...start };
   const city: City = { detail, decks: Float32Array.from([...decks.list, ...carparks.flatMap(decksOf)]), carparks, solids, lights, crossings, meetings, signals: Object.fromEntries(plan.nodes.flatMap((n, k) => n.arms.flatMap((a, i) => (a.stop === 3 ? [[k * 8 + i, [n.light, a.light]]] : [])))), humps: humps.map(h => ({ road: where[h.street], i: Math.round(h.s / plan.streets[h.street].step) })), stalls, parts: contents.parts, roofs: contents.roofs, rounds: contents.rounds, things: contents.things, columns, names: plan.streets.map(s => s.name), chunks, outline, elev: decks.elev, shady: contents.trees.filter(t => trees[(Math.floor((t.y + HALF) / TREE_CELL) * TREE_SIDE + Math.floor((t.x + HALF) / TREE_CELL)) * 3 + 2] > 0).map(t => [t.x, t.y, t.tall]), blocks: contents.fills.map(f => ({ poly: f.poly, kind: f.kind })) };
-  return { height, firm, woods, trees, treeKind, treeHeight, tiles: new Map(), roads, buildings: [], walls: [], race: false, map: 2, start, parked, city, drawn };
+  return { height, firm, woods, trees, treeKind, treeHeight, tiles, roads, buildings: [], walls: [], race: false, map: 2, start, parked, city, drawn };
 }
 
 /** How high the ground is at a place in the city, with its curbs. A bridge counts if it is not above `z`; without `z` it does not count. */
 export function levelAt(land: Land, x: number, y: number, z = -1e9): number {
+  if (land.areas && areaAt(land.areas, x, y)) return groundAt(land.height, x, y)[0];
   const h = bilinear(land.height, x, y), c = land.city; if (!c) return h; const { tile, n, side, unit } = FINE, gx = clamp((x + HALF) / tile, 0, side - 1e-6), gy = clamp((y + HALF) / tile, 0, side - 1e-6), i = Math.floor(gx), j = Math.floor(gy), what = c.detail.map[j * side + i]; let up = h;
   if (what < 256) up += (what - 128) * unit; else { const u = (gx - i) * (n - 1), v = (gy - j) * (n - 1), a = Math.min(n - 2, Math.floor(u)), b = Math.min(n - 2, Math.floor(v)), o = (what - 256) * n * n + b * n + a, q = c.detail.cells, p = u - a, r = v - b; up += ((q[o] * (1 - p) + q[o + 1] * p) * (1 - r) + (q[o + n] * (1 - p) + q[o + n + 1] * p) * r) * unit; }
   if (z > -1e8) { const d = c.decks; let near = spans.get(d); if (!near) { near = new Map(); for (let k = 0; k < d.length; k += DECK) { const wide = Math.max(-d[k + 6], d[k + 7]) + 1; for (let a = Math.floor((Math.min(d[k], d[k + 3]) - wide) / 32); a <= Math.floor((Math.max(d[k], d[k + 3]) + wide) / 32); a++) for (let b = Math.floor((Math.min(d[k + 1], d[k + 4]) - wide) / 32); b <= Math.floor((Math.max(d[k + 1], d[k + 4]) + wide) / 32); b++) { const key = a * 4096 + b, l = near.get(key); if (l) l.push(k); else near.set(key, [k]); } } spans.set(d, near); }

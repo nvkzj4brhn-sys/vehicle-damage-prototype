@@ -22,8 +22,8 @@ const moved = (i: Item, own: Shape[], far: number): Shape[] => {
 };
 const wide = (s: Shape) => Math.hypot(s.a, s.b);
 
-/** `half`: how far the map goes; `stalls`: x, y, z and yaw of the parked cars. */
-export function forecast(items: Item[], height: Height, half: number, taken?: Taken, stalls?: Float32Array): Meeting[] {
+/** `keep`: the nearest place that is still on the map; `stalls`: x, y, z and yaw of the parked cars. */
+export function forecast(items: Item[], height: Height, keep: (x: number, y: number) => [number, number], taken?: Taken, stalls?: Float32Array): Meeting[] {
   const goers = items.filter(heedless); if (!goers.length) return [];
   // Whoever drives in the traffic is somewhere else by then. All others stand still, also those that wait for the player.
   const still = items.filter(i => !atOnce(i) && !(i.kind === 'car' && i.speed && i.auto)).flatMap(i => outline(i).map(s => ({ i, s, r: wide(s) }))), shapes = new Map(goers.map(i => [i, outline(i)])), found: Meeting[] = [];
@@ -40,7 +40,7 @@ export function forecast(items: Item[], height: Height, half: number, taken?: Ta
       }
     };
     for (let far = 0; far <= most; far += STEP) {
-      const g = gone(a, far); if (Math.abs(a.x + g.x) > half || Math.abs(a.y + g.y) > half) break; let hit = look(far);
+      const g = gone(a, far); if (keep(a.x + g.x, a.y + g.y).some((v, k) => v !== (k ? a.y + g.y : a.x + g.x))) break; let hit = look(far);
       if (!hit) { z = height(a.x + g.x, a.y + g.y, z + 1.5); continue; }
       let from = Math.max(0, far - STEP), to = far; while (to - from > 0.03) { const mid = (from + to) / 2, h = look(mid); if (h) { hit = h; to = mid; } else from = mid; }
       found.push(meeting(a, to, hit)); break;

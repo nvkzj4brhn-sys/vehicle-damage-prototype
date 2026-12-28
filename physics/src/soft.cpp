@@ -65,7 +65,7 @@ void World::soil(Car& car, Wheel& w, Vec3 hub, double radius, double firm, doubl
     return;
   }
   if (w.caked < 1e-3 && w.dusty < 1e-3) { w.caked = w.dusty = 0; return; }
-  if (terrain && hub.z - radius < terrain->water - 0.03) { w.caked -= w.caked * std::min(1.0, turns * dt / 5); w.dusty -= w.dusty * std::min(1.0, turns * dt / 2); return; }
+  if (terrain && hub.z - radius < terrain->here(hub.x, hub.y).water - 0.03) { w.caked -= w.caked * std::min(1.0, turns * dt / 5); w.dusty -= w.dusty * std::min(1.0, turns * dt / 2); return; }
   const double thrown = turns / kCakedFor * (1 + sq(turns / 14)) * (0.75 + 0.9 * coarse) + (firm > 0.3 ? std::fabs(w.slid) / 9 : 0);  // the faster it turns, the harder it throws
   w.caked -= w.caked * std::min(1.0, thrown * dt); w.dusty -= w.dusty * std::min(1.0, turns * dt / 14);
 }

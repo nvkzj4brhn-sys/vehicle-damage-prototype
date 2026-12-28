@@ -17,19 +17,19 @@ export const SORTS = {
   home: { id: 3, kind: HOME, half: 4, verge: 1.9, walk: 3.6, corner: 6 },
   ramp: { id: 4, kind: RAMP, half: 3.8, verge: 1.5, walk: 2.6, corner: 6 },
 } satisfies Record<string, Sort>;
-/** `join`: runs into another street. `bulb`: a round place to turn. `stub`: just ends, because a ramp goes on from there. */
-export type Cap = 'join' | 'bulb' | 'stub';
+/** `join`: runs into another street. `bulb`: a round place to turn. `stub`: just ends, because a ramp goes on from there. `open`: goes on as a road out of the city. */
+export type Cap = 'join' | 'bulb' | 'stub' | 'open';
 /** `pts`: every `step` metres (about 2) a point, and in `left` the direction to the left there. */
 export interface Street { name: string; sort: Sort; pts: number[][]; left: number[][]; step: number; long: number; caps: [Cap, Cap]; nodes: { node: number; s: number }[]; ramp?: number }
 /** One way out of a node. Seen from there: where the round corners to its left and right end, and from where on it is a plain street. */
 export interface Arm { street: number; s: number; dir: 1 | -1; angle: number; trimL: number; trimR: number; mouth: number; edge: number; crossing: boolean; stop: 0 | 1 | 2 | 3; light: number } // stop: 0 has the right of way, 1 gives way, 2 stops, 3 has lights. light: its group
-export interface Point { x: number; y: number; nx: number; ny: number } // on a curb, and which way the block lies
+export interface Point { x: number; y: number; nx: number; ny: number; low?: boolean } // on a curb, and which way the block lies. low: there is no curb
 export interface Node { x: number; y: number; arms: Arm[]; corners: Point[][]; light: number } // corners[k]: from the left of arm k around to the right of the next one. light: number of its traffic lights, or -1
 export interface Edge { street: number; from: number; to: number; a: { node: number; arm: number }; b: { node: number; arm: number }; list: number[]; drops: [Drop[], Drop[]] } // list: places along it where the outline has corners
 /** A stretch where the curb is lowered. `rail`: the pavement too, for the tracks. */
 export interface Drop { from: number; to: number; kind: 'walk' | 'drive' | 'rail' }
 /** Of a block's outline: a place on the curb, and how high curb and pavement are there. */
-export interface Rim extends Point { curb: number; path: number; way: number; verge: number; walk: number; along: number; edge: number; side: number; s: number } // way: -1 where the curb is lowered for people, not for cars
+export interface Rim extends Point { curb: number; path: number; way: number; verge: number; walk: number; along: number; edge: number; side: number; s: number; open?: boolean } // open: the road goes on here, out of the city; way: -1 where the curb is lowered for people, not for cars
 export interface Block { rim: Rim[]; area: number; inner: number[][] } // area below 0: around the whole city. inner: where the pavement ends
 export interface Way { pts: number[][]; elev: number[]; left: number[][] } // x, y, z; how high above the ground
 /** One ramp: leaves the ring, comes down, crosses a street and goes up again. `v`: metres before or behind that street. */
@@ -99,8 +99,9 @@ export class Plan {
   ring: Way & { step: number; long: number }; ramps: Ramp[] = [];
   private grid = new Squares<{ street: number; i: number }>(24);
 
-  constructor() {
-    const { boulevard, avenue, street, home, ramp } = SORTS;
+  /** `open`: the two boulevards lead out of the city. */
+  constructor(open = false) {
+    const { boulevard, avenue, street, home, ramp } = SORTS, end: Cap = open ? 'open' : 'bulb';
     this.ring = makeRing();
     const add = (name: string, sort: Sort, line: number[][], from: Cap, to: Cap) => {
       line = line.map(p => p.slice()); for (const [end, cap] of [[0, from], [line.length - 1, to]] as const) if (cap === 'join') { const q = this.nearest(line[end][0], line[end][1], 40)!; if (!q) throw new Error(`${name} meets no street`); const p = place(this.streets[q.street], q.s, 0); line[end] = [p.x, p.y]; }
@@ -115,7 +116,7 @@ export class Plan {
     const parkway = add('Parkway', avenue, rounded([[-1041, 390], [1060, 390], [1060, -470], [-1080, -470]], 80), 'join', 'join');
     { const q = this.nearestOn(1, 930, 390), p = place(parkway, q.s, 0), last = west.pts.length - 1; west.pts[last] = [p.x, p.y]; west.left = lefts(west.pts); }
     add('Outer Drive', avenue, rounded([[-660, 390], [-660, -960], [860, -960], [860, 390]], 60), 'join', 'join');
-    NS('Central Boulevard', boulevard, 0, -1172, 1190, 'bulb', 'join'); EW('Grand Boulevard', boulevard, 0, -1076, 1290, 'join', 'bulb');
+    NS('Central Boulevard', boulevard, 0, -1172, 1190, end, 'join'); EW('Grand Boulevard', boulevard, 0, -1076, 1290, 'join', end);
     NS('Mill Avenue', avenue, -390, -960, 1180); NS('Garden Avenue', avenue, 390, -960, 1184);
     EW('Queen Avenue', avenue, 180, -1078, 1060); EW('King Avenue', avenue, -180, -1074, 1060);
     for (const [name, x, top] of [['First Street', -520, 390], ['Second Street', -270, 390], ['Third Street', -150, 390], ['Fourth Street', 130, 390], ['Fifth Street', 250, 180], ['Sixth Street', 520, 390]] as const) NS(name, street, x, -470, top);
@@ -212,9 +213,9 @@ export class Plan {
   }
   private cap(n: Node, a: Arm): Point[] {
     const st = this.streets[a.street], h = st.sort.half, kind = st.caps[a.dir > 0 ? 0 : 1];
-    if (kind === 'stub') { // straight across, with sharp corners
-      const l = this.out(a, 0, h), r = this.out(a, 0, -h), ex = -Math.cos(a.angle), ey = -Math.sin(a.angle), d = Math.SQRT1_2;
-      return [l, { x: l.x, y: l.y, nx: (l.nx + ex) * d, ny: (l.ny + ey) * d }, { x: l.x, y: l.y, nx: ex, ny: ey }, { x: r.x, y: r.y, nx: ex, ny: ey }, { x: r.x, y: r.y, nx: (ex - r.nx) * d, ny: (ey - r.ny) * d }, { x: r.x, y: r.y, nx: -r.nx, ny: -r.ny }]; }
+    if (kind === 'stub' || kind === 'open') { // straight across, with sharp corners
+      const low = kind === 'open', l = this.out(a, 0, h), r = this.out(a, 0, -h), ex = -Math.cos(a.angle), ey = -Math.sin(a.angle), d = Math.SQRT1_2;
+      return [l, { x: l.x, y: l.y, nx: (l.nx + ex) * d, ny: (l.ny + ey) * d }, { x: l.x, y: l.y, nx: ex, ny: ey, low }, { x: r.x, y: r.y, nx: ex, ny: ey, low }, { x: r.x, y: r.y, nx: (ex - r.nx) * d, ny: (ey - r.ny) * d }, { x: r.x, y: r.y, nx: -r.nx, ny: -r.ny }]; }
     const B = h + (st.sort.id === 3 ? 6 : 5.5), F = 9, t = Math.sqrt((B + F) ** 2 - (h + F) ** 2), list: Point[] = [], c = this.out(a, t, h + F), base = a.angle; a.trimL = a.trimR = a.mouth = t;
     const dir = Math.atan2(c.y - n.y, c.x - n.x), rel = Math.atan2(Math.sin(dir - base), Math.cos(dir - base)); // the first arc bends out, then around, then back
     const l = this.out(a, t, h), f0 = Math.atan2(l.y - c.y, l.x - c.x), f1 = Math.atan2(n.y - c.y, n.x - c.x), ft = Math.atan2(Math.sin(f1 - f0), Math.cos(f1 - f0)), m = Math.max(2, Math.ceil(Math.abs(ft) / 0.24)), left: number[][] = [];
@@ -267,14 +268,14 @@ export class Plan {
     this.edges.forEach((_, first) => { for (const start of [1, -1]) {
       if (done.has(first * 2 + +(start < 0))) continue;
       const rim: Rim[] = []; let k = first, side = start, along = 0;
-      const push = (p: Point, o: { curb: number; path: number; way: number; verge: number; walk: number; edge: number; side: number; s: number }) => { const l = rim[rim.length - 1]; if (l) { const d = Math.hypot(p.x - l.x, p.y - l.y); along += d; if (d < 1e-4 && Math.abs(p.nx - l.nx) + Math.abs(p.ny - l.ny) < 1e-3) return; } rim.push({ x: p.x, y: p.y, nx: p.nx, ny: p.ny, along, ...o }); };
+      const push = (p: Point, o: { curb: number; path: number; way: number; verge: number; walk: number; edge: number; side: number; s: number; open?: boolean }) => { const l = rim[rim.length - 1]; if (l) { const d = Math.hypot(p.x - l.x, p.y - l.y); along += d; if (d < 1e-4 && Math.abs(p.nx - l.nx) + Math.abs(p.ny - l.ny) < 1e-3) return; } rim.push({ x: p.x, y: p.y, nx: p.nx, ny: p.ny, along, ...o }); };
       do {
         done.add(k * 2 + +(side < 0));
         const e = this.edges[k], st = this.streets[e.street], A = this.nodes[e.a.node].arms[e.a.arm], B = this.nodes[e.b.node].arms[e.b.arm], lo = e.from + (side > 0 ? A.trimL : A.trimR), hi = e.to - (side > 0 ? B.trimR : B.trimL), { verge, walk } = st.sort;
         const list = e.list.filter(s => s >= lo - 1e-6 && s <= hi + 1e-6); if (side < 0) list.reverse();
         for (const s of list) { const p = place(st, s, side * st.sort.half), l = this.lowered(e, side, s); push({ x: p.x, y: p.y, nx: p.nx * side, ny: p.ny * side }, { ...l, verge, walk, edge: k, side, s }); }
         const to = side > 0 ? e.b : e.a, n = this.nodes[to.node], i = (to.arm + n.arms.length - 1) % n.arms.length, next = n.arms[i], corner = n.corners[i], other = this.streets[next.street].sort;
-        for (let q = corner.length - 1; q >= 0; q--) { const u = corner.length > 1 ? 1 - q / (corner.length - 1) : 0; push(corner[q], { curb: CURB, path: CURB, way: 1, verge: verge + (other.verge - verge) * u, walk: walk + (other.walk - walk) * u, edge: -1, side: 0, s: 0 }); }
+        for (let q = corner.length - 1; q >= 0; q--) { const u = corner.length > 1 ? 1 - q / (corner.length - 1) : 0; push(corner[q], { curb: corner[q].low ? 0 : CURB, path: corner[q].low ? 0 : CURB, way: 1, verge: verge + (other.verge - verge) * u, walk: walk + (other.walk - walk) * u, edge: -1, side: 0, s: 0, ...(corner[q].low ? { open: true } : {}) }); }
         k = next.edge; side = next.dir;
       } while (k !== first || side !== start);
       const l = rim[rim.length - 1]; if (Math.hypot(l.x - rim[0].x, l.y - rim[0].y) < 1e-4) rim.pop();
