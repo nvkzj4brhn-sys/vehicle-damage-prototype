@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Crash test lab</title>
-<meta name="claude:search" content="An interactive 3D car driving and crash simulator. Crash test dummies with seat belts and airbags show their forces against legal limits, and highway barriers can be placed. Build your own scenes with cars, ramps, walls and barriers on every map and drive through them. Drive a red car with the keyboard or on-screen pedals around walls, poles and a ramp or through a large hilly nature park with a highway, winding mountain, dirt and forest roads, a lake and solid trees, crash into a parked blue car, or pick a crash test, including a rollover and head-on and side crashes between two cars, set the speed and watch the body crumple and the windows crack in slow motion. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics. The hood, trunk lid, doors, bumpers and wheels can hang loose or come off. Soft-body, node-and-beam physics.">
+<meta name="claude:search" content="An interactive 3D car driving and crash simulator. Crash test dummies with seat belts and airbags show their forces against legal limits, and highway barriers can be placed. Cars can leak fuel and burn, and a fire truck comes to put them out. Build your own scenes with cars, ramps, walls and barriers on every map and drive through them. Drive a red car with the keyboard or on-screen pedals around walls, poles and a ramp or through a large hilly nature park with a highway, winding mountain, dirt and forest roads, a lake and solid trees, crash into a parked blue car, or pick a crash test, including a rollover and head-on and side crashes between two cars, set the speed and watch the body crumple and the windows crack in slow motion. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics. The hood, trunk lid, doors, bumpers and wheels can hang loose or come off. Soft-body, node-and-beam physics.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;700&display=swap">
 <style>
@@ -283,7 +283,8 @@ body.strip #dragSays:not(:empty){display:block}#dragSays{position:absolute;left:
   <section class="driving"><label class="check"><input class="breakdowns" type="checkbox" checked> Breakdowns: overheating, flat tires</label>
     <label class="check"><input class="fuelOn" type="checkbox" checked> Fuel: the tank runs empty and can leak</label>
     <label class="fuelHow">Used up<select class="fuelHaste" aria-label="How fast fuel is used up"><option value="1">As fast as in reality</option><option value="10">10 times faster</option><option value="30">30 times faster</option></select></label>
-    <label class="fuelHow">Leaks catch fire<select class="fireEase"><option value="never">Never</option><option value="rarely">Rarely, as in reality</option><option value="sometimes">Sometimes</option><option value="always">Nearly always</option></select></label></section>
+    <label class="fuelHow">Leaks catch fire<select class="fireEase"><option value="never">Never</option><option value="rarely">Rarely, as in reality</option><option value="sometimes">Sometimes</option><option value="always">Nearly always</option></select></label>
+    <label class="check"><input class="brigadeOn" type="checkbox" checked> A fire truck comes to burning cars</label></section>
   <section class="crew"><h2>Crash test dummies</h2><label class="check"><input class="crewOn" type="checkbox"> <span></span></label>
     <label>Dummies in each car<select class="crewCount"></select></label>
     <label class="check"><input class="crewBelts" type="checkbox"> Seat belts</label><label class="check"><input class="crewBags" type="checkbox"> Airbags</label></section>
@@ -351,6 +352,7 @@ body.strip #dragSays:not(:empty){display:block}#dragSays{position:absolute;left:
   <label class="check"><input class="fuelOn" type="checkbox" checked> Fuel: the tank runs empty, and a hard hit can tear it. The city has gas stations</label>
   <label class="fuelHow">Fuel is used up<select class="fuelHaste"><option value="1">As fast as in reality</option><option value="10">10 times faster</option><option value="30">30 times faster</option></select></label>
   <label class="fuelHow">Leaking fuel catches fire<select class="fireEase"><option value="never">Never</option><option value="rarely">Rarely, as in reality</option><option value="sometimes">Sometimes</option><option value="always">Nearly always</option></select></label>
+  <label class="check"><input class="brigadeOn" type="checkbox" checked> A fire truck comes and puts burning cars out: in the city and in the nature park</label>
   <div class="traffic"><label>Traffic in the nature park and the city<output>60 cars</output></label><input type="range" min="0" max="150" step="5" value="60" aria-label="Cars driving around you"><details class="kinds"><summary>Which vehicles drive <output></output></summary><div class="set"></div><div></div></details><label class="check"><input class="cops" type="checkbox" checked> Police: they chase you when you speed</label></div>
   <h2>One car</h2><div class="set" id="walls"></div>
   <h2>Two cars</h2><div class="set" id="others"></div>

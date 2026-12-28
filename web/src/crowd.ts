@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { swung, type Leaf } from './doors.ts';
 import { alight, sides } from './signals.ts';
 import { amberGlass, redGlass, type Glow, type LampLook } from './signalview.ts';
-import { PACK, PAINTS, MOST, WHITE } from './traffic.ts';
+import { PACK, PAINTS, MOST, REDS, WHITE } from './traffic.ts';
 
 const NEAR = 48, NEAR_MOST = 16, STILL_MOST = 7, CELL = 0.12; // m; full cars, and how many of them may be parked ones; m
 export interface Piece { kind: string; geometry: THREE.BufferGeometry; material: THREE.Material; order: number; shadow: boolean }
@@ -49,7 +49,7 @@ export class Crowd {
   open?: (x: number, y: number, hx: number, hy: number) => number;
   /** The time of the picture, s, and what draws the glow around lamps. */
   clock = 0; glow?: Glow;
-  constructor(looks: KindLook[], paints = [...PAINTS, '#e9ebec']) {
+  constructor(looks: KindLook[], paints = [...PAINTS, '#e9ebec', REDS]) {
     this.colors = paints.map(c => new THREE.Color(c));
     const m = this.plain = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     m.onBeforeCompile = s => {
@@ -85,6 +85,8 @@ export class Crowd {
       const turn = b[o + 9] - a[o + 9]; this.at[o + 9] = a[o + 9] + (turn < -Math.PI ? turn + Math.PI * 2 : turn) * u;
     }
   }
+  /** One car of the list, of this kind: place, way ahead, way up, and its slot, or -1 while it glides. In a replay the list can be a moment older than `k`, so it looks nearby as well. */
+  one(k: number, kind: number) { if (k >= 0) for (const n of [k, k - 1, k + 1, k - 2, k + 2]) { const o = n * PACK; if (n >= 0 && n < this.count && this.at[o + 16] === kind) return { p: this.at.subarray(o, o + 9), slot: this.at[o + 11] }; } return undefined; }
   /** x, y of every car, and 1 for police on patrol, 2 in a chase. */
   *spots() { for (let k = 0; k < this.count; k++) yield [this.at[k * PACK], this.at[k * PACK + 1], this.at[k * PACK + 15]]; }
   /** The real ones whose lamps are on: their slot, the way they blink and since when, and whether they brake. */

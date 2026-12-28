@@ -74,11 +74,12 @@ import { caliper, numbered, plate, sponsors } from './garage/marks.ts';
 import { SHEET, SHEET_SIZE } from './garage/sheet.ts';
 import { rimOf } from './garage/wheels.ts';
 import { FORMS, formOf } from './garage/forms.ts';
-import { kindOf, KINDS, MOST_SLOTS, SEDAN, SLOT_KINDS } from './fleet.ts';
+import { FIRETRUCK, kindOf, KINDS, MOST_SLOTS, SEDAN, SLOT_KINDS } from './fleet.ts';
 import { COATS, type Rival } from './race.ts';
 import type { Course, Post } from './courses.ts';
 import { drawCourse } from './courseview.ts';
-import { PACK, PAINTS, WHITE } from './traffic.ts';
+import { PACK, PAINTS, RED, REDS, WHITE } from './traffic.ts';
+import type { BrigadeState } from './brigade.ts';
 import { LightBars, livery } from './patrol.ts';
 import type { SlotState } from './worker.ts';
 import { roadside } from './roadside.ts';
@@ -1026,7 +1027,7 @@ export class Scene {
       if (c.use !== s.use) { // another car: whole again, in its own paint
         c.use = s.use; let log = this.windows.get(s.use); if (!log) this.windows.set(s.use, log = new Float64Array(c.skin.meshes.length * 2).fill(Infinity)); c.skin.reset(log);
         c.skin.meshes.forEach((m, k) => { if (m.kind === 'glass') c.meshes[k].material = this.materials.glass; });
-        const rival = !!this.field && i >= first, cop = !rival && s.paint === WHITE, coat = rival ? COATS[s.paint] : PAINTS[s.paint], own = rival ? `rival${i - first}` : `slot${i}`, wear = this.materials[cop ? 'police' : own];
+        const rival = !!this.field && i >= first, cop = !rival && s.paint === WHITE, coat = rival ? COATS[s.paint] : s.paint === RED ? REDS : PAINTS[s.paint], own = rival ? `rival${i - first}` : `slot${i}`, wear = this.materials[cop ? 'police' : own];
         c.skin.meshes.forEach((m, k) => { if (m.kind === 'paint') c.meshes[k].material = wear; });
         const m = this.materials[own]; if (!cop) m.color.set(coat); if (!cop) (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(coat);
         this.showReal(c, true); c.fresh = true;
@@ -1094,6 +1095,7 @@ export class Scene {
   /** How loud the nearest siren is for the player, 0 to 1. */
   siren(pos: Float32Array) {
     let near = 0; if (this.crowd?.group.visible) for (const { p, on } of this.crowd.police()) if (on && Number.isFinite(p[0] + p[1])) near = Math.max(near, 1 - Math.hypot(p[0] - pos[0], p[1] - pos[1]) / 260);
+    if (this.engine?.siren) near = Math.max(near, 1 - Math.hypot(this.engine.x - pos[0], this.engine.y - pos[1]) / 260);
     return near;
   }
 
@@ -1585,18 +1587,32 @@ export class Scene {
   /** Which way the camera looks on the map, rad. */
   get bearing() { const d = this.camera.getWorldDirection(new THREE.Vector3()); return Math.atan2(-d.z, d.x); }
   /** After `update`, between two snapshots. `time`: of the picture. */
-  setWater(a: { water?: (WaterState | undefined)[] }, b: { water?: (WaterState | undefined)[]; stats: { time: number } }, u: number, time: number, pos: Float32Array) {
-    const trucks: Parameters<WaterView['update']>[0] = [];
+  setWater(a: { water?: (WaterState | undefined)[]; brigade?: BrigadeState }, b: { water?: (WaterState | undefined)[]; brigade?: BrigadeState; stats: { time: number } }, u: number, time: number, pos: Float32Array) {
+    const trucks: Parameters<WaterView['update']>[0] = [], add = (s: WaterState, was: WaterState | undefined, foot: THREE.Vector3, up: THREE.Vector3, lamps: number[][]) => trucks.push({ state: was ? { ...s, way: blendAngle(was.way, s.way, u), up: was.up + (s.up - was.up) * u, v: was.v + (s.v - was.v) * u } : s, now: s.t + time - b.stats.time, foot, up, lamps });
     b.water?.forEach((s, k) => {
-      const c = this.cars[k]; if (!s || !c || !hasCannon(c.model.vehicle)) return; const { car } = c.model, from = this.offsetOf(k), was = a.water?.[k], at = (i: number) => new THREE.Vector3(pos[from + i * 3], pos[from + i * 3 + 1], pos[from + i * 3 + 2]);
-      let f = this.feet.get(car); if (!f) { // three nodes of the roof around its foot carry it
+      const c = this.cars[k]; if (!s || !c || !hasCannon(c.model.vehicle)) return; const M = this.footOf(c.model.car, pos, this.offsetOf(k)); if (M) add(s, a.water?.[k], M[0], M[1], this.lampsOf(c));
+    });
+    // The fire brigade's truck, which is one of the traffic: either made of beams or gliding along.
+    const g = b.brigade, crowd = this.town?.crowd, t = g && crowd?.group.visible ? crowd.one(g.car, FIRETRUCK) : undefined; this.engine = undefined;
+    if (g && t && Number.isFinite(t.p[0] + t.p[3])) {
+      const w = a.brigade?.n === g.n ? a.brigade.water : undefined, real = this.roofs[t.slot], c = this.real[t.slot]; this.engine = { x: t.p[0], y: t.p[1], siren: g.water.lights === 2, blue: g.water.lights > 0 };
+      const M = real && c && this.footOf(c.model.car, real, 0); if (M) add(g.water, w, M[0], M[1], this.lampsOf(c)); else if (t.slot < 0) {
+        const X = new THREE.Vector3(t.p[3], t.p[4], t.p[5]).normalize(), Z = new THREE.Vector3(t.p[6], t.p[7], t.p[8]), Y = Z.clone().cross(X).normalize(), T = new THREE.Matrix4().makeBasis(X, Y, Z.crossVectors(X, Y)).setPosition(t.p[0], t.p[1], t.p[2]), model = this.town!.real[SLOT_KINDS.indexOf(FIRETRUCK)];
+        add(g.water, w, new THREE.Vector3(...CANNON.at).applyMatrix4(T), Z, model ? this.lampsOf(model, T) : []);
+      }
+    }
+    const { x, y, z } = this.camera.position; this.water.update(trucks, (px, py, pz) => this.groundHeight(px, py, pz), [x, -z, y], this.renderer.domElement.height, this.plain);
+  }
+  /** Where the fire brigade's truck is, if one is out. */
+  engine?: { x: number; y: number; siren: boolean; blue: boolean };
+  /** Where the foot of the cannon is on a truck whose nodes begin at `from` in `pos`, and which way is up there. */
+  private footOf(car: CarFile, pos: Float32Array, from: number): [THREE.Vector3, THREE.Vector3] | undefined {
+      const at = (i: number) => new THREE.Vector3(pos[from + i * 3], pos[from + i * 3 + 1], pos[from + i * 3 + 2]); let f = this.feet.get(car); if (!f) { // three nodes of the roof around its foot carry it
         const all = car.nodes.map((n, i) => ({ i, p: n.pos })).filter(n => Math.abs(n.p[2] - CANNON.at[2] + 0.3) < 0.2 && Math.abs(n.p[0] - CANNON.at[0]) < 2).sort((p, q) => Math.hypot(p.p[0] - CANNON.at[0], p.p[1]) - Math.hypot(q.p[0] - CANNON.at[0], q.p[1])), [p, q] = all, r = all.find(n => Math.abs((q.p[0] - p.p[0]) * (n.p[1] - p.p[1]) - (q.p[1] - p.p[1]) * (n.p[0] - p.p[0])) > 0.15)!;
         const v = (n: typeof p) => new THREE.Vector3(...n.p as [number, number, number]), M = this.triad(v(p), v(q), v(r)); f = { on: [p.i, q.i, r.i], at: new THREE.Vector3(...CANNON.at).applyMatrix4(M.invert()).toArray() }; f.at.push(...new THREE.Vector3(0, 0, 1).transformDirection(M).toArray()); this.feet.set(car, f);
       }
-      const M = this.triad(at(f.on[0]), at(f.on[1]), at(f.on[2])), lamps = this.lampsOf(c); if (!Number.isFinite(M.elements[12] + M.elements[0])) return;
-      trucks.push({ state: was ? { ...s, way: blendAngle(was.way, s.way, u), up: was.up + (s.up - was.up) * u, v: was.v + (s.v - was.v) * u } : s, now: s.t + time - b.stats.time, foot: new THREE.Vector3(f.at[0], f.at[1], f.at[2]).applyMatrix4(M), up: new THREE.Vector3(f.at[3], f.at[4], f.at[5]).transformDirection(M), lamps });
-    });
-    const { x, y, z } = this.camera.position; this.water.update(trucks, (px, py, pz) => this.groundHeight(px, py, pz), [x, -z, y], this.renderer.domElement.height, this.plain);
+      const M = this.triad(at(f.on[0]), at(f.on[1]), at(f.on[2])); if (!Number.isFinite(M.elements[12] + M.elements[0])) return;
+      return [new THREE.Vector3(f.at[0], f.at[1], f.at[2]).applyMatrix4(M), new THREE.Vector3(f.at[3], f.at[4], f.at[5]).transformDirection(M)];
   }
   // ---- the doors of buses, see doors.ts
   private calls: number[][] = []; private gates: { key: string; way: number; x: number; y: number }[] = [];
@@ -1655,10 +1671,10 @@ export class Scene {
   setJob(s: JobState | undefined, pos: Float32Array, now: number) { const { x, y, z } = this.camera.position; this.work.update(s, [x, -z, y], [pos[0], pos[1], pos[2]], now, (px, py, pz) => this.groundHeight(px, py, pz)); }
   private triad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) { const x = b.clone().sub(a).normalize(), z = x.clone().cross(c.clone().sub(a)).normalize(); return new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z).setPosition(a); }
   private lampSpots = new WeakMap<CarView, { mesh: number; on: number[]; side: number }[]>();
-  /** Where the blue lamps are at the moment: 0 on the left, 1 on the right, then the place. */
-  private lampsOf(c: CarView): number[][] {
+  /** Where the blue lamps are at the moment: 0 on the left, 1 on the right, then the place. `whole`: on an undamaged truck that stands there. */
+  private lampsOf(c: CarView, whole?: THREE.Matrix4): number[][] {
     let l = this.lampSpots.get(c); if (!l) { l = []; c.shape.forEach((m, i) => { if (m.kind !== 'beacon') return; const r = c.skin.meshes[i].rest, groups = new Map<string, number[]>(); for (let v = 0; v < r.length / 3; v++) { const k = `${r[v * 3 + 1] > 0 ? 0 : 1}${Math.round(r[v * 3] / 2)}`; if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(v); } for (const [k, on] of groups) l!.push({ mesh: i, on, side: Number(k[0]) }); }); this.lampSpots.set(c, l); }
-    return l.map(({ mesh, on, side }) => { const m = c.skin.meshes[mesh], p = new THREE.Vector3(); for (const v of on) p.add(new THREE.Vector3(m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2])); p.multiplyScalar(1 / on.length).applyMatrix4(new THREE.Matrix4().fromArray(m.matrix)); return [side, p.x, p.y, p.z]; });
+    return l.map(({ mesh, on, side }) => { const m = c.skin.meshes[mesh], p = new THREE.Vector3(), q = whole ? m.rest : m.pos; for (const v of on) p.add(new THREE.Vector3(q[v * 3], q[v * 3 + 1], q[v * 3 + 2])); p.multiplyScalar(1 / on.length).applyMatrix4(whole ?? new THREE.Matrix4().fromArray(m.matrix)); return [side, p.x, p.y, p.z]; });
   }
   /** Paint blackens little by little; windows burst, and everything else is ash after a while. 0: as it was. */
   private blacken(c: CarView, v: number) {

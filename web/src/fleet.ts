@@ -6,15 +6,15 @@ import { vehicleOf } from './vehicles.ts';
 
 /** In the order of the numbers used in `pack`. Police cars are always sedans, and the first four are also parked in the city. At most 16, see townstream.ts. */
 export const KINDS = ['sedan', 'hatch', 'suv', 'sports', 'truck', 'bus', 'pickup', 'limo', 'rally', 'buggy', 'firetruck', 'proto'];
-export const SEDAN = 0, TRUCK = 4, BUS = 5;
+export const SEDAN = 0, TRUCK = 4, BUS = 5, FIRETRUCK = 10;
 /** Which of them drive unless the player chooses others. */
 export const USUAL = [0, 1, 2, 3, 4, 5];
 /** How often each is met, if all of them drive. */
 const SHARE = [36, 24, 22, 7, 11, 7, 14, 8, 5, 5, 4, 3];
 /** Real cars waiting to be used, by kind: changing the kind of one means building the whole world again. */
 const STOCK = [7, 4, 4, 2, 3, 3, 3, 3, 3, 3, 2, 2];
-/** Those that are needed even if they do not drive: police cars, and parked cars that are hit. */
-const LEAST = [6, 2, 2, 1], ENOUGH = 14; // so many of those that drive, or some of them could not become real when they come close
+/** Those that are needed even if they do not drive: police cars, parked cars that are hit, and the fire brigade. */
+const LEAST = [6, 2, 2, 1, 0, 0, 0, 0, 0, 0, 1], ENOUGH = 14; // so many of those that drive, or some of them could not become real when they come close
 /** The most slots there can be. */
 export const MOST_SLOTS = 32;
 /** The kind of every slot, if these drive. */

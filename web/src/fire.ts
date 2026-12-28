@@ -7,6 +7,7 @@ import { placeOfTank, tankOf } from './fuel.ts';
 export const EASE = { never: 0, rarely: 0.09, sometimes: 1, always: 30 } as const; export type Ease = keyof typeof EASE;
 /** Somebody whose car can burn. `car`: its place in the physics; `key`: changes when another car takes that place; `size`: L in its tank if the physics does not count them. */
 export interface Fuelled { car: number; key: string; vehicle: string; file: CarFile }
+export interface Blaze { car: number; at: number[]; age: number; v: number }
 export interface Shown { car: number; strength: number; char: number; lit: number }
 
 const FILM = 1e-3, EATS = 0.075, MOST = 150;     // m: how deep fuel lies; L/s that burn on a square meter; puddles at once
@@ -48,6 +49,10 @@ export class Fire {
     for (const s of this.cars.values()) if (s.lit >= 0 && Math.hypot(this.at(s)[0] - x, this.at(s)[1] - y) < reach + 1.6) { hit = true; s.heat -= dt * 0.25 * strong; s.soaked = 3; if (s.heat <= 0) this.out(s); }
     return hit;
   }
+  /** Foam over everything around: what has run out is covered, and nothing there is lit again for `time` s. */
+  foam(x: number, y: number, reach: number, time: number) { for (const [s, at] of this.places) if (s.lit < 0 && Math.hypot(at[0] - x, at[1] - y) < reach) { s.soaked = Math.max(s.soaked, time); s.due = -1; s.warm = 0; } for (const p of this.pools) if (p.lit < 0 && Math.hypot(p.x - x, p.y - y) < reach) p.litres = 0; }
+  /** Cars that burn and will not go out by themselves: which, where, how long already, s, and how fast they still roll, m/s. */
+  *blazes(): Generator<Blaze> { for (const [car, s] of this.cars) { const p = this.places.get(s), v = s.past.at(-1); if (s.lit >= 0 && s.heat > 0.24 && p) yield { car, at: [p[0], p[1], p[2]], age: this.time - s.lit, v: v ? Math.hypot(v[0], v[1]) : 0 }; } }
   /** The nearest thing that burns, at least `from` and at most `to` meters away. `was`: the one of last time, which it stays with as long as nothing else is much closer. */
   nearest(x: number, y: number, z: number, from: number, to: number, was?: number[]): number[] | undefined {
     let best: number[] | undefined, near = Infinity; const look = (p: number[], big: number) => { const d = Math.hypot(p[0] - x, p[1] - y); if (d < from || d > to || Math.abs(p[2] - z) > 12) return; const far = d - big - (was && Math.hypot(p[0] - was[0], p[1] - was[1]) < 3 ? 6 : 0); if (far < near) { near = far; best = p; } };

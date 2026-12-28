@@ -25,22 +25,24 @@ export function fuelFaults(s: Stats, t: Tank | undefined, station?: number, fire
 export function fireOf(list?: Float32Array): '' | 'on' | 'out' | 'smokes' { if (list) for (let i = 0; i < list[0]; i++) { const o = 1 + i * BODY; if (!list[o]) return list[o + 1] > 0 ? 'on' : list[o + 4] ? 'smokes' : list[o + 2] > 0.5 ? 'out' : ''; } return ''; }
 
 export class FuelPanel {
-  on = true; haste = 10; ease: Ease = 'sometimes'; low = false;
+  on = true; haste = 10; ease: Ease = 'sometimes'; brigade = true; low = false;
   private burnt = 0; private way = 0; private last = -1; private box: '' | 'near' | 'on' | 'full' = ''; private send: (m: ToWorker) => void;
   constructor(send: (m: ToWorker) => void) {
     this.send = send;
-    try { this.on = localStorage.getItem('fuel') !== 'off'; const h = Number(localStorage.getItem('fuelHaste')); if ([1, 10, 30].includes(h)) this.haste = h; const e = localStorage.getItem('fire') as Ease; if (Object.hasOwn(EASE, e ?? '')) this.ease = e; } catch { /* private window */ }
+    try { this.on = localStorage.getItem('fuel') !== 'off'; const h = Number(localStorage.getItem('fuelHaste')); if ([1, 10, 30].includes(h)) this.haste = h; const e = localStorage.getItem('fire') as Ease; if (Object.hasOwn(EASE, e ?? '')) this.ease = e; this.brigade = localStorage.getItem('brigade') !== 'off'; } catch { /* private window */ }
     for (const s of document.querySelectorAll<HTMLInputElement>('.fuelOn')) s.onchange = () => this.set(s.checked, this.haste);
     for (const s of document.querySelectorAll<HTMLSelectElement>('.fuelHaste')) s.onchange = () => this.set(this.on, Number(s.value));
     for (const s of document.querySelectorAll<HTMLSelectElement>('.fireEase')) s.onchange = () => { this.ease = s.value as Ease; this.set(this.on, this.haste); };
+    for (const s of document.querySelectorAll<HTMLInputElement>('.brigadeOn')) s.onchange = () => { this.brigade = s.checked; this.set(this.on, this.haste); };
     $('pumpGo').onclick = () => { this.press(); $('pumpGo').blur(); }; this.set(this.on, this.haste);
   }
   set(on: boolean, haste: number) {
-    this.on = on; this.haste = haste; this.send({ type: 'fuel', on, haste }); this.send({ type: 'fire', ease: this.ease });
+    this.on = on; this.haste = haste; this.send({ type: 'fuel', on, haste }); this.send({ type: 'fire', ease: this.ease, brigade: this.brigade });
     for (const s of document.querySelectorAll<HTMLInputElement>('.fuelOn')) s.checked = on;
     for (const s of document.querySelectorAll<HTMLSelectElement>('.fuelHaste')) { s.value = String(haste); s.disabled = !on; }
     for (const s of document.querySelectorAll<HTMLSelectElement>('.fireEase')) { s.value = this.ease; s.disabled = !on; }
-    try { localStorage.setItem('fuel', on ? 'on' : 'off'); localStorage.setItem('fuelHaste', String(haste)); localStorage.setItem('fire', this.ease); } catch { /* private window */ }
+    for (const s of document.querySelectorAll<HTMLInputElement>('.brigadeOn')) { s.checked = this.brigade; s.disabled = !on || this.ease === 'never'; }
+    try { localStorage.setItem('fuel', on ? 'on' : 'off'); localStorage.setItem('fuelHaste', String(haste)); localStorage.setItem('fire', this.ease); localStorage.setItem('brigade', this.brigade ? 'on' : 'off'); } catch { /* private window */ }
   }
   /** F, or the button in the box. Says whether there was a pump to use. */
   press() { if (this.box !== 'near' && this.box !== 'on') return false; this.send({ type: 'fill', on: this.box === 'near' }); return true; }

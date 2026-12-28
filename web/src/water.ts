@@ -6,7 +6,8 @@ import type { Controls, Sim } from './sim.ts';
 
 /** L in the tank and L/s out of it: 2,000 a minute, as such a cannon gives. */
 export const TANKFUL = 2150, FLOW = 33;
-const PRESSURE = 26, RANGE = 52, NEAR = 4.5, FLAT = 0.09;  // m/s; m that it reaches a fire from, and from where on; rad above level that it keeps for near ones: with less pressure, or the water would hit the cab
+export const RANGE = 52;
+const PRESSURE = 26, NEAR = 4.5, FLAT = 0.09;  // m/s; m that it reaches a fire from, and from where on; rad above level that it keeps for near ones: with less pressure, or the water would hit the cab
 const FILLS = 90, HOSE = 7.5, G = 9.81;                    // L/s from a hydrant (three times what is real, or it would take over a minute); m to it
 const TURNS = 1.9, LIFTS = 1.1, EVERY = 0.05;              // rad/s; s between two looks at where the water comes down
 
@@ -17,6 +18,8 @@ export const hasCannon = (vehicle: string) => vehicle === 'firetruck';
 export class WaterCannon {
   readonly state: WaterState = { t: 0, left: TANKFUL, way: 0, up: FLAT, v: PRESSURE, on: -1, off: -1, lands: [0, 0, 0], flies: 0, hot: false, hydrant: false, lights: 0 };
   private time = 0; private owed = 0; private at: number[] | undefined; private fresh = true;
+  /** On the way, with nobody at the cannon: it points along the truck, which looks to `way`. */
+  ride(dt: number, way: number, lights: number) { const s = this.state; s.t = this.time += dt; s.way = way; s.up = FLAT; s.lights = lights; s.hot = false; if (s.on > s.off) s.off = this.time; this.fresh = false; }
   /** `hydrants`: x, y and z of each. */
   step(dt: number, sim: Sim, car: number, c: Controls, fire: Fire, hydrants: number[][]) {
     this.state.t = this.time += dt; this.owed += dt; if (this.owed < EVERY - 1e-9) return; const h = this.owed, s = this.state; this.owed = 0;

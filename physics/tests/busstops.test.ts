@@ -6,7 +6,7 @@ import { haltsOf, passengers, Stops, type Bump, type Passenger } from '../../web
 import { ajarBetween } from '../../web/src/doors.ts';
 import { BUS as BODY, PLACES } from '../../web/src/garage/bus.ts';
 import { carOf } from '../../web/src/garage/index.ts';
-import { BUS, cast, cleanMix, kindOf, KINDS, MOST_SLOTS, pickKind, SLOT_KINDS, slotCars, stockOf, USUAL } from '../../web/src/fleet.ts';
+import { BUS, FIRETRUCK, cast, cleanMix, kindOf, KINDS, MOST_SLOTS, pickKind, SLOT_KINDS, slotCars, stockOf, USUAL } from '../../web/src/fleet.ts';
 import { AVENUE, BOULEVARD, HALF_WIDTH, type Land } from '../../web/src/land.ts';
 import { PRESETS, type Preset } from '../../web/src/presets.ts';
 import { DT, NO_INPUT, parkLand, Sim, trafficSetup } from '../../web/src/sim.ts';
@@ -27,7 +27,7 @@ test('any choice of vehicles leaves enough real ones, and never too many', () =>
     const mix = KINDS.flatMap((_, k) => (bits >> k & 1 ? [k] : [])), slots = stockOf(mix); assert.ok(slots.length <= MOST_SLOTS && slots.filter(k => mix.includes(k)).length >= 14, mix.join()); assert.ok(mix.every(k => slots.includes(k)) && slots.filter(k => !k).length >= 6);
     for (const dice of [0, 0.3, 0.77, 0.9999]) assert.ok(mix.includes(pickKind(dice, mix)));
   }
-  assert.deepEqual(stockOf([0, 1, 2, 3, 4]), [7, 4, 4, 2, 3].flatMap((n, k) => Array<number>(n).fill(k))); // as it was before one could choose
+  assert.deepEqual(stockOf([0, 1, 2, 3, 4]), [...[7, 4, 4, 2, 3].flatMap((n, k) => Array<number>(n).fill(k)), FIRETRUCK]); // as it was before one could choose, and the fire truck that comes to burning cars
   assert.deepEqual(cleanMix([5, 0, 5, 99, 'x']), [0, 5]); for (const junk of [undefined, null, [], 'bus', {}, [-1]]) assert.deepEqual(cleanMix(junk), USUAL); assert.equal(KINDS[BUS], 'bus'); assert.ok(kindOf(BUS).heavy);
 });
 

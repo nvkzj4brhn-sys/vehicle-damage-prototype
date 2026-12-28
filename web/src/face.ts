@@ -19,7 +19,7 @@ const PAGES: { id: string; name: string; title: string; about: string; holds: st
   { id: 'compete', name: 'Compete', title: 'Race and wreck', about: 'Against the computer, or against a friend on another computer.', holds: ['.raceOpen', '.derbyOpen', '.dragOpen', '.duoOpen'] },
   { id: 'tests', name: 'Crash tests', title: 'Crash tests', about: 'One click and it hits. The speed can be set in the panel on the right afterwards.', holds: ['One car', '#walls', 'Two cars', '#others'] },
   { id: 'car', name: 'Your car', title: 'Your car', about: 'Twelve on wheels and one on tracks.', holds: ['.tools', '#vehicleMenu', '#towMenu'] },
-  { id: 'world', name: 'World', title: 'Traffic and trouble', about: 'Who else is on the road, and what can go wrong.', holds: ['.traffic', 'Breakdowns and fuel', '.breakdowns', '.fuelOn', '.fuelHaste', '.fireEase'] },
+  { id: 'world', name: 'World', title: 'Traffic and trouble', about: 'Who else is on the road, and what can go wrong.', holds: ['.traffic', 'Breakdowns and fuel', '.breakdowns', '.fuelOn', '.fuelHaste', '.fireEase', '.brigadeOn'] },
   { id: 'controls', name: 'Controls', title: 'Controls', about: 'How the vehicle listens to you, and what every key does.', holds: ['Handling', '#handlingMenu', 'Steering', '#steeringMenu', 'Gas pedal (W)', '#gasWayMenu', '.brakes', 'Keys', '.keyboard'] },
   { id: 'settings', name: 'Settings', title: 'Settings', about: 'How the game looks, and how finely it calculates.', holds: ['Look', '.looks', '.graphics', '.finely', 'Car structure', '.structure', '.structureAbout', '.checked'] },
 ];

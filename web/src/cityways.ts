@@ -41,6 +41,8 @@ export class CityWays {
 
   /** Whether a road goes on to another junction from point `i`. */
   leads(road: number, i: number, dir: number) { const r = this.land.roads[road]; return (!r.oneway || dir > 0) && (r.closed || this.city.meetings[road].some(m => (m.i - i) * dir > 5)); }
+  /** The same for the fire brigade, which also drives into streets that end somewhere. */
+  private takes(c: Driver, road: number, i: number, dir: number) { const r = this.land.roads[road]; return this.leads(road, i, dir) || (!!c.crew?.busy && !r.oneway && (dir > 0 ? r.points.length / 3 - 1 - i : i) > 9); }
   /** How likely a car is on this road at the start. */
   liked(road: number) { return LIKED[this.land.roads[road].kind] ?? 0; }
   /** Not on or right before a level crossing or a junction. */
@@ -54,7 +56,7 @@ export class CityWays {
     for (const m of this.city.meetings[e.road]) { const d = ahead(m.i); if (d <= 0) continue; if (d < far) { far = d; meet = [m]; } else if (d === far) meet.push(m); }
     for (const o of this.over.get(e.road) ?? []) { const d = ahead(o.i); if (d > 0 && d < far) { far = d; rails = o.k; } }
     const humps = this.slow.get(e.road), nose = c.type.shape.nose, tail = c.type.shape.tail, last = () => c.d[c.d.length - 1];
-    const walk = (steps: number) => { for (let k = 0; k < steps; k++) { e.i += e.dir; if (r.closed) e.i = (e.i + round) % round; const [x, y] = T.lane(c, e.road, e.i, e.dir, e.fast), i = Math.min(Math.max(e.i, 0), n - 1); T.add(c, x, y, e.road, e.dir, p[i * 3 + 2], humps?.some(h => Math.abs(h - e.i) < 3) ? 4.6 : 99); T.passes(c); } };
+    const walk = (steps: number) => { for (let k = 0; k < steps; k++) { if (c.crew && !r.closed && (e.i + e.dir < 0 || e.i + e.dir > n - 1)) return; e.i += e.dir; if (r.closed) e.i = (e.i + round) % round; const [x, y] = T.lane(c, e.road, e.i, e.dir, e.fast), i = Math.min(Math.max(e.i, 0), n - 1); T.add(c, x, y, e.road, e.dir, p[i * 3 + 2], humps?.some(h => Math.abs(h - e.i) < 3) ? 4.6 : 99); T.passes(c); } };
     if (!c.d.length) { walk(1); return; }
     if (far > 42) { walk(Math.min(20, far - 41)); return; }
     const node = e.i + e.dir * far, k = ((r.closed ? (node + round) % round : node)) * 3, q = Math.min(Math.max(k / 3 + 1, 1), n - 1) * 3, step = Math.hypot(p[q] - p[q - 3], p[q + 1] - p[q - 2]) || 2, x = p[k], y = p[k + 1];
@@ -85,17 +87,22 @@ export class CityWays {
   }
   /** Which way to go. Whoever wants to turn left has to be in the left lane already, and the other way round, so nobody has to cut across. */
   private choose(c: Driver, meet: Meeting[], hx: number, hy: number, i: number): Exit {
-    const e = c.end, { roads } = this.land, r = roads[e.road], T = this.traffic, all: Exit[] = [], ends = meet[0].end || !this.leads(e.road, i, e.dir); // or it goes nowhere from here
+    const all = this.exits(c, meet, hx, hy, i), T = this.traffic; if (!all.length) return { dir: c.end.dir, turn: 0, weight: 1, right: false, slant: 1 };
+    if (c.crew?.busy) return all[c.crew.pick(all.map(a => (a.meeting ? { road: a.meeting.other, i: a.meeting.j, dir: a.dir } : { road: c.end.road, i, dir: a.dir })))];
+    let left = T.dice() * all.reduce((s, a) => s + a.weight, 0); return all.find(a => (left -= a.weight) <= 0) ?? all[0];
+  }
+  /** Where one can go on from point `i` of the road, on which one drives along (hx, hy). Those with blue lights may turn from any lane. */
+  exits(c: Driver, meet: Meeting[], hx: number, hy: number, i: number): Exit[] {
+    const e = c.end, { roads } = this.land, r = roads[e.road], T = this.traffic, all: Exit[] = [], ends = meet[0].end || !this.takes(c, e.road, i, e.dir); // or it goes nowhere from here
     if (!ends) all.push({ dir: e.dir, turn: 0, weight: e.road === 0 ? 1.6 : 1.5 * (LIKED[r.kind] ?? 1) + 0.3, right: false, slant: 1 });
     for (const m of meet) for (const dir of [1, -1]) {
-      const o = roads[m.other], n = o.points.length / 3; if (!this.leads(m.other, m.j, dir)) continue;
+      const o = roads[m.other], n = o.points.length / 3; if (!this.takes(c, m.other, m.j, dir)) continue;
       const [, , ux, uy] = T.lane(c, m.other, o.closed ? m.j : Math.min(Math.max(m.j + dir * 5, 1), n - 2), dir, false), cross = hx * uy - hy * ux, along = hx * ux + hy * uy, ring = e.road === 0 || m.other === 0;
       if (ring ? along < 0.7 || e.fast : along < -0.78) continue;
-      const left = cross > 0; if (wide(r.kind) && !ends && !ring && left !== e.fast) continue;
+      const left = cross > 0; if (wide(r.kind) && !ends && !ring && left !== e.fast && !c.crew?.busy) continue;
       all.push({ meeting: m, dir, turn: ring ? 0 : left ? 1 : -1, weight: (LIKED[o.kind] ?? 0.5) * (left ? 0.8 : 1) * (T.heavy(c) && (o.kind === HOME || o.kind === STREET) ? 0.05 : 1) * (T.line(c, m.other) ? 1 : 0.02) * (wide(r.kind) && ends && left !== e.fast ? 0.02 : 1), right: !left && !ring, slant: Math.max(0.6, Math.abs(cross)) });
     }
-    if (!all.length) return { dir: e.dir, turn: 0, weight: 1, right: false, slant: 1 };
-    let left = T.dice() * all.reduce((s, a) => s + a.weight, 0); return all.find(a => (left -= a.weight) <= 0) ?? all[0];
+    return all;
   }
 
   // --- Junctions -------------------------------------------------------------------------------------------------------
@@ -132,7 +139,7 @@ export class CityWays {
     for (const t of things) {
       const dx = s.x - t.x, dy = s.y - t.y, d = Math.hypot(dx, dy); if (t.car === c || d > 90 || Math.abs((t.z ?? c.pz) - c.pz) > 4) continue;
       const v = Math.hypot(t.vx, t.vy), o = t.car, q = o?.stops.find(q => q.node === s.node && q.kind === 'junction' && o.at < q.out);
-      if (!o || o.wreck || o.cop && o.cop.job !== 'patrol') { // somebody who may do anything
+      if (!o || o.wreck || o.crew?.blue || o.cop && o.cop.job !== 'patrol') { // somebody who may do anything
         if (v < 1) continue; const facing = t.hx * s.hx + t.hy * s.hy; if (facing > 0.7) continue; // the same way
         if (s.light >= 0 && !(turning && facing < -0.7) && d > 13 && !t.racing) continue; // the lights are red for them
         if (d < 12 || ((dx * t.vx + dy * t.vy) / d / v > 0.6 && (d - 8) / Math.max(v, 3) < time)) return false;
