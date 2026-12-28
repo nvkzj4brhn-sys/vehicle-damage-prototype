@@ -320,22 +320,25 @@ Tuning works with realistic handling only; looks work everywhere except in the c
 
 ## The engine workshop
 
-A window of its own, from the menu or from Engine in the garage. Choose one of six cars, then build an engine for it from nothing or from one of twelve ideas between a three-cylinder turbo and a W16.
+A window of its own, from the menu or from Engine in the garage. Choose one of six cars, then build an engine for it from nothing or from one of thirteen ideas between a three-cylinder turbo and a W16.
 
 | Step | What there is to decide |
 | --- | --- |
 | Block | Inline, V, boxer or W, 2 to 16 cylinders, angle, bore, stroke, five metals, open or closed deck, gasket |
 | Crank and pistons | Crankshaft, flat or cross plane, rods, pistons, balance shafts, rod length, compression, flywheel |
+| Pistons and walls | Ceramic crowns, coated skirts, rings, cylinder walls, oil jets under the pistons: less wear, more pressure |
 | Head and valves | Pushrods to five valves, ports, variable timing, springs, valve metal and size, cam drive, duration, lift |
 | Intake | Pipe length, manifold, throttles, filter |
-| Boost | Three blowers, five kinds of turbo, pressure, size, charge cooler, bearings, anti-lag |
+| Boost | Three blowers, five kinds of turbo, pressure, size, charge cooler, water injection, bearings, anti-lag |
 | Fuel and spark | Six fuels with diesel and methanol, fuel system, ignition, timing, mixture, rev limit |
 | Exhaust | Manifold, pipe length and width, silencer, catalytic converter |
-| Oil and cooling | Sump, oil cooler, radiator, water pump |
+| Oil and cooling | Sump, oil grade, oil coolers, radiators, fans, coolant, pressure in the system, water pump |
 
 The engine is drawn from these measures and can be looked into, taken apart or seen in the car. Beside it stand power and torque over the revs against the car's own engine, whether it fits, how much of its strength each part uses, the price, and what the car would do with it. *Test at full power* runs it up on the bench, and if something is overloaded, that part breaks. *Start the engine* lets you play with the gas. Designs can be saved.
 
 **In the car** its torque, weight, revs, flywheel, turbo delay and sound are used. A heavy engine weighs on the front wheels. With breakdowns on, a radiator that is too small lets it overheat, and overloaded parts wear out until it breaks.
+
+**Piston wear and cooling** each have a bar of their own. Skirts, rings, walls and oil let the pistons run up to about a quarter faster before they wear out, and the engine lasts longer. Oil jets, ceramic crowns and water injection let them bear more pressure. Everything for cooling together carries off about six times the heat of the plain radiator. How much each part helps is an estimate.
 
 **How true it is.** `web/src/engine/model.ts` works out the average over each turn, not the waves in the pipes. For nine engines of the kinds found in real cars, from a 1.8 to a 12.7 litre truck diesel, power and torque come out within 11% of the usual figures; far from those it is an educated guess. Strength limits, life, fuel use and prices are rough. Money is only shown, there is no budget. The electric limousine and the tank take no engine, and under the hood in the game the engine still looks like the standard one. The times to 100 km/h in the window are estimates.
 

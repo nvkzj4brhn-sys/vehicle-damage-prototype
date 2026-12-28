@@ -46,6 +46,16 @@ test('what each part does', once, t => {
   }
 });
 
+test('less piston wear and better cooling: every such part helps, and none changes an engine without it', once, () => {
+  const share = (r: ReturnType<typeof make>, id: string) => r.loads.find(l => l.id === id)!.share, turbo = { blower: 'turbo', boost: 1.2, squeeze: 9.5, fuel: 'p98' }, hard = { ...turbo, limit: 7400, stroke: 100 }, base = make(hard);
+  for (const [k, id] of [['skirts', 'wear'], ['rings', 'wear'], ['liners', 'wear'], ['oil', 'wear'], ['jets', 'pistons'], ['crowns', 'pistons'], ['mist', 'pistons'], ['oilCooler', 'heat'], ['radiator', 'heat'], ['fan', 'heat'], ['coolant', 'heat'], ['cap', 'heat'], ['pump', 'heat']] as const) {
+    let last = share(base, id); for (const [v] of CHOICES[k].of.slice(1)) { const r = make({ ...hard, [k]: v }), now = share(r, id); assert.ok(now < last - 0.002, `${k} ${v}: ${now} after ${last}`); assert.ok(r.price > base.price && r.hp >= base.hp * 0.98, `${k} ${v}`); if (id === 'wear') assert.ok(r.life >= base.life && r.drag < base.drag); last = now; }
+  }
+  const best = { skirts: 'carbon', rings: 'nitride', liners: 'plasma', oil: 'race', jets: 'two' }, worn = make({ limit: 7600 }), saved = make({ limit: 7600, ...best }); assert.ok(share(worn, 'wear') > 1.02 && worn.frail > 0 && share(saved, 'wear') < 0.95, 'an engine that wears out lasts with them');
+  assert.ok(make({ ...turbo, jets: 'two', mist: 'yes', squeeze: 12 }).hp > make({ ...turbo, squeeze: 12 }).hp * 1.02, 'cooler pistons and air: it knocks later'); assert.equal(make({ mist: 'yes' }).price, make({}).price, 'no water injection without boost');
+  const old: Record<string, unknown> = { ...OWN.sedan }; for (const k of ['crowns', 'skirts', 'rings', 'liners', 'jets', 'mist', 'oil', 'fan', 'coolant', 'cap']) delete old[k]; assert.deepEqual(cleanDesign(old), OWN.sedan, 'engines saved before these parts are as they were');
+});
+
 test('any engine there can be: finite, never negative, and the eight points match the curve', once, t => {
   let seed = 7, most = 0, off = 0; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = <T,>(l: readonly T[]) => l[Math.floor(r() * l.length)];
   for (let i = 0; i < 3000; i++) {
