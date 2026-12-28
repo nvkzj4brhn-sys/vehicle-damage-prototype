@@ -149,6 +149,7 @@ function start() {
     if (data.type === 'land') { const k = data.land.map; lands[k] = data.land; setFine(data.land); scene.setLand(data.land); charts[k] = data.land.city ? drawCityChart(data.land) : drawChart(data.land); if (k === 1) { laps = new Laps(data.land.roads[0]); newLaps(); } return; }
     if (data.type === 'fleet') { cast(data.mix); scene.setTraffic(data.settled); fleetShown = data.mix.join(); return; }
     if (data.type === 'taken') { takens[data.preset] = new Taken(data.list, ['park', 'offroad'].includes(data.preset)); planner.know(); return; }
+    if (data.run !== run && data.type === 'snapshot' && data.ruts && data.run >= leveled && duo?.role !== 'guest') scene.ruts.add(data.ruts, 0); // the last ones of a drive that is over
     if (data.run !== run || duo?.role === 'guest') return;
     if (data.type === 'field') { if (!race) return; const land = lands[here()]!; course = buildCourse(COURSES.find(c => c.id === race!.course)!, land); scene.setField(race.rivals, data.settled, course, land, data.posts); lead(lands[2]?.city?.lights ?? [], data.leads); fielded = true; fieldOf = data.run; pictures = 0; return; }
     arrived(data); duo?.forward(data, preset.id, ground());
@@ -156,6 +157,7 @@ function start() {
   const arrived = (data: Snapshot) => {
     wear(data.vehicles, data.build, data.builds);
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
+    if (data.ruts || data.whole) scene.ruts.add(data.ruts ?? new Uint16Array(), data.stats.time, data.whole);
     scene.layMarks(data, [1, 0.4][ground()] ?? 0); scene.layFuel(data);
     shots.add(data.shots); pierced.add(data.holes, data.asleep.length, data.slots); snaps.push(data);
     if (snaps.length > 40) snaps.shift();
@@ -199,7 +201,7 @@ function start() {
     const again = here && preset.rough && !put ? trailBack(by) : undefined; trails.reset(); showTrail();
     pictures = 0; tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps(); if (stalk.way || ajarWish) { stalk.reset(); ajarWish = false; steerCar(); }
     tell(); if (following) return sync();
-    playing = kinds.join(); jobs.begin(); send({ type: 'start', mix: kinds, job: jobs.kind && preset.city && !race && !duo?.role ? { kind: jobs.kind, anew: !here, seed: spot?.[5] ? +spot[5] : undefined } : undefined, left: !here && spot?.[4] ? +spot[4] : undefined, duo: duo?.role ? { setup: duo.friend.easy && !drag ? undefined : duo.friend.setup, by } : undefined, riders: manned() && !duo?.role && !derby ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, derby, layout: preset.center || preset.derby ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, placed: preset.placed, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: put ?? (preset.yard ? home ?? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? again : asked), race: race?.mate ? { ...race, rivals: [] } : race });
+    playing = kinds.join(); jobs.begin(); const level = scene.ruts.fresh; if (level) { scene.ruts.fresh = false; leveled = run; } send({ type: 'start', level, mix: kinds, job: jobs.kind && preset.city && !race && !duo?.role ? { kind: jobs.kind, anew: !here, seed: spot?.[5] ? +spot[5] : undefined } : undefined, left: !here && spot?.[4] ? +spot[4] : undefined, duo: duo?.role ? { setup: duo.friend.easy && !drag ? undefined : duo.friend.setup, by } : undefined, riders: manned() && !duo?.role && !derby ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, derby, layout: preset.center || preset.derby ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, placed: preset.placed, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: put ?? (preset.yard ? home ?? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? again : asked), race: race?.mate ? { ...race, rivals: [] } : race });
     sync();
   };
   function storedKinds() { try { const l = JSON.parse(localStorage.getItem('trafficKinds') ?? 'null'); return cleanMix(Array.isArray(l) ? l.map(id => KINDS.indexOf(id)) : l); } catch { return USUAL; } }
@@ -280,7 +282,7 @@ function start() {
     wishes: () => [{ type: 'smooth', how: byMouse() ? 'mouse' : steering === 'smooth' }, { type: 'brakes', power: brakes / 100 }, { type: 'breakdowns', on: breakdowns }, { type: 'fuel', on: gauge.on, haste: gauge.haste }] as MateMove[],
     ready2: (r, lag) => { if (r === run) worker.postMessage({ type: 'set', run, lag } satisfies ToWorker); }, delay: () => delay / 1000,
     restart: (by, anew) => { if (!FOR_TWO.includes(preset.id) || (race && !by) || (preset.derby && (!derby || [picks.vehicle, duo!.friend.vehicle].includes('tank'))) || (preset.drag && ![picks.vehicle, duo!.friend.vehicle].every(v => RACERS.includes(v)))) choose(0); else if (race) { const other = vehicles[1] !== duo!.friend.vehicle; race = { ...race, rivals: [mateRival()], mate: duo!.friend.vehicle }; preset = withTrailer(preset); wear(wanted(), build); scene.setPreset(preset); crash(!anew && !other, by); } else { preset = withTrailer(preset); wear(wanted(), build); scene.setPreset(preset); showFlying(); crash(by > 0, by); } },
-    mate: does => worker.postMessage({ type: 'mate', does } satisfies ToWorker),
+    ruts: () => scene.ruts.whole(), mate: does => worker.postMessage({ type: 'mate', does } satisfies ToWorker),
     begin: r => follows(() => {
       const i = PRESETS.findIndex(p => p.id === r.preset), same = preset.id === r.preset && !!preset.duo; kinds = r.game.mix ?? USUAL; showKinds(); worker.postMessage({ type: 'watch', preset: r.preset, mix: kinds } satisfies ToWorker);
       const next: RaceSetup | undefined = r.game.course ? { course: r.game.course, laps: r.game.laps!, rivals: [mateRival()], mate: duo!.friend.vehicle, aggression: 0, place: 0 } : undefined; stripLength = r.game.length;
@@ -942,7 +944,7 @@ function start() {
       scene.setTanks(tanksAt(a, b, u), was.time + (t.time - was.time) * u); scene.setFaults(t); sound.voice(voice()); sound.inside(scene.seated);
       scene.setDoors(b.doors, b.visits, was.time + (t.time - was.time) * u); showDoors(Math.hypot(t.vx, t.vy));
       scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy); scene.setSteam(t, pos); scene.setFuel(b.fuel, was.time + (t.time - was.time) * u, pos, b.leaks); fireworks(a, b, was.time + (t.time - was.time) * u, b.rate);
-      if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u); scene.setStirred(b.stirred, a?.stirred, u); scene.setCity(b, a, u);
+      if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u); scene.setStirred(b.stirred, a?.stirred, u); scene.setCity(b, a, u); if (preset.rough) scene.throwMud(was.time + (t.time - was.time) * u, { ...b, pos }, a ?? b, [t.gear < 0, (b.mate?.stats.gear ?? 0) < 0]);
       if (b.dummies) { scene.setDummies(between(a?.dummies, b.dummies, u), cramped(b.vehicles, b.aboard)); scene.setPanes(b.panes); } else scene.setDummies(undefined);
       if (b.cars) scene.setHits(b.cars.flatMap((c, k) => (c.hitAt >= 0 ? [k] : [])));
       if (b.forces) scene.setForces(b.forces, a?.forces, u);
@@ -976,6 +978,7 @@ function start() {
     if (!silent && !paused && !menu.open && told0 >= 0 && t > told0) for (const s of shots.between(told0, t)) safely(() => sound.shot(s.kind, scene.awayFrom(s.at), speed));
     told0 = t;
   }
+  let leveled = 0; // the run in which the last ruts were smoothed
   let drawn = 0, delay = DELAY, ready = -1, pictures = 0; // ready: the last run of which the page is known to draw pictures, and how many it had drawn before
   /** One picture of the replay. */
   /** The engines of the others: the traffic, opponents, and the cars of this test that somebody else drives. */
@@ -992,7 +995,7 @@ function start() {
     if (s.cars) scene.setHits(s.cars.flatMap((c, k) => (c.hitAt >= 0 && c.hitAt <= t.time ? [k] : [])));
     scene.setCables(m.b.cables, m.a.cables, m.u); safely(showCable);
     scene.setTanks(s.tanks, t.time); scene.setFaults(t); scene.setDoors(m.b.doors, m.b.visits, t.time); showDoors(); scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy); scene.setSteam(t, s.pos); scene.setFuel(m.b.fuel, t.time, s.pos, m.b.leaks); fireworks(m.a, m.b, t.time, r.speed, !r.playing || r.jumped);
-    if (m.b.pieces) scene.setPieces(m.b.pieces, m.a.pieces, m.u); scene.setStirred(m.b.stirred, m.a.stirred, m.u); scene.setCity(m.b, m.a, m.u);
+    if (m.b.pieces) scene.setPieces(m.b.pieces, m.a.pieces, m.u); scene.setStirred(m.b.stirred, m.a.stirred, m.u); scene.setCity(m.b, m.a, m.u); if (preset.rough) scene.throwMud(t.time, m.b, m.a, [t.gear < 0, (m.b.mate?.stats.gear ?? 0) < 0]);
     scene.setDummies(m.b.dummies && between(m.a.dummies, m.b.dummies, m.u), cramped(m.b.vehicles, m.b.aboard));
     if (m.b.forces) scene.setForces(m.b.forces, m.a.forces, m.u);
     scene.setImpact(m.a.impacts, t.time);
@@ -1094,10 +1097,13 @@ function start() {
     say('trailSays', r.state === 'done' ? (r.record ? 'Done. Your best with this vehicle' : 'Done') : r.state === 'over' ? (r.record ? 'Your highest climb with this vehicle. R: try again' : 'Off the trail. R: back to its start') : r.time < 6 ? t.about : '');
   }
   /** All of them in the panel, with the best result of this vehicle. */
+  function smoothGround() {
+    if (duo?.role === 'guest') return note('The host smooths the ground.'); scene.ruts.clear(); scene.ruts.fresh = false; leveled = run; worker.postMessage({ type: 'level' } satisfies ToWorker); duo?.smoothed(); note('Mud and sand are smooth again.');
+  }
   function listTrails() {
     const go = (id: string) => { if (duo?.role === 'guest') return note('The host chooses the trail.'); const p = PLACES.find(q => q.id === id)!; crash(true, 0, { x: p.x, y: p.y, heading: p.heading }); (document.activeElement as HTMLElement | null)?.blur(); }, set = (...b: HTMLElement[]) => { const d = document.createElement('div'); d.className = 'set'; d.append(...b); return d; };
     const rows = (kind: string) => set(...TRIALS.filter(t => t.kind === kind).map(t => { const b = button('', () => go(t.id), t.id), dot = document.createElement('i'), best = document.createElement('span'); dot.style.background = HUES[t.level]; best.textContent = bestOf(t); b.append(dot, t.name.charAt(0) + t.name.slice(1).toLowerCase(), best); b.title = `${LEVELS[t.level]}. ${t.about}`; return b; })), head = (s: string) => { const h = document.createElement('h3'); h.textContent = s; return h; };
-    $('trailList').replaceChildren(set(button('Base camp', () => go('camp'), 'camp')), head('Hill climbs'), rows('climb'), head('Rock crawling'), rows('crawl'), head('Logs, mud, sand and water'), rows('lane'));
+    $('trailList').replaceChildren(set(button('Base camp', () => go('camp'), 'camp')), head('Hill climbs'), rows('climb'), head('Rock crawling'), rows('crawl'), head('Logs, mud, sand and water'), rows('lane'), set(button('Smooth out all ruts', smoothGround, 'level', 'They stay until then, also after a repair')));
   }
   listTrails();
 
@@ -1168,7 +1174,7 @@ function start() {
     document.body.dataset.traffic = String(civil); document.body.dataset.kinds = KINDS.filter((_, k) => sorts >> k & 1).join(); document.body.dataset.waiting = String(scene.waiting); document.body.dataset.seats = scene.seatsShown; showChase(s);
     $<HTMLButtonElement>('replay').disabled = !replay && !tape.ready;
     document.body.dataset.tape = `${tape.frames.length} moments, ${(tape.size / 1e6).toFixed(0)} MB`;
-    document.body.dataset.marks = String(scene.tireMarks.quads); document.body.dataset.wet = String(scene.wet); document.body.dataset.time = t.time.toFixed(3);
+    document.body.dataset.marks = String(scene.tireMarks.quads); document.body.dataset.ruts = `${scene.ruts.tiles.size} ${scene.rutted}`; document.body.dataset.wet = String(scene.wet); document.body.dataset.time = t.time.toFixed(3);
     document.body.dataset.run = `${preset.id}-${s.run}`; // lets the browser test tell runs apart
   }
 

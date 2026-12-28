@@ -3,7 +3,7 @@
 import park from '../../maps/park.json' with { type: 'json' };
 import { CLEAR, circuitPlan, wallsOf, type Wall } from './circuit.ts';
 import { buildCity, type City } from './city.ts';
-import { boardWalls, carve, sandy, lay as layFine, canyon, OFFROADS, type Patch } from './offroad.ts';
+import { boardWalls, carve, sandy, lay as layFine, canyon, softOf, OFFROADS, type Patch } from './offroad.ts';
 import { ASPHALT, DIRT, HALF_WIDTH, HIGHWAY, TRACK } from './roads.ts';
 export * from './roads.ts';
 
@@ -35,6 +35,7 @@ export interface Land {
   walls: Wall[];              // of the race track
   race: boolean;
   map: number;                // 0 the nature park, 1 the race track, 2 the city, 3 the off-road map
+  soft?: Uint8Array;         // where it gives way under the wheels, see SOFT in offroad.ts
   patches?: Patch[];          // finer ground in some places of that one, see offroad.ts
   city?: City; drawn?: Float32Array; // drawn: heights for the picture, lower where the city's own ground covers them
   start: { x: number; y: number; heading: number }; parked: { x: number; y: number; heading: number };
@@ -279,7 +280,7 @@ export function buildLand(map = 0): Land {
   if (rough) { // the picture of the wide ground lies lower wherever finer ground covers it
     land.patches = layFine(height); const drawn = land.drawn = height.slice();
     for (const p of land.patches) { const to = (v: number) => (v + HALF) / CELL, i0 = Math.floor(to(p.left)) + 1, i1 = Math.ceil(to(p.left + (p.along - 1) * p.cell)) - 1, j0 = Math.floor(to(p.low)) + 1, j1 = Math.ceil(to(p.low + (p.across - 1) * p.cell)) - 1; for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) drawn[j * SIDE + i] -= 4; }
-    setFine(land); land.walls = boardWalls(land).map(b => ({ ...b, kind: 'block' })); buildings.push({ x: -2, y: 25, halfX: 9, halfY: 4.5, yaw: 0, base: groundAt(height, -2, 25)[0], height: 3.2 });
+    land.soft = softOf(firm, land.patches); setFine(land); land.walls = boardWalls(land).map(b => ({ ...b, kind: 'block' })); buildings.push({ x: -2, y: 25, halfX: 9, halfY: 4.5, yaw: 0, base: groundAt(height, -2, 25)[0], height: 3.2 });
   }
   return land;
 }

@@ -436,15 +436,28 @@ What it takes, measured with a simple driver who only follows the way:
 |---|---|
 | Hatchback, standard | Hill 2, and more than half of Hill 3 |
 | Sedan, standard | Hill 3 |
-| SUV, standard | Hill 4, the easier rock trails, mud and the ford |
-| SUV with the "Rock crawler" set | Hammer canyon, the logs, the ditches and the bog |
+| SUV, standard | Hill 4, the easier rock trails, the mud, the bog, the dunes and the ford |
+| SUV with the "Rock crawler" set | Hammer canyon, the logs and the ditches |
 | Rally car with the "Rock crawler" set and a run-up | Hill 5 |
 
 The set is a click in the garage: a locked differential, tall all-terrain tires, soft anti-roll bars and short gears. Nobody has reached the top of The Wall or the end of the side slope yet.
 
-The rocks are part of the ground, in squares of 20 cm. They do not roll away. Mud is ground with little grip and a high rolling drag; a car does not sink into it, and leaves no ruts. The same goes for the sand.
+The rocks are part of the ground, in squares of 20 cm. They do not roll away.
 
-`web/src/offroad.ts` lays out the canyon and its trails, `web/src/offroadview.ts` draws the fine ground and the signs, `web/src/trails.ts` is the clock, and `physics/tests/offroad.test.ts` drives nine of them.
+### Mud, sand and ruts
+
+In the mud, the bog and the dunes the ground gives way under the wheels, and what they press down stays.
+
+- **How deep** depends on the weight on the wheel, the width of the tire and the speed: a standing SUV sinks about 16 cm into the mud, 14 cm on wide tires, 18 cm on narrow ones, and 8 cm into the sand.
+- **Pressing down new ground costs power.** Rolling through a rut that is already there is easier, for the second car as well.
+- **Who spins the wheels digs in.** Mud clogs the tread, the wheel digs deeper, and in the end the car rests on its belly. Coarse off-road tires clog less. Getting out: back and forth gently, or with the winch.
+- **The ruts stay**, also after a repair, until another map is chosen or **Smooth out all ruts** is pressed below the trails. The replay shows them as they came to be, and a second player sees the same ones.
+
+With a run-up of 14 to 25 km/h, SUV, pickup and rally car get through the bog. Sedan, hatchback and truck get stuck in it.
+
+How it works: the pressure under a tire grows evenly with depth (a simple form of Bekker's formula from the study of vehicles on soft ground). From this come the depth and the force that holds the wheel back. The ruts are kept every 10 cm. What is simplified: the ground is only pressed down and heaped up beside the wheel, it does not flow back, and mud does not dry. Only wheels and tracks leave a mark, not a body that slides along. The numbers are chosen to feel right, not measured on real soil. The rest of the canyon, and all other maps, are as firm as before.
+
+`web/src/offroad.ts` lays out the canyon and its trails, `web/src/offroadview.ts` draws the fine ground and the signs, `web/src/trails.ts` is the clock, and `physics/tests/offroad.test.ts` drives nine of them. The soft ground is in `physics/src/soft.cpp`, its picture in `web/src/ruts.ts`, and its tests in `physics/tests/ruts.test.ts`.
 
 ## The city
 

@@ -1,6 +1,7 @@
 // Node-beam world: point masses joined by springs that bend permanently and break.
 // No graphics, no I/O. Units are SI; z is up; the car faces +x.
 #pragma once
+#include <array>
 #include <cmath>
 #include <utility>
 #include <unordered_map>
@@ -100,6 +101,20 @@ struct Terrain {
   double top(double x0, double y0, double x1, double y1) const { if (fineSide) return cityTop(x0, y0, x1, y1); double most = highest(x0, y0, x1, y1); for (const Terrain& p : patches) if (x1 > p.left && y1 > p.low && x0 < p.left + (p.side - 1) * p.cell && y0 < p.low + (p.rows - 1) * p.cell) most = std::max(most, p.highest(x0, y0, x1, y1)); return most; }
   bool covers(double x, double y, double more) const { return x > left - more && y > low - more && x < left + (side - 1) * cell + more && y < low + (rows - 1) * cell + more; }
 };
+// Mud and sand: how deep it can be pressed, and how far it has been, every 10 cm, in tiles that are made where a wheel comes along. See soft.cpp.
+struct Soft {
+  static constexpr double kCell = 0.1; static constexpr int kTile = 40, kMany = 256, kSide = kTile * kMany;
+  struct Kind { double depth = 0; bool mud = false; };
+  double left = 0, low = 0, cell = 0.5; int side = 0; std::vector<unsigned char> deep;  // cm; 100 more for mud
+  std::vector<int> map = std::vector<int>(size_t(kMany) * kMany, -1); std::vector<std::array<short, kTile * kTile>> tiles;  // half millimetres down; less than 0: heaped up
+  std::vector<unsigned short> news;  // since they were last asked for: column, row, depth + 32768
+  void clear();
+  Kind at(double x, double y) const;
+  short cellAt(int i, int j) const;
+  double press(double x, double y) const;
+  bool near(double x, double y, double r) const;  // whether anything was pressed around there
+  void stamp(double x, double y, Vec3 way, double half, double depth);
+};
 struct Triangle { int a, b, c; f4 lo{}, hi{}; Vec3 facing{}; double size = 0; };  // piece of a car's outer surface, front side out
 
 struct Energy {  // joules
@@ -136,6 +151,8 @@ struct Wheel {
   Surface ground{};
   double skid = 0;                   // sliding speed of the loaded tread, m/s, for the sound
   double askew = 0;                  // rad it points away from where it should, however the metal around it is bent
+  double sunk = 0, haul = 0, slid = 0, broad = 0.2; bool mired = false, muddy = false;  // in soft ground: how deep, m; the force that holds it back, N; how fast its tread slides lengthwise, m/s; its tire's width, m; more than a print, and in mud
+  double printX = 1e9, printY = 1e9, printed = 0;  // where it last pressed the ground, and how deep
   double air = 1, hiss = 0;          // of the tire: 1 full, 0 flat; and how fast it goes, 1/s
 };
 
@@ -428,6 +445,7 @@ class World {
   Met trace(Vec3 a, Vec3 b, int out) const;
   std::vector<Hole> holes; int holeCount = 0; std::vector<Blast> blasts;
   void shoot(int kind, Vec3 at, Vec3 v) { shells.push_back({at, v, kind, -1, time}); }  // for tests
+  Soft* soft = nullptr;            // mud and sand on it
   const Terrain* terrain = nullptr;   // flat ground at 0 without one
   const Terrain* yard = nullptr;      // or a patch of bumps and rocks on the flat ground, which is 0 along its edge
   int ground = 0;                     // 0 dry asphalt; see kGrounds in realistic.cpp
@@ -506,6 +524,7 @@ class World {
   Surface surfaceAt(double firm) const { return surfaceIn(ground, firm); }
   double bumpAt(double x, double y, double rough, Vec3& up) const;
   void moreBraking(Car& c, double pedal, double dt);
+  void sink(Car& car, Wheel& w, Vec3 hub, Vec3 v, Vec3 axis, double radius, double dt);
   void tireForces(Car& c, Wheel& w, double driveTorque, double brakeTorque, double dt);
   void push(int node, Vec3 f) { force[node] = force[node] + f; }
   void couple(int a, int b, Vec3 moment);

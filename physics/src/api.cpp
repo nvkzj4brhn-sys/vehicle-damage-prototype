@@ -5,6 +5,7 @@
 #include "world.h"
 
 static std::unique_ptr<World> w;
+static Soft soft;  // mud and sand on the land, and what is left of the wheels in it
 static Terrain land, yard;  // kept between worlds: they are large and never change
 static std::vector<float> outPos, outStrain;
 static std::vector<int> engineNodes, outParts;
@@ -16,7 +17,7 @@ API void sim_create() { w = std::make_unique<World>(); engineNodes.clear(); }
 API void land_size(int side, double cell, double half, int treeSide, double treeCell, double water) {
   land.side = land.rows = side; land.left = land.low = -half; land.cell = cell; land.half = half; land.treeSide = treeSide; land.treeCell = treeCell; land.water = water;
   land.height.resize(size_t(side) * side); land.firm.resize(size_t(side) * side); land.trees.resize(size_t(treeSide) * treeSide * 3);
-  land.fineSide = 0; land.fineMap.clear(); land.fineCells.clear(); land.decks.clear(); land.patches.clear();
+  land.fineSide = 0; land.fineMap.clear(); land.fineCells.clear(); land.decks.clear(); land.patches.clear(); soft.clear(); soft.side = 0;
 }
 // A city on it: `side` squares each way, `many` of them with `count` x `count` heights in steps of `unit`; and room for bridges. Then city_done.
 API void city_size(int side, double tile, int count, double unit, int many) { land.fineSide = side; land.fineTile = tile; land.fineCount = count; land.fineUnit = unit; land.fineMap.assign(size_t(side) * side, 128); land.fineCells.assign(size_t(many) * count * count, 0); }
@@ -34,7 +35,17 @@ API float* land_patch(int along, int across, double cell, double left, double lo
 API unsigned char* land_patch_firm() { return land.patches.back().firm.data(); }
 API unsigned char* land_firm() { return land.firm.data(); }
 API float* land_trees() { return land.trees.data(); }
-API void sim_land() { w->terrain = &land; }
+API void sim_land() { w->terrain = &land; w->soft = soft.side ? &soft : nullptr; }
+/** Where the land gives way: `side` x `side` places `cell` apart, see Soft. 0 for none. What was pressed is gone. */
+API unsigned char* land_soft(int side, double cell, double left, double low) { soft.clear(); soft.side = side; soft.cell = cell; soft.left = left; soft.low = low; soft.deep.assign(size_t(side) * side, 0); return soft.deep.data(); }
+API void soft_clear() { soft.clear(); if (w) for (Car& c : w->cars) for (Wheel& x : c.wheels) x.printX = 1e9; }  // those that stand in it press their hollow anew
+/** What wheels have pressed since the last time: how many numbers, and where they are. */
+API int soft_news() { return int(soft.news.size()); }
+API unsigned short* soft_list() { return soft.news.data(); }
+API void soft_told() { soft.news.clear(); }
+API double soft_press(double x, double y) { return soft.press(x, y); }
+API double sim_sunk(int car, int wheel) { return w->cars[car].wheels[wheel].sunk; }
+API void sim_wheel_broad(int wheel, double by) { w->cars.back().wheels[wheel].broad = by; }
 // The same for the patch of bumps and rocks on the flat map: `left`, `low` is its first corner.
 API float* yard_size(int along, int across, double cell, double left, double low) {
   yard.side = along; yard.rows = across; yard.cell = cell; yard.left = left; yard.low = low;

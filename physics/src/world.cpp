@@ -1044,8 +1044,9 @@ void World::groundForces(Car& c, double dt) {
         force[i] = force[i] - vel[i] * k; force[i].z += lift;
         e_.drag += k * dot(vel[i], vel[i]) * dt; e_.work += lift * vel[i].z * dt;
       }
-      if (pos[i].z - nodes[i].radius > parts[partOf_[i]].groundTop + 0.02) continue;
+      if (pos[i].z - nodes[i].radius > parts[partOf_[i]].groundTop + (soft ? 0.12 : 0.02)) continue;
       Terrain::Spot s = t.at(pos[i].x, pos[i].y, pos[i].z);
+      if (soft) s.height -= soft->press(pos[i].x, pos[i].y);
       double depth = nodes[i].radius - (pos[i].z - s.height) * s.up.z;
       if (depth <= 0) continue;
       if (!ice && looseBlock(i)) { deadContact(i, s.up, depth, groundStiffness(nodes[i].mass, c.heft), dt); continue; }

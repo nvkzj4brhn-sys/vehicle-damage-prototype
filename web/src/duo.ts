@@ -25,6 +25,7 @@ export interface DuoHooks {
   me(): Player; wishes(): MateMove[];
   /** Host: start again with both cars; `by`: 1 if the guest asked for it, `anew`: and wants the race from the start. */ restart(by: number, anew?: boolean): void;
   /** Host: the guest sees this run, that many s late. */ ready2(run: number, lag: number): void; /** Guest: how late a picture is shown, s. */ delay(): number;
+  /** Host: all that wheels have pressed so far. */ ruts(): Uint16Array;
   /** Host: what the guest's driver does. */ mate(m: MateMove): void;
   /** Guest: another run begins, `vehicles` and `players` with the own ones first. */ begin(r: Run): void; /** Says whether it could be shown. */ snapshot(s: Snapshot): boolean; weather(kind: number): void;
   /** The line is open, or closed again. */ started(role: 'host' | 'guest'): void; ended(role: 'host' | 'guest'): void;
@@ -101,9 +102,11 @@ export class Duo {
   /** Every snapshot goes through here. */
   forward(s: Snapshot, preset: string, ground: number) {
     if (this.role !== 'host' || !s.mate || s.vehicles.length < 2) return;
-    if (!this.sender || this.sender.run !== s.run) { const sizes = sizesOf(s.vehicles, s.build); this.sender = new Sender(s.run, sizes, s.vehicles.length > 2 ? 50 : 32); this.link!.sendSure({ type: 'run', preset, run: s.run, vehicles: s.vehicles, build: s.build, players: [this.hooks.me(), this.friend], ground, sizes, game: this.game }); this.game = { ...this.game, anew: false }; }
+    if (!this.sender || this.sender.run !== s.run) { const sizes = sizesOf(s.vehicles, s.build); this.sender = new Sender(s.run, sizes, s.vehicles.length > 2 ? 50 : 32); this.link!.sendSure({ type: 'run', preset, run: s.run, vehicles: s.vehicles, build: s.build, players: [this.hooks.me(), this.friend], ground, sizes, game: this.game }); this.game = { ...this.game, anew: false }; if (preset === 'offroad') this.sender.ground(this.hooks.ruts()); }
     const { quick, sure } = this.sender.take(s, performance.now()); if (sure) this.link!.sendRaw(sure); if (quick) this.link!.sendQuick(quick);
   }
+  /** All ruts are gone. */
+  smoothed() { this.sender?.ground(new Uint16Array()); }
   ground(kind: number) { if (this.role === 'host') this.link!.sendSure({ type: 'ground', kind }); }
 
   // ---- guest

@@ -506,8 +506,13 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   if (terrain) {
     Terrain::Spot s = terrain->smoothAt(hub.x, hub.y, hub.z);
     firm = s.firm; double a, b;
+    if (soft) sink(car, w, hub, v, axis, radius, dt);
     if (Terrain::Spot under{-1e9, {}, 0}; !terrain->fineSide || !terrain->uneven(hub.x, hub.y, 1.1 * radius) || terrain->onDeck(hub.x, hub.y, hub.z, under)) {
-      if (const Terrain* p = terrain->patches.empty() ? nullptr : terrain->patchAt(hub.x, hub.y)) disc([&](double x, double y) { return p->smoothAt(x, y).height; }, 0);
+      const Terrain* const p = terrain->patches.empty() ? nullptr : terrain->patchAt(hub.x, hub.y);
+      if (soft && (w.sunk > 0 || soft->near(hub.x, hub.y, 1.1 * radius))) {  // as deep as it stands itself, or as others have pressed it
+        const double sx = -s.up.x / s.up.z, sy = -s.up.y / s.up.z;
+        disc([&](double x, double y) { return (p ? p->smoothAt(x, y).height : s.height + sx * (x - hub.x) + sy * (y - hub.y)) - std::max(w.sunk, soft->press(x, y)); }, 0);
+      } else if (p) disc([&](double x, double y) { return p->smoothAt(x, y).height; }, 0);
       else touch(s.up, (hub.z - s.height) * s.up.z, false);
     } else {  // near a curb: the wide ground is as good as level under one wheel
       const Terrain::Spot wide = terrain->smoothAt(hub.x, hub.y); const double sx = -wide.up.x / wide.up.z, sy = -wide.up.y / wide.up.z;
@@ -545,7 +550,8 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   double tireTorque = 0;
   Handling tires = coasting ? kTesting : kDriving;
   double tread = kTreadStiffness, dig = kDig * (1 - firm);
-  const Surface on = ground || kReal ? surfaceAt(firm) : Surface{};
+  Surface on = ground || kReal ? surfaceAt(firm) : Surface{};
+  if (w.mired && kReal && firm < 0.15) on.roll = surfaceAt(0.15).roll;  // how hard it is to press through is known better there, see soft.cpp
   if (!kReal) tread *= car.heft;
   tread *= 1 - (kReal || w.steered ? kFlatTread : 0.2) * lost;
   if (kReal) {
@@ -563,6 +569,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     w.ground = on;
     car.trip = 0; car.stick = 1; car.loose = 0;
   }
+  if (w.mired) dig += 1.4 * std::min(1.0, w.sunk / 0.15);  // the sides of its rut hold it
   if (car.tracked) { tires.tipping = 1; tires.rear = 1; }
   const double tipping = tires.tipping / (car.stick * car.stick) * (1 - car.trip);
   // What tips a skidding car goes straight into its body, from side to side: through the suspension it would tear the arms off.
@@ -580,9 +587,13 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
   if (car.shoved > 0 && (!w.steered || (!kReal && car.slide > 0.6))) grip *= 1 - car.shoved * (kReal ? 1 : 1.2);
   if (terrain && firm < 0.5) grip *= std::clamp((normal.z - 0.78) / 0.1, 0.25, 1.0);
   grip *= 1 - (kReal || w.steered ? kFlatGrip : 0.15) * lost;  // the easy handling does not let the tail go
+  if (w.mired && !car.tracked) {  // mud fills the tread of a spinning tire, sand runs away under it; coarse tread throws the mud out again
+    const double coarse = kReal ? car.tune.loose : 0.3; const double in = std::min(1.0, w.sunk / 0.12);
+    grip *= (1 - (w.muddy ? 0.26 - 0.14 * coarse : 0) * in) * (1 - (w.muddy ? 0.5 - 0.22 * coarse : 0.3) * in * std::clamp((std::fabs(w.slid) - 0.6) / 4, 0.0, 1.0));
+  }
   const double inBody = kBodyBrake * w.braked;
   w.most = tires.peak * grip * (kReal ? 1 + kLongGrip * std::min(1.0, on.grip / 0.3) : 1) * load * reach;
-  const double rolling = kRollingResistance * (kReal ? on.roll : 1 + kSoftDrag * (1 - firm) + 26 * deepIn(firm)) + kFlatDrag * lost;
+  const double rolling = kRollingResistance * (kReal ? on.roll : 1 + kSoftDrag * (1 - firm) + (w.mired ? 0 : 26 * deepIn(firm))) + kFlatDrag * lost;
   Vec3 forward = unit(cross(axis, normal));
   if (const double off = car.aim - car.steer; w.steered && off != 0 && beams[w.steerRod].alive) forward = forward * std::cos(off) + cross(normal, forward) * std::sin(off);
   // The steering is dragged to the side of the flat tire, and both front wheels with it.
@@ -600,6 +611,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
       patch = patch + cross(cross(wide, vel[rollA] - vel[rollB]) * (1 / std::max(dot(wide, wide), 0.05)), normal * (-reach * bodily));
     }
     double sLong = dot(patch, forward) - w.spin * reach, sLat = dot(patch, side);
+    w.slid = sLong;
     double decay = 1 / (1 + roll * dt / kRelaxLength);
     w.slipLong = (w.slipLong + sLong * dt) * decay;
     w.slipLat = (w.slipLat + sLat * dt) * decay;
@@ -645,7 +657,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     w.skid = sliding * std::min(1.0, load / 3000) * std::clamp((firm - 0.6) / 0.3, 0.12, 1.0);  // tires only squeal on asphalt
     w.slip = std::fabs(vRoll) > 1 || roll > 1 ? sLong / std::max({std::fabs(vRoll), roll, 2.0}) : 0;
   } else {
-    w.slipLong = w.slipLat = w.slip = w.skid = w.along = w.across = w.slipAngle = 0;
+    w.slipLong = w.slipLat = w.slip = w.skid = w.along = w.across = w.slipAngle = w.slid = 0;
   }
 
   // Brake pads grip the disc through a stiff spring that slips at the brake's limit. They act between the wheel and its

@@ -93,7 +93,7 @@ const ROCKS: Rocks[] = [
 ];
 
 const LANE_X = [-88, 58], LANE_Y = -66;
-interface Strip { id: string; name: string; level: number; half: number; about: string; height: (x: number, s: number) => number; firm?: number; tone?: number }
+interface Strip { id: string; name: string; level: number; half: number; about: string; height: (x: number, s: number) => number; firm?: number; tone?: number; /** Of the mud: how deep a wheel can press it, m. */ deep?: (x: number, s: number) => number }
 const LOGS = Array.from({ length: 13 }, (_, i) => ({ x: -66 + i * 8.6 + 2 * dice(i, 31), r: 0.1 + 0.0125 * i, lean: 0.5 * (dice(i, 32) - 0.5) }));
 const STRIPS: Strip[] = [
   { id: 'logs', name: 'LOGS', level: 2, half: 3.6, about: '13 tree trunks across the way, from 13 to 34 cm', height: (x, s) => { let h = 0; for (const l of LOGS) { const d = (x - l.x - s * l.lean) * Math.cos(l.lean); if (Math.abs(d) < l.r) h = Math.max(h, Math.sqrt(l.r * l.r - d * d) + 0.35 * l.r); else if (Math.abs(d) < l.r + 0.12) h = Math.max(h, 0.35 * l.r * (1 - (Math.abs(d) - l.r) / 0.12)); } return h; } },
@@ -101,8 +101,8 @@ const STRIPS: Strip[] = [
   { id: 'whoops', name: 'WHOOPS', level: 2, half: 4, about: 'Wave after wave. Find the speed at which the wheels float over them', height: x => 0.62 * flat(x, -62, 36, 6) * (0.5 - 0.5 * Math.cos((x + 68) / 7.4 * 2 * Math.PI)) },
   { id: 'tilt', name: 'SIDE SLOPE', level: 3, half: 5.6, about: 'Slanted ground, from 14 to 27 degrees. Steer up when it begins to slide', height: (x, s) => flat(x, -58, 32, 14) * (Math.tan((14 + 13 * clamp((x + 58) / 90)) * Math.PI / 180) * (s > 3.6 ? 3.6 - (s - 3.6) * 2.4 : s) + 3 * ease((s + 7.5) / 3)) },
   { id: 'ditch', name: 'DITCHES', level: 3, half: 4.2, about: 'Eight ditches, up to 90 cm deep. Long bumpers get stuck in them', height: (x, s) => { let h = 0; for (let i = 0; i < 8; i++) { const w = 5.2 - 0.12 * i, d = Math.abs(x + 58 - i * 13 - s * (i % 2 ? 0.35 : -0.35) * +(i > 3)); h = Math.min(h, -(0.4 + 0.07 * i) * ease((w / 2 - d) / (w / 2 - 0.2))); } return h; } },
-  { id: 'mud', name: 'MUD', level: 2, half: 4.6, about: '100 m of wet mud. Keep rolling, do not stop', firm: 24, tone: TONES.mud, height: (x, s) => flat(x, -64, 36, 4) * (-0.32 + 0.16 * noise(x / 2.6, s / 2.2) + 0.07 * noise(x / 0.9, s / 0.9)) },
-  { id: 'bog', name: 'THE BOG', level: 4, half: 5, about: 'Deep mud with holes and a way out that is steeper than it looks', firm: 13, tone: TONES.mud, height: (x, s) => flat(x, -62, 34, 3.2) * (-0.75 + 0.55 * noise(x / 4.2 + 9, s / 3) + 0.1 * noise(x / 1.1, s / 1.1)) },
+  { id: 'mud', name: 'MUD', level: 2, half: 4.6, about: '100 m of wet mud. Keep rolling: who spins the wheels digs in', firm: 24, tone: TONES.mud, height: (x, s) => flat(x, -64, 36, 4) * (-0.17 + 0.09 * noise(x / 2.6, s / 2.2) + 0.04 * noise(x / 0.9, s / 0.9)), deep: (x, s) => 0.27 + 0.12 * noise(x / 6 + 4, s / 4) },
+  { id: 'bog', name: 'THE BOG', level: 4, half: 5, about: 'Bottomless in places. Look for the shallow side, or bring a winch', firm: 13, tone: TONES.mud, height: (x, s) => flat(x, -62, 34, 3.2) * (-0.24 + 0.12 * noise(x / 4.2 + 9, s / 3) + 0.05 * noise(x / 1.1, s / 1.1)), deep: (x, s) => 0.4 + 0.3 * noise(x / 4.2 + 9, s / 3) },
 ];
 const middle = (k: number) => LANE_Y - 7 - STRIPS.slice(0, k).reduce((s, q) => s + 2 * q.half + 3.4, 0) - STRIPS[k].half;
 const LOW = middle(STRIPS.length - 1) - STRIPS.at(-1)!.half - 5;
@@ -137,6 +137,23 @@ export function carve(height: Float32Array, firm: Uint8Array, hard: Float32Array
   } }
 }
 
+/** Where the ground gives way, for the physics and the picture of it: `SOFT.side` x `SOFT.side` places. cm that a wheel can press it at most, and 100 more for mud. */
+export const SOFT = { left: -640, low: -440, cell: 0.5, side: 2048 };
+export function softOf(firm: Uint8Array, patches: Patch[]): Uint8Array {
+  const { left, low, cell, side } = SOFT, out = new Uint8Array(side * side), l = patches[patches.length - 1], right = l.left + (l.along - 1) * l.cell, top = l.low + (l.across - 1) * l.cell, spot = (v: number, from: number) => Math.round((v - from) / cell);
+  for (let j = spot(l.low, low) + 1; j < spot(top, low); j++) for (let i = spot(l.left, left) + 1; i < spot(right, left); i++) {
+    const x = left + i * cell, y = low + j * cell, k = at(y); if (STRIPS[k]?.deep && l.stone[Math.round((y - l.low) / l.cell) * l.along + Math.round((x - l.left) / l.cell)] === TONES.mud) out[j * side + i] = 100 + 100 * Math.max(0.06, STRIPS[k].deep!(LANE_X[0] + LANE_X[1] - x, middle(k) - y));
+  }
+  const wide = (v: number) => Math.round((v + HALF) / CELL), step = 4; // the dunes, where no road goes through
+  for (let y = DUNES[2]; y < DUNES[3]; y += step) for (let x = DUNES[0]; x < DUNES[1]; x += step) {
+    let road = false; for (let b = -2; b <= step + 2; b += CELL) for (let a = -2; a <= step + 2; a += CELL) if (firm[wide(y + b) * SIDE + wide(x + a)] > 90) road = true; if (road) continue;
+    for (let j = spot(y, low); j < spot(y + step, low); j++) for (let i = spot(x, left); i < spot(x + step, left); i++) { const d = 40 * ease((ease(within(left + i * cell, low + j * cell, DUNES) / 34) - 0.3) / 0.5); out[j * side + i] = d < 6 ? 0 : d; }
+  }
+  return out;
+}
+/** Which of the lanes this is in, or -1. */
+const at = (y: number) => STRIPS.findIndex((s, k) => Math.abs(y - middle(k)) < s.half + 1.7);
+
 /** The fine grids, laid into the finished wide ground. They meet it without a step. */
 export function lay(height: Float32Array): Patch[] {
   const make = (x0: number, x1: number, y0: number, y1: number, cell: number, more: (x: number, y: number) => number, look: (x: number, y: number, h: number) => [number, number], stones?: (l: Patch, ground: Float32Array) => void): Patch => {
@@ -160,7 +177,6 @@ export function lay(height: Float32Array): Patch[] {
       for (let o = 0; o < l.stone.length; o++) if (l.stone[o] >= 10) l.firm[o] = 222;
     }));
   }
-  const at = (y: number) => STRIPS.findIndex((s, k) => Math.abs(y - middle(k)) < s.half + 1.7);
   out.push(make(LANE_X[0], LANE_X[1], LOW, LANE_Y, 0.25, (x, y) => { const k = at(y); if (k < 0) return 0; const s = STRIPS[k], side = middle(k) - y; return s.height(LANE_X[0] + LANE_X[1] - x, side) * /* they are driven the other way */ (s.id === 'tilt' ? ease((s.half + 1.7 - Math.abs(side)) / 0.8) : ease((s.half + 0.6 - Math.abs(side)) / (s.tone ? 1.6 : 0.6))); },
     (x, y, h) => { const k = at(y), s = STRIPS[k]; if (s?.firm && h < -0.06) return [s.firm, s.tone!]; return [s?.id === 'logs' && h > 0.04 ? 150 : 116, s?.id === 'logs' && h > 0.04 ? TONES.wood : TONES.sand]; }));
   return out;

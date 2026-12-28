@@ -1,6 +1,7 @@
 // Draws the nature park: ground, roads, forests, grass, lake, sky and the lodge. Works in the physics' z-up space.
 // Ground comes in square pieces of equal detail that get larger with distance. Pieces are made one per picture, so driving never stutters.
 import * as THREE from 'three';
+import { HOLE } from './ruts.ts';
 import { sendFirst } from './crowd.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { drawCircuit } from './circuitview.ts';
@@ -38,18 +39,20 @@ export function mottles() {
 /** Colours the ground from what lies there. `roads`: with lanes and markings, computed from the distance to the road's middle, so they stay sharp. */
 /** 0 dry, 1 rain, 2 snow, 3 frost. */
 export const weather = { value: 0 };
-function groundMaterial(spots: THREE.Texture, roads: boolean, race = false, dry = false) {
+/** `rut`: for the pieces where wheels have pressed the sand, see ruts.ts. */
+function groundMaterial(spots: THREE.Texture, roads: boolean, race = false, dry = false, rut = false) {
   const m = new THREE.MeshLambertMaterial();
   m.onBeforeCompile = s => {
-    s.uniforms.spots = { value: spots }; s.uniforms.weather = weather;
+    s.uniforms.spots = { value: spots }; s.uniforms.weather = weather; if (dry) Object.assign(s.uniforms, HOLE.uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-      attribute float woods; varying float vWoods; varying vec3 vPlace; varying float vUp; ${roads ? 'attribute vec4 side; attribute vec2 along; varying vec4 vSide; varying vec2 vAlong;' : ''}`)
+      attribute float woods; varying float vWoods; varying vec3 vPlace; varying float vUp; ${rut ? 'attribute float pressed; varying float vPressed;' : ''} ${roads ? 'attribute vec4 side; attribute vec2 along; varying vec4 vSide; varying vec2 vAlong;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vWoods = woods; vPlace = (modelMatrix * vec4(position, 1.0)).xyz; vUp = normal.z; ${roads ? 'vSide = side; vAlong = along;' : ''}`);
+      vWoods = woods; vPlace = (modelMatrix * vec4(position, 1.0)).xyz; vUp = normal.z; ${rut ? 'vPressed = pressed;' : ''} ${roads ? 'vSide = side; vAlong = along;' : ''}`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D spots; uniform float weather; varying float vWoods; varying vec3 vPlace; varying float vUp; ${roads ? `varying vec4 vSide; varying vec2 vAlong;
+      uniform sampler2D spots; uniform float weather; varying float vWoods; varying vec3 vPlace; varying float vUp; ${rut ? 'varying float vPressed;' : dry ? HOLE.head : ''} ${roads ? `varying vec4 vSide; varying vec2 vAlong;
       float stripe(float at, float wide, float blur) { return clamp((wide * 0.5 - abs(at)) / blur + 0.5, 0.0, 1.0) * min(1.0, wide / blur); }` : ''}`)
       .replace('#include <map_fragment>', `
+      ${dry && !rut ? HOLE.test('vPlace') : ''}
       vec2 q = vPlace.xz;
       vec4 close = texture2D(spots, q * 0.31), wide = texture2D(spots, q * 0.021), huge = texture2D(spots, q * 0.0031);
       float grain = close.r, patchy = wide.g * 0.6 + huge.a * 0.4;
@@ -87,9 +90,10 @@ function groundMaterial(spots: THREE.Texture, roads: boolean, race = false, dry 
       if (weather > 2.5) ground = mix(ground, vec3(0.62, 0.68, 0.72), 0.28 + 0.2 * grain);
       else if (weather > 1.5) ground = mix(ground, vec3(0.80, 0.83, 0.87) * (0.86 + 0.2 * grain), mix(0.95, 0.72 + 0.4 * (wide.g - 0.5), sealed) * smoothstep(0.55, 0.75, vUp));
       else if (weather > 0.5) ground *= mix(0.72, 0.5, sealed);
+      ${rut ? 'ground *= vPressed > 0.0 ? 1.0 - 0.3 * smoothstep(0.02, 0.5, vPressed) : 1.0 - 0.35 * max(vPressed, -0.3);' : ''}
       diffuseColor.rgb = ground;`);
   };
-  m.customProgramCacheKey = () => `ground${roads}${race}${dry}`;
+  m.customProgramCacheKey = () => `ground${roads}${race}${dry}${rut}`;
   return m;
 }
 
@@ -205,6 +209,7 @@ export const seeThrough = { value: 1 };
 export class Nature {
   readonly group = new THREE.Group();
   readonly environment: THREE.Texture;
+  readonly rutted?: THREE.Material; // sand that wheels have pressed
   private land: Land;
   private plain: THREE.Material;
   private paved: THREE.Material;
@@ -227,7 +232,7 @@ export class Nature {
   constructor(land: Land, renderer: THREE.WebGLRenderer) {
     this.land = land;
     const spots = mottles();
-    this.plain = groundMaterial(spots, false, false, !!land.patches); this.paved = groundMaterial(spots, true, land.race, !!land.patches);
+    this.plain = groundMaterial(spots, false, false, !!land.patches); this.paved = groundMaterial(spots, true, land.race, !!land.patches); if (land.soft) this.rutted = groundMaterial(spots, false, false, true, true);
     const idx: number[] = [];
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) { const a = j * RING + i; idx.push(a, a + 1, a + RING, a + 1, a + RING + 1, a + RING); } // the same diagonal as groundAt
     const rim: number[] = []; for (let k = 0; k < GRID; k++) rim.push(k); for (let k = 0; k < GRID; k++) rim.push(k * RING + GRID); for (let k = GRID; k > 0; k--) rim.push(GRID * RING + k); for (let k = GRID; k > 0; k--) rim.push(k * RING);

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { dice, groundAt, noise, type Land } from './land.ts';
 import { boardsOf, HUES, LEVELS, TONES, TRIALS, type Board, type Patch } from './offroad.ts';
+import { HOLE, RutView, type Ruts } from './ruts.ts';
 import { grain } from './yardview.ts';
 
 const CHUNK = 54, NEAR = 26, MID = 70, FAR = 170, RING = [[3, 0], [-3, 0], [0, 3], [0, -3], [2, 2], [2, -2], [-2, 2], [-2, -2]];
@@ -53,12 +54,25 @@ class Fine {
   }
 }
 
+/** The fine ground, with holes where wheels have pressed it; or those places. */
+function earth(map: THREE.Texture, rut: boolean) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, map }); m.customProgramCacheKey = () => `earth${rut}`;
+  m.onBeforeCompile = s => {
+    if (!rut) Object.assign(s.uniforms, HOLE.uniforms); const own = rut ? 'varying float vPressed;' : 'varying vec3 vPlace;';
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${rut ? 'attribute float pressed; ' : ''}${own}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${rut ? 'vPressed = pressed;' : 'vPlace = (modelMatrix * vec4(position, 1.0)).xyz;'}`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${own}${rut ? '' : HOLE.head}`).replace('#include <map_fragment>', `${rut ? '' : HOLE.test('vPlace')}\n#include <map_fragment>\n${rut ? 'diffuseColor.rgb *= vPressed > 0.0 ? 1.0 - 0.5 * smoothstep(0.02, 0.9, vPressed) : 1.0 - 0.9 * max(vPressed, -0.4);' : ''}`);
+  };
+  return m;
+}
+
 export class OffroadView {
-  group = new THREE.Group(); private fine: Fine[];
-  constructor(land: Land, order: number, marks: number) {
-    const material = new THREE.MeshLambertMaterial({ vertexColors: true, map: grain() }); this.fine = land.patches!.map(p => new Fine(p, this.group, material, order)); this.boards(boardsOf(land), order); this.lines(land, marks);
+  group = new THREE.Group(); readonly ruts: RutView; private fine: Fine[];
+  constructor(land: Land, order: number, marks: number, ruts: Ruts, sand: THREE.Material) {
+    const map = grain(), material = earth(map, false), lanes = land.patches![land.patches!.length - 1], { along, across, cell, left, low, height: h } = lanes;
+    this.ruts = new RutView(ruts, land, earth(map, true), sand, order, (x, y, z, c) => { const i = Math.max(3, Math.min(along - 4, Math.round((x - left) / cell))), j = Math.max(3, Math.min(across - 4, Math.round((y - low) / cell))); let around = 0; for (const [p, q] of RING) around += h[(j + q) * along + i + p]; paint(x, y, z, z - around / RING.length, lanes.stone[j * along + i], c); }); this.group.add(this.ruts.group);
+    this.fine = land.patches!.map(p => new Fine(p, this.group, material, order)); this.boards(boardsOf(land), order); this.lines(land, marks);
   }
-  look(x: number, y: number, all = false) { let first: { far: number; build: () => void } | undefined; for (const f of this.fine) { const d = f.look(x, y, all); if (d && (!first || d.far < first.far)) first = d; } first?.build(); }
+  look(x: number, y: number, all = false) { let first: { far: number; build: () => void } | undefined; for (const f of this.fine) { const d = f.look(x, y, all); if (d && (!first || d.far < first.far)) first = d; } first?.build(); this.ruts.look(x, y, all); }
 
   /** Solid boards of wood, with the name of the trail, how hard it is and what waits there. */
   private boards(list: Board[], order: number) {

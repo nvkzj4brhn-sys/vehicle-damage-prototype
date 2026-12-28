@@ -5,6 +5,7 @@ import createFast from './generated/physics.mjs';
 import createPlain from './generated/physics-plain.mjs';
 import { FAST } from './generated/skin.ts';
 import { buildYard } from './yard.ts';
+import { SOFT } from './offroad.ts';
 import { buildLand, CELL, groundAt, HALF, SIDE, TREE_CELL, TREE_SIDE, WATER, type Land } from './land.ts';
 import { build, type BondDef, type LinkDef, type PieceDef } from './breakable.ts';
 import { roadside } from './roadside.ts';
@@ -314,6 +315,10 @@ export class Sim {
   /** Steer through a steering wheel that takes time to turn, instead of at once. */
   /** Off: the keys turn the front wheels. On: they turn a steering wheel. 'mouse': the steering is where that wheel stands. */
   smooth(how: boolean | 'mouse', car = 0) { this.p._sim_smooth(car, how === 'mouse' ? 2 : +how); }
+  /** Where wheels have pressed mud or sand since the last time: column, row, depth + 32768, see ruts.ts. */
+  pressed(): Uint16Array | undefined { const p = this.p, n = p._soft_news(); if (!n) return; const out = new Uint16Array(p.HEAPU8.buffer, p._soft_list(), n).slice(); p._soft_told(); return out; }
+  /** The ground is as before the first wheel. */
+  smoothed() { this.p._soft_clear(); }
   /** Pedals and handbrake 0..1; steer -1 (right) to 1 (left). */
   controls(c: Controls) { this.feet[0] = c; this.p._sim_controls(0, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(0, +!!c.boost); }
   /** Somebody else sits in this car: when it stands and sleeps, each of their pedals wakes it, not only the gas. */
@@ -447,6 +452,7 @@ function theLand(p: any, k: number): Land {
   p._land_size(SIDE, CELL, HALF, TREE_SIDE, TREE_CELL, land.city ? -1e9 : WATER);
   p.HEAPF32.set(land.height, p._land_height() >> 2); p.HEAPU8.set(land.firm, p._land_firm()); p.HEAPF32.set(standing[k], p._land_trees() >> 2);
   for (const q of land.patches ?? []) { const at = p._land_patch(q.along, q.across, q.cell, q.left, q.low) >> 2; p.HEAPF32.set(q.height, at); p.HEAPU8.set(q.firm, p._land_patch_firm()); } // the memory may grow, so first the one, then the other
+  if (land.soft) { const at = p._land_soft(SOFT.side, SOFT.cell, SOFT.left, SOFT.low); p.HEAPU8.set(land.soft, at); }
   if (land.city) { const { detail: d, decks } = land.city; p._city_size(FINE.side, FINE.tile, FINE.n, FINE.unit, d.cells.length / FINE.n ** 2); p.HEAPU8.set(new Uint8Array(d.map.buffer), p._city_map()); p.HEAPU8.set(new Uint8Array(d.cells.buffer), p._city_cells()); for (let i = 0; i < decks.length; i += DECK) p._city_deck(...decks.subarray(i, i + DECK)); p._city_done(); }
   return land;
 }
@@ -524,7 +530,7 @@ function load(p: any, car: CarFile, placed: number[][], dx: number, dy: number) 
   car.wheels.forEach((w, i) => {
     p._sim_wheel(id(w.right), id(w.left), id(w.top), id(w.bottom), id(w.torqueMounts[0]), id(w.torqueMounts[1]),
       w.radius, w.inertia, w.brake, +w.driven, +w.handbrake, w.steerRod < 0 ? -1 : beams[w.steerRod], w.steerSign);
-    for (const l of w.links) p._sim_wheel_link(i, beams[l]);
+    for (const l of w.links) p._sim_wheel_link(i, beams[l]); p._sim_wheel_broad(i, w.width);
   });
   car.parts.forEach((q, i) => { if (q.hull) p._sim_hull(i + 1); });
   if (car.heft || car.grip || car.tail || car.spare) p._sim_heft(car.heft ?? 1, car.power ?? 1, car.grip ?? 1, car.tail ?? 1, car.spare ?? 0);

@@ -15,6 +15,7 @@ import { LOOKS } from './looks.ts';
 import { truckRim } from './rims.ts';
 import { Steam } from './steam.ts';
 import { TireMarks } from './marks.ts';
+import { Ruts, softAt, Spray } from './ruts.ts';
 import { Hose, Spill } from './fuelview.ts';
 import { WaterView } from './waterview.ts';
 import { arrowShape, lampLook, SignalView } from './signalview.ts';
@@ -570,7 +571,7 @@ export class Scene {
     this.scene.environmentIntensity = 0.38;
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world); this.world.add(this.crew.group);
-    this.world.add(this.obstacles, this.tireMarks.mesh, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group, this.water.group, this.work.group, this.queues.group, this.people.group, this.signals.group);
+    this.world.add(this.obstacles, this.tireMarks.mesh, this.spray.points, this.spill.group, ...this.hoses.map(h => h.group), this.steam.points, this.gunfire.group, this.fires.group, this.water.group, this.work.group, this.queues.group, this.people.group, this.signals.group);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#8f8a80', 0.9));
     const sun = new THREE.DirectionalLight('#fff6e6', 2.6);
@@ -936,7 +937,7 @@ export class Scene {
   }
 
   setPreset(p: Preset) {
-    if (this.preset?.id !== p.id || p.center) { this.tireMarks.clear(); this.spill.clear(); this.fires.clear(); }
+    if (this.preset?.id !== p.id || p.center) { this.ruts.clear(); this.tireMarks.clear(); this.spill.clear(); this.fires.clear(); }
     this.center = !!p.center; this.focus = 0; this.ground = undefined;
     this.place(p);
     this.setPark(!!p.park);
@@ -1010,7 +1011,7 @@ export class Scene {
   private skipped = false; // the replay has jumped: the view goes along at once instead of gliding
   private windows = new Map<string, Float64Array<ArrayBuffer>>(); // when those of each traffic car broke, for the replay
   /** The time of the next picture, in s of the run, and whether it is a replay. */
-  setClock(time: number, replay: boolean) { this.tireMarks.time = this.spill.time = time; for (const c of [...this.cars, ...this.real]) { c.skin.clock = time; c.skin.replay = replay; } }
+  setClock(time: number, replay: boolean) { this.ruts.time = time; this.tireMarks.time = this.spill.time = time; for (const c of [...this.cars, ...this.real]) { c.skin.clock = time; c.skin.replay = replay; } }
   /** The next picture shows quite another moment. */
   rewind() {
     this.steam.clear();
@@ -1134,7 +1135,7 @@ export class Scene {
     const k = land.map, nature = this.natures[k] = new Nature(land, this.renderer); this.lands[k] = land;
     nature.setRich(!this.plain); this.world.add(nature.group);
     if (land.city) nature.group.add((this.city = new CityView(land, { ground: ORDER.ground - 0.2, things: ORDER.obstacles, glass: ORDER.glass })).group);
-    if (land.patches) nature.group.add((this.rough = new OffroadView(land, ORDER.obstacles, ORDER.marks)).group);
+    if (land.patches) nature.group.add((this.rough = new OffroadView(land, ORDER.obstacles, ORDER.marks, this.ruts, nature.rutted!)).group);
     if (land.map === 0) nature.group.add((this.roadside = new RoadsideView(land, ORDER.obstacles, { rail: beam(), post: outlined(C) })).group);
     if (k !== (this.preset ? mapOf(this.preset) : 0)) { nature.group.visible = false; return; }
     this.land = land; this.nature = nature;
@@ -1304,7 +1305,7 @@ export class Scene {
 
   /** A fresh car: forget cracks and dents. */
   repair() {
-    this.tireMarks.again(); this.spill.again(); this.fires.again(); for (const h of this.hoses) h.hide();
+    this.ruts.again(); this.spray.clear(); this.tireMarks.again(); this.spill.again(); this.fires.again(); for (const h of this.hoses) h.hide();
     this.steam.clear(); this.air = [1, 1, 1, 1]; this.tanks = undefined;
     this.windows.clear(); this.last = undefined; this.hits = [];
     if (this.center && !this.look3) this.pan(this.aim[0] - this.seen[0], this.aim[1] - this.seen[1]);
@@ -1510,6 +1511,8 @@ export class Scene {
   /** A place on the turret, given in the tank's own axes as it was built. */
   private onTurret([x, y, z]: readonly number[]) { const g = this.gun, right = new THREE.Vector3(-g.flat.z, 0, g.flat.x); return g.at.clone().addScaledVector(g.flat, x - g.middle[0]).addScaledVector(right, -y).add(new THREE.Vector3(0, z - g.middle[1], 0)); }
   private steam = new Steam();
+  /** Mud and sand: what the wheels have pressed, and what they throw up. */
+  readonly ruts = new Ruts(); private spray = new Spray(7); get rutted() { return this.rough?.ruts.count ?? 0; }
   readonly tireMarks = new TireMarks(ORDER.marks + 0.5);
   /** What the tires leave on the road. `dark`: how well this ground takes it. From every state of the physics, not only those that are drawn. */
   layMarks(s: { stats: { time: number }; pos: Float32Array; skids?: Float32Array; slots: SlotState[] }, dark: number) {
@@ -1525,6 +1528,18 @@ export class Scene {
     if (s.skids && total === s.pos.length) this.cars.slice(0, this.count).forEach((c, k) => { if (!c.tracks) one(c, s.pos, at, s.skids!, k * 4, `c${k}-`, ''); at += c.model.car.nodes.length * 3; });
     if (this.crowd) for (const q of s.slots) { const c = this.real[q.slot]; if (c && q.skids && q.pos.length === c.model.car.nodes.length * 3) one(c, q.pos, 0, q.skids, 0, `s${q.slot}-`, q.use); }
     m.flush();
+  }
+  /** What wheels throw up. For every picture, also in the replay. `spin` and `skids`: four per car. */
+  throwMud(time: number, s: { stats: { time: number }; pos: Float32Array; spin: number[] }, was: { stats: { time: number }; pos: Float32Array; spin: number[] }, reverse: boolean[]) {
+    const land = this.land; if (!land?.soft || !this.park) return; const list: Parameters<Spray['update']>[1] = [], dt = s.stats.time - was.stats.time; let at = 0;
+    for (const [k, c] of this.cars.slice(0, this.count).entries()) {
+      const { wheels, nodes } = c.model.car, f = at + c.frame[0], b = at + c.frame[1], dx = s.pos[f] - s.pos[b], dy = s.pos[f + 1] - s.pos[b + 1], n = Math.hypot(dx, dy) || 1, ahead = [dx / n, dy / n];
+      c.wheels.forEach((w, i) => { if (i > 3) return; const r = w.right + at, l = w.left + at, x = (s.pos[r] + s.pos[l]) / 2, y = (s.pos[r + 1] + s.pos[l + 1]) / 2, on = softAt(land, x, y); if (!on) return; const radius = wheels[i].radius * (c.model.tires?.tall ?? 1), z = (s.pos[r + 2] + s.pos[l + 2]) / 2 - radius, ground = this.groundHeight(x, y) - this.ruts.press(x, y); if (z > ground + 0.1) return;
+        const v = dt > 0 ? ((s.pos[r] - was.pos[r]) * ahead[0] + (s.pos[r + 1] - was.pos[r + 1]) * ahead[1]) / dt : 0, turned = (s.spin[k * 4 + i] ?? 0) - (was.spin[k * 4 + i] ?? 0), tread = dt > 0 ? Math.min(30, Math.abs(Math.atan2(Math.sin(turned), Math.cos(turned))) * radius / dt) : 0, slides = Math.min(14, Math.max(0, tread - Math.abs(v) - 0.3)), much = 2.5 * slides + 1.1 * Math.max(0, tread - 1.5); if (much < 0.5) return; const back = v < -0.5 && slides < 1 ? 1 : reverse[k] ? 1 : -1;
+        list.push({ id: `${k}-${i}`, at: [x + ahead[0] * back * radius * 0.7, y + ahead[1] * back * radius * 0.7, z + 0.12], dir: [ahead[0] * back, ahead[1] * back], v: 1.2 + 0.55 * slides + 0.3 * tread, many: Math.min(130, much * (on === 1 ? 7 : 4)), sand: on === 2 }); });
+      at += nodes.length * 3;
+    }
+    this.spray.update(time, list, (x, y) => this.groundHeight(x, y) - 0.3, this.renderer.domElement.height);
   }
   // ---- fuel: what runs out of a torn tank, and the hose of a pump
   private spill = new Spill(ORDER.marks + 0.4); private hoses = [new Hose(ORDER.obstacles), new Hose(ORDER.obstacles)]; private pumps?: { land: Land; all: Stations }; private hung = new WeakMap<CarFile, number[]>();
