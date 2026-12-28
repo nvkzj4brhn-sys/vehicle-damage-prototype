@@ -3,7 +3,8 @@ import { angle, apart, AREA, BREAKABLE, clash, COLORS, compass, EXAMPLES, HIGHWA
 import type { Preset } from './presets.ts';
 import type { Scene } from './scene.ts';
 import { stand, turn, type CarFile } from './sim.ts';
-import { MOST_BITS, MOST_BUILT, MOST_PUT, WHAT, type Height, type Taken } from './site.ts';
+import { MOST_BITS, MOST_BUILT, MOST_PUT, spaces, WHAT, type Height, type Taken } from './site.ts';
+import { atOnce, forecast, gone, heedless, PARKED, REACH, type Meeting } from './forecast.ts';
 import { VEHICLES } from './vehicles.ts';
 import { behind } from './hitch.ts';
 import { sizeOf, trailersFor } from './structures.ts';
@@ -16,6 +17,8 @@ export interface MapSite {
   id: string; name: string; height: Height; half: number; taken: () => Taken | undefined; me: Item; color: string; other?: { x: number; y: number; heading: number };
   /** Where there are roads: the way a car takes along the one beside it, if there is any. */
   way?: (i: Item) => [number, number][] | undefined;
+  /** Whether others drive there, and the parked cars of a city: x, y, z and yaw. */
+  busy?: boolean; stalls?: Float32Array;
   /** Shows all this and gives back what the cars are made of: the player's, the other one, those that were put there, then all trailers and what pulls them. */
   show: () => { cars: CarFile[]; tows: { behind: number }[] };
 }
@@ -127,11 +130,17 @@ export class Planner {
     if (now !== JSON.stringify(this.settled)) { this.past.push(this.settled); if (this.past.length > 100) this.past.shift(); this.settled = copy(this.items); this.keep(); }
     this.show();
   }
+  private meetings: Meeting[] = []; // on a map: who runs into whom
   private stuck?: [Item, number]; // on a map: something that would stand inside a building or a tree, and what that is
   private changed() {
-    this.stale = true; if (this.site) { this.outlook = { overlap: clash(this.items) }; this.stuck = undefined; for (const i of this.items) { const what = this.blocked(i); if (what !== undefined) { this.stuck = [i, what]; break; } } } else { this.outlook = lookAhead(this.items); this.stuck = undefined; }
+    this.stale = true; if (this.site) { this.outlook = { overlap: clash(this.items) }; this.stuck = undefined; for (const i of this.items) { const what = this.blocked(i); if (what !== undefined) { this.stuck = [i, what]; break; } } const { site } = this; this.meetings = this.outlook.overlap ? [] : forecast(this.items, site.height, site.half, site.taken(), site.stalls && this.parked(site.stalls)); } else { this.meetings = []; this.outlook = lookAhead(this.items); this.stuck = undefined; }
     this.tell();
   }
+  /** The parked cars, without those that make room for something that was put there. */
+  private parked(stalls: Float32Array) { const out = new Set(spaces(stalls, this.items.filter(i => !i.me))); return out.size ? stalls.filter((_, k) => !out.has(k >> 2)) : stalls; }
+  /** Whom or what it runs into, in words. */
+  private meets(m: Meeting) { return m.what === 3 ? 'the water' : m.b ? m.b.me ? 'your car' : (m.b.kind === 'car' ? 'the ' : /^[aeiou]/i.test(NAMES[m.b.kind]) ? 'an ' : 'a ') + (m.b.kind === 'car' ? this.nameOf(m.b) : NAMES[m.b.kind]).toLowerCase() : WHAT[m.what!]; }
+  private when(m: Meeting) { return m.t !== undefined ? `after ${m.t.toFixed(1)} s` : `after ${Math.round(m.far)} m`; }
   /** What is in the way there. Walls, poles and ramps may stand anywhere: they do not move. */
   private blocked(i: Item): number | undefined {
     const s = this.site, t = s?.taken(); if (!s || !t || (i.kind !== 'car' && i.kind !== 'dummy' && !BREAKABLE.includes(i.kind))) return; const z = i.z ?? s.height(i.x, i.y);
@@ -194,9 +203,9 @@ export class Planner {
   private tell() {
     const { overlap, hit } = this.outlook, low = (i: Item) => (i.me ? 'your car' : 'the ' + this.nameOf(i).toLowerCase()), note = $('outlook'), n = this.items.length - 1;
     note.classList.toggle('bad', !this.ready);
-    note.textContent = this.site ? overlap ? `${cap(low(overlap[0]))} and ${low(overlap[1])} overlap. Move them apart to drive.` : this.stuck ? `${cap(low(this.stuck[0]))} stands in ${WHAT[this.stuck[1]]}. Move it to drive.` : n ? `${n} ${n > 1 ? 'things' : 'thing'} placed on this map.` : 'Add something, then drive.' : !this.items.some(i => i.kind === 'car') ? 'Add a car to start.' : overlap ? `${cap(low(overlap[0]))} and ${low(overlap[1])} overlap. Move them apart to start.`
+    note.textContent = this.site ? overlap ? `${cap(low(overlap[0]))} and ${low(overlap[1])} overlap. Move them apart to drive.` : this.stuck ? `${cap(low(this.stuck[0]))} stands in ${WHAT[this.stuck[1]]}. Move it to drive.` : n ? [`${n} ${n > 1 ? 'things' : 'thing'} placed on this map.`, ...this.items.filter(heedless).map(i => { const m = this.meetings.find(m => m.a === i); return `${cap(low(i))} ${m ? `hits ${this.meets(m)} ${this.when(m)}` : 'hits nothing'}.`; })].join('\n') : 'Add something, then drive.' : !this.items.some(i => i.kind === 'car') ? 'Add a car to start.' : overlap ? `${cap(low(overlap[0]))} and ${low(overlap[1])} overlap. Move them apart to start.`
       : hit ? `First hit after ${hit.t.toFixed(1)} s: ${low(hit.a)} and ${low(hit.b)}.` : 'Nothing gets hit this way. Aim a car at something.';
-    if (this.editing) $<HTMLButtonElement>('crash').disabled = !this.ready;
+    if (this.editing) $<HTMLButtonElement>('crash').disabled = !this.ready; this.say();
   }
   private show() {
     this.changed();
@@ -222,18 +231,30 @@ export class Planner {
     if (turns(i.kind)) rows.push(this.row(i, 'dir', i.kind === 'car' ? map && !i.speed ? 'Direction it points' : 'Direction it drives' : i.kind === 'ramp' ? 'Direction it rises' : i.kind === 'light' ? 'Direction its arm points' : 'Direction it faces', '°', 0, 359, 1));
     if (i.kind === 'car' && !map) rows.push(this.row(i, 'slide', 'Turned while driving', '°', -180, 180, 5, '0 is normal, 90 slides sideways, 180 goes backwards'));
     for (const [k, [label, unit, lo, hi, step]] of Object.entries(SIZES[i.kind]) as [Size, [string, string, number, number, number]][]) rows.push(this.row(i, k, label, unit, lo, hi, step));
-    if (i.kind === 'car' && (!map || i.speed)) rows.push(this.choice('After a hit it', [[i.auto ? 'Stops' : 'Brakes', !i.rolls], [i.auto && i.auto !== 'line' ? 'Drives on' : 'Rolls on', !!i.rolls]], k => { i.rolls = !!k; }));
+    if (i.kind === 'car' && (!map || i.speed)) rows.push(this.choice('After a hit it', [[i.auto && i.auto !== 'line' ? 'Stops' : 'Brakes', !i.rolls], [i.auto && i.auto !== 'line' ? 'Drives on' : 'Rolls on', !!i.rolls]], k => { i.rolls = !!k; }));
     if (map) { $('values').replaceChildren(...rows); return; }
     const place = document.createElement('div'); place.className = 'place';
     for (const [k, label] of [['x', 'Right'], ['y', 'Up']] as const) { const l = document.createElement('label'); l.append(label, this.number(i, k, -AREA, AREA, 0.1, () => {}), 'm'); place.append(l); }
     rows.push(place);
     $('values').replaceChildren(...rows);
   }
-  /** What a car on a map does: it stands there, sets off when the player comes, or drives by itself all the time, and then where. */
+  /** What a car on a map does: it stands there, drives in the traffic and keeps to its rules, or goes its own way as in the crash test center, whatever is there. */
   private habits(i: Item): HTMLElement[] {
-    const roads = !!this.site?.way, rows = [this.choice('What it does', [['Stays parked', !i.speed], ['Waits for you', !!i.speed && !i.auto], ['Drives by itself', !!i.speed && !!i.auto]], k => { i.speed = k ? i.speed || 50 : 0; i.auto = k === 2 ? i.auto ?? (roads ? 'road' : 'ring') : undefined; if (k === 2) i.ring ??= RING; this.align(i); })]; if (!i.speed) return rows;
-    if (i.auto) { const ways: [string, Auto][] = [...(roads ? [['Along the road', 'road'] as [string, Auto]] : []), ['In a circle', 'ring'], ['Straight on', 'line']]; rows.push(this.choice('Where it goes', ways.map(([t, w]) => [t, i.auto === w]), k => { i.auto = ways[k][1]; this.align(i); }, i.auto === 'road' ? this.site!.way!(i) ? 'Slower in bends, behind others and at red lights' : 'No road is near enough: it drives straight on. Put it closer to one.' : i.auto === 'ring' ? 'To the left, all the time' : 'Until it hits something')); }
-    rows.push(this.row(i, 'speed', i.auto ? 'Speed, at most' : 'Speed', 'km/h', 5, TOP_SPEED, 5)); if (i.auto === 'ring') rows.push(this.row(i, 'ring', 'Width of the circle', 'm', RINGS[0], RINGS[1], 5)); if (!i.auto) rows.push(this.row(i, 'near', 'Drives off when you are this close', 'm', NEAR[0], NEAR[1], 5)); return rows;
+    const roads = !!this.site?.way, busy = !!this.site?.busy, road = i.speed && i.auto === 'road', crash = heedless(i), ways: [string, boolean, () => void][] = [
+      ['Stays parked', !i.speed, () => { i.speed = 0; }], ...(roads ? [[busy ? 'Joins the traffic' : 'Follows the road', !!road, () => { i.speed = i.speed && road ? i.speed : busy ? 130 : 80; i.auto = 'road'; this.align(i); }] as [string, boolean, () => void]] : []),
+      ['Crash test', crash, () => { if (crash) return; i.speed = road || !i.speed ? 50 : i.speed; i.auto = 'line'; }]];
+    const rows = [this.choice('What it does', ways.map(([t, on]) => [t, on]), k => ways[k][2](), road ? !this.site!.way!(i) ? 'No road is near enough, so it stays parked. Put it closer to one.' : busy ? 'Keeps to the rules: right-hand lane, speed limit, red lights, room for others' : 'Slower in bends and behind others' : crash ? 'Ignores roads, lights and everybody else' : '')]; if (!i.speed) return rows;
+    if (road) { rows.push(this.row(i, 'speed', 'Speed, at most', 'km/h', 5, TOP_SPEED, 5)); return rows; }
+    const p = document.createElement('p'); p.id = 'meets'; rows.push(p); this.say(i, p);
+    rows.push(this.choice('Where it goes', [['Straight on', i.auto !== 'ring'], ['In a circle', i.auto === 'ring']], k => { if (k) { i.auto = 'ring'; i.ring ??= RING; } else if (i.auto === 'ring') i.auto = 'line'; }, i.auto === 'ring' ? 'To the left, all the time' : ''));
+    if (i.auto !== 'ring') rows.push(this.choice('It sets off', [['At once', i.auto === 'line'], ['When you are near', !i.auto]], k => { i.auto = k ? undefined : 'line'; }, i.auto ? 'At full speed from the first moment, as in the crash test center' : 'From a standstill'));
+    rows.push(this.row(i, 'speed', i.auto === 'ring' ? 'Speed, at most' : 'Speed', 'km/h', 5, TOP_SPEED, 5)); if (i.auto === 'ring') rows.push(this.row(i, 'ring', 'Width of the circle', 'm', RINGS[0], RINGS[1], 5)); if (!i.auto) rows.push(this.row(i, 'near', 'Drives off when you are this close', 'm', NEAR[0], NEAR[1], 5));
+    return rows;
+  }
+  /** Tells in the panel whom the chosen car runs into. */
+  private say(i = this.items[this.chosen], p = document.getElementById('meets')) {
+    if (!p || !i || !this.site) return; const m = this.meetings.find(m => m.a === i), stays = m?.b?.me ? ', if you stay where you are' : m?.b && heedless(m.b) && !atOnce(m.b) ? ', if that has not set off by then' : '';
+    p.textContent = m ? `It hits ${this.meets(m)} ${this.when(m)}${stays}.${this.site.busy ? ' Moving traffic can get in between.' : ''}` : i.auto === 'ring' ? 'Nothing is in its way.' : `Nothing is in its way for ${REACH} m.`; p.classList.toggle('hits', !!m);
   }
   /** Turns a car that is to follow the road into its direction, unless it nearly points there. */
   private align(i?: Item) { const w = i?.auto === 'road' ? this.site?.way?.(i) : undefined; if (!i || !w) return; const [a, b] = w.length > 2 ? [w[1], w[2]] : w, to = compass(Math.atan2(b[1] - a[1], b[0] - a[0])); if (Math.abs(((to - i.dir + 540) % 360) - 180) > 25) i.dir = Math.round(to) % 360; }
@@ -326,6 +347,14 @@ export class Planner {
     const pos = new Float32Array(list.reduce((n, l) => n + l.length * 3, 0)); let o = 0; for (const l of list) for (const at of l) for (const v of at) pos[o++] = v;
     this.scene.update(pos, new Float32Array(cars.reduce((n, c) => n + c.beams.length + c.struts.length, 0)), Array(cars.length * 4).fill(0), []);
   }
+  /** The way of a car that ignores everybody, up to what it hits, and how it stands then. */
+  private course(g: CanvasRenderingContext2D, i: Item, at: (x: number, y: number) => [number, number], trace: (pts: [number, number][], close?: boolean) => void, both: (color: string, width: number) => void) {
+    const m = this.meetings.find(m => m.a === i), ring = i.auto === 'ring', far = Math.max(3, m ? m.far : ring ? Math.PI * (i.ring ?? RING) : Math.max(60, i.speed! / 3.6 * 4)), n = ring ? 40 : 1, color = COLORS[i.paint!][1], spot = (d: number): [number, number] => { const q = gone(i, d); return [i.x + q.x, i.y + q.y]; };
+    g.setLineDash([]); trace(Array.from({ length: n + 1 }, (_, k) => spot(far * k / n))); both(color, 2.5);
+    const [ex, ey] = at(...spot(ring && !m ? far * 0.14 : far)), [bx, by] = at(...spot(ring && !m ? far * 0.13 : Math.max(0, far - 1))), t = Math.atan2(ey - by, ex - bx);
+    g.beginPath(); for (const [u, v] of [[0, 0], [-11, 6], [-11, -6]]) g.lineTo(ex + u * Math.cos(t) - v * Math.sin(t), ey + u * Math.sin(t) + v * Math.cos(t)); g.closePath(); both(color, 1); g.fillStyle = color; g.fill(); if (!m) return;
+    const s = shape({ ...i, x: m.at.x, y: m.at.y, dir: i.dir - m.at.turn * 180 / Math.PI }), c = Math.cos(s.yaw), q = Math.sin(s.yaw); g.setLineDash([5, 5]); trace([[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => [s.x + c * a * s.a - q * b * s.b, s.y + q * a * s.a + c * b * s.b]), true); both(color, 1.5); g.setLineDash([]);
+  }
   /** Ways, places of the first hit and handles, over the 3D picture. */
   overlay() {
     const c = $<HTMLCanvasElement>('plan'), dpr = Math.min(devicePixelRatio, 2), w = c.clientWidth, h = c.clientHeight;
@@ -343,17 +372,19 @@ export class Planner {
     const label = (text: string, x: number, y: number) => { const l = g.measureText(text).width + 12; g.fillStyle = '#f4f2ece6'; g.fillRect(x - l / 2, y - 10, l, 20); g.fillStyle = '#1b1b1b'; g.fillText(text, x, y + 0.5); };
     const cars = this.items.filter(i => i.kind === 'car');
     for (const i of cars) if (i.speed) { // the way until the first hit, or for two seconds
-      const a = angle(i.dir), auto = this.site && i.auto, far = auto ? 60 : i.speed / 3.6 * (hit ? hit.t : 2), x = Math.cos(a), y = Math.sin(a), end = Math.max(far, 3), r = (i.ring ?? RING) / 2, turned = (w: number): [number, number] => [i.x + r * (Math.sin(a + w) - y), i.y - r * (Math.cos(a + w) - x)];
+      if (this.site && heedless(i)) { this.course(g, i, at, trace, both); continue; } const a = angle(i.dir), auto = this.site && i.auto, far = auto ? 60 : i.speed / 3.6 * (hit ? hit.t : 2), x = Math.cos(a), y = Math.sin(a), end = Math.max(far, 3), r = (i.ring ?? RING) / 2, turned = (w: number): [number, number] => [i.x + r * (Math.sin(a + w) - y), i.y - r * (Math.cos(a + w) - x)];
       const way: [number, number][] = auto === 'ring' ? Array.from({ length: 41 }, (_, k) => turned(k * Math.PI / 20)) : (auto === 'road' && this.site!.way?.(i)) || [[i.x, i.y], [i.x + x * end, i.y + y * end]], [tip, tail] = auto === 'ring' ? [turned(0.9), turned(0.85)] : [way.at(-1)!, way.at(-2)!];
       g.setLineDash([]); trace(way); both(COLORS[i.paint!][1], 2.5);
       const [ex, ey] = at(...tip), [bx, by] = at(...tail), t = Math.atan2(ey - by, ex - bx);
       g.beginPath(); for (const [u, v] of [[0, 0], [-11, 6], [-11, -6]]) g.lineTo(ex + u * Math.cos(t) - v * Math.sin(t), ey + u * Math.sin(t) + v * Math.cos(t)); g.closePath(); both(COLORS[i.paint!][1], 1); g.fillStyle = COLORS[i.paint!][1]; g.fill();
       if (hit) { g.setLineDash([5, 5]); outline(i, x * far, y * far); both(COLORS[i.paint!][1], 1.5); g.setLineDash([]); }
     }
-    if (hit) { const [x, y] = at(hit.x, hit.y); g.beginPath(); for (let k = 0; k < 16; k++) { const r = k % 2 ? 5 : 11, a = k * Math.PI / 8; g.lineTo(x + r * Math.cos(a), y + r * Math.sin(a)); } g.closePath(); both('#1b1b1b', 1.5); g.fillStyle = '#f7c600'; g.fill(); }
+    const star = (to: { x: number; y: number }) => { const [x, y] = at(to.x, to.y); g.beginPath(); for (let k = 0; k < 16; k++) { const r = k % 2 ? 5 : 11, a = k * Math.PI / 8; g.lineTo(x + r * Math.cos(a), y + r * Math.sin(a)); } g.closePath(); both('#1b1b1b', 1.5); g.fillStyle = '#f7c600'; g.fill(); };
+    if (hit) star(hit);
+    for (const [k, m] of this.meetings.entries()) { if (m.b && this.meetings.some((o, q) => q < k && o.a === m.b && o.b === m.a)) continue; star(m); const [x, y] = at(m.x, m.y); label(`${this.nameOf(m.a)} hits ${this.meets(m).replace(/^the /, '')}, ${m.t !== undefined ? `${m.t.toFixed(1)} s` : `${Math.round(m.far)} m`}`, x, y - 24); }
     for (const i of [...this.outlook.overlap ?? [], ...(this.stuck ? [this.stuck[0]] : [])]) { outline(i, 0, 0, 0.1); both('#d8261c', 3); }
     if (this.site) for (const i of this.items) { if (i !== this.items[this.chosen] && this.scale(i) < 14) { const [x, y] = at(i.x, i.y); g.beginPath(); g.arc(x, y, i.me ? 6 : 4, 0, 7); both(i.me ? '#0b63ce' : i.kind === 'car' ? COLORS[i.paint!][1] : '#e2700f', 2); g.fillStyle = '#fff'; g.fill(); } if (i.me) { const [x, y] = at(i.x, i.y); label('You', x, y + Math.max(20, 2.1 * this.scale(i))); } } // from far above even a wall is hard to find
-    for (const i of cars) if (i.speed) { const [x, y] = at(i.x, i.y); label(`${i.speed} km/h`, x, y + Math.max(20, 2.1 * this.scale(i))); }
+    for (const i of cars) if (i.speed) { const [x, y] = at(i.x, i.y); label(this.site?.busy && i.auto === 'road' ? 'Traffic' : `${i.speed} km/h`, x, y + Math.max(20, 2.1 * this.scale(i))); }
     const i = this.items[this.chosen]; if (!i) return;
     outline(i, 0, 0, 0.25); both('#0b63ce', 2);
     if (this.site && i.kind === 'car' && i.speed && !i.auto && i.near) { g.setLineDash([6, 7]); trace(Array.from({ length: 60 }, (_, k) => [i.x + i.near! * Math.cos(k * Math.PI / 30), i.y + i.near! * Math.sin(k * Math.PI / 30)]), true); both('#0b63ce', 1.5); g.setLineDash([]); }

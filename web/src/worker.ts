@@ -282,7 +282,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
         if (land.city) { rail ??= new Railway(land.city, Date.now() >>> 0); traffic.ways!.closed = k => rail!.closed(k); next.railway(rail); }
         placed = ground && new Placed(chosen.placed!, ground, next); lanes = undefined; traffic.built = placed && { things: placed.things, spots: placed.spots, taken: land.city ? spaces(land.city.stalls, chosen.placed!) : [] };
         lead(land.city?.lights ?? [], race?.course.lights); traffic.guests = race?.things ?? []; traffic.racing = !!race && race.time > 0; traffic.most = REAL;
-        limiters = [new Limiter(), new Limiter()]; traffic.players = duo ? 2 : 1; traffic.weather(data.ground ?? 0); traffic.restart(at.x, at.y); traffic.most = Math.max(3, REAL - (placed?.follow(next, land, traffic) ?? 0)); traffic.setCount(crowd, undefined, 60); traffic.setPolice(police ? PATROLS : 0);
+        limiters = [new Limiter(), new Limiter()]; traffic.players = duo ? 2 : 1; traffic.strict = true; traffic.weather(data.ground ?? 0); traffic.restart(at.x, at.y); traffic.most = Math.max(3, REAL - (placed?.follow(next, land, traffic) ?? 0)); traffic.setCount(crowd, undefined, 60); traffic.setPolice(police ? PATROLS : 0);
       } else { placed = ground && new Placed(chosen.placed!, ground, next); lanes = undefined; const land = chosen.park && placed?.roams ? parkLand(mapOf(chosen)) : undefined; if (land) { lanes = new Traffic(land, [], 1); lanes.weather(data.ground ?? 0); placed!.follow(next, land, lanes); } } // no traffic there, only those who drive what was put there
       give(chosen); if (town(chosen)) tell();
       if (race && field && !duo) self.postMessage({ type: 'field', run: mine, settled: field, posts, leads: race.course.lights });

@@ -106,7 +106,7 @@ export class Traffic {
   /** How many of the first cars are driven by people: 2 in a game for two. */
   players = 1;
   /** Those who race through the streets, how many cars of the traffic may be real beside them, and everybody on the road at the moment. */
-  guests: Thing[] = []; /** What the player has put on the map, see placed.ts: things that stand there, places to keep away from, and parking spaces that are taken. */ built?: { things: Thing[]; spots: { x: number; y: number }[]; taken: number[] }; most = REAL; things: Thing[] = []; racing = false; // racing: they are under way, and nobody has to stop for the grid any more
+  guests: Thing[] = []; /** What the player has put on the map, see placed.ts: things that stand there, places to keep away from, and parking spaces that are taken. */ built?: { things: Thing[]; spots: { x: number; y: number }[]; taken: number[] }; most = REAL; things: Thing[] = []; racing = false; strict = false; // strict: those who were put there keep to the limits too; racing: they are under way, and nobody has to stop for the grid any more
   private mine: Mine[] = [{ x: 1e9, y: 1e9 }]; private me = this.mine[0]; // where the players are, and the one a new car is sent to
   /** Which kinds drive here, see fleet.ts. */
   mix = USUAL; private dealt = ''; // dealt: the choice the cars on the road were taken from
@@ -291,7 +291,7 @@ export class Traffic {
     const k = c.x.length, kind = this.land.roads[road].kind;
     if (k && Math.hypot(x - c.x[k - 1], y - c.y[k - 1]) < 0.3) return;
     c.x.push(x); c.y.push(y); c.d.push(k ? c.d[k - 1] + Math.hypot(x - c.x[k - 1], y - c.y[k - 1]) : 0); c.on.push(road); c.way.push(way); c.z.push(z);
-    c.limit.push(Math.min(c.type.top, most, c.host ? c.host.pace : kind === HIGHWAY && c.end.fast ? FAST_LANE : PACE[kind]));
+    c.limit.push(Math.min(c.type.top, most, c.host ? Math.min(c.host.pace, this.strict ? (kind === HIGHWAY ? FAST_LANE : PACE[kind]) : 99) : kind === HIGHWAY && c.end.fast ? FAST_LANE : PACE[kind]));
     if (k > 3) { // slower in bends
       const ax = c.x[k - 2] - c.x[k - 4], ay = c.y[k - 2] - c.y[k - 4], bx = x - c.x[k - 2], by = y - c.y[k - 2], angle = Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by));
       const v = Math.sqrt(c.type.bend * (c.d[k] - c.d[k - 4]) / 2 / Math.max(angle, 1e-3));

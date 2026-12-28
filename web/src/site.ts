@@ -121,7 +121,7 @@ export function lay(items: Item[], height: Height): Laid {
 
 // --- What is there already ---------------------------------------------------------------------------------------------
 /** x, y, half sizes along and across (0: round), yaw, from which to which height, and what it is: a place in `WHAT`. */
-export const EACH_TAKEN = 8, WHAT = ['a building or a wall', 'a tree or a rock', 'something beside the road', 'the lake', 'another car'];
+export const EACH_TAKEN = 8, WHAT = ['a building or a wall', 'a tree or a rock', 'something beside the road', 'the lake', 'another car', 'a parked car'];
 /** Everything on a map that a car cannot stand in. `trees`: three numbers each, x, y and radius; `parked`: another car stands there from the beginning. */
 export function takenOn(land: Land, trees: Float32Array, parked = false): Float32Array {
   const out: number[] = [], put = (x: number, y: number, a: number, b: number, yaw: number, low: number, high: number, what: number) => { out.push(x, y, a, b, yaw, low, high, what); };

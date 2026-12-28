@@ -126,8 +126,11 @@ export class Sim {
     const own = turn(car, preset.heading, preset.tumble);
     /** Puts the trailers behind the cars in front, moving as these do. `at`: where those stand. */
     const tow = (at: number[][][], move: (k: number) => number[], ground: (x: number, y: number) => number = () => 0) => tows.forEach(({ behind: k, car: c }, i) => { if (k >= base) return; load(p, c, behind(this.cars[k], at[k], c, ground), 0, 0); p._sim_velocity(free + i, ...move(k)); });
+    /** Those that drive straight on have their speed from the first moment on, along the slope. */
+    const speedy = (c: (typeof put)[number]): [number, number, number] => { const v = c.speed / 3.6, x = Math.cos(c.heading), y = Math.sin(c.heading), up = (height!(c.x + x, c.y + y, c.z + 1.5) - height!(c.x - x, c.y - y, c.z + 1.5)) / 2; return [v * x, v * y, v * up]; };
     /** The cars the player has put there, parked, and then their trailers. */
-    const park = () => { const at = put.map((c, i) => { const mine = stand(this.cars[base + i], height!, c); load(p, this.cars[base + i], mine, 0, 0); p._sim_controls(base + i, 0, 0, 0, 1); return mine; }); if (put.length) this.late = () => tows.forEach(({ behind: k, car: c }) => { if (k >= base) load(p, c, behind(this.cars[k], at[k - base], c, (x, y) => height!(x, y, put[k - base].z + 1.5)), 0, 0); }); };
+    const park = () => { const at = put.map((c, i) => { const mine = stand(this.cars[base + i], height!, c); load(p, this.cars[base + i], mine, 0, 0); if (c.auto === 'line') p._sim_velocity(base + i, ...speedy(c)); else p._sim_controls(base + i, 0, 0, 0, 1); return mine; }); if (put.length) this.late = () => tows.forEach(({ behind: k, car: c }) => { if (k >= base) load(p, c, behind(this.cars[k], at[k - base], c, (x, y) => height!(x, y, put[k - base].z + 1.5)), 0, 0); });
+      if (put.length) { const trailers = this.late!; this.late = () => { trailers(); tows.forEach(({ behind: k }, i) => { const c = put[k - base]; if (c?.auto === 'line') p._sim_velocity(free + i, ...speedy(c)); }); }; } };
     if (land) {
       p._sim_land();
       const at: Place = place ?? land.start;

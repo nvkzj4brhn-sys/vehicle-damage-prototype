@@ -27,7 +27,7 @@ export class Placed {
     let tow = sim.carCount - laid.cars.filter(c => c.trailer).length; // theirs are the last ones on the list
     this.pilots = laid.cars.flatMap((put, k) => { const mine = put.trailer ? tow++ : undefined; return put.speed > 0 ? [{ car: first + k, put, on: !!put.auto, hit: false, tow: mine }] : []; });
   }
-  /** Those that are to follow a road get a driver of the traffic; where no road is near they go straight on. Says how many there are. */
+  /** Those that are to follow a road get a driver of the traffic; where no road is near they stay where they are. Says how many there are. */
   follow(sim: Sim, land: Land, traffic: Traffic): number {
     traffic.empty();
     for (const p of this.pilots) if (p.put.auto === 'road') {
@@ -40,7 +40,7 @@ export class Placed {
   get roams() { return this.pilots.some(p => p.put.auto === 'road'); }
   /** `to`: the players. */
   step(dt: number, sim: Sim, to: { x: number; y: number }[]) {
-    for (const p of this.pilots) if (!p.road) if (p.put.auto === 'ring') this.circle(p, sim); else this.steer(p, sim, to);
+    for (const p of this.pilots) if (p.put.auto !== 'road') if (p.put.auto === 'ring') this.circle(p, sim); else this.steer(p, sim, to);
     if ((this.wait -= dt) > 0) return; this.wait = LOOK;
     const pieces = this.feet.some(f => f.bits) ? sim.pieces() : undefined, people = this.feet.some(f => f.dummy !== undefined) ? sim.dummies() : undefined, seated = sim.aboard.reduce((a, b) => a + b, 0); this.things.length = 0;
     for (const f of this.feet) {
@@ -57,7 +57,7 @@ export class Placed {
     const turn = Math.atan((front - rear) / r) + clamp((d - r) * 0.05, -0.3, 0.3) - off * 0.9, tank = !!sim.fileOf(car).tank;
     sim.command(car, { ...NO_INPUT, gas: v > want ? 0 : clamp((want - v) * 0.7, 0.15, 1), brake: v > want + 1.5 ? 0.3 : 0, steer: tank ? clamp(turn * 2.5, -1, 1) : clamp(turn, -0.55, 0.55) });
   }
-  /** It waits, then goes straight ahead, and after a hit it brakes or rolls on. */
+  /** It waits, or has its full speed at once, see sim.ts; then it goes straight ahead, whatever is there, and after a hit it brakes or rolls on. */
   private steer(p: Pilot, sim: Sim, to: { x: number; y: number }[]) {
     const { put, car } = p, o = sim.of(car), l = Math.hypot(o.hx, o.hy) || 1, v = (o.vx * o.hx + o.vy * o.hy) / l, c = Math.cos(put.heading), s = Math.sin(put.heading), along = (o.x - put.x) * c + (o.y - put.y) * s, left = (o.y - put.y) * c - (o.x - put.x) * s;
     if (!p.on) { if (!to.some(t => Math.hypot(t.x - put.x, t.y - put.y) < put.near) || o.touched) return; p.on = true; }

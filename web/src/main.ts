@@ -220,7 +220,7 @@ function start() {
       me.x = Math.round(((pos[nose] + pos[tail]) / 2 - (f[0] + b[0]) / 2 * c + (f[1] + b[1]) / 2 * s) * 10) / 10; me.y = Math.round(((pos[nose + 1] + pos[tail + 1]) / 2 - (f[0] + b[0]) / 2 * s - (f[1] + b[1]) / 2 * c) * 10) / 10; me.dir = ((Math.round(90 - way * 180 / Math.PI) % 360) + 360) % 360;
       const under = height(me.x, me.y, pos[nose + 2] + 0.5); if (height(me.x, me.y) - under > 1.5) me.z = under; // below a bridge
     }
-    return { id: p.id, name: p.name, height, half: reachOf(p), taken: () => takens[p.id], me, color: styles[picks.vehicle]?.color ?? COLORS[0][1], other: p.other && (land?.parked ?? p.other), way: land && (i => wayAlong(land, i.x, i.y, (90 - i.dir) * Math.PI / 180, height(i.x, i.y))), show: () => {
+    return { id: p.id, name: p.name, height, half: reachOf(p), taken: () => takens[p.id], me, color: styles[picks.vehicle]?.color ?? COLORS[0][1], other: p.other && (land?.parked ?? p.other), busy: crowded(p), stalls: land?.city?.stalls, way: land && (i => wayAlong(land, i.x, i.y, (90 - i.dir) * Math.PI / 180, height(i.x, i.y))), show: () => {
       preset = withTrailer(p); wear(wanted(), build, eachBuild()); scene.setCars(models()); scene.place(preset); if (land?.city) scene.setCity({ empty: spaces(land.city.stalls, planner.placedOn(p.id)) }); return { cars, tows: preset.tows ?? [] };
     } };
   };
