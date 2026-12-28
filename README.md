@@ -451,7 +451,7 @@ City, nature park and canyon in one map of about 8 by 8 km, with no loading on t
 - **Canyon Pass Road**, 3.7 km: Central Boulevard goes on over the mountains in the south. Behind the top the woods thin out, the ground turns red, and the road ends at the base camp of the canyon.
 - Everything of the three maps works in it: traffic, police, trains, gas stations, jobs, the fire truck, trails with their clock, mud, sand and ruts, building, and the whole map. The traffic uses East Pass Road both ways, and a police chase goes on over it.
 - What it does not do: nobody but you drives to the canyon. Jobs stay in the city, races start on the single maps, and two players use those too. The mountains between park and canyon can be seen but not reached.
-- Building it takes about 12 s the first time, against 5 s for the city alone, and it needs about 200 MB more memory.
+- Building it takes about 13 s the first time, against 4 s for the city alone, and it needs about 200 MB more memory.
 
 `web/src/region.ts` puts the three side by side: every map keeps its own ground and its own numbers, and near a border both follow the same hills. `web/src/crossways.ts` joins their roads for the traffic. `physics/tests/region.test.ts` checks that there is no step at the borders, drives across both, counts the traffic over the pass and lets a car burn there.
 
