@@ -194,7 +194,7 @@ export function busBody(): BodyMesh[] {
   const fx = withKeys(range(tail + 0.05, nose - 0.1, 14), [FRONT - ARCH, FRONT + ARCH, REAR - ARCH, REAR + ARCH, -3.4], 0.2), fy = [0, inner, half - 0.02], wide = (x: number, y: number) => (x > nose - RF ? Math.min(y, half - 0.12) : y);
   const housed = (x: number) => Math.abs(x - FRONT) < ARCH || Math.abs(x - REAR) < ARCH;
   const gx = withKeys(range(tail + 0.05, nose - 0.1, 60), fx, 0.08), gy = [0, 0.14, 0.28, RAIL, 0.53, inner, 0.77, 0.92, 1.07, half - 0.02]; // finer than the floor inside: from below one sees what has hit it
-  grid(gx.map(x => gy.map(y => [x, wide(x, y), low + 0.03] as P)), (_i, j, m) => (gy[j] >= inner - 0.01 && housed(m[0]) ? null : { kind: 'liner' }));
+  grid(gx.map(x => gy.map(y => [x, wide(x, y), low + 0.03] as P)), (_i, j, m) => (gy[j] >= inner - 0.01 && housed(m[0]) ? null : { kind: 'metal' })); // bare metal: on black nobody would see a dent
   grid(fx.filter(x => x >= -3.41).map(x => fy.map(y => [x, wide(x, y), floor] as P)), (_i, j, m) => (j && housed(m[0]) ? null : { kind: 'liner' }));
   grid(fx.filter(x => x <= -3.39).map(x => [0, half - 0.03].map(y => [x, y, BUS.deck] as P)), () => ({ kind: 'liner' })); grid([floor, BUS.deck].map(z => [0, inner, half - 0.03].map(y => [-3.4, y, z] as P)), () => ({ kind: 'liner' }));
   // Seats in pairs, two poles beside each second one, and the wall behind the driver.

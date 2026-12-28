@@ -26,6 +26,6 @@ test('driving, braking hard and landing from a small jump leave it as it is', as
   const d = await Sim.create(car, { ...bare, tumble: { angle: 0, height: 0.3, spin: 0 } }, 0); d.step(4000); const b = of('pan', d.strain()); assert.deepEqual([b.bent, b.gone], [0, 0]);
 });
 test('it is drawn finely enough to show a dent, and in one piece with the floor', () => {
-  const low = bodyOf('bus').filter(m => m.kind === 'liner').flatMap(m => { const out: number[] = []; for (let i = 0; i < m.idx.length; i += 3) { const p = [0, 1, 2].map(k => m.pos.slice(m.idx[i + k] * 3, m.idx[i + k] * 3 + 3)); if (p.every(q => Math.abs(q[2] - 0.33) < 0.001)) out.push(Math.max(...[0, 1, 2].map(k => Math.hypot(p[k][0] - p[(k + 1) % 3][0], p[k][1] - p[(k + 1) % 3][1])))); } return out; });
+  const low = bodyOf('bus').filter(m => m.kind === 'metal').flatMap(m => { const out: number[] = []; for (let i = 0; i < m.idx.length; i += 3) { const p = [0, 1, 2].map(k => m.pos.slice(m.idx[i + k] * 3, m.idx[i + k] * 3 + 3)); if (p.every(q => Math.abs(q[2] - 0.33) < 0.001)) out.push(Math.max(...[0, 1, 2].map(k => Math.hypot(p[k][0] - p[(k + 1) % 3][0], p[k][1] - p[(k + 1) % 3][1])))); } return out; });
   assert.ok(low.length > 1000); assert.ok(Math.max(...low) < 0.4, `${Math.max(...low)}`);
 });
