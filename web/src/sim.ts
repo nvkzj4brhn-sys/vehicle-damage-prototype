@@ -210,7 +210,7 @@ export class Sim {
   private level?: (x: number, y: number, z: number) => number; private movers: number[][] = []; private booms: number[] = [];
   /** Everything solid in the city, and its trains. */
   private buildCity(p: any, land: Land) {
-    for (const b of land.city!.solids) if (b.hy) p._sim_block(b.x, b.y, b.hx, b.hy, b.bottom, b.top, b.yaw); else p._sim_pole(b.x, b.y, b.hx);
+    for (const b of land.city!.solids) if (b.hy) { p._sim_block(b.x, b.y, b.hx, b.hy, b.bottom, b.top, b.yaw); if (b.steep) p._sim_slope(b.steep); } else p._sim_pole(b.x, b.y, b.hx);
     TRAINS.forEach((t, k) => { this.movers[k] = t.wagons.map(w => { p._sim_block(0, t.y, w.long / 2 - 0.25, 1.45, 0.3, w.high, 0); return p._sim_mover(); }); });
   }
   /** Where the trains are and how fast they go, and how far the booms are up. */

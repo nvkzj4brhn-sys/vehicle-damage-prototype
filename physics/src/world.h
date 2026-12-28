@@ -55,7 +55,7 @@ struct Box { Vec3 lo, hi; };  // axis-aligned bounds
 struct Solid { std::vector<Face> faces; bool isRamp; Box bounds{}; int mover = -1; };  // mover: its number among those that drive
 struct Pole { double x, y, radius, height = 1e9, bottom = -1e9, vx = 0, vy = 0; };
 // A stretch of a bridge: its middle from a to b, and how far it reaches to the left (hi) and right (lo, below 0). The rest is worked out from those.
-struct Deck { Vec3 a, b; double lo, hi; double length = 0, steepA = 0, steepB = 0; Vec3 way{}; };
+struct Deck { Vec3 a, b; double lo, hi, under; double length = 0, steepA = 0, steepB = 0; Vec3 way{}; };
 // A box that drives by itself, such as a train: nothing holds it up. And the boom of a level crossing.
 struct Mover { int solid = 0, post = 0; Vec3 v{}, moved{}; };
 struct Arm { int piece; Vec3 pivot; double yaw, angle, strength; bool held; };
@@ -382,6 +382,7 @@ class World {
   void addPole(double x, double y, double radius);
   void spanPole(double bottom, double top);  // the newest one: from there to there, instead of endlessly
   void addBlock(double x, double y, double halfX, double halfY, double bottom, double top, double yaw);
+  void slopeBlock(double steep);
   int addMover();
   void setMover(int k, double x, double y, double lift, Vec3 v);  // how far it is from where it was built
   int addArm(int piece, Vec3 pivot, double yaw, double strength);

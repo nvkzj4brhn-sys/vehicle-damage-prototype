@@ -246,11 +246,11 @@ export class Plan {
 
   // --- Outlines of the blocks --------------------------------------------------------------------------------------------
   /** Lowers the curb beside a street. `side`: 1 left, -1 right. False if there is no room for it. */
-  drop(street: number, s: number, side: number, wide: number, kind: Drop['kind']): boolean {
+  drop(street: number, s: number, side: number, wide: number, kind: Drop['kind'], dry = false): boolean { // dry: only asks
     const e = this.edges.find(e => e.street === street && s > e.from && s < e.to); if (!e) return false;
     const a = this.nodes[e.a.node].arms[e.a.arm], b = this.nodes[e.b.node].arms[e.b.arm], list = e.drops[side > 0 ? 0 : 1];
     if (kind === 'drive' && (s - wide < e.from + a.mouth + (a.crossing ? 6 : 1.5) || s + wide > e.to - b.mouth - (b.crossing ? 6 : 1.5) || list.some(d => s - wide < d.to + 1.8 && s + wide > d.from - 1.8))) return false;
-    list.push({ from: s - wide, to: s + wide, kind }); return true;
+    if (!dry) list.push({ from: s - wide, to: s + wide, kind }); return true;
   }
   /** Works out where the outlines have their corners, and then the outlines. Again after curbs have been lowered. */
   outline() {

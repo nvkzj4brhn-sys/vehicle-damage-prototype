@@ -5,7 +5,6 @@
 #include "tune.h"
 
 namespace {
-constexpr double kUnder = 1.2;    // m: how far below a bridge's surface something still counts as on it
 constexpr double kBeyond = 0.25;  // m that each stretch of a bridge reaches past its ends, for the gaps in a bend
 constexpr double kDeckCell = 16;
 }
@@ -38,11 +37,11 @@ bool Terrain::onDeck(double x, double y, double z, Spot& s) const {
   const int i = int((x - left) / kDeckCell), j = int((y - low) / kDeckCell); if (i < 0 || j < 0 || i >= deckSide || j >= deckSide) return false;
   bool on = false;
   for (int k = deckStart[size_t(j) * deckSide + i], end = deckStart[size_t(j) * deckSide + i + 1]; k < end; k++) {
-    const Deck& d = decks[deckList[k]]; const double dx = x - d.a.x, dy = y - d.a.y, s1 = dx * d.way.x + dy * d.way.y, aside = dy * d.way.x - dx * d.way.y;
+    const Deck& d = decks[deckList[k]]; if (z < std::min(d.a.z, d.b.z) - d.under) continue; const double dx = x - d.a.x, dy = y - d.a.y, s1 = dx * d.way.x + dy * d.way.y, aside = dy * d.way.x - dx * d.way.y;
     if (s1 < -kBeyond || s1 > d.length + kBeyond || aside < d.lo || aside > d.hi) continue;
     const double t = std::clamp(s1 / d.length, 0.0, 1.0), t2 = t * t, t3 = t2 * t, L = d.length;  // a smooth curve through both ends, as steep there as the next stretch
     const double h = (2 * t3 - 3 * t2 + 1) * d.a.z + (t3 - 2 * t2 + t) * L * d.steepA + (3 * t2 - 2 * t3) * d.b.z + (t3 - t2) * L * d.steepB;
-    if (h < s.height || z < h - kUnder) continue;
+    if (h < s.height || z < h - d.under) continue;
     const double g = ((6 * t2 - 6 * t) * d.a.z + (3 * t2 - 4 * t + 1) * L * d.steepA + (6 * t - 6 * t2) * d.b.z + (3 * t2 - 2 * t) * L * d.steepB) / L;
     s.height = h; s.up = unit({-g * d.way.x, -g * d.way.y, 1}); s.firm = 1; on = true;
   }
@@ -86,6 +85,13 @@ void Squares::once(std::vector<int>& l) { std::sort(l.begin(), l.end()); l.erase
 void World::addBlock(double x, double y, double hx, double hy, double bottom, double top, double yaw) {
   addBox(x, y, hx, hy, top, yaw); solids.back().faces.push_back({{0, 0, -1}, -bottom});
   for (size_t k = posts_.size() - 4; k < posts_.size(); k++) posts_[k].bottom = bottom;
+}
+/** Tilts the newest block: top and bottom rise by this much per metre along y. */
+void World::slopeBlock(double steep) {
+  Solid& o = solids.back(); const double y = (o.bounds.lo.y + o.bounds.hi.y) / 2; double most = 0;
+  for (size_t k = 4; k < 6; k++) { Face& f = o.faces[k]; const double side = f.n.z, z = f.d * side; f.n = unit({0, -steep * side, side}); f.d = dot(f.n, Vec3{0, y, z}); }
+  for (size_t k = posts_.size() - 4; k < posts_.size(); k++) { const double up = (posts_[k].y - y) * steep; posts_[k].bottom += up; posts_[k].height += up; most = std::max(most, up); }
+  o.bounds.hi.z += most + 0.05;
 }
 /** The newest solid can move from now on. */
 int World::addMover() { Mover m; m.solid = int(solids.size()) - 1; m.post = int(posts_.size()) - 4; solids.back().mover = int(movers.size()); movers.push_back(m); return int(movers.size()) - 1; }

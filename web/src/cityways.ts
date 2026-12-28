@@ -217,7 +217,7 @@ export class Parking {
   *hit(t: Thing, shape: (kind: number) => Shape): Generator<number> {
     const v = Math.hypot(t.vx, t.vy), far = 8 + v * 0.3, s = t.shape, on = Math.max(0, t.vx * t.hx + t.vy * t.hy), back = Math.max(0, -(t.vx * t.hx + t.vy * t.hy)), across = t.hx * t.vy - t.hy * t.vx, SOON = 0.24, a0 = -s.tail - 0.35 - back * SOON, a1 = s.nose + 0.35 + on * SOON, b0 = -s.side - 0.3 + Math.min(0, across) * SOON, b1 = s.side + 0.3 + Math.max(0, across) * SOON;
     for (let i = Math.floor((t.x - far) / SPOT); i <= Math.floor((t.x + far) / SPOT); i++) for (let j = Math.floor((t.y - far) / SPOT); j <= Math.floor((t.y + far) / SPOT); j++) for (const k of this.cells.get(i * 4096 + j) ?? []) {
-      const [x, y, z, yaw] = this.of(k), dx = x - t.x, dy = y - t.y; if (dx * dx + dy * dy > (far + 4) ** 2 || this.moved.has(k) || Math.abs(z - (t.z ?? z)) > 3) continue;
+      const [x, y, z, yaw] = this.of(k), dx = x - t.x, dy = y - t.y; if (dx * dx + dy * dy > (far + 4) ** 2 || this.moved.has(k) || (t.z ?? z) - z > 2.4 || z - (t.z ?? z) > 1.5) continue; // on another floor of a garage
       if (boxes(dx * t.hx + dy * t.hy, t.hx * dy - t.hy * dx, Math.cos(yaw) * t.hx + Math.sin(yaw) * t.hy, t.hx * Math.sin(yaw) - t.hy * Math.cos(yaw), shape(parkedKind(k)), a0, a1, b0, b1)) yield k;
     }
   }

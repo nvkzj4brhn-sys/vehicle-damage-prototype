@@ -1,6 +1,7 @@
 // Draws the city: the ground in squares, all buildings, everything along the streets, traffic lights, trains, and the cars that are parked. Works in the physics' z-up space.
 // Thousands of things of one shape go to the graphics card in one piece. Which of them can be seen is only looked at again after the camera has gone or turned some way.
 import * as THREE from 'three';
+import { CarParkView } from './carparkview.ts';
 import { levelAt, ROUND } from './city.ts';
 import { BOX, NEARBY, PLAIN, plate, REACH, shapeOf, Signs, TUBE } from './cityshapes.ts';
 import { groundPaint, roofPaint, roofShadow, wallPaint, wallShadow } from './citypaint.ts';
@@ -44,7 +45,7 @@ export class CityView {
   readonly group = new THREE.Group();
   private land: Land; private looks: Look[] = []; private cells = new Squares<Bundle[]>(CELL, () => []); private pieces: Drawn[][] = []; private hidden = new Set<number>(); private booms: { piece: number; crossing: number; pivot: number[]; yaw: number; long: number }[] = [];
   private clock = { time: { value: 0 }, now: { value: 0 }, gates: { value: new Float32Array(16) } }; private train: TrainView; private wires: { at: THREE.BufferAttribute; of: Map<number, number[]> };
-  readonly shade: THREE.DataTexture; private sun = new THREE.Vector3(-5, 11, 7); private fresh = true; private was?: Float32Array;
+  private parks: CarParkView; readonly shade: THREE.DataTexture; private sun = new THREE.Vector3(-5, 11, 7); private fresh = true; private was?: Float32Array;
 
   constructor(land: Land, order: { ground: number; things: number; glass: number }) {
     this.land = land; const city = land.city!, { group } = this, sun = [this.sun.x, -this.sun.z, this.sun.y], shade = this.shade = shadeOf(city, sun), paint = groundPaint(shade);
@@ -53,7 +54,7 @@ export class CityView {
       const g = new THREE.BufferGeometry(), look = new THREE.InterleavedBuffer(c.look, 4); g.setAttribute('position', new THREE.BufferAttribute(c.place, 3)); g.setAttribute('info', new THREE.BufferAttribute(c.info, 4)); g.setAttribute('normal', new THREE.InterleavedBufferAttribute(look, 3, 0, true)); g.setAttribute('kind', new THREE.InterleavedBufferAttribute(look, 1, 3)); g.setIndex(new THREE.BufferAttribute(c.index, 1));
       const [x0, y0, z0, x1, y1, z1] = c.box; g.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2); const m = new THREE.Mesh(g, paint); m.receiveShadow = true; m.castShadow = c.high; m.renderOrder = order.ground; group.add(m);
     }
-    this.build(order.things); const things = thingPaint(this.clock), flat = (g: THREE.BufferGeometry) => { const m = new THREE.Mesh(g, things); m.receiveShadow = true; m.renderOrder = order.things; g.computeBoundingSphere(); group.add(m); return m; };
+    this.build(order.things); this.parks = new CarParkView(city.carparks, (x, y) => levelAt(land, x, y), order.things); group.add(this.parks.group); const things = thingPaint(this.clock), flat = (g: THREE.BufferGeometry) => { const m = new THREE.Mesh(g, things); m.receiveShadow = true; m.renderOrder = order.things; g.computeBoundingSphere(); group.add(m); return m; };
     const high = (x: number) => groundAt(land.height, x, RAIL_Y)[0] + 0.01; flat(track(high)); flat(portals(high)); this.train = new TrainView(things, high, order.things); group.add(this.train.group);
 
     // Everything along the streets. First how many of each there are, then where.
@@ -111,7 +112,7 @@ export class CityView {
         const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; o.customDepthMaterial = shadow; o.renderOrder = order; this.group.add(o);
       }
     };
-    many(city.parts, block, walls, dark, p => { c.set(p.color); return [[p.x, p.y, p.z, p.yaw], [p.hx, p.hy, p.low, p.h], [c.r, c.g, c.b, p.look], [p.seed, +p.shop, 0, 0]]; });
+    many(city.parts.filter(p => !p.hollow), block, walls, dark, p => { c.set(p.color); return [[p.x, p.y, p.z, p.yaw], [p.hx, p.hy, p.low, p.h], [c.r, c.g, c.b, p.look], [p.seed, +p.shop, 0, 0]]; });
     many(city.roofs, gable, roofs, slanted, r => { c.set(r.color); return [[r.x, r.y, r.z, r.yaw], [r.hx, r.hy, r.h, 0], [c.r, c.g, c.b, 0]]; });
     const round = [...city.rounds.map(r => ({ x: r.x, y: r.y, r: r.r, from: r.z + (r.low || -1), to: r.z + r.h, color: r.color })), ...city.columns.map(k => ({ x: k.x, y: k.y, r: k.r, from: groundAt(this.land.height, k.x, k.y)[0] - 1, to: k.top, color: '#a8a497' }))], tubes = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 24).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial(), round.length);
     round.forEach((r, i) => { tubes.setMatrixAt(i, new THREE.Matrix4().makeScale(r.r, r.r, r.to - r.from).setPosition(r.x, r.y, (r.from + r.to) / 2)); tubes.setColorAt(i, c.set(r.color)); }); tubes.frustumCulled = false; tubes.castShadow = tubes.receiveShadow = true; tubes.renderOrder = order; this.group.add(tubes);
@@ -134,7 +135,7 @@ export class CityView {
     const { rail, time = 0 } = state; this.clock.time.value = time % ROUND; this.clock.now.value = now % 60; rail?.gates.forEach((g, k) => { this.clock.gates.value[k] = +g.on; });
     this.train.update(rail, old?.rail, u);
     if (stirred !== this.was) { this.was = stirred; this.stir(stirred); }
-    const again = this.cells.due(e, this.fresh); if (again) this.gather(e); this.fresh = false; this.loose(rail, old?.rail, u, stirred, was, us, again);
+    const again = this.cells.due(e, this.fresh); if (again) { this.gather(e); this.parks.look(e.x, e.y); } this.fresh = false; this.loose(rail, old?.rail, u, stirred, was, us, again);
   }
   /** What has been hit leaves its place in the lists. */
   private stir(stirred: Float32Array | undefined) {

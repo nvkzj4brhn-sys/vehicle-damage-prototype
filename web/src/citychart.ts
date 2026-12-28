@@ -14,6 +14,7 @@ export function drawCityChart(land: Land): HTMLCanvasElement {
   for (const casing of [true, false]) for (const r of roads) if (r.kind !== HIGHWAY && r.kind !== RAMP) line(r, wide(r.kind) + (casing ? 2 : 0), casing ? '#8d897e' : '#ffffff');
   g.lineCap = 'butt'; for (const [w, color, dash] of [[5, '#3d3c38', []], [3, '#ffffff', [9, 9]]] as [number, string, number[]][]) { g.lineWidth = w; g.strokeStyle = color; g.setLineDash(dash); g.beginPath(); g.moveTo(px(-PORTAL), py(RAIL_Y)); g.lineTo(px(PORTAL), py(RAIL_Y)); g.stroke(); } g.setLineDash([]); g.lineCap = 'round';
   for (const casing of [true, false]) for (const r of roads) if (r.kind === HIGHWAY || r.kind === RAMP) line(r, wide(r.kind) + (casing ? 2.5 : 0), casing ? '#6b5a14' : '#f7c600');
+  for (const p of city.carparks) { const x = px(p.mid), y = py((p.y0 + p.y1) / 2); g.fillStyle = '#1c4f9c'; g.fillRect(x - 9, y - 9, 18, 18); g.fillStyle = '#fff'; g.font = '700 16px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('P', x, y + 1); }
   for (const x of city.crossings) { g.fillStyle = '#d8261c'; g.beginPath(); g.arc(px(x.x), py(RAIL_Y), 5, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.stroke(); }
   return c;
 }

@@ -428,6 +428,7 @@ A map of its own: downtown with towers and shops, blocks of flats, a park, an in
 | Highway | A ring with ramps, on pillars where streets pass below. You can drive on it and under it |
 | Railway | Two tracks, a station and two tunnels. A passenger train stops at the station, a freight train passes through. Five level crossings with lights, bell and booms |
 | Parking | Lots and roadside bays with 7,012 parked cars. Whichever you drive into becomes a real car and deforms like yours |
+| Parking garages | Seven that you can drive into and up to the roof, see [Parking garages](#parking-garages) |
 | Beside the street | About 8,500 things that give way when hit: lamp posts, traffic lights, signs, parking meters, hydrants, benches, mailboxes, bins, bus shelters, fences. Power lines hang between their poles and vanish with them |
 
 The traffic stops for red lights, stop signs, closed crossings and each other, leaves junctions clear and turns off as on a real street. It stays within about 700 m of you, so the slider for traffic says how many cars are around you, not in the whole city. In the tests, with 100 cars over two minutes, none drove through a red light, got under a train or touched another. With 150 cars on small streets now and then two do. The police patrol as in the park, with the city's own limits: 50 km/h, 30 in the suburbs, 60 on ramps, 130 on the ring.
@@ -435,6 +436,20 @@ The traffic stops for red lights, stop signs, closed crossings and each other, l
 **What it does not do.** Trains are unstoppable boxes: they brake for what stands on the track, but nothing derails or dents them. Buildings do not break. There are no people on foot apart from those of the [jobs](#jobs), and it is always day.
 
 `web/src/cityplan.ts` lays out the streets, `web/src/citylots.ts` what stands between them, `web/src/city.ts` turns both into the ground for the physics (`physics/src/city.cpp`). `web/src/cityview.ts` draws it, with walls, roofs and ground painted by the graphics card instead of from pictures. `web/src/cityways.ts` holds the rules of the road, `web/src/rail.ts` the trains. `physics/tests/city.test.ts` checks them.
+
+### Parking garages
+
+Seven garages, marked with a blue **P** on the small map: five in the inner city with 48 to 96 spaces, and two large ones at the stores in the east with about 500 spaces each, on five floors and the roof.
+
+| | |
+| --- | --- |
+| Way in | Through the gate with the sign PARKING, then follow the arrows. It is one-way: a ramp along one side leads up, the one along the other side leads down to the exit |
+| Height | 2.3 m at the gate, as in real ones. Cars, the SUV and the pickup fit; the truck, the bus and the fire truck hit the beam above the gate |
+| Inside | Walls, columns, railings and ceilings are solid. Parked cars stand on every floor and become real ones when touched. The camera comes closer and lower, so that it stays below the ceiling |
+
+What they do not have: barriers and tickets, people, and traffic. The computer's cars and the police stay outside. Things placed in build mode at a garage end up on its roof.
+
+`web/src/carpark.ts` plans a garage and says what is solid, `web/src/carparkview.ts` draws it, `physics/tests/carpark.test.ts` measures its floors and drives four cars up and down.
 
 ### Jobs
 
@@ -596,7 +611,7 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 | `web/src/doors.ts` | The doors of the bus: how the leaves swing, and when they open and shut |
 | `web/src/circuit.ts`, `web/src/circuitview.ts` | The race track, its clock, and how it is drawn |
 | `web/src/land.ts`, `web/src/nature.ts` | The nature park: its ground, roads and trees, and how they are drawn |
-| `web/src/cityplan.ts`, `web/src/citylots.ts`, `web/src/city.ts`, `web/src/cityprops.ts` | The city: streets, what stands between them, the ground for the physics, and the things that can be knocked over |
+| `web/src/cityplan.ts`, `web/src/citylots.ts`, `web/src/city.ts`, `web/src/cityprops.ts`, `web/src/carpark.ts` | The city: streets, what stands between them, the ground for the physics, and the things that can be knocked over |
 | `web/src/cityview.ts`, `web/src/citymesh.ts`, `web/src/citypaint.ts`, `web/src/cityshapes.ts`, `web/src/parkedview.ts`, `web/src/trainview.ts` | How the city is drawn |
 | `web/src/cityways.ts`, `web/src/rail.ts` | Rules of the road in the city, and its trains and level crossings |
 | `web/src/jobs.ts`, `web/src/route.ts`, `web/src/jobview.ts`, `web/src/jobpanel.ts` | The jobs in the city, the way through the streets, and how both are shown |

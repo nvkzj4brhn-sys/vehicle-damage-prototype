@@ -1,12 +1,13 @@
 // What stands in the city: buildings, parking lots, houses with their drives, trees, and everything along the streets.
 // Only places and sizes; how it looks is in cityview.ts and cityprops.ts. The same on every run.
+import { heightOf, layOut, spot, type CarPark } from './carpark.ts';
 import { BIRCH, OAK, PINE, SPRUCE } from './land.ts';
 import { BED, CURB, place, type Plan, RAIL_Y, RAMP_HALF, RING_HALF, Squares, TRACKS, type Block } from './cityplan.ts';
 
 /** How a wall looks. The numbers are known to the shader in cityview.ts. */
 export const LOOK = { glass: 0, office: 1, brick: 2, plaster: 3, hall: 4, garage: 5, plain: 6, house: 7, siding: 8, store: 9, container: 10, unit: 11, stone: 12 };
 /** A box of a building. `z`: the ground it stands on, `low`: where it starts above that, `h`: its top above that. `shop`: with shop windows on the ground floor. */
-export interface Part { x: number; y: number; z: number; hx: number; hy: number; low: number; h: number; yaw: number; look: number; color: string; seed: number; shop: boolean; solid: boolean }
+export interface Part { x: number; y: number; z: number; hx: number; hy: number; low: number; h: number; yaw: number; look: number; color: string; seed: number; shop: boolean; solid: boolean; hollow?: boolean } // hollow: a parking garage, see carpark.ts
 /** A roof with two slopes; its ridge runs along its x. `z`: its foot. */
 export interface Roof { x: number; y: number; z: number; hx: number; hy: number; h: number; yaw: number; color: string }
 export interface Round { x: number; y: number; z: number; r: number; h: number; color: string; low: number; solid: boolean }
@@ -24,11 +25,13 @@ interface Quad { x: number; y: number; hx: number; hy: number; yaw: number }
 
 const WALLS = ['#b9a58c', '#a8564a', '#c8bca4', '#8d8f92', '#d8d2c4', '#7a4a3c', '#b0683f', '#9aa3a6', '#c9b48a', '#85766a'], GLASS = ['#5f7f92', '#6c8a8a', '#4d6678', '#7b93a4', '#58707a', '#8b8f78'], OFFICE = ['#b7b4ac', '#c9c5ba', '#8f9396', '#a89f90', '#d6d3ca'], HALLS = ['#8fa0a8', '#b8b4a6', '#7d8f7a', '#a0705c', '#c4c8ca', '#6f7f92'];
 const HOUSES = ['#e6e0d2', '#d9cdb4', '#c8d0cf', '#e9e6de', '#d8c3a5', '#b9c4b0', '#d3b8a4', '#aebccc', '#efe7cf', '#c4b7a8'], TILES = ['#7b3f2f', '#5d4a42', '#46484c', '#8a4b35', '#6a5a50', '#3c4044'];
+const BIG = [0, 5]; // which of the stores' parking lots get a large garage
 const STALL = 2.6, DEEP = 5, AISLE = 6.4, MODULE = DEEP * 2 + AISLE;
 const HALF_PI = Math.PI / 2;
 
 export class Contents {
   parts: Part[] = []; roofs: Roof[] = []; rounds: Round[] = []; patches: Patch[] = []; fills: Fill[] = []; things: Thing[] = []; stalls: Stall[] = []; isles: Isle[] = []; trees: Tree[] = []; columns: { x: number; y: number; r: number; top: number }[] = [];
+  carparks: CarPark[] = []; garaged: Stall[] = []; private lots: { r: Rect; up: number }[] = [];
   crossings: { x: number; street: number; s: number; half: number }[] = [];
   private plan: Plan; private ground: (x: number, y: number) => number; private seed = 77;
   private taken = new Squares<Quad>(24); private wood = new Set<number>(); private poles = new Squares<number[]>(6);
@@ -37,6 +40,7 @@ export class Contents {
     this.plan = plan; this.ground = ground;
     this.pillars(); this.rails();
     for (const b of plan.blocks) if (b.area > 0) this.fill(b);
+    for (const k of BIG) this.large(this.lots[k]);
     this.homes();
     plan.outline(); // now with all lowered curbs
     this.streets(); this.lights();
@@ -73,11 +77,11 @@ export class Contents {
   }
 
   /** A way in from the street. (x, y): on the edge of the lot, (ox, oy): out of it. Tries to either side if there is no room. */
-  drive(x: number, y: number, ox: number, oy: number, half: number, kind = GROUND.lot, range = 14): { x: number; y: number } | undefined {
+  drive(x: number, y: number, ox: number, oy: number, half: number, kind = GROUND.lot, range = 14, dry = false): { x: number; y: number } | undefined {
     for (let t = 0; t <= range; t += 3.5) for (const sign of t ? [1, -1] : [1]) {
       const px = x - oy * t * sign, py = y + ox * t * sign, q = this.plan.nearest(px + ox * 6, py + oy * 6, 30); if (!q) continue;
       const st = this.plan.streets[q.street], side = Math.sign(q.off), n = place(st, q.s, 0); if ((n.nx * ox + n.ny * oy) * side > -0.9) continue;
-      if (!this.plan.drop(q.street, q.s, side, half, 'drive')) continue;
+      if (!this.plan.drop(q.street, q.s, side, half, 'drive', dry)) continue; if (dry) return { x: px, y: py };
       const a = place(st, q.s - half, side * (st.sort.half + st.sort.walk - 0.05)), b = place(st, q.s + half, side * (st.sort.half + st.sort.walk - 0.05)), c = [px - oy * half, py + ox * half], d = [px + oy * half, py - ox * half], turn = Math.hypot(b.x - c[0], b.y - c[1]) > Math.hypot(b.x - d[0], b.y - d[1]);
       this.patch(kind, turn ? [[a.x, a.y], [b.x, b.y], d, c] : [[a.x, a.y], [b.x, b.y], c, d], { a: 1 });
       return { x: px, y: py };
@@ -139,9 +143,31 @@ export class Contents {
         for (const lane of lanes) this.drive(lane, oy > 0 ? q.y1 : q.y0, 0, oy, 3); continue;
       }
       if (luck > 0.95) { this.square(p); continue; }
-      if (core && luck > 0.86 && wide > 27) { this.box({ x0: p.x0 + 0.4, y0: p.y0 + 0.4, x1: p.x1 - 0.4, y1: p.y1 - 0.4 }, 0, 3.1 * Math.round(this.between(4, 7)), LOOK.garage, '#a9a69d'); continue; }
+      if (core && luck > 0.86 && wide > 27) { this.box({ x0: p.x0 + 0.4, y0: p.y0 + 0.4, x1: p.x1 - 0.4, y1: p.y1 - 0.4 }, 0, 3.1 * Math.round(this.between(4, 7)), LOOK.garage, '#a9a69d'); this.carpark(this.parts[this.parts.length - 1], oy); continue; }
       const h = high * this.between(0.45, 1.1); if (core && h > 55) this.tower(p, h); else this.mid(p, Math.max(7.4, h), oy);
     }
+  }
+  /** Makes a building of this size a parking garage, with its gates towards a street. */
+  private carpark(b: Part, oy: number) {
+    const r = { x0: b.x - b.hx, y0: b.y - b.hy, x1: b.x + b.hx, y1: b.y + b.hy }, levels = Math.round(b.h / 3.1), way = (p: CarPark, g: CarPark['gates'][number], dry: boolean) => !!this.drive(g.x, p.side > 0 ? r.y1 : r.y0, 0, p.side, g.half, GROUND.lot, 0, dry);
+    let p: CarPark | undefined; for (const need of [2, 1]) for (const side of [oy, -oy]) for (const up of [side, -side]) { const q = layOut(`Garage ${this.carparks.length + 1}`, r, b.z, levels, side, up), open = q.gates.filter(g => way(q, g, true)); if (!p && open.length >= need && !open[0].out) { p = q; p.gates = open; } } // the way up on the left, so the turns are to the left
+    if (!p) return; // no way in: it stays a closed building
+    for (const g of p.gates) way(p, g, false); this.raise(p, b, 0);
+  }
+  /** A very large one on the parking lot of a store, its gates towards the lane along the street. */
+  private large({ r, up }: { r: Rect; up: number }) {
+    const cx = (r.x0 + r.x1) / 2, gate = up > 0 ? r.y0 + 8.2 : r.y1 - 8.2, deep = Math.min(52, r.y1 - r.y0 - 17), q = { x0: cx - 30, x1: cx + 30, y0: Math.min(gate, gate + up * deep), y1: Math.max(gate, gate + up * deep) }, clear = { x0: q.x0 - 6, x1: q.x1 + 6, y0: q.y0 - (up > 0 ? 1 : 7), y1: q.y1 + (up > 0 ? 7 : 1) }, out = (x: number, y: number) => !(x > clear.x0 - 1.4 && x < clear.x1 + 1.4 && y > clear.y0 - 1.4 && y < clear.y1 + 1.4);
+    this.stalls = this.stalls.filter(s => out(s.x, s.y)); this.things = this.things.filter(t => out(t.x, t.y)); this.trees = this.trees.filter(t => out(t.x, t.y)); this.isles = this.isles.filter(i => i.rim.every(p => out(p[0], p[1])));
+    this.rect(GROUND.lot, clear, { lift: 0.014 }); let z = -1e9; for (let x = q.x0; x <= q.x1; x += 5) for (let y = q.y0; y <= q.y1; y += 4) z = Math.max(z, this.ground(x, y) + CURB);
+    const part: Part = { x: cx, y: (q.y0 + q.y1) / 2, z, hx: 30, hy: (q.y1 - q.y0) / 2, low: 0, h: 0, yaw: 0, look: LOOK.garage, color: '#a9a69d', seed: 0.37 + this.carparks.length * 0.07, shop: false, solid: true }; this.parts.push(part); this.block(part);
+    this.raise(layOut(`Garage ${this.carparks.length + 1}`, q, z, 5, -up, -up), part, 0.012);
+  }
+  /** `lift`: how high its lines on the ground lie. */
+  private raise(p: CarPark, b: Part, lift: number) {
+    const r = { x0: p.x0, y0: p.y0, x1: p.x1, y1: p.y1 }, foot = (u: number, v: number) => { const [x, y] = spot(p, u, v); return this.ground(x, y) + CURB; };
+    b.hollow = true; b.h = heightOf(p, p.levels) - p.z + 1; p.foot = [foot(b.hx - 2.5, p.ramp[1]), foot(2.5 - b.hx, p.ramp[0])]; this.carparks.push(p); this.rect(GROUND.lot, r, { lift: 0.006 + lift }); let seed = Math.floor(b.seed * 1e6); const dice = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 8) / 16777216;
+    for (const s of p.bays) { const [a, c] = s.face; this.patch(GROUND.stalls, [[s.x0, s.y0], [s.x1, s.y0], [s.x1, s.y1], [s.x0, s.y1]], { ox: c ? s.x0 : a > 0 ? s.x0 : s.x1, oy: c ? s.y1 : s.y0, ux: c ? 1 : 0, uy: c ? 0 : 1, a: 5, b: 2.6, lift: 0.01 + lift }); }
+    for (let k = 0; k <= p.levels; k++) for (const s of p.spaces) if (dice() < (k === p.levels ? 0.12 : 0.6 - k * 0.06)) this.garaged.push({ ...s, yaw: s.yaw + (dice() < 0.3 ? Math.PI : 0), full: true, up: k ? heightOf(p, k) - this.ground(s.x, s.y) : CURB });
   }
   private tower(p: Rect, h: number) {
     const glass = this.rnd() < 0.55, look = glass ? LOOK.glass : this.pick([LOOK.office, LOOK.stone]), color = this.pick(glass ? GLASS : OFFICE), foot = this.between(7, 12), cut = Math.min(5, (p.x1 - p.x0) * 0.13), cut2 = Math.min(4, (p.y1 - p.y0) * 0.12), step = this.rnd() < 0.5 ? h * this.between(0.62, 0.85) : h;
@@ -183,9 +209,9 @@ export class Contents {
     this.box(store, 0, high, LOOK.store, this.pick(['#d8d3c6', '#c9ccc9', '#b9b2a2'])); const cx = (store.x0 + store.x1) / 2, front = y(12 + deep), face = up > 0 ? -1 : 1; this.box({ x0: cx - 9, x1: cx + 9, y0: Math.min(front, front + face * 2.4), y1: Math.max(front, front + face * 2.4) }, 0, high + 1.6, LOOK.store, names[1]);
     this.thing('board', cx, front + face * 2.46, face * HALF_PI, CURB + high - 1.2, 15, 2, names[0]); this.rect(GROUND.lot, slab(x0, x1, 2, 12)); for (let k = 0; k < 4; k++) this.box({ x0: cx - 30 + k * 18, x1: cx - 27 + k * 18, y0: store.y0 + 3, y1: store.y0 + 6 }, high, high + 1.5, LOOK.unit, '#a8aaa8', false, false);
     this.rect(GROUND.paving, slab(x0, x1, 12 + deep, 18 + deep));
-    // The parking lot in front, one corner of it for something smaller.
+    // The parking lot in front, one corner of it for something smaller. Two of them get a large garage later.
     const lot = slab(x0, x1, 18 + deep, d - g), pad = w > 150 && d > 150, small = 44; if (pad) { if (up > 0) lot.y0 += small; else lot.y1 -= small; }
-    const lanes = this.lot(lot, 'y', true, 0.42), edge = up > 0 ? lot.y0 : lot.y1; void lanes;
+    const lanes = this.lot(lot, 'y', true, 0.42), edge = up > 0 ? lot.y0 : lot.y1; void lanes; this.lots.push({ r: { ...lot }, up });
     if (pad) {
       const e0 = up > 0 ? r.y0 + g : r.y1 - g, q = { x0, x1, y0: Math.min(e0, edge), y1: Math.max(e0, edge) }, mid = (x0 + x1) / 2; this.rect(GROUND.lot, { x0: mid - 5, x1: mid + 5, y0: q.y0, y1: q.y1 }); this.drive(mid, e0, 0, -up, 4.6);
       this.fuel({ x0: q.x0, x1: mid - 7, y0: q.y0, y1: q.y1 }, -up); this.diner({ x0: mid + 7, x1: q.x1, y0: q.y0, y1: q.y1 }, -up); this.rect(GROUND.lot, { x0: mid - 7.1, x1: mid + 7.1, y0: edge - 7 * +(up > 0), y1: edge + 7 * +(up < 0) });

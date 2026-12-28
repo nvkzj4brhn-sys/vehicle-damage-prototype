@@ -1,6 +1,7 @@
 // Builds the city: the ground with its curbs, the streets for the traffic, what is solid, and what is drawn. Everything comes from the plan in cityplan.ts and citylots.ts.
 import { CELL, crownAt, HALF, HIGHWAY, noise, plant, RAMP, SIDE, TREE_CELL, TREE_SIDE, type Land, type Road } from './land.ts';
 import { BED, CURB, FOOT, HUMP, place, Plan, PORTAL, RAIL_Y, RAMP_HALF, relief, RING_HALF, SUNK, TRACKS, WALL, type Rim } from './cityplan.ts';
+import { decksOf, wallsOf, type CarPark } from './carpark.ts';
 import { Contents, GROUND, within, type Isle, type Part, type Roof, type Round, type Thing } from './citylots.ts';
 import { drawGround, type Chunk } from './citymesh.ts';
 
@@ -9,9 +10,9 @@ export const FINE = { tile: 8, cell: 0.25, n: 33, side: 512, unit: 0.002 };
 /** `map`: for every square 128 + its height if it is all level, or 256 + the number of its heights in `cells`. */
 export interface Detail { map: Uint16Array; cells: Int8Array }
 /** A stretch of a bridge: ax ay az bx by bz, how far it reaches to the right and to the left. */
-export const DECK = 8;
+export const DECK = 9; // the last number: how far below its surface something still counts as on it
 /** Something solid: a box from `bottom` to `top`, or round with `hy` 0. */
-export interface Solid { x: number; y: number; hx: number; hy: number; yaw: number; top: number; bottom: number }
+export interface Solid { x: number; y: number; hx: number; hy: number; yaw: number; top: number; bottom: number; steep?: number } // steep: how much top and bottom rise per metre along y
 /** Traffic lights of one junction. `shift`: seconds its round begins later than others. */
 export interface Light { x: number; y: number; shift: number; lead?: number } // lead: this group has green most of the time, while a race comes along there
 export interface Crossing { x: number; y: number; half: number; road: number; i: number }
@@ -19,7 +20,7 @@ export interface Crossing { x: number; y: number; half: number; road: number; i:
 export interface Rule { stop: number; group: number; line: number }
 export interface Meeting { i: number; other: number; j: number; end: boolean; otherEnd: boolean; light: number; rule: [Rule, Rule]; node: number }
 export interface City {
-  detail: Detail; decks: Float32Array; solids: Solid[]; lights: Light[]; crossings: Crossing[]; meetings: Meeting[][];
+  detail: Detail; decks: Float32Array; carparks: CarPark[]; solids: Solid[]; lights: Light[]; crossings: Crossing[]; meetings: Meeting[][];
   humps: { road: number; i: number }[];
   signals: Record<number, [number, number]>;      // for the traffic lights in `things`: which junction, and which of its two groups
   stalls: Float32Array;                           // x, y, z, yaw of parked cars
@@ -95,7 +96,7 @@ export function buildCity(): Land {
   const crossings = contents.crossings.map(c => ({ x: c.x, y: RAIL_Y, half: c.half, road: where[c.street], i: near(where[c.street], c.x, RAIL_Y) }));
 
   // What cannot be driven through.
-  const solids: Solid[] = decks.walls; for (const p of contents.parts) if (p.solid) solids.push({ x: p.x, y: p.y, hx: p.hx, hy: p.hy, yaw: p.yaw, top: p.z + p.h, bottom: p.low > 0.4 ? p.z + p.low : p.z - 3 });
+  const { carparks } = contents, solids: Solid[] = decks.walls.concat(carparks.flatMap(wallsOf)); for (const p of contents.parts) if (p.solid && !p.hollow) solids.push({ x: p.x, y: p.y, hx: p.hx, hy: p.hy, yaw: p.yaw, top: p.z + p.h, bottom: p.low > 0.4 ? p.z + p.low : p.z - 3 });
   for (const p of contents.parts) if (!p.solid && p.low < 5.2 && p.low > 3 && p.look === 9) solids.push({ x: p.x, y: p.y, hx: p.hx, hy: p.hy, yaw: p.yaw, top: p.z + p.h, bottom: p.z + p.low }); // the roof of a filling station
   const columns = contents.columns.map(c => { let best = 1e18, yaw = 0; for (let i = 0; i < n1; i += 2) { const d = (ring.pts[i][0] - c.x) ** 2 + (ring.pts[i][1] - c.y) ** 2; if (d < best) { best = d; yaw = Math.atan2(ring.left[i][1], ring.left[i][0]); } } return { ...c, yaw }; }); for (const c of columns) solids.push({ x: c.x, y: c.y, hx: c.r, hy: c.r, yaw: c.yaw, top: c.top, bottom: ground(c.x, c.y) - 2 });
   for (const r of contents.rounds) if (r.solid) solids.push({ x: r.x, y: r.y, hx: r.r, hy: 0, yaw: 0, top: r.z + r.h, bottom: r.z - 2 });
@@ -119,9 +120,9 @@ export function buildCity(): Land {
   const drawn = height.slice(); for (let o = 0; o < drawn.length; o++) if (out[o] <= 0) drawn[o] -= clamp(0.9 + deep[o] / 14, 0.9, 6);
   for (let o = 0; o < beside.length; o++) if (beside[o] < 8.5 && ring.elev[whose[o]] < 1.6) drawn[o] -= 0.9;
   for (let i = 0; i < SIDE; i++) if (Math.abs(i * CELL - HALF) < PORTAL + 9) for (const y of [-6, -4, -2, 0, 2, 4, 6]) { const o = at(i * CELL - HALF, RAIL_Y + y); if (out[o] > 0) drawn[o] -= Math.abs(y) > 5 ? 0.3 : 0.9; }
-  const full = contents.stalls.filter(s => s.full), stalls = new Float32Array(full.length * 4); full.forEach((s, i) => stalls.set([s.x, s.y, ground(s.x, s.y) + s.up, s.yaw], i * 4));
+  const full = contents.stalls.filter(s => s.full).concat(contents.garaged), stalls = new Float32Array(full.length * 4); full.forEach((s, i) => stalls.set([s.x, s.y, ground(s.x, s.y) + s.up, s.yaw], i * 4));
   const first = plan.streets.findIndex(s => s.name === 'Fourth Street'), st = place(plan.streets[first], 335, -1.65), start = { x: st.x, y: st.y, heading: Math.PI / 2 }, parked = { ...start };
-  const city: City = { detail, decks: decks.list, solids, lights, crossings, meetings, signals: Object.fromEntries(plan.nodes.flatMap((n, k) => n.arms.flatMap((a, i) => (a.stop === 3 ? [[k * 8 + i, [n.light, a.light]]] : [])))), humps: humps.map(h => ({ road: where[h.street], i: Math.round(h.s / plan.streets[h.street].step) })), stalls, parts: contents.parts, roofs: contents.roofs, rounds: contents.rounds, things: contents.things, columns, names: plan.streets.map(s => s.name), chunks, outline, elev: decks.elev, shady: contents.trees.filter(t => trees[(Math.floor((t.y + HALF) / TREE_CELL) * TREE_SIDE + Math.floor((t.x + HALF) / TREE_CELL)) * 3 + 2] > 0).map(t => [t.x, t.y, t.tall]), blocks: contents.fills.map(f => ({ poly: f.poly, kind: f.kind })) };
+  const city: City = { detail, decks: Float32Array.from([...decks.list, ...carparks.flatMap(decksOf)]), carparks, solids, lights, crossings, meetings, signals: Object.fromEntries(plan.nodes.flatMap((n, k) => n.arms.flatMap((a, i) => (a.stop === 3 ? [[k * 8 + i, [n.light, a.light]]] : [])))), humps: humps.map(h => ({ road: where[h.street], i: Math.round(h.s / plan.streets[h.street].step) })), stalls, parts: contents.parts, roofs: contents.roofs, rounds: contents.rounds, things: contents.things, columns, names: plan.streets.map(s => s.name), chunks, outline, elev: decks.elev, shady: contents.trees.filter(t => trees[(Math.floor((t.y + HALF) / TREE_CELL) * TREE_SIDE + Math.floor((t.x + HALF) / TREE_CELL)) * 3 + 2] > 0).map(t => [t.x, t.y, t.tall]), blocks: contents.fills.map(f => ({ poly: f.poly, kind: f.kind })) };
   return { height, firm, woods, trees, treeKind, treeHeight, tiles: new Map(), roads, buildings: [], walls: [], race: false, map: 2, start, parked, city, drawn };
 }
 
@@ -129,8 +130,8 @@ export function buildCity(): Land {
 export function levelAt(land: Land, x: number, y: number, z = -1e9): number {
   const h = bilinear(land.height, x, y), c = land.city; if (!c) return h; const { tile, n, side, unit } = FINE, gx = clamp((x + HALF) / tile, 0, side - 1e-6), gy = clamp((y + HALF) / tile, 0, side - 1e-6), i = Math.floor(gx), j = Math.floor(gy), what = c.detail.map[j * side + i]; let up = h;
   if (what < 256) up += (what - 128) * unit; else { const u = (gx - i) * (n - 1), v = (gy - j) * (n - 1), a = Math.min(n - 2, Math.floor(u)), b = Math.min(n - 2, Math.floor(v)), o = (what - 256) * n * n + b * n + a, q = c.detail.cells, p = u - a, r = v - b; up += ((q[o] * (1 - p) + q[o + 1] * p) * (1 - r) + (q[o + n] * (1 - p) + q[o + n + 1] * p) * r) * unit; }
-  if (z > -1e8) { const d = c.decks; let near = spans.get(d); if (!near) { near = new Map(); for (let k = 0; k < d.length; k += DECK) for (let a = Math.floor((Math.min(d[k], d[k + 3]) - 12) / 32); a <= Math.floor((Math.max(d[k], d[k + 3]) + 12) / 32); a++) for (let b = Math.floor((Math.min(d[k + 1], d[k + 4]) - 12) / 32); b <= Math.floor((Math.max(d[k + 1], d[k + 4]) + 12) / 32); b++) { const key = a * 4096 + b, l = near.get(key); if (l) l.push(k); else near.set(key, [k]); } spans.set(d, near); }
-    for (const k of near.get(Math.floor(x / 32) * 4096 + Math.floor(y / 32)) ?? []) { const ex = d[k + 3] - d[k], ey = d[k + 4] - d[k + 1], l = Math.hypot(ex, ey), s = ((x - d[k]) * ex + (y - d[k + 1]) * ey) / l, o = ((y - d[k + 1]) * ex - (x - d[k]) * ey) / l; if (s < -0.25 || s > l + 0.25 || o < d[k + 6] || o > d[k + 7]) continue; const t = d[k + 2] + (d[k + 5] - d[k + 2]) * clamp(s / l); if (t > up && z > t - 1.2) up = t; } }
+  if (z > -1e8) { const d = c.decks; let near = spans.get(d); if (!near) { near = new Map(); for (let k = 0; k < d.length; k += DECK) { const wide = Math.max(-d[k + 6], d[k + 7]) + 1; for (let a = Math.floor((Math.min(d[k], d[k + 3]) - wide) / 32); a <= Math.floor((Math.max(d[k], d[k + 3]) + wide) / 32); a++) for (let b = Math.floor((Math.min(d[k + 1], d[k + 4]) - wide) / 32); b <= Math.floor((Math.max(d[k + 1], d[k + 4]) + wide) / 32); b++) { const key = a * 4096 + b, l = near.get(key); if (l) l.push(k); else near.set(key, [k]); } } spans.set(d, near); }
+    for (const k of near.get(Math.floor(x / 32) * 4096 + Math.floor(y / 32)) ?? []) { const ex = d[k + 3] - d[k], ey = d[k + 4] - d[k + 1], l = Math.hypot(ex, ey), s = ((x - d[k]) * ex + (y - d[k + 1]) * ey) / l, o = ((y - d[k + 1]) * ex - (x - d[k]) * ey) / l; if (s < -0.25 || s > l + 0.25 || o < d[k + 6] || o > d[k + 7]) continue; const t = d[k + 2] + (d[k + 5] - d[k + 2]) * clamp(s / l); if (t > up && z > t - d[k + 8]) up = t; } }
   return up;
 }
 const spans = new WeakMap<Float32Array, Map<number, number[]>>();
@@ -227,7 +228,7 @@ function makeDecks(plan: Plan): { strips: Strip[]; list: Float32Array; walls: So
     for (const p of parts) strips.push({ rungs: every(p, (a, b) => (Math.abs(a.lo - b.lo) + Math.abs(a.hi - b.hi) > 0.02 ? 4.1 : Math.abs(a.nx * b.ny - a.ny * b.nx) > 0.004 ? 6.1 : 8.1)), ring: false, closed: false });
   }
   for (const s of strips) for (let i = 0; i + 1 < s.rungs.length; i++) {
-    const a = s.rungs[i], b = s.rungs[i + 1]; elev.push((a.elev + b.elev) / 2); list.push(a.x, a.y, a.z, b.x, b.y, b.z, s.ring ? -RING_HALF : -RAMP_HALF, s.ring ? RING_HALF : RAMP_HALF);
+    const a = s.rungs[i], b = s.rungs[i + 1]; elev.push((a.elev + b.elev) / 2); list.push(a.x, a.y, a.z, b.x, b.y, b.z, s.ring ? -RING_HALF : -RAMP_HALF, s.ring ? RING_HALF : RAMP_HALF, 1.2);
     const wall = (o: number, p: number, thick: number, up: number, down: number) => { const ax = a.x + a.nx * o, ay = a.y + a.ny * o, bx = b.x + b.nx * p, by = b.y + b.ny * p, l = Math.hypot(bx - ax, by - ay); if (l < 0.3) return; const steep = Math.abs(a.z - b.z) / 2; walls.push({ x: (ax + bx) / 2, y: (ay + by) / 2, hx: l / 2 + 0.04, hy: thick, yaw: Math.atan2(by - ay, bx - ax), top: (a.z + b.z) / 2 + up, bottom: (a.z + b.z) / 2 - steep - down }); };
     const low = Math.min(a.elev, b.elev), down = low < 3.5 ? low + 1.5 : 1.1;
     if (a.right && b.right) wall(a.lo + 0.16, b.lo + 0.16, 0.16, WALL, down); if (a.left && b.left) wall(a.hi - 0.16, b.hi - 0.16, 0.16, WALL, down);

@@ -22,7 +22,7 @@ API void land_size(int side, double cell, double half, int treeSide, double tree
 API void city_size(int side, double tile, int count, double unit, int many) { land.fineSide = side; land.fineTile = tile; land.fineCount = count; land.fineUnit = unit; land.fineMap.assign(size_t(side) * side, 128); land.fineCells.assign(size_t(many) * count * count, 0); }
 API unsigned short* city_map() { return land.fineMap.data(); }
 API signed char* city_cells() { return land.fineCells.data(); }
-API void city_deck(double ax, double ay, double az, double bx, double by, double bz, double lo, double hi) { land.decks.push_back({{ax, ay, az}, {bx, by, bz}, lo, hi}); }
+API void city_deck(double ax, double ay, double az, double bx, double by, double bz, double lo, double hi, double under) { land.decks.push_back({{ax, ay, az}, {bx, by, bz}, lo, hi, under}); }
 API void city_done() { land.finish(); }
 API double land_height_at(double x, double y, double z) { return land.at(x, y, z).height; }
 API float* land_height() { return land.height.data(); }
@@ -46,6 +46,7 @@ API void sim_triangle(int a, int b, int c) { w->addTriangle(a, b, c); }
 API int sim_beam(int a, int b, double k, double c, double fy, double stretch) { return w->addBeam(a, b, k, c, fy, stretch); }
 API void sim_box(double x, double y, double hx, double hy, double h, double yaw) { w->addBox(x, y, hx, hy, h, yaw); }
 API void sim_block(double x, double y, double hx, double hy, double bottom, double top, double yaw) { w->addBlock(x, y, hx, hy, bottom, top, yaw); }
+API void sim_slope(double steep) { w->slopeBlock(steep); }
 // The newest block drives by itself: a train. Later, how far it is from where it was built, and its speed.
 API int sim_mover() { return w->addMover(); }
 API void sim_move(int mover, double x, double y, double lift, double vx, double vy, double vz) { w->setMover(mover, x, y, lift, {vx, vy, vz}); }

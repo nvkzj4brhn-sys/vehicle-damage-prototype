@@ -119,7 +119,8 @@ test('what is stored is put right, and nothing begins inside something else', as
   assert.ok(outline({ kind: 'car', x: p.x, y: p.y, dir: wayOf(p.heading), vehicle: 'sedan' }).every(o => apart(o, outline(wall)[0]) > 0.5));
   const free = preset('drive'), taken = new Taken(takenBy(free)), g = clearSpot({ x: 0, y: 0, heading: 0 }, [make('wall', 0, 0, 90)], taken, heightOf(free), 'truck', 'semi'); assert.ok(Math.hypot(g.x, g.y) > 2 && Math.hypot(g.x, g.y) < 20);
   const city = (await landOf(preset('city')))!, [x, y, z, yaw] = city.city!.stalls, here = make('wall', x, y, wayOf(yaw)); assert.ok(spaces(city.city!.stalls, [here]).includes(0)); assert.deepEqual(spaces(city.city!.stalls, []), []); assert.ok(Number.isFinite(z));
-  const houses = new Taken(takenOn(city, city.trees)), b = city.city!.solids.find(o => o.hx > 6 && o.hy > 6 && o.bottom < heightOf(preset('city'), city)(o.x, o.y))!; assert.equal(houses.at(outline(make('car', b.x, b.y, 0))[0], heightOf(preset('city'), city)(b.x, b.y)), 0);
+  const houses = new Taken(takenOn(city, city.trees)), b = city.city!.solids.find(o => o.hx > 6 && o.hy > 6 && o.bottom < heightOf(preset('city'), city)(o.x, o.y) && o.top > heightOf(preset('city'), city)(o.x, o.y) + 3)!; // a house, not the ceiling in a garage
+  assert.equal(houses.at(outline(make('car', b.x, b.y, 0))[0], heightOf(preset('city'), city)(b.x, b.y)), 0);
 });
 
 test('the traffic goes round what stands on the road, or waits, and never begins in it', { skip: KIND !== 'sedan' && 'one car is enough' }, async t => {

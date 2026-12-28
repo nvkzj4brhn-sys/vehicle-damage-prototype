@@ -42,6 +42,7 @@ import { radiator, type Stats } from './sim.ts';
 import { ANCHORS, cabinOf, wheelShape, type Cabin, type CabinMesh } from './garage/cabin.ts';
 import { bodyOf, sizeOf } from './structures.ts';
 import { groundAt, HALF, WATER, type Land } from './land.ts';
+import { above, SLAB, walled, type CarPark } from './carpark.ts';
 import { levelAt } from './city.ts';
 import { CityView, type Eye } from './cityview.ts';
 import { ParkedView } from './parkedview.ts';
@@ -1778,6 +1779,16 @@ export class Scene {
     return { now, quarter, simple };
   }
 
+  private roofed = 0; private room = 1; // in a parking garage: how low and close the camera is, and how much of its distance the walls leave
+  /** In a parking garage the camera comes down under the ceiling and closer, and never goes through a wall. */
+  private indoors(parks: CarPark[], dir: THREE.Vector3) {
+    const at = this.camera.position, car = this.carAt, p = parks.find(p => car.x > p.x0 - 14 && car.x < p.x1 + 14 && -car.z > p.y0 - 14 && -car.z < p.y1 + 14); if (!p) { this.roofed = 0; this.room = 1; return; }
+    const covered = (d: number) => above(p, car.x + dir.x * d, -(car.z + dir.z * d), car.y) < Infinity, under = covered(0) || covered(7) || covered(-4), quick = 1 - Math.exp(-this.sinceLast / 130); this.roofed += (+under - this.roofed) * (this.warm ? 1 : quick);
+    const back = Math.hypot(at.x - car.x, at.z - car.z), far = back + (Math.min(back, 5.4) - back) * this.roofed; at.x = car.x - dir.x * far; at.z = car.z - dir.z * far; at.y += (Math.min(at.y, car.y + 0.95 - this.climb * far * 0.9) - at.y) * this.roofed; this.controls.target.y += 0.25 * this.roofed;
+    const to = { x: at.x, y: at.y, z: at.z }; let free = 1; for (let k = 2; k <= 14; k++) { const t = k / 14; if (walled(p, car.x + (to.x - car.x) * t, -(car.z + (to.z - car.z) * t), car.y + (to.y - car.y) * t)) { free = (k - 1) / 14; break; } }
+    this.room += (free - this.room) * (free < this.room ? 1 - Math.exp(-this.sinceLast / 60) : 1 - Math.exp(-this.sinceLast / 350)); at.set(car.x + (to.x - car.x) * this.room, car.y + (to.y - car.y) * this.room + (1 - this.room) * 0.7, car.z + (to.z - car.z) * this.room);
+    if (this.roofed > 0.3) at.y = Math.min(at.y, above(p, at.x, -at.z, this.groundHeight(at.x, -at.z, at.y) + 0.6) - SLAB - 0.22);
+  }
   private chaseCar() {
     const now = performance.now(), ease = this.snap ? 1 : 1 - Math.exp(-(now - this.lastFrame) / 170);
     this.sinceLast = now - this.lastFrame; this.lastFrame = now;
@@ -1837,6 +1848,7 @@ export class Scene {
     if (this.park) { // on a slope the camera goes along with the hill
       this.climb += (Math.max(-0.4, Math.min(0.4, this.rise * Math.max(0, dir.dot(this.carDir)))) - this.climb) * ease * 0.6;
       this.camera.position.y -= this.climb * far * 0.75; this.controls.target.addScaledVector(dir, 6.5); this.controls.target.y += this.climb * 8 - 0.45; // look ahead, at the landscape and the next bend
+      if (this.land?.city) this.indoors(this.land.city.carparks, dir);
     }
   }
 
@@ -1863,7 +1875,8 @@ export class Scene {
     this.adapt(now);
     this.chaseCar();
     this.grid.position.set(Math.round(this.camera.position.x / 10) * 10, Math.round(-this.camera.position.z / 10) * 10, 0);
-    if (!this.hood && !this.seat && !this.flight) this.controls.update(); // orbit limits would push the hood camera away
+    const low = this.chase && this.roofed > 0.02 ? this.camera.position.clone() : undefined; if (!this.hood && !this.seat && !this.flight) this.controls.update(); // orbit limits would push the hood camera away
+    if (low) this.camera.position.copy(low); // and that in a garage through the ceiling
     if (this.park && this.nature) {
       const at = this.camera.position;
       at.y = Math.max(at.y, this.nature.heightAt(at.x, -at.z, at.y) + (this.seat ? 0.12 : 0.7), WATER + (this.seat ? 0.1 : 0.5));
