@@ -5,6 +5,8 @@ import { crowded, mapOf, PRESETS, type Preset } from './presets.ts';
 import { Limiter } from './limiter.ts';
 import { pourOf, tankOf } from './fuel.ts';
 import { hasCannon, WaterCannon, type WaterState } from './water.ts';
+import { jam, LOCKED, order, shut, type Doors } from './doors.ts';
+import { DOORS } from './garage/bus.ts';
 import { relay, type Signal } from './signals.ts';
 import { Fire, type Ease, type Fuelled } from './fire.ts';
 import { HALT, Stations, type FuelState } from './stations.ts';
@@ -67,6 +69,7 @@ export interface Snapshot {
   fuel?: (FuelState | undefined)[]; // the same
   flames?: Float32Array; leaks?: Float32Array; // see `pack` and `leaks` in fire.ts
   water?: (WaterState | undefined)[]; // of the first and the second driver, in a fire truck
+  doors?: (Doors | undefined)[]; // those of the first and the second driver's bus, unless they are shut
   signals?: (Signal | undefined)[]; // the indicators of the first and the second driver, while one is on
   brakes?: boolean[]; // of each car, whether its driver is on the brake
   job?: JobState; visits?: Float64Array; // who is at the bus stops, see busstops.ts
@@ -157,7 +160,16 @@ function fuelOf(car: number, pos: Float32Array, s: Stats, stirred?: Float32Array
   if (filling[car] && (pumps[car] < 0 || s.fuel > size - 0.01)) pour(car, false);
   return s.drips || pumps[car] >= 0 ? { drips: s.drips, pump: pumps[car], on: filling[car] } : undefined;
 }
-let blinks: (Signal | undefined)[] = [];
+let blinks: (Signal | undefined)[] = [], gates: (Doors | undefined)[] = [];
+/** The doors of a bus that somebody drives: open while the driver wants it, or by themselves when people get on and off in the job. As soon as the bus goes, they shut. */
+function doors(t: number) {
+  for (let k = 0; k <= +duo; k++) {
+    if (vehicles[k] !== 'bus' || !preset?.drive) { gates[k] = undefined; continue; }
+    const o = sim!.of(k), states = sim!.parts(k), ids = sim!.fileOf(k).parts.map(p => p.id), open = Math.hypot(o.vx, o.vy) < LOCKED && (!!wishes(k).doors || (!k && !!job?.boards));
+    gates[k] = jam(order(gates[k], open, t), DOORS.map(d => (states[ids.indexOf(d.id)] ?? 0) > 0), t);
+  }
+  gates.length = 1 + +duo; const now = gates.map(d => (d && !shut(d, t) ? d : undefined)); return now.some(Boolean) ? now : undefined;
+}
 /** The indicators of both drivers' cars at this moment. */
 function signals(t: number) { for (let k = 0; k <= +duo; k++) blinks[k] = relay(blinks[k], preset?.drive ? wishes(k).blink ?? 0 : 0, t); blinks.length = 1 + +duo; return blinks.some(b => b!.way) ? blinks.map(b => (b!.way ? b : undefined)) : undefined; }
 function post(at: number, currentRate: number, load: number, behind: boolean) {
@@ -172,7 +184,7 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   if (cars) moving.push(cars.buffer);
   if (theirs) for (let i = 0; i < townSize(); i++) real(i, traffic!.slotOf(i), ''); if (field) for (let i = 0; i < race!.racers.length; i++) real(theirs ? townSize() + i : i, race!.slotOf(i), 'race');
   const other = duo ? sim!.stats(pos, strain, false, 1) : undefined, stirred = sim!.stirred(), fuels = thirsty() ? [fuelOf(0, pos, stats, stirred), other && fuelOf(1, pos, other, stirred)] : [];
-  const msg: Snapshot = { ...tanks(at), vehicles, fuel: fuels.some(Boolean) ? fuels : undefined, flames: burns() ? fire.pack() : undefined, leaks: burns() ? fire.leaks() : undefined, job: job && { ...job.state, figures: job.state.figures.map(f => ({ ...f })) }, visits: theirs && traffic!.visits(sim!.cars.slice(0, duo ? 2 : 1).map((_, k) => sim!.of(k)), stats.time), signals: signals(stats.time), brakes: preset?.drive ? sim!.cars.map((_, k) => sim!.braking(k, k ? (k === 1 ? other?.gear : undefined) : stats.gear)) : undefined, water: cannons.some(Boolean) ? cannons.map(c => c && { ...c.state }) : undefined, mate: other ? { stats: other, forces: sim!.forces(1), race: race?.mate && race.stateOf(1), police: cars && police && !race ? traffic!.police.reportOf(1) : undefined, posted: posted(1) } : undefined, posted: posted(0), race: race?.state, drag: drag?.state, derby: derby?.state, cables: cables && [cables.state(0), duo ? cables.state(1) : undefined], police: theirs && police ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred, dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, ...(preset?.city && rail && traffic?.ways && { rail: rail.state, time: traffic.ways.time, empty: [...traffic.ways.parking.moved] }), type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), skids: sim!.skids(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
+  const msg: Snapshot = { ...tanks(at), vehicles, fuel: fuels.some(Boolean) ? fuels : undefined, flames: burns() ? fire.pack() : undefined, leaks: burns() ? fire.leaks() : undefined, job: job && { ...job.state, figures: job.state.figures.map(f => ({ ...f })) }, visits: theirs && traffic!.visits(sim!.cars.slice(0, duo ? 2 : 1).map((_, k) => sim!.of(k)), stats.time), signals: signals(stats.time), doors: doors(stats.time), brakes: preset?.drive ? sim!.cars.map((_, k) => sim!.braking(k, k ? (k === 1 ? other?.gear : undefined) : stats.gear)) : undefined, water: cannons.some(Boolean) ? cannons.map(c => c && { ...c.state }) : undefined, mate: other ? { stats: other, forces: sim!.forces(1), race: race?.mate && race.stateOf(1), police: cars && police && !race ? traffic!.police.reportOf(1) : undefined, posted: posted(1) } : undefined, posted: posted(0), race: race?.state, drag: drag?.state, derby: derby?.state, cables: cables && [cables.state(0), duo ? cables.state(1) : undefined], police: theirs && police ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred, dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, ...(preset?.city && rail && traffic?.ways && { rail: rail.state, time: traffic.ways.time, empty: [...traffic.ways.parking.moved] }), type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), skids: sim!.skids(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 
@@ -241,7 +253,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       if (chosen.drive && !next2 && !strip && !pit) { next.fuel(fuel.on, fuel.haste); if (data.duo) next.fuel(mateWish.fuel.on, mateWish.fuel.haste, 1); if (data.left !== undefined) for (const k of data.duo ? [0, 1] : [0]) next.drain(data.left, k); } filling.fill(false); pumps.fill(-1); fire = new Fire(Date.now()); fire.ease = ease; if (chosen.park && !mapOf(chosen)) fire.water = z => z < WATER - 0.1;
       if (data.duo) { next.manned(1); next.brakes(mateWish.brakes, 1); next.suffers(mateWish.breakdowns, 1); next.smooth(mateWish.smooth, 1); next.command(1, mateWish.controls); }
       if (mine !== run) return;
-      race = next2; raced = key; drag = strip; derby = pit; duo = !!data.duo; cables = chosen.drive && !race && !drag && !derby ? new Cables(next, duo ? 2 : 1) : undefined; mateTrigger = false; cannons = chosen.drive ? data.vehicles.slice(0, duo ? 2 : 1).map(v => (hasCannon(v) ? new WaterCannon() : undefined)) : []; if (!cannons.some(Boolean)) cannons = [];
+      race = next2; raced = key; drag = strip; derby = pit; duo = !!data.duo; cables = chosen.drive && !race && !drag && !derby ? new Cables(next, duo ? 2 : 1) : undefined; mateTrigger = false; cannons = chosen.drive ? data.vehicles.slice(0, duo ? 2 : 1).map(v => (hasCannon(v) ? new WaterCannon() : undefined)) : []; if (!cannons.some(Boolean)) cannons = []; gates = [];
       const wants = chosen.city && !race && !data.duo ? data.job : undefined; if (wants && job?.kind === wants.kind && job.vehicle === data.vehicles[0] && !wants.anew && data.here) job.repaired(); else { quit(); if (wants) { const land = parkLand(mapOf(chosen))!; job = new Job(wants.kind, land, data.vehicles[0], wants.seed ?? Date.now() >>> 0, streets ??= new Streets(land)); } }
       if (crowded(chosen) && (!race || race.open)) {
         const map = mapOf(chosen), land = parkLand(map)!, at = place ?? land.start;

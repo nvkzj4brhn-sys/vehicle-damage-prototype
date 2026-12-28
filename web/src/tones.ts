@@ -125,6 +125,17 @@ export function burst(rate: number): Float32Array {
   for (let i = 0; i < d.length; i++) { const t = i / rate, n = r() * 2 - 1; low += (n - low) * 0.3; d[i] = low * 3 * Math.exp(-t / 0.025) + n * 0.22 * Math.exp(-t / 0.14); }
   strike(d, rate, 0, 75, 1.4, 0.05, false); return level(d);
 }
+/** The doors of a bus, moved by air: a valve and a long hiss, then the leaves knock softly against their stops. Before they shut, three warning beeps. */
+export function airDoor(rate: number, shuts: boolean): Float32Array {
+  const long = shuts ? 1.9 : 1.7, d = new Float32Array(Math.round(rate * long)), r = dice(shuts ? 88 : 87), end = shuts ? 1.42 : 1.2; let low = 0, high = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / rate, n = r() * 2 - 1; low += (n - low) * 0.42; high += (low - high) * 0.06; const air = Math.min(1, t / 0.012) * (Math.exp(-t / 0.16) + 0.42 * Math.exp(-(((t - 0.55) / 0.42) ** 2))) + (t > end ? 0.55 * Math.exp(-(t - end) / 0.09) : 0);
+    d[i] = (low - high) * air * 0.5;
+  }
+  strike(d, rate, 0, shuts ? 210 : 240, 0.35, 0.02, false); for (const [k, at] of [end, end + 0.05].entries()) for (const [f, loud] of [[72, 0.8], [128, 0.45], [315, 0.16]]) strike(d, rate, Math.floor(at * rate), f * (1 + k * 0.12), loud / (1 + k), 0.035, false, r() * 6);
+  if (shuts) for (let k = 0; k < 3; k++) for (let i = 0, from = Math.floor((0.02 + k * 0.27) * rate), n = Math.floor(0.13 * rate); i < n; i++) d[from + i] += 0.2 * Math.sin(2 * Math.PI * 1850 * i / rate) * Math.min(1, i / (rate * 0.004), (n - i) / (rate * 0.004));
+  return level(d);
+}
 /** The bell of a level crossing: three strokes of a small bell. */
 export function bellLoop(rate: number): Float32Array {
   const d = new Float32Array(Math.round(rate * 1.2)), r = dice(91);

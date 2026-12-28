@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { haltsOf, passengers, Stops, type Bump, type Passenger } from '../../web/src/busstops.ts';
+import { ajarBetween } from '../../web/src/doors.ts';
 import { carOf } from '../../web/src/garage/index.ts';
 import { BUS, cast, cleanMix, kindOf, KINDS, MOST_SLOTS, pickKind, SLOT_KINDS, slotCars, stockOf, USUAL } from '../../web/src/fleet.ts';
 import { AVENUE, BOULEVARD, HALF_WIDTH, type Land } from '../../web/src/land.ts';
@@ -40,16 +41,18 @@ test('there are bus stops along the big streets and the country roads', t => {
 
 test('people wait, get on and get off, and nobody appears or disappears in plain view', t => {
   for (const id of ['city', 'park']) {
-    const land = lands[id], stops = new Stops(land), k = 5, h = stops.halts[k], bus = { x: h.x - h.hx * 3.93 - h.hy * 3.2, y: h.y - h.hy * 3.93 + h.hx * 3.2, a: Math.atan2(h.hy, h.hx) }; let on = 0, off = 0, most = 0, was = new Map<number, Passenger>(), next = 20, shut = Infinity;
-    const doors = [3.93, 0.15].map(d => [bus.x + h.hx * d + h.hy * 1.45, bus.y + h.hy * d - h.hx * 1.45]), near = (p: Passenger, q: number[], d: number) => Math.hypot(p.x - q[0], p.y - q[1]) < d;
+    const land = lands[id], stops = new Stops(land), k = 5, h = stops.halts[k], bus = { x: h.x - h.hx * 3.93 - h.hy * 3.2, y: h.y - h.hy * 3.93 + h.hx * 3.2, a: Math.atan2(h.hy, h.hx) }; let on = 0, off = 0, most = 0, was = new Map<number, Passenger>(), next = 20, shut = Infinity, opened = -99, left = -99, through = 0;
+    const inside = [2.63, 1.45].map(d => [bus.x + h.hx * d + h.hy * 0.35, bus.y + h.hy * d - h.hx * 0.35]), // behind the wall beside each door
+      near = (p: Passenger, q: number[], d: number) => Math.hypot(p.x - q[0], p.y - q[1]) < d;
     for (let s = 0; s < 700; s += 0.05) {
-      if (s >= next) { shut = s + stops.open(k, s, bus.x, bus.y, bus.a); assert.ok(shut - s >= 5.5 && shut - s < 26); next = shut + 9 + (s * 7.3) % 55; } if (s >= shut) { stops.close(k, shut); shut = Infinity; }
+      if (s >= next) { opened = s; left = Infinity; shut = s + stops.open(k, s, bus.x, bus.y, bus.a); assert.ok(shut - s >= 5.5 && shut - s < 26); next = shut + 9 + (s * 7.3) % 55; } if (s >= shut) { stops.close(k, shut); left = shut; shut = Infinity; }
       const all = passengers(stops.halts, stops.pack([h], 0, 1), s), now = new Map(all.map(p => [p.id, p])); assert.equal(now.size, all.length); most = Math.max(most, all.length);
-      for (const p of all) { const o = was.get(p.id); if (o) assert.ok(Math.hypot(p.x - o.x, p.y - o.y) < 0.075, `${id}: ${p.id} jumps at ${s.toFixed(1)}`); else if (s > 0) { const out = near(p, doors[1], 0.6); off += +out; assert.ok(out || Math.hypot(p.x - h.x, p.y - h.y) > Math.min(h.back, h.ahead) * 0.9 - 1, `${id}: ${p.id} appears at ${s.toFixed(1)}`); } }
-      for (const [i, p] of was) if (!now.has(i)) { const into = near(p, doors[0], 0.2); on += +into; assert.ok(into || Math.hypot(p.x - h.x, p.y - h.y) > Math.min(h.back, h.ahead) * 0.9 - 1, `${id}: ${i} is gone at ${s.toFixed(1)}`); if (into) assert.ok(shut < Infinity, 'only while the bus stands'); }
+      for (const p of all) { const o = was.get(p.id); if (o) assert.ok(Math.hypot(p.x - o.x, p.y - o.y) < 0.075, `${id}: ${p.id} jumps at ${s.toFixed(1)}`); else if (s > 0) { const out = near(p, inside[1], 0.5) && p.up > 0.35; off += +out; assert.ok(out || Math.hypot(p.x - h.x, p.y - h.y) > Math.min(h.back, h.ahead) * 0.9 - 1, `${id}: ${p.id} appears at ${s.toFixed(1)}`); } }
+      for (const [i, p] of was) if (!now.has(i)) { const into = near(p, inside[0], 0.1); on += +into; assert.ok(into || Math.hypot(p.x - h.x, p.y - h.y) > Math.min(h.back, h.ahead) * 0.9 - 1, `${id}: ${i} is gone at ${s.toFixed(1)}`); if (into) assert.ok(s < left + 1.7, 'only while the bus stands'); }
+      for (const p of all) { const off = (p.x - bus.x) * h.hy - (p.y - bus.y) * h.hx; if (p.up && off > 0.62 && off < 1.4) { through++; assert.ok(ajarBetween(opened, left, s) > 0.93, `${id}: ${p.id} walks through the door at ${(s - opened).toFixed(2)} of ${(left - opened).toFixed(2)} s`); assert.ok(p.up > 0.15); } if (off < 1.2 && off > -2) assert.ok(p.up > 0.35, 'on the floor of the bus, not in it'); }
       was = now;
     }
-    t.diagnostic(`${id}: ${on} got on, ${off} got off, at most ${most} people at once`); assert.ok(on > 8 && off > 5);
+    t.diagnostic(`${id}: ${on} got on, ${off} got off, at most ${most} people at once`); assert.ok(on > 8 && off > 5 && through > 200);
   }
 });
 

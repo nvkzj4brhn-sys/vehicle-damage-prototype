@@ -1,7 +1,8 @@
 // Bus stops: where they are, and who gets on and off there. A visit is a few numbers, see `VISIT`; where everybody stands and walks follows from them and the time alone, so the physics, the picture,
 // the replay and a second player all see the same. How a bus gets there and away again is in traffic.ts. In the physics' z-up space.
 import { AVENUE, BOULEVARD, HALF_WIDTH, type Land } from './land.ts';
-import { DOORS } from './garage/bus.ts';
+import { climbed } from './doors.ts';
+import { BUS, DOORS } from './garage/bus.ts';
 import { RAIL_Y } from './cityplan.ts';
 import { roadside } from './roadside.ts';
 
@@ -9,10 +10,10 @@ import { roadside } from './roadside.ts';
 export interface Halt { road: number; i: number; dir: number; rest: number; x: number; y: number; z: number; hx: number; hy: number; shelter: boolean; walk: number[][]; back: number; ahead: number }
 /** What the physics tells of one stop: which; how many buses have been there; when the last one opened its doors, s, far in the past if none; when it closed them; when the one before did; where it stood: x, y and heading; and of the one before when it opened them, and when the one before that had closed them. */
 export const VISIT = 10;
-/** Somebody at a stop. `far`: m walked, for the legs. */
-export interface Passenger { id: number; look: number; x: number; y: number; z: number; yaw: number; far: number }
+/** Somebody at a stop. `far`: m walked, for the legs; `up`: m above the ground, on the way into a bus. */
+export interface Passenger { id: number; look: number; x: number; y: number; z: number; yaw: number; far: number; up: number }
 
-const FRONT = (DOORS[0].back + DOORS[0].front) / 2, MIDDLE = (DOORS[1].back + DOORS[1].front) / 2, SIDE = 1.45; // m: the doors, from the middle of a bus
+const FRONT = (DOORS[0].back + DOORS[0].front) / 2, MIDDLE = (DOORS[1].back + DOORS[1].front) / 2, SIDE = 1.55, IN = 0.6; // m: the doors, from the middle of a bus; and right before them and behind them, to its side
 const PACE = 1.35, NEXT = 1.05, OPENS = 0.8, WAITS = 5, MOST = 5; // m/s on foot; s between two through the same door, until a door is open, and that a driver waits for somebody who is nearly there; and who wait at most
 const WALK = 34; // m from a stop, where they come into view
 const NEVER = -1e6;
@@ -95,22 +96,23 @@ export function passengers(halts: Halt[], visits: Float64Array | undefined, t: n
   const out: Passenger[] = []; if (!visits) return out;
   for (let o = 0; o + VISIT <= visits.length; o += VISIT) {
     const [k, n, opened, left, before, bx, by, heading, was, older] = visits.subarray(o, o + VISIT), h = halts[k]; if (!h) continue;
-    const c = Math.cos(heading), s = Math.sin(heading), door = (x: number) => [bx + c * x + s * SIDE, by + s * x - c * SIDE];
-    /** Walks from place to place; `face`: which way they look once they are there. Without that, they are gone then. */
-    const walk = (id: number, look: number, way: number[][], since: number, face?: number) => {
+    const c = Math.cos(heading), s = Math.sin(heading), door = (x: number, side = SIDE) => [bx + c * x + s * side, by + s * x - c * side];
+    /** Walks from place to place; `face`: which way they look once they are there. Without that, they are gone then. `bus`: through one of its doors. */
+    const walk = (id: number, look: number, way: number[][], since: number, face?: number, bus = false) => {
       let d = Math.max(0, since) * PACE, far = 0, i = 1; for (; i < way.length; i++) { const l = Math.hypot(way[i][0] - way[i - 1][0], way[i][1] - way[i - 1][1]); if (d < l) break; d -= l; far += l; }
       const there = i === way.length; if (there && face === undefined) return; const a = way[i - 1], b = way[Math.min(i, way.length - 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = there ? 0 : d / l;
-      const p: Passenger = { id: k * 100 + id, look, x: a[0] + (b[0] - a[0]) * u, y: a[1] + (b[1] - a[1]) * u, z: h.z, yaw: there ? face! : Math.atan2(b[1] - a[1], b[0] - a[0]), far: far + (there ? 0 : d) }; for (const q of cars) aside(p, q); out.push(p);
+      const p: Passenger = { id: k * 100 + id, look, x: a[0] + (b[0] - a[0]) * u, y: a[1] + (b[1] - a[1]) * u, z: h.z, yaw: there ? face! : Math.atan2(b[1] - a[1], b[0] - a[0]), far: far + (there ? 0 : d), up: 0 }, on = (p.x - bx) * c + (p.y - by) * s, off = (p.x - bx) * s - (p.y - by) * c; if (bus) p.up = Math.abs(on) < BUS.nose && off > 0 ? climbed(off) : 0; if (!p.up) for (const q of cars) aside(p, q); out.push(p);
     };
     const comes = (q: Comer) => { if (t > q.sets) walk(q.id, q.look, q.way, t - q.sets, q.face); };
     for (const [from, n1] of [[opened, n], [was, n - 1]]) if (t > from && t - from < 60) for (let q = 0; q < leave(k, n1); q++) { // and those who got off go their ways
-      const since = t - from - OPENS - q * NEXT, lane = LANE - 0.45 * dice(n1, q), out0 = MIDDLE - FRONT - 0.95; if (since > 0) walk(n1 % 9 * 10 + 5 + q, Math.floor(dice(k * 3 + q, n1 + 0.4) * 1000), [place(h, out0 + 0.65, 1.9), place(h, out0, 0.4), place(h, out0, lane), ...trail(h, out0, ends(h, sideOf(q + 5, k + n1)), lane)], since);
+      const lane = LANE - 0.45 * dice(n1, q), out0 = MIDDLE - FRONT - 0.95, here = from === opened, out = [...(here ? [door(MIDDLE + 1, 0.35), door(MIDDLE, IN), door(MIDDLE)] : [place(h, out0 + 0.65, 1.9)]), place(h, out0, 0.4)];
+      const since = t - from - OPENS - 2.3 - q * NEXT + length(out) / PACE; if (since > 0) walk(n1 % 9 * 10 + 5 + q, Math.floor(dice(k * 3 + q, n1 + 0.4) * 1000), [...out, place(h, out0, lane), ...trail(h, out0, ends(h, sideOf(q + 5, k + n1)), lane)], since, undefined, here); // timed from where they step onto the pavement: the same with the next bus
     }
     const now = comers(h, k, n - 1, before); // those who set out before the last bus came
     if (t < opened) { now.forEach(comes); late(comers(h, k, n - 2, older), was).forEach(comes); continue; } // it is only now coming to a stand: in a replay
     late(now, opened).forEach(comes);
-    if (t < left) for (const { c: q, goes } of riders(now, late(comers(h, k, n - 2, older), was), opened)) { if (t < goes) comes(q); else walk(q.id, q.look, [q.stand, door(FRONT)], t - goes); }
-    else comers(h, k, n, left).forEach(comes);
+    if (t < left + 3) for (const { c: q, goes } of riders(now, late(comers(h, k, n - 2, older), was), opened)) { if (goes < Math.min(t, left)) walk(q.id, q.look, [q.stand, door(FRONT), door(FRONT, IN), door(FRONT - 1.3, 0.35)], t - goes, undefined, true); else if (t < left) comes(q); }
+    if (t >= left) comers(h, k, n, left).forEach(comes);
   }
   return out;
 }

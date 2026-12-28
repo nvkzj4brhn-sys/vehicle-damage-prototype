@@ -240,7 +240,7 @@ function build(R: Room, body: BodyMesh[]): Cabin {
   // ---- lining: the inside of the roof and the posts is the outside once more, moved in a little
   const c = [1, 3, 5].map(k => parseInt(R.lining.slice(k, k + 2), 16) / 255), tone = (0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2]);
   for (const m of body) {
-    if (OWN?.open || !['paint', 'trim', 'seam'].includes(m.kind) || /Bumper|hood/.test(m.part)) continue;
+    if (OWN?.open || m.leaf || !['paint', 'trim', 'seam'].includes(m.kind) || /Bumper|hood/.test(m.part)) continue;
     const F = FORMS[R.id], above = (v: number) => { const [x, y, z] = m.pos.slice(v * 3, v * 3 + 3); return R.lined ? R.lined(x, z) : z > R.belt(x) + 0.004 && x < F.base.front + 0.02 && x > F.base.back - 0.01 && Math.abs(y) < F.base.halfWidth + 0.02 && !(m.part === 'trunk' && z > F.roof.z - 0.075); };
     const pick = new Map<number, number>(), g = new Float64Array(m.pos.length), use: number[] = [];
     for (let t = 0; t < m.idx.length; t += 3) {

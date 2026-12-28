@@ -18,10 +18,11 @@ import { TireMarks } from './marks.ts';
 import { Hose, Spill } from './fuelview.ts';
 import { WaterView } from './waterview.ts';
 import { arrowShape, lampLook, SignalView } from './signalview.ts';
+import { ajar, ajarBetween, SHUTTING, type Doors } from './doors.ts';
 import { alight, sides, type Signal } from './signals.ts';
 import { JobView } from './jobview.ts';
 import { StopView } from './stopview.ts';
-import type { Bump } from './busstops.ts';
+import { VISIT, type Bump } from './busstops.ts';
 import type { JobState } from './jobs.ts';
 import { hasCannon, type WaterState } from './water.ts';
 import { CANNON } from './garage/firetruck.ts';
@@ -64,7 +65,7 @@ import { crowded, mapOf, type Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
 import type { Ear, Motor } from './others.ts';
-import { blendAngle, mixed, Crowd, type KindLook, type Piece, type WheelPiece } from './crowd.ts';
+import { blendAngle, mixed, Crowd, type KindLook, type LeafPiece, type Piece, type WheelPiece } from './crowd.ts';
 import { carOf } from './garage/index.ts';
 import { EDGE_COLORS, extrasOf, GLASS, GLOWS, PANELS, TINTS, WALL_COLORS, WHEELWORK, type Style } from './garage/extras.ts';
 import { caliper, numbered, plate, sponsors } from './garage/marks.ts';
@@ -960,17 +961,18 @@ export class Scene {
   /** The skin of a real car, standing still, is the shape of all gliding ones: nothing jumps when one becomes real. */
   private lookOf(vehicle: string, car: CarFile, c: CarView, settled: Float32Array, makeWheel: Kit['makeWheel']): KindLook {
     const { maps } = this.kit({ vehicle, car }), swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m);
-    const at = new Map(car.nodes.map((n, i) => [n.id, i * 3])), kinds = new Map<string, THREE.BufferGeometry[]>();
-    c.skin.update(settled, new Float32Array(car.beams.length + car.struts.length));
+    const at = new Map(car.nodes.map((n, i) => [n.id, i * 3])), kinds = new Map<string, THREE.BufferGeometry[]>(), leaves: LeafPiece[] = [];
+    c.skin.doors = []; c.skin.update(settled, new Float32Array(car.beams.length + car.struts.length));
     c.skin.meshes.forEach((m, i) => {
       const from = c.meshes[i].geometry, g = new THREE.BufferGeometry();
       for (const k of ['position', 'normal', 'uv', 'color']) if (from.attributes[k]) g.setAttribute(k, from.attributes[k].clone());
-      g.setIndex([...m.idx]); (kinds.get(m.kind) ?? kinds.set(m.kind, []).get(m.kind)!).push(g);
+      g.setIndex([...m.idx]); if (m.leaf) leaves.push({ kind: m.kind, geometry: g, material: undefined!, order: m.kind === 'glass' ? ORDER.glass : ORDER.body, shadow: false, leaf: m.leaf }); else (kinds.get(m.kind) ?? kinds.set(m.kind, []).get(m.kind)!).push(g);
     });
     const lamps = lampLook(c); c.skin.reset();
     const worn = (k: string) => this.materials[vehicle !== 'sedan' && (k === 'paint' || PAINTED.includes(k)) ? this.dress(k + 'T', vehicle, maps) : k + 'T'];
     const pieces: Piece[] = [...kinds].map(([k, list]) => ({ kind: k, geometry: mergeGeometries(list), material: worn(k), order: k === 'glass' ? ORDER.glass : INSIDE.has(k) ? ORDER.inside : ORDER.body, shadow: k === 'paint' }));
     const rear = pieces.find(p => p.kind === 'tail'); if (rear) lamps.red = { geometry: rear.geometry, map: (rear.material as THREE.MeshStandardMaterial).map };
+    for (const l of leaves) l.material = worn(l.kind);
     // Wheels of one size are drawn in one go; a truck has others at the rear.
     const wheels: WheelPiece[] = [], same = car.wheels[0].width === car.wheels[2].width && car.wheels[0].radius === car.wheels[2].radius;
     for (const on of same ? [[0, 1, 2, 3]] : [[0, 1], [2, 3]]) {
@@ -980,7 +982,7 @@ export class Scene {
         wheels.push({ geometry: m.geometry, material: this.rims.get(from)!, on, at: all.map(l => l[i].matrixWorld.clone()) });
       });
     }
-    return { vehicle, pieces, wheels, lamps, places: car.wheels.map(w => [0, 1, 2].map(k => (settled[at.get(w.right)! + k] + settled[at.get(w.left)! + k]) / 2)), tires: car.wheels };
+    return { vehicle, pieces, wheels, leaves, lamps, places: car.wheels.map(w => [0, 1, 2].map(k => (settled[at.get(w.right)! + k] + settled[at.get(w.left)! + k]) / 2)), tires: car.wheels };
   }
   private rims = new Map<THREE.Material, THREE.Material>(); // the wheels' materials once more, as traffic is drawn in another way
   private bars?: LightBars; private roofs: (Float32Array | undefined)[] = [];
@@ -1017,7 +1019,7 @@ export class Scene {
         const m = this.materials[own]; if (!cop) m.color.set(coat); if (!cop) (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(coat);
         this.showReal(c, true); c.fresh = true;
       }
-      this.roofs[i] = s.pos;
+      this.roofs[i] = s.pos; if (c.model.vehicle === 'bus') { const [x, y, hx, hy] = this.ends(c.model.car, s.pos), o = this.openAt(x, y, hx, hy); c.skin.doors = [o, o]; }
       if (s.asleep && c.still && !c.skin.due) return;
       c.still = s.asleep;
       // Behind the camera, where not even its shadow can be seen, every fourth picture will do. More seldom could lose track of how it has turned.
@@ -1570,6 +1572,24 @@ export class Scene {
     });
     const { x, y, z } = this.camera.position; this.water.update(trucks, (px, py, pz) => this.groundHeight(px, py, pz), [x, -z, y], this.renderer.domElement.height, this.plain);
   }
+  // ---- the doors of buses, see doors.ts
+  private calls: number[][] = []; private gates: { key: string; way: number; x: number; y: number }[] = [];
+  /** Before `update`: what the doors of the drivers' buses do, and those of the traffic, which open at the stops. `t`: the time of the picture, s. */
+  setDoors(doors: (Doors | undefined)[] | undefined, visits: Float64Array | undefined, t: number) {
+    this.gates.length = this.calls.length = 0;
+    this.cars.forEach((c, k) => { if (c.model.vehicle !== 'bus') return; const d = doors?.[k], m = this.middles[k]; c.skin.doors = [ajar(d, t, 0), ajar(d, t, 1)]; if (m) this.gates.push({ key: `car${k}`, way: d && t >= d.since ? d.way : 0, x: m[0], y: m[1] }); });
+    for (let o = 0; o + VISIT <= (visits?.length ?? 0); o += VISIT) { const [k, , opened, left, , x, y, heading] = visits!.subarray(o, o + VISIT); this.gates.push({ key: `stop${k}`, way: +(t >= opened && t < left), x, y }); if (t > opened && t < left + SHUTTING) this.calls.push([x, y, Math.cos(heading), Math.sin(heading), ajarBetween(opened, left, t)]); }
+    for (const c of [this.crowd, this.second]) if (c) c.open = this.openAt;
+  }
+  private openAt = (x: number, y: number, hx: number, hy: number) => { for (const c of this.calls) if (Math.abs(c[0] - x) < 3 && Math.abs(c[1] - y) < 3 && c[2] * hx + c[3] * hy > 0.7) return c[4]; return 0; };
+  /** The middle of a car and the way it looks. */
+  private ends(car: CarFile, p: Float32Array) { let e = this.framed.get(car); if (!e) this.framed.set(car, e = [car.frame.front, car.frame.back].map(id => car.nodes.findIndex(n => n.id === id) * 3)); const [a, b] = e, x = p[a] - p[b], y = p[a + 1] - p[b + 1], l = Math.hypot(x, y) || 1; return [(p[a] + p[b]) / 2, (p[a + 1] + p[b + 1]) / 2, x / l, y / l]; }
+  private framed = new WeakMap<CarFile, number[]>();
+  /** The doors within hearing: whether they are told to open, how near they are, 0 to 1, and from which side they are heard, -1 left to 1 right. */
+  doorsHeard() { const e = this.ear; return this.gates.flatMap(g => { const dx = g.x - e.x, dy = g.y - e.y, d = Math.hypot(dx, dy); return d < 45 ? [{ key: g.key, way: g.way, near: (1 - d / 45) / (1 + (d / 9) ** 1.4), pan: Math.max(-0.8, Math.min(0.8, (dx * e.rx + dy * e.ry) / Math.max(4, d))) }] : []; }); }
+  /** How far the doors of the drivers' buses stand open, and at how many stops a bus has its doors open, for tests. */
+  get doorsShown() { return [...this.cars.flatMap(c => (c.model.vehicle === 'bus' && c.body.parent ? [Array.from(c.skin.doors, v => v.toFixed(1)).join('/')] : [])), this.calls.length].join(' '); }
+
   // ---- the indicators and brake lights, see signals.ts
   private signals = new SignalView(); private behind: number[] = []; // which car each trailer hangs on
   /** After `update` and `updateTraffic`, `t`: the time of the picture, s. `brakes`: which of the cars brake. A trailer goes along with its car while it hangs on it, and a burnt-out car has no lamps left. Says whether the indicators of the player's car are alight. */
@@ -1730,8 +1750,8 @@ export class Scene {
       return;
     }
     if (this.hood) {
-      const tall = this.view1 > 1.5; // from the truck's driver's seat, just in front of the windscreen
-      this.camera.position.copy(this.carAt).addScaledVector(this.carDir, tall ? 3.2 : 0.8); this.camera.position.y += tall ? 1.4 : 0.62 * this.view1;
+      const tall = this.view1 > 1.5; // from the driver's seat of a truck or a bus, just in front of the windscreen
+      this.camera.position.copy(this.carAt).addScaledVector(this.carDir, this.cars[0]?.model.vehicle === 'bus' ? 5.6 : tall ? 3.2 : 0.8); this.camera.position.y += tall ? 1.4 : 0.62 * this.view1;
       this.controls.target.copy(this.camera.position).addScaledVector(this.carDir, 10); this.controls.target.y += (this.park ? this.climb * 10 : 0) - 0.7;
       this.climb += (Math.max(-0.5, Math.min(0.5, this.rise)) - this.climb) * ease;
       this.camera.lookAt(this.controls.target);

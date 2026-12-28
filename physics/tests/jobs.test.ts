@@ -50,7 +50,11 @@ test('tow service: past the broken car, cable on, and home on the cable', async 
 });
 
 test('a bus line: from stop to stop, people get on and off', async () => {
-  const w = await begin('bus', 'bus', 5), s = w.job.state; assert.match(s.title, /^Next stop: /); check('people wait', s.figures.length > 0, s.figures); const waiting = s.figures.length; check('two stops', w.drive(() => s.done > 1, 240, { brisk: 11, late: 1.5 }), s); check('stars', s.stars >= 7, s.stars); w.go(0.3); check('counts them', /^\d+ on board, [\d.]+ (kg|t)\./.test(s.says) && waiting < 6, s.says); w.go(1); const [, on] = /^(\d+)/.exec(s.says)!, kg = w.sim.carried(0); check('and carries them', kg >= +on * 50 && kg <= +on * 95, [on, kg]);
+  const w = await begin('bus', 'bus', 5), s = w.job.state; assert.match(s.title, /^Next stop: /); check('people wait', s.figures.length > 0, s.figures); const waiting = s.figures.length;
+  // Through the open doors, one after the other, and nobody is left standing.
+  const middle = () => { const o = w.sim.of(0), l = Math.hypot(o.hx, o.hy); return { on: (x: number, y: number) => ((x - o.x) * o.hx + (y - o.y) * o.hy) / l, off: (x: number, y: number) => ((x - o.x) * o.hy - (y - o.y) * o.hx) / l }; }; check('at the stop', w.drive(() => s.hold > 0, 120, { brisk: 11, late: 1.5 }), s); assert.ok(w.job.boards); let inside = 0, most = 0, t = 0;
+  for (; w.job.boards && t < 15; t += 0.1) { w.go(0.1, { handbrake: 1 }); const m = middle(), door = s.figures.filter(f => Math.abs(m.off(f.x, f.y)) < 1.25); most = Math.max(most, door.filter(f => m.off(f.x, f.y) > 0.9).length); for (const f of door) { inside++; const on = m.on(f.x, f.y); assert.ok(t > 0.9 && f.up! > 0.3, `through a shut door at ${t}`); if (m.off(f.x, f.y) > 0.75) assert.ok(Math.abs(on - 3.93) < 0.4 || Math.abs(on - 0.45) < 0.4, `through the wall at ${on}`); } }
+  check('they got on', inside > waiting * 5 && most <= 2 && t > 4 && t < 12, [inside, most, t]); assert.equal(s.figures.filter(f => middle().off(f.x, f.y) < 1.3 && f.up).length, 0, 'and sit down'); check('two stops', w.drive(() => s.done > 1, 240, { brisk: 11, late: 1.5 }), s); check('stars', s.stars >= 7, s.stars); w.go(0.3); check('counts them', /^\d+ on board, [\d.]+ (kg|t)\./.test(s.says) && waiting < 6, s.says); w.go(1); const [, on] = /^(\d+)/.exec(s.says)!, kg = w.sim.carried(0); check('and carries them', kg >= +on * 50 && kg <= +on * 95, [on, kg]);
 });
 
 test('fire brigade: the car burns once one is near, and the water saves it', async () => {

@@ -24,7 +24,7 @@ export class StopView {
     for (const p of passengers(this.halts, visits, t, cars)) {
       if (Math.hypot(p.x - eye[0], p.y - eye[1]) > FAR || (not && Math.hypot(p.x - not[0], p.y - not[1]) < 30)) continue; const l = this.look(p.look % LOOKS), i = l.body.count; if (i >= MOST) continue;
       let w = this.went.get(p.id); if (!w) this.went.set(p.id, w = { far: p.far, at: -1e9 }); if (Math.abs(p.far - w.far) > 1e-4) { w.at = now; w.far = p.far; } const walks = now - w.at < 120, u = p.far * 4.2;
-      root.makeRotationZ(p.yaw).setPosition(p.x, p.y, ground(p.x, p.y, p.z + 0.6)); l.body.setMatrixAt(i, root); l.body.count = i + 1; this.count++;
+      root.makeRotationZ(p.yaw).setPosition(p.x, p.y, ground(p.x, p.y, p.z + 0.6) + p.up); l.body.setMatrixAt(i, root); l.body.count = i + 1; this.count++;
       l.who.limbs.forEach((q, k) => { joint.makeRotationFromEuler(e.set(0, walks ? -Math.sin(u) * q.way * (q.arm ? 0.45 : 0.55) : q.arm ? Math.sin(s * 1.3 + p.id) * 0.03 : 0, 0)).setPosition(q.at[0], q.at[1], q.at[2]); l.limbs[k].setMatrixAt(i, all.multiplyMatrices(root, joint)); l.limbs[k].count = i + 1; });
     }
     for (const l of this.looks) if (l) for (const m of [l.body, ...l.limbs]) { m.visible = m.count > 0; if (m.visible) m.instanceMatrix.needsUpdate = true; }

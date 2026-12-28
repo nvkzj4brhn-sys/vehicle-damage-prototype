@@ -1,6 +1,7 @@
 // Records what was seen, for the replay. Keeps the snapshots the physics sends anyway and works out every moment in between.
 import type { Snapshot } from './worker.ts';
 import { T, tanksAt } from './shells.ts';
+import { SHUTTING } from './doors.ts';
 
 export const LENGTH = { drive: 20, test: 30 };   // s kept: the last ones of a drive, the first ones of a crash test
 const CALM = 0.0075, HOT = 0.0018;               // s between two kept snapshots, and while metal bends
@@ -53,7 +54,7 @@ export class Tape {
     if (this.seen >= 0 && (loss - this.loss) / dt > POWER) { if (now > this.hot) { this.bent = 0; this.began = t; } this.hot = now + HOT_FOR; }
     if (now <= this.hot && this.seen >= 0) this.bent += loss - this.loss;
     if (s.shots) this.shot = now; // a shell is worth a replay as well, and a tank that aims or fires is not at rest
-    const turned = s.tanks?.reduce((n, t) => n + (t ? t[T.turret] + t[T.lift] : 0), 0) ?? 0, busy = now - this.shot < 3 || Math.abs(turned - this.turned) > 1e-4; this.turned = turned;
+    const turned = s.tanks?.reduce((n, t) => n + (t ? t[T.turret] + t[T.lift] : 0), 0) ?? 0, busy = now - this.shot < 3 || Math.abs(turned - this.turned) > 1e-4 || !!s.doors?.some(d => d && now - d.since < SHUTTING + 0.4); this.turned = turned; // nor is a bus that opens its doors
     this.still = !busy && (drive ? Math.hypot(s.stats.vx, s.stats.vy) < 0.3 : s.asleep.every(v => v)) && now > this.hot && this.seen >= 0 ? this.still + dt : 0;
     this.seen = now; this.loss = loss;
     if (this.still > REST) { this.cut = true; return; }

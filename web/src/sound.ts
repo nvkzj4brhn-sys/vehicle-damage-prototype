@@ -2,7 +2,7 @@
 import type { Stats } from './sim.ts';
 import { DID } from './shells.ts';
 import { AT_ONCE, type Heard } from './others.ts';
-import { bellLoop, blast, cannon, clatterLoop, LINKS, burst, clank, crunch, engineLoop, FLAPS, flapLoop, railLoop, relayClick, shatter, squealLoop, VOICES, type Voice } from './tones.ts';
+import { airDoor, bellLoop, blast, cannon, clatterLoop, LINKS, burst, clank, crunch, engineLoop, FLAPS, flapLoop, railLoop, relayClick, shatter, squealLoop, VOICES, type Voice } from './tones.ts';
 
 /** Which of the two recordings of an engine is heard at `rpm`, 0 the slow one to 1 the fast one; how open it sounds; and how loud it is with that much gas. */
 function running(v: Voice, rpm: number, gas: number, most = 1.1) {
@@ -50,7 +50,7 @@ export class Sound {
   }
 
   /** A new run: forget the old one. */
-  reset() { this.last = undefined; this.glass = 0; this.hush(); }
+  reset() { this.last = undefined; this.glass = 0; this.gates.clear(); this.hush(); }
 
   /** The replay jumps: what happened in between makes no sound. */
   skipTo(s: Stats, glass: number) { this.last = s; this.glass = glass; }
@@ -89,6 +89,13 @@ export class Sound {
     const n = this.nodes, was = this.lit; this.lit = lit; if (!n || !this.on || lit === was || (lit === undefined ? !was : was === undefined && !lit)) return;
     n.click(n.relay[lit ? 0 : 1], 0.4, Math.max(0.5, Math.min(1, rate) ** 0.25));
   }
+
+  /** The doors of the buses around, each heard when it starts to move. `skip`: only takes note, after a jump in the replay. */
+  doors(list: { key: string; way: number; near: number; pan: number }[], rate: number, skip = false) {
+    const n = this.nodes; for (const g of list) { const was = this.gates.get(g.key); this.gates.set(g.key, g.way); if (n && this.on && !skip && rate > 0 && was !== undefined && was !== g.way) n.play(n.gates[1 - g.way], 0.75 * g.near, Math.max(0.4, Math.min(1.5, rate ** 0.5)), 0, g.pan); }
+    if (this.gates.size > list.length) for (const k of this.gates.keys()) if (!list.some(g => g.key === k)) this.gates.delete(k);
+  }
+  private gates = new Map<string, number>();
 
   /** How close the nearest siren is: 0 out of hearing, 1 right here. */
   siren(near: number, rate: number, own = false) {
@@ -214,11 +221,12 @@ export function build(ctx: BaseAudioContext, vehicle: string) {
     tone: low.frequency, squeal: squeal.playbackRate, flapRate: flapping.playbackRate, grind: grind.frequency,
     crunches: [1, 2, 3, 4].map(k => clip(crunch(rate, k))), clanks: [1, 2, 3].map(k => clip(clank(rate, k))), shatter: clip(shatter(rate)), burst: clip(burst(rate)),
     /** Plays one of them once. Never more than a dozen at a time: in a long crash the rest would only be mud. */
-    play: (b: AudioBuffer, loud: number, speed: number, later = 0) => {
+    play: (b: AudioBuffer, loud: number, speed: number, later = 0, side = 0) => {
       if (sounding >= 12) return;
-      const g = gain(loud, out), s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = speed; s.connect(g); s.start(ctx.currentTime + later); sounding++; s.onended = () => { sounding--; g.disconnect(); };
+      const pan = side ? ctx.createStereoPanner() : undefined; if (pan) { pan.pan.value = side; pan.connect(out); }
+      const g = gain(loud, pan ?? out), s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = speed; s.connect(g); s.start(ctx.currentTime + later); sounding++; s.onended = () => { sounding--; g.disconnect(); pan?.disconnect(); };
     },
-    relay: [clip(relayClick(rate, false)), clip(relayClick(rate, true))],
+    gates: [clip(airDoor(rate, false)), clip(airDoor(rate, true))], relay: [clip(relayClick(rate, false)), clip(relayClick(rate, true))],
     /** The same for something inside the car: nothing dulls it. */
     click: (b: AudioBuffer, loud: number, speed: number) => { const g = gain(loud, master), s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = speed; s.connect(g); s.start(); s.onended = () => g.disconnect(); },
     /** A dull blow that starts at once and dies away. */

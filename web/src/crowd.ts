@@ -1,5 +1,6 @@
 // Draws the traffic that is only gliding along: all cars of a kind in one go. Near ones have the full body, far ones a coarse copy.
 import * as THREE from 'three';
+import { swung, type Leaf } from './doors.ts';
 import { alight, sides } from './signals.ts';
 import { amberGlass, redGlass, type Glow, type LampLook } from './signalview.ts';
 import { PACK, PAINTS, MOST, WHITE } from './traffic.ts';
@@ -8,10 +9,12 @@ const NEAR = 48, NEAR_MOST = 16, STILL_MOST = 7, CELL = 0.12; // m; full cars, a
 export interface Piece { kind: string; geometry: THREE.BufferGeometry; material: THREE.Material; order: number; shadow: boolean }
 /** One mesh of the wheels `on` (0 to 3: front left, front right, rear left, rear right), and how it sits on each. */
 export interface WheelPiece { geometry: THREE.BufferGeometry; material: THREE.Material; on: number[]; at: THREE.Matrix4[] }
+/** A leaf of a door that opens by itself, or one mesh of it. */
+export interface LeafPiece extends Piece { leaf: Leaf }
 /** How one kind of car looks. `places` and `tires`: of its four wheels. */
-export interface KindLook { vehicle: string; pieces: Piece[]; wheels: WheelPiece[]; places: number[][]; tires: { radius: number; width: number }[]; lamps: LampLook }
+export interface KindLook { vehicle: string; pieces: Piece[]; wheels: WheelPiece[]; places: number[][]; tires: { radius: number; width: number }[]; lamps: LampLook; leaves: LeafPiece[] }
 const FARS = MOST + 220;                      // room for coarse copies, also of parked cars nearby
-interface Flock extends KindLook { near: THREE.InstancedMesh[]; rims: THREE.InstancedMesh[]; far: THREE.InstancedMesh; tint: THREE.InstancedBufferAttribute; tintFar: THREE.InstancedBufferAttribute; nears: number; fars: number; lit: THREE.InstancedMesh[]; lits: number[] } // lit: the glass of the left and right indicators and the brake lights, where they are alight
+interface Flock extends KindLook { near: THREE.InstancedMesh[]; rims: THREE.InstancedMesh[]; swings: THREE.InstancedMesh[]; far: THREE.InstancedMesh; tint: THREE.InstancedBufferAttribute; tintFar: THREE.InstancedBufferAttribute; nears: number; fars: number; lit: THREE.InstancedMesh[]; lits: number[] } // lit: the glass of the left and right indicators and the brake lights, where they are alight
 
 /** All numbers `u` of the way from `a` to `b`. A plain loop: this runs for every point of every car in every picture. */
 export function mixed(a: Float32Array, b: Float32Array, u: number, out: Float32Array = new Float32Array(b.length)) {
@@ -42,6 +45,8 @@ export class Crowd {
   /** The coarse copy of every kind. */
   shapes() { return this.kinds.map(k => k?.far.geometry); }
 
+  /** How far a bus at x, y that looks along (hx, hy) has its doors open. */
+  open?: (x: number, y: number, hx: number, hy: number) => number;
   /** The time of the picture, s, and what draws the glow around lamps. */
   clock = 0; glow?: Glow;
   constructor(looks: KindLook[], paints = [...PAINTS, '#e9ebec']) {
@@ -57,9 +62,9 @@ export class Crowd {
   knows(kind: number) { return !!this.kinds[kind]; }
   /** Another kind that may be shown from now on. */
   put(kind: number, k: KindLook) {
-      const tint = tints(NEAR_MOST), tintFar = tints(FARS), coarse = simplify(k.pieces.filter(p => FLAT[p.kind]), k.places, k.tires); coarse.setAttribute('tint', tintFar);
+      const tint = tints(NEAR_MOST), tintFar = tints(FARS), coarse = simplify([...k.pieces, ...k.leaves].filter(p => FLAT[p.kind]), k.places, k.tires); coarse.setAttribute('tint', tintFar);
       for (const p of k.pieces) if (p.kind === 'paint') p.geometry.setAttribute('tint', tint);
-      this.kinds[kind] = { ...k, tint, tintFar, nears: 0, fars: 0, lits: [0, 0, 0], lit: [...k.lamps.amber.map(g => this.add(g, this.amber, NEAR_MOST, 1, false)), this.add(k.lamps.red?.geometry ?? k.lamps.amber[0], redGlass(k.lamps.red?.map ?? null), NEAR_MOST, 1, false)], near: k.pieces.map(p => this.add(p.geometry, p.material, NEAR_MOST, p.order, p.shadow)), rims: k.wheels.map(w => this.add(w.geometry, w.material, NEAR_MOST * w.on.length, 1, false)), far: this.add(coarse, this.plain, FARS, 1, false) };
+      this.kinds[kind] = { ...k, tint, tintFar, nears: 0, fars: 0, lits: [0, 0, 0], lit: [...k.lamps.amber.map(g => this.add(g, this.amber, NEAR_MOST, 1, false)), this.add(k.lamps.red?.geometry ?? k.lamps.amber[0], redGlass(k.lamps.red?.map ?? null), NEAR_MOST, 1, false)], near: k.pieces.map(p => this.add(p.geometry, p.material, NEAR_MOST, p.order, p.shadow)), swings: k.leaves.map(p => this.add(p.geometry, p.material, NEAR_MOST, p.order, p.shadow)), rims: k.wheels.map(w => this.add(w.geometry, w.material, NEAR_MOST * w.on.length, 1, false)), far: this.add(coarse, this.plain, FARS, 1, false) };
   }
   private add(g: THREE.BufferGeometry, m: THREE.Material, most: number, order: number, shadow: boolean) {
     const mesh = new THREE.InstancedMesh(g, m, most);
@@ -100,10 +105,11 @@ export class Crowd {
       X.set(p[o + 3], p[o + 4], p[o + 5]).normalize(); Z.set(p[o + 6], p[o + 7], p[o + 8]); Y.crossVectors(Z, X).normalize(); Z.crossVectors(X, Y);
       M.makeBasis(X, Y, Z).setPosition(p[o], p[o + 1], p[o + 2]);
       const c = this.colors[p[o + 14]] ?? this.colors[0], f = this.kinds[p[o + 16]]; if (!f) continue;
-      const code = p === parked ? 0 : p[o + 17], red = code > 3, [left, right] = sides(code & 3 && alight({ way: code & 3, since: p[o + 18] }, this.clock) ? code & 3 : 0), lit = [left, right, red], shines = left || right || red;
-      if (p === parked ? d < this.reach * 0.6 && still < STILL_MOST && near < NEAR_MOST : d < this.reach && near < NEAR_MOST) {
+      const code = p === parked ? 0 : p[o + 17], red = code > 3, [left, right] = sides(code & 3 && alight({ way: code & 3, since: p[o + 18] }, this.clock) ? code & 3 : 0), lit = [left, right, red], shines = left || right || red, open = f.leaves.length && p !== parked && this.open ? this.open(p[o], p[o + 1], X.x, X.y) : 0;
+      if (p === parked ? d < this.reach * 0.6 && still < STILL_MOST && near < NEAR_MOST : d < this.reach * (open ? 2.4 : 1) && near < NEAR_MOST) { // open doors are to be seen from farther away
         const n = f.nears++; near++; if (p === parked) still++;
         for (const m of f.near) m.setMatrixAt(n, M); if (shines) lit.forEach((on, k) => { if (on) f.lit[k].setMatrixAt(f.lits[k]++, M); });
+        f.leaves.forEach((l, k) => { if (open) { const [c, s, u, v] = swung(l.leaf, open); T.set(c, -s, 0, u, s, c, 0, v, 0, 0, 1, 0, 0, 0, 0, 1).premultiply(M); } f.swings[k].setMatrixAt(n, open ? T : M); });
         f.tint.setXYZ(n, p[o + 14] === WHITE ? -1 : c.r, c.g, c.b); // below 0: police, see `livery` in scene.ts
         f.places.forEach((w, i) => { // front wheels steer
           (this.turned[i] ??= new THREE.Matrix4()).makeRotationZ(i < 2 ? p[o + 10] : 0).multiply(T.makeRotationY(p[o + 9])).setPosition(w[0], w[1], w[2]).premultiply(M);
@@ -114,7 +120,7 @@ export class Crowd {
     }
     const show = (m: THREE.InstancedMesh, n: number) => { m.count = n; m.visible = n > 0; if (n) sendFirst(m.instanceMatrix, n); };
     for (const f of this.kinds) if (f) {
-      for (const m of f.near) show(m, f.nears); f.lit.forEach((m, k) => show(m, f.lits[k]));
+      for (const m of f.near) show(m, f.nears); for (const m of f.swings) show(m, f.nears); f.lit.forEach((m, k) => show(m, f.lits[k]));
       f.rims.forEach((m, k) => show(m, f.nears * f.wheels[k].on.length));
       show(f.far, f.fars); if (f.nears) sendFirst(f.tint, f.nears); if (f.fars) sendFirst(f.tintFar, f.fars);
     }

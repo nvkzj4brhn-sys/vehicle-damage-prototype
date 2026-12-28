@@ -2,6 +2,7 @@
 // right. Metres and kilograms; x points forward, z up, and x = 0 is the middle between the axles.
 // Simplified: a real one has rigid axles on air bags and no separate frame. This one hangs on arms like the truck, so that it shares its wheels and steering.
 import type { CarFile } from '../sim.ts';
+import type { Leaf } from '../doors.ts';
 import type { BodyMesh } from '../skin.ts';
 import { G, r3, workshop, type V } from './heavy.ts';
 import { onSheet, SERVICE, type View } from './livery.ts';
@@ -11,7 +12,7 @@ export const BUS = { nose: 5.12, tail: -5.55, half: 1.25, low: 0.3, floor: 0.36,
 const FRONT = 2.65, REAR = -2.65, RADIUS = 0.5, RAIL = 0.42, MASS = 11200, HEFT = MASS / 1400, ARCH = 0.58;
 /** The doors: from where to where along the right side. */
 export const DOORS = [{ id: 'doorFR', label: 'front door', back: 3.34, front: 4.52 }, { id: 'doorMR', label: 'middle door', back: -0.22, front: 1.12 }] as const;
-const DOOR = { low: 0.36, high: 2.4 };
+const DOOR = { low: 0.36, high: 2.4 }, THICK = 0.034; // THICK: of a leaf
 /** How far the front leans back at height z. */
 const rake = (z: number) => 0.13 * Math.max(0, (z - 1.05) / 1.9) ** 1.2;
 
@@ -122,7 +123,7 @@ export function busBody(): BodyMesh[] {
   // ---- the skin: one surface from the middle of the rear around the side to the middle of the front
   const RF = 0.4, RR = 0.16, arch = (x: number) => { const d = Math.min(Math.abs(x - FRONT), Math.abs(x - REAR)); return d < ARCH + 1e-6 ? RADIUS + Math.sqrt(Math.max(0, ARCH * ARCH - d * d)) : low; };
   const round = [FRONT, REAR].flatMap(a => [a - ARCH - 0.004, ...range(Math.PI, 0, 10).map(w => a + ARCH * Math.cos(w)), a + ARCH + 0.004]);
-  const keys = [...round, ...BAYS.L.flat(), ...BAYS.R.flat(), ...DOORS.flatMap(d => [d.back, d.back + 0.05, (d.back + d.front) / 2 - 0.03, (d.back + d.front) / 2 + 0.03, d.front - 0.05, d.front])];
+  const keys = [...round, ...BAYS.L.flat(), ...BAYS.R.flat(), ...DOORS.flatMap(d => [d.back, d.back + 0.05, (d.back + d.front) / 2 - 0.03, (d.back + d.front) / 2, (d.back + d.front) / 2 + 0.03, d.front - 0.05, d.front])];
   const plan: XY[] = [
     ...range(0, half - RR, 6).map(y => [tail, y] as XY), ...range(0, Math.PI / 2, 5).slice(1).map(a => [tail + RR - RR * Math.cos(a), half - RR + RR * Math.sin(a)] as XY),
     ...withKeys(range(tail + RR, nose - RF, 26), keys, 0.07).slice(1, -1).map(x => [x, half] as XY),
@@ -131,7 +132,7 @@ export function busBody(): BodyMesh[] {
   const isSide = (i: number) => plan[i][1] === half && plan[i + 1]?.[1] === half, BELT = 1.12;
   const ahead = (x: number) => Math.min(1, Math.max(0, (x - nose + 1.1) / 1.1)), wall = ([x, y]: XY, z: number): P => [x - rake(z) * ahead(x), y - 0.045 * Math.max(0, (z - 1.2) / 1.7) ** 1.5 * (y / half), z];
   const doorAt = (x: number, side: number) => (side < 0 ? DOORS.find(d => x > d.back && x < d.front) : undefined);
-  /** A door is glass in a black frame, with a gap down its middle. */
+  /** A leaf of a door is glass in a black frame. */
   const leaf = (d: (typeof DOORS)[number], x: number, z: number) => { const mid = (d.back + d.front) / 2; return { kind: x < d.back + 0.05 || x > d.front - 0.05 || Math.abs(x - mid) < 0.03 || z < 0.52 || z > 2.3 ? 'trim' : 'glass', pane: d.id + (x > mid ? 'a' : 'b'), part: d.id }; };
   const zs = [BELT, WINDOW.low, 1.6, 2, 2.3, WINDOW.high, SCREEN.high, 2.62, 2.8];
   grid(plan.map(p => zs.map(z => wall(p, z))), (i, j, _m, side) => {
@@ -145,12 +146,18 @@ export function busBody(): BodyMesh[] {
     return z > 1.55 && z < WINDOW.high && y < 0.98 ? { kind: 'glass', pane: 'rearWindow' } : { kind: 'paint' };
   });
   // Below the windows, around the wheels. The bumpers stand in front of the lowest part.
-  const share = [0, 0.05, 0.3, 0.62, 0.84, 1], foot = (p: XY) => (p[1] === half ? arch(p[0]) : low);
+  const share = [0, 0.08, 0.3, 0.62, 0.84, 1], foot = (p: XY) => (p[1] === half ? arch(p[0]) : low);
   grid(plan.map(p => share.map(t => wall(p, lerp(foot(p), BELT, t)))), (i, j, m, side) => {
     const x = (plan[i][0] + plan[i + 1][0]) / 2, d = isSide(i) ? doorAt(x, side) : undefined;
-    if (d) return leaf(d, x, m[2]);
+    if (d) return j ? leaf(d, x, m[2]) : { kind: 'trim' }; // below the leaves is the sill, or they would swing through the floor
     return { kind: !isSide(i) && m[2] < 0.82 ? 'liner' : 'paint' };
   });
+  // The leaves are as thick as real ones: their edges, and the frame as seen from inside.
+  for (const d of DOORS) for (const fore of [true, false]) {
+    const mid = (d.back + d.front) / 2, pane = d.id + (fore ? 'a' : 'b'), xs = fore ? [mid, mid + 0.03, d.front - 0.05, d.front] : [d.back, d.back + 0.05, mid - 0.03, mid], hs = [lerp(low, BELT, 0.08), 0.52, 1.2, 1.7, 2.3, WINDOW.high], tag = { kind: 'liner', part: d.id, pane }, at = (x: number, z: number, deep: number): P => { const p = wall([x, half], z); return [p[0], -p[1] + deep, z]; };
+    for (const x of [xs[0], xs[3]]) grid([0, THICK].map(t => hs.map(z => at(x, z, t))), () => tag, false); for (const z of [hs[0], hs[5]]) grid([0, THICK].map(t => xs.map(x => at(x, z, t))), () => tag, false);
+    grid(xs.map(x => hs.map(z => at(x, z, THICK))), (i, j) => (i !== 1 || j === 0 || j === 4 ? tag : null), false);
+  }
   { // the roof: every point of the edge has its own place on the middle line
     const top = plan.map(p => wall(p, 2.8)), over = (p: P, t: number): P => { const x = lerp(p[0], Math.min(nose - 1.1, Math.max(tail + 0.6, p[0])), t), y = p[1] * (1 - t), deep = Math.min(1, t * Math.hypot(p[1], 0.6) / 0.24); return [x, y, 2.8 + (high - 2.8) * Math.sin(deep * Math.PI / 2) + 0.025 * (1 - (y / half) ** 2) * deep]; };
     grid(top.map(p => [0, 0.03, 0.08, 0.15, 0.24, 0.45, 0.72, 1].map(t => over(p, t))), () => ({ kind: 'paint' }));
@@ -203,8 +210,8 @@ export function busBody(): BodyMesh[] {
   for (const [a, b] of [[tail + 0.2, REAR - ARCH], [REAR - ARCH, REAR + ARCH], [REAR + ARCH, 0], [0, FRONT - ARCH], [FRONT - ARCH, FRONT + ARCH], [FRONT + ARCH, 4.7]]) for (const s of [1, -1]) block(a, b, s * (RAIL - 0.05), s * (RAIL + 0.05), 0.24, 0.32, 'metal');
   block(-5.08, -4.12, -0.36, 0.36, 0.4, 0.88, 'metal', 0, 'engine'); block(-4.9, -4.3, -0.16, 0.16, 0.86, 0.9, 'plastic', 0, 'engine');
 
-  const V = SERVICE.bus as Record<string, View>;
+  const V = SERVICE.bus as Record<string, View>, leaves = new Map(DOORS.flatMap((d, door) => [1, -1].map(way => [d.id + (way < 0 ? 'a' : 'b'), { door, x: way < 0 ? d.front : d.back, y: -half, way, wide: (d.front - d.back) / 2 }] as [string, Leaf & { door: number }])));
   return onSheet(meshes, V, (kind, mid, n) => (kind === 'lamp' || kind === 'tail' || kind === 'plate' ? kind : n[2] > 0.72 && mid[2] > 2.7 ? 'top' : Math.abs(n[0]) > Math.abs(n[1]) ? (mid[0] > 0 ? 'front' : 'rear') : mid[1] > 0 ? 'left' : 'right'),
-    p => (p[2] > high - 0.02 ? 1 : 0.5 + 0.5 * Math.min(1, Math.max(0, (p[2] - low) / 1.1))));
+    p => (p[2] > high - 0.02 ? 1 : 0.5 + 0.5 * Math.min(1, Math.max(0, (p[2] - low) / 1.1)))).map(m => (leaves.has(m.pane) ? { ...m, leaf: leaves.get(m.pane) } : m));
 }
 type XYZ = [number, number, number];

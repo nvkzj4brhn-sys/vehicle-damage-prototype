@@ -5,6 +5,7 @@
 import { buildYard, yardAt, type Yard } from './yard.ts';
 import { levelAt } from './city.ts';
 import { groundAt, HALF, TREE_CELL, TREE_SIDE, type Land } from './land.ts';
+import { swung, type Leaf } from './doors.ts';
 import type { Preset } from './presets.ts';
 import type { CarFile } from './sim.ts';
 import { FAST, PLAIN } from './generated/skin.ts';
@@ -13,7 +14,7 @@ import { FAST, PLAIN } from './generated/skin.ts';
 const bytes = [FAST, PLAIN].map(s => Uint8Array.from(atob(s), c => c.charCodeAt(0))).find(b => WebAssembly.validate(b))!;
 const code = await WebAssembly.compile(bytes);
 
-export interface BodyMesh { kind: string; part: string; pane: string; pos: number[]; idx: number[]; uv?: number[] }
+export interface BodyMesh { kind: string; part: string; pane: string; pos: number[]; idx: number[]; uv?: number[]; /** Of a door that opens by itself, see doors.ts. `door`: which one. */ leaf?: Leaf & { door: number } }
 export interface SkinMesh {
   kind: string; pane: string;
   rest: Float32Array; pos: Float32Array; normal: Float32Array;
@@ -32,6 +33,7 @@ export interface SkinMesh {
   tearAt: Float32Array;    // squared edge length at which each triangle edge tears
   crush: Float32Array;     // how badly the metal is bent, per point: 0 = not at all, wrinkles from 0.004, sharp folds from 0.1 on, 0.7 = the most
   wrinkle: Float32Array;   // fixed crumple direction per point
+  leaf?: BodyMesh['leaf'];
 }
 
 export const FOLLOW = 6;                        // nodes per skin point
@@ -154,7 +156,7 @@ export class Skin {
     }
     if (!old) known.set(m, { node: bindNode.slice(), weight: bindWeight.slice(), twin: twin.slice(), wrinkle: wrinkle.slice() });
     return {
-      nodes, matrix: Float32Array.from(IDENTITY), fresh: true, twin, wrinkle, tearAt: this.list(F, restEdge.map(l => Math.max(l * TEAR, l + TEAR_MIN) ** 2)), kind: m.kind, pane: m.pane, rest, pos: this.list(F, rest), normal: this.list(F, count * 3), idx: this.list(Uint32Array, allIdx),
+      nodes, matrix: Float32Array.from(IDENTITY), fresh: true, twin, wrinkle, leaf: m.leaf, tearAt: this.list(F, restEdge.map(l => Math.max(l * TEAR, l + TEAR_MIN) ** 2)), kind: m.kind, pane: m.pane, rest, pos: this.list(F, rest), normal: this.list(F, count * 3), idx: this.list(Uint32Array, allIdx),
       crush: this.list(F, count), split: this.list(Uint8Array, count), hidden: 0, pushed: 0, damage: 0, bindNode, bindWeight, allIdx, restEdge,
     };
   }
@@ -167,14 +169,17 @@ export class Skin {
   /** A window is broken by something other than its frame: a splinter or pressure. `level`: 1 cracked, 2 gone. */
   breakPane(i: number, level: 1 | 2, when: number) { for (let k = 0; k < level; k++) this.broke[i * 2 + k] = Math.min(this.broke[i * 2 + k], when); }
   /** Whether a window still has to be shown broken. */
-  get due() { return this.meshes.some((m, i) => m.kind === 'glass' && m.damage < this.brokenAt(i)); }
+  get due() { return this.swings() || this.meshes.some((m, i) => m.kind === 'glass' && m.damage < this.brokenAt(i)); }
   private brokenAt(i: number) { return this.clock >= this.broke[i * 2 + 1] ? 2 : this.clock >= this.broke[i * 2] ? 1 : 0; }
+  /** How far each door stands open, 0 to 1, see doors.ts: wanted, and as the skin shows it. */
+  doors: ArrayLike<number> = []; private shown: number[] = [];
+  private swings(door?: number) { for (let d = 0; d < 2; d++) if ((door === undefined || d === door) && (this.doors[d] ?? 0) !== (this.shown[d] ?? 0) && this.meshes.some(m => m.leaf?.door === d)) return true; return false; }
   /** Another moment of the same run: the shape must be found anew, but the windows are remembered. */
   rewind() { this.reset(this.broke); this.upright = false; }
   /** Forget earlier damage and rotations, for a new run. `broke`: of a car that was shown before. */
   reset(broke = new Float64Array((this.meshes?.length ?? 0) * 2).fill(Infinity)) {
     this.broke = broke; this.upright = true;
-    this.fresh = true; this.shaped.clear();
+    this.fresh = true; this.shaped.clear(); this.shown.length = 0;
     for (let i = 0; i < this.quat.length; i += 4) { this.quat[i] = this.quat[i + 1] = this.quat[i + 2] = 0; this.quat[i + 3] = 1; }
     this.meshes?.forEach((m, i) => { m.damage = m.kind === 'glass' ? this.brokenAt(i) : 0; });
   }
@@ -235,7 +240,7 @@ export class Skin {
     const moved = new Map<number[], boolean>();
     const glass = new Set<number[]>(); this.meshes.forEach((m, i) => { if (m.kind === 'glass' && (this.replay ? m.damage !== this.brokenAt(i) : m.damage < this.brokenAt(i))) glass.add(m.nodes); });
     for (const m of this.meshes) {
-      if (!moved.has(m.nodes)) moved.set(m.nodes, lazy && !this.fresh && !glass.has(m.nodes) && this.carry(m, nodes, beamStrain));
+      if (!moved.has(m.nodes)) moved.set(m.nodes, lazy && !this.fresh && !glass.has(m.nodes) && !(m.leaf && this.swings(m.leaf.door)) && this.carry(m, nodes, beamStrain));
       m.fresh = !moved.get(m.nodes);
     }
     if (![...moved.values()].includes(false)) { this.skipped = true; return; }
@@ -251,6 +256,7 @@ export class Skin {
     for (let i = catchUp ? 5 : 1; i > 0; i--) this.rotations(nodes, beamStrain);
     this.tops.clear();
     for (const [i, m] of this.meshes.entries()) if (m.fresh) { this.deform(m, nodes, i); m.matrix.set(IDENTITY); }
+    for (const m of this.meshes) if (m.fresh && m.leaf) this.swing(m, nodes); for (const m of this.meshes) if (m.fresh && m.leaf) this.shown[m.leaf.door] = this.doors[m.leaf.door] ?? 0;
     if (lazy) for (const [part, still] of moved) if (!still) this.shaped.set(part, { nodes: nodes.slice(), broken: this.broken(part, beamStrain), turn: [0, 0, 0, 1] });
   }
   private broken(part: number[], beamStrain: Float32Array) { let n = 0; for (const b of this.partBeams.get(part)!) if (beamStrain[b] < 0) n++; return n; }
@@ -356,6 +362,23 @@ export class Skin {
         M[to] = r; M[to + 4] = s; M[to + 8] = t; M[to + 12] = p[i * 3 + k] - r * a - s * b - t * c;
       }
     }
+  }
+
+  /** Turns a leaf of a door on its way, as one stiff piece, dents and all. The structure below stays where it is: it only says where the door sits. */
+  private swing(m: SkinMesh, p: Float32Array) {
+    const open = this.doors[m.leaf!.door] ?? 0; if (!open) return; const { turn: [r0, r1, r2, r3, r4, r5, r6, r7, r8], from: [ax, ay, az], to: [bx, by, bz] } = this.seat(m.nodes, p), [c, s, u, v] = swung(m.leaf!, open), { pos, normal } = m;
+    for (let o = 0; o < pos.length; o += 3) {
+      const x = pos[o] - bx, y = pos[o + 1] - by, z = pos[o + 2] - bz, h = r0 * x + r3 * y + r6 * z + ax, k = r1 * x + r4 * y + r7 * z + ay, l = r2 * x + r5 * y + r8 * z, e = c * h - s * k + u - ax, f = s * h + c * k + v - ay; // as if the car stood level and whole, and back
+      pos[o] = r0 * e + r1 * f + r2 * l + bx; pos[o + 1] = r3 * e + r4 * f + r5 * l + by; pos[o + 2] = r6 * e + r7 * f + r8 * l + bz;
+      const nx = normal[o], ny = normal[o + 1], nz = normal[o + 2], a = r0 * nx + r3 * ny + r6 * nz, b = r1 * nx + r4 * ny + r7 * nz, w = r2 * nx + r5 * ny + r8 * nz, g = c * a - s * b, q = s * a + c * b;
+      normal[o] = r0 * g + r1 * q + r2 * w; normal[o + 1] = r3 * g + r4 * q + r5 * w; normal[o + 2] = r6 * g + r7 * q + r8 * w;
+    }
+  }
+  /** How a part sits now against the undamaged car: turned, by rows, and where its middle was and is. */
+  seat(list: number[], p: Float32Array) {
+    const from = [0, 0, 0], to = [0, 0, 0], n = list.length, a = [0, 0, 0, 0, 0, 0, 0, 0, 0], turn = Array.from(this.quat.subarray(list[0] * 4, list[0] * 4 + 4)); for (const i of list) for (let k = 0; k < 3; k++) { from[k] += this.rest[i * 3 + k] / n; to[k] += p[i * 3 + k] / n; }
+    for (const i of list) for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) a[r * 3 + q] += (p[i * 3 + r] - to[r]) * (this.rest[i * 3 + q] - from[q]);
+    turnToward(turn, 0, a); return { turn: matrixOf(turn, 0), from, to };
   }
 
   private deform(m: SkinMesh, p: Float32Array, at0: number) {

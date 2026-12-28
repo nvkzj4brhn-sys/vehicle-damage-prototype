@@ -56,7 +56,7 @@ export const STATS = ['time', 'impactTime', 'peakG', 'brokenBeams', 'vx', 'vy', 
   'forward', 'rpm', 'gear', 'engine', 'px', 'py', 'skid', 'wheel', 'heat', 'water', 'leak', 'cooked', 'spin0', 'spin1', 'spin2', 'spin3', 'spin4', 'spin5', 'spin6', 'spin7', 'air0', 'air1', 'air2', 'air3', 'askew0', 'askew1', 'askew2', 'askew3', 'boost', 'charge', 'motor', 'nitro', 'fuel', 'drips', 'sips'] as const;
 export type Stats = Record<(typeof STATS)[number], number> & { dent: number; otherDent: number };
 
-export interface Controls { gas: number; brake: number; steer: number; handbrake: number; /** Nitrous, or all of a hybrid's motor. */ boost?: number; /** 1: only as fast as is posted, see limiter.ts. */ limit?: number; /** Indicators: 1 left, 2 right, 3 both, see signals.ts. */ blink?: number; /** In the fire truck, where `boost` opens the water: blue lights (1) with the siren (2), and where on the map the driver looks, rad. */ lights?: number; look?: number }
+export interface Controls { gas: number; brake: number; steer: number; handbrake: number; /** Nitrous, or all of a hybrid's motor. */ boost?: number; /** 1: only as fast as is posted, see limiter.ts. */ limit?: number; /** Indicators: 1 left, 2 right, 3 both, see signals.ts. */ blink?: number; /** In a bus: 1 for open doors, see doors.ts. */ doors?: number; /** In the fire truck, where `boost` opens the water: blue lights (1) with the siren (2), and where on the map the driver looks, rad. */ lights?: number; look?: number }
 export const NO_INPUT: Controls = { gas: 0, brake: 0, steer: 0, handbrake: 0 };
 
 /** Speeds in m/s; `hitAt` is the time of the first hit in s, -1 before; `change` the most that hits have changed its velocity within 0.15 s. */

@@ -9,6 +9,7 @@ import { GarageView } from './garageview.ts';
 import { anew, cleaned, electric } from './upgrades.ts';
 import { blendAngle, mixed } from './crowd.ts';
 import { hasCannon, TANKFUL, FLOW } from './water.ts';
+import { LOCKED } from './doors.ts';
 import { Stalk } from './signals.ts';
 import { DamageMap } from './damage.ts';
 import { lead } from './city.ts';
@@ -178,7 +179,7 @@ function start() {
     if (!race && fielded) { fielded = false; scene.setField(); lead(lands[2]?.city?.lights ?? []); }
     if (race && !here) raceView.begin(race); if (duo?.role === 'host') duo.game = { bold: derby?.bold, course: race?.course, laps: race?.laps, length: drag?.length, mix: kinds, anew: !here || duo.game.anew };
     if (preset.park && !preset.race && !lands[0] && !lands[2]) kinds.forEach((id, k) => setTimeout(() => scene.expect(KINDS[id]), 60 + k * 30)); // the cars of the traffic, while the park is being built
-    pictures = 0; tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps(); if (stalk.way) { stalk.reset(); steerCar(); }
+    pictures = 0; tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps(); if (stalk.way || ajarWish) { stalk.reset(); ajarWish = false; steerCar(); }
     tell(); if (following) return sync();
     playing = kinds.join(); jobs.begin(); send({ type: 'start', mix: kinds, job: jobs.kind && preset.city && !race && !duo?.role ? { kind: jobs.kind, anew: !here, seed: spot?.[5] ? +spot[5] : undefined } : undefined, left: !here && spot?.[4] ? +spot[4] : undefined, duo: duo?.role ? { setup: duo.friend.easy && !drag ? undefined : duo.friend.setup, by } : undefined, riders: manned() && !duo?.role && !derby ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, derby, layout: preset.center || preset.derby ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: preset.yard ? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked, race: race?.mate ? { ...race, rivals: [] } : race });
     sync();
@@ -579,6 +580,7 @@ function start() {
     else if (k === 'l' && armed() && !replay) stabilize(!stable);
     else if (k === 'o' && armed() && !replay) setMousing(!mousing);
     else if (k === 'o' && hosing() && !replay) flash();
+    else if (k === 'o' && hasDoors()) pressDoors();
     else if (k === 'escape' && aim.on && !menu.open) { e.preventDefault(); letAim(); }
     else if (canBlink() && !scene.flying && (k === 'q' || k === 'e') && !shiftsSelf()) blink(k === 'q' ? 1 : 2);
     else if (canBlink() && (e.code === 'Slash' || !cable.held && (e.code === 'Comma' || e.code === 'Period'))) { e.preventDefault(); blink(e.code === 'Slash' ? 3 : e.code === 'Comma' ? 1 : 2); } // some browsers search with the slash
@@ -700,13 +702,21 @@ function start() {
   };
   // The indicators: Q and E, unless those change gear, comma and full stop, unless those move the winch, and the key beside them for the hazard lights.
   const canBlink = () => !!preset.drive && !armed() && !replay && !planner.editing, shiftsSelf = () => real() && picks.gears === 'manual', blink = (way: number) => { stalk.press(way); steerCar(); };
-  const showBlinks = (way: number, lit: boolean) => { const now = `${way}${+lit}`, box = $('signals'); if (box.dataset.now === now) return; box.dataset.now = now; for (const b of box.children as HTMLCollectionOf<HTMLElement>) { const w = Number(b.dataset.way); b.setAttribute('aria-pressed', String(way === w)); b.classList.toggle('lit', lit && (way === w || way === 3)); } };
-  for (const b of $('signals').children as HTMLCollectionOf<HTMLElement>) b.onclick = () => { b.blur(); if (canBlink()) blink(Number(b.dataset.way)); };
+  const showBlinks = (way: number, lit: boolean) => { const now = `${way}${+lit}`, box = $('signals'); if (box.dataset.now === now) return; box.dataset.now = now; for (const b of box.querySelectorAll<HTMLElement>('[data-way]')) { const w = Number(b.dataset.way); b.setAttribute('aria-pressed', String(way === w)); b.classList.toggle('lit', lit && (way === w || way === 3)); } };
+  for (const b of $('signals').querySelectorAll<HTMLElement>('[data-way]')) b.onclick = () => { b.blur(); if (canBlink()) blink(Number(b.dataset.way)); };
+  // The doors of a bus: O, or the button beside the indicators. At the stops of the bus job they open by themselves, and they shut as soon as the bus drives off.
+  let ajarWish = false; const hasDoors = () => canBlink() && vehicles[0] === 'bus', doorsNow = () => snaps.at(-1)?.doors?.[0]?.way ?? 0;
+  const pressDoors = () => { const t = snaps.at(-1)?.stats; if (!t) return; if (!ajarWish && !doorsNow() && Math.hypot(t.vx, t.vy) > LOCKED * 0.8) return note('The doors only open while the bus stands still.'); ajarWish = !ajarWish && !doorsNow(); steerCar(); };
+  const showDoors = (speed?: number) => { // speed: only while driving
+    if (speed !== undefined) { if (ajarWish && speed > LOCKED) { ajarWish = false; steerCar(); } const b = $('doors'), on = String(!!doorsNow()); if (b.getAttribute('aria-pressed') !== on) b.setAttribute('aria-pressed', on); }
+    const all = scene.doorsShown; if (document.body.dataset.doors !== all) document.body.dataset.doors = all; // for the tests
+  };
+  $('doors').onclick = () => { $('doors').blur(); if (hasDoors()) pressDoors(); };
   let sent = JSON.stringify(NO_INPUT);
   const taps = new GasPedal(), gasAims = () => gasWay === 'limit' && crowded(preset) && !race && !!preset.drive; // where nothing is posted, W is what it always was
   const steerCar = (at = performance.now()) => { // at: when the key was really pressed, however late the page gets to it
     taps.press(held.gas, at);
-    const c: Controls = { gas: +held.gas, brake: +held.brake, steer: byMouse() && !aim.on ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand, ...(held.boost && (boosts() || hosing()) ? { boost: 1 } : {}), ...(hosing() ? { ...(blue ? { lights: blue } : {}), ...(held.boost ? { look: Math.round(scene.bearing * 20) / 20 } : {}) } : {}), ...(gasAims() && !taps.full ? { limit: 1 } : {}), ...(stalk.way ? { blink: stalk.way } : {}) };
+    const c: Controls = { gas: +held.gas, brake: +held.brake, steer: byMouse() && !aim.on ? Math.round(hand.turn * 1000) / 1000 : +held.left - +held.right, handbrake: +held.hand, ...(held.boost && (boosts() || hosing()) ? { boost: 1 } : {}), ...(hosing() ? { ...(blue ? { lights: blue } : {}), ...(held.boost ? { look: Math.round(scene.bearing * 20) / 20 } : {}) } : {}), ...(gasAims() && !taps.full ? { limit: 1 } : {}), ...(stalk.way ? { blink: stalk.way } : {}), ...(ajarWish && vehicles[0] === 'bus' ? { doors: 1 } : {}) };
     if (JSON.stringify(c) !== sent) { sent = JSON.stringify(c); send({ type: 'controls', controls: c }); }
   };
   // Steering with the mouse: grab the wheel on the screen and turn it around its middle. Let go, it springs back.
@@ -819,7 +829,7 @@ function start() {
     for (const b of $('cameras').children) if (/seat|hood/.test((b as HTMLElement).dataset.v!)) b.textContent = (b as HTMLElement).dataset.v === 'seat' ? (armed() ? 'Gunner’s sight' : 'Driver’s seat') : armed() ? 'Commander' : 'Hood';
     $('stabilizer').textContent = `Stabilizer ${stable ? 'on' : 'off'}`; $('stabilizer').setAttribute('aria-pressed', String(stable)); $('mouseAim').textContent = `Mouse aim ${mousing ? 'on' : 'off'}`; $('mouseAim').setAttribute('aria-pressed', String(mousing)); $('zoom').textContent = scene.seated ? `Zoom ${scene.zoom}×` : 'Sight';
     for (const id of ['steering', 'steeringMenu']) press(id, steering); for (const id of ['gasWay', 'gasWayMenu']) press(id, gasWay);
-    $('signals').hidden = !canBlink() || !!race || !!drag || !!derby;
+    $('signals').hidden = !canBlink() || !!race || !!drag || !!derby; $('doors').hidden = !hasDoors();
     document.body.classList.toggle('smooth', steering !== 'direct'); document.body.classList.toggle('mouse', steering === 'mouse'); document.body.classList.toggle('slide', steering === 'slide');
     scene.setLift(replay ? 0.1 : steering === 'mouse' && preset.drive && !matchMedia('(pointer:coarse)').matches ? 0.1 : 0);
     $('replay').textContent = replay ? 'Close the replay' : 'Replay'; $('replay').setAttribute('aria-pressed', String(!!replay)); if (replay) { $('tapePlay').textContent = replay.playing ? 'Pause' : 'Play'; speeds.value = String(replay.speed); }
@@ -872,6 +882,7 @@ function start() {
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
       scene.setGauges(Math.hypot(was.vx + (t.vx - was.vx) * u, was.vy + (t.vy - was.vy) * u) * 3.6, was.rpm + (t.rpm - was.rpm) * u);
       scene.setTanks(tanksAt(a, b, u), was.time + (t.time - was.time) * u); scene.setFaults(t); sound.voice(voice()); sound.inside(scene.seated);
+      scene.setDoors(b.doors, b.visits, was.time + (t.time - was.time) * u); showDoors(Math.hypot(t.vx, t.vy));
       scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy); scene.setSteam(t, pos); scene.setFuel(b.fuel, was.time + (t.time - was.time) * u, pos, b.leaks); fireworks(a, b, was.time + (t.time - was.time) * u, b.rate);
       if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u); scene.setStirred(b.stirred, a?.stirred, u); scene.setCity(b, a, u);
       if (b.dummies) { scene.setDummies(between(a?.dummies, b.dummies, u), cramped(b.vehicles, b.aboard)); scene.setPanes(b.panes); } else scene.setDummies(undefined);
@@ -890,7 +901,7 @@ function start() {
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
       const { stats, rate } = snaps.at(-1)!;
       if (paused || menu.open) safely(() => sound.hush());
-      else safely(() => { sound.tick(scene.seated && b.signals?.[0] ? lit : undefined, rate); sound.update(stats, !!preset.drive, pedal(snaps.at(-1)!), rate, scene.glassDamage); const own = stats && snaps.at(-1)!.water?.some(w => w?.lights === 2); sound.siren(own ? 1 : preset.park ? scene.siren(pos) : 0, rate, own); sound.rails(preset.city ? scene.rails(pos) : undefined, rate); engines(snaps.at(-1)!, time, rate); });
+      else safely(() => { sound.doors(scene.doorsHeard(), rate); sound.tick(scene.seated && b.signals?.[0] ? lit : undefined, rate); sound.update(stats, !!preset.drive, pedal(snaps.at(-1)!), rate, scene.glassDamage); const own = stats && snaps.at(-1)!.water?.some(w => w?.lights === 2); sound.siren(own ? 1 : preset.park ? scene.siren(pos) : 0, rate, own); sound.rails(preset.city ? scene.rails(pos) : undefined, rate); engines(snaps.at(-1)!, time, rate); });
       if (byMouse() && preset.drive) turnHand(now);
       else if (steering === 'smooth' && preset.drive) $('rim').style.transform = `rotate(${(-120 * (was.wheel + (t.wheel - was.wheel) * u)).toFixed(1)}deg)`;
       if (charts[here()] && preset.park && now - placed > 45) { placed = now; safely(() => place(pos)); if (preset.race) safely(showLaps); }
@@ -922,7 +933,7 @@ function start() {
     scene.setGauges(Math.hypot(t.vx, t.vy) * 3.6, t.rpm);
     if (s.cars) scene.setHits(s.cars.flatMap((c, k) => (c.hitAt >= 0 && c.hitAt <= t.time ? [k] : [])));
     scene.setCables(m.b.cables, m.a.cables, m.u); safely(showCable);
-    scene.setTanks(s.tanks, t.time); scene.setFaults(t); scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy); scene.setSteam(t, s.pos); scene.setFuel(m.b.fuel, t.time, s.pos, m.b.leaks); fireworks(m.a, m.b, t.time, r.speed, !r.playing || r.jumped);
+    scene.setTanks(s.tanks, t.time); scene.setFaults(t); scene.setDoors(m.b.doors, m.b.visits, t.time); showDoors(); scene.update(s.pos, s.strain, s.spin, s.asleep, t.vx, t.vy); scene.setSteam(t, s.pos); scene.setFuel(m.b.fuel, t.time, s.pos, m.b.leaks); fireworks(m.a, m.b, t.time, r.speed, !r.playing || r.jumped);
     if (m.b.pieces) scene.setPieces(m.b.pieces, m.a.pieces, m.u); scene.setStirred(m.b.stirred, m.a.stirred, m.u); scene.setCity(m.b, m.a, m.u);
     scene.setDummies(m.b.dummies && between(m.a.dummies, m.b.dummies, m.u), cramped(m.b.vehicles, m.b.aboard));
     if (m.b.forces) scene.setForces(m.b.forces, m.a.forces, m.u);
@@ -935,7 +946,7 @@ function start() {
     scene.setWater(m.a, m.b, m.u, t.time, s.pos); sound.water = scene.spraying; scene.setJob(undefined, s.pos, now); scene.setStops(m.b.visits, t.time, t.vx, t.vy, now); jobs.show(undefined, true);
     const lit = scene.setSignals(m.b.signals, t.time, m.b.hitched, m.b.brakes);
     scene.setHoles(pierced, t.time);
-    safely(() => { sound.tick(r.playing && !r.jumped && !menu.open && scene.seated && m.b.signals?.[0] ? lit : undefined, r.speed); if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); const own = m.b.water?.some(w => w?.lights === 2); sound.siren(own ? 1 : preset.park ? scene.siren(s.pos) : 0, r.speed, own); sound.rails(preset.city ? scene.rails(s.pos) : undefined, r.speed); engines(m.b, t.time, r.speed); } });
+    safely(() => { sound.tick(r.playing && !r.jumped && !menu.open && scene.seated && m.b.signals?.[0] ? lit : undefined, r.speed); sound.doors(scene.doorsHeard(), r.speed, r.jumped || !r.playing); if (r.jumped) sound.skipTo(t, scene.glassDamage); else if (r.playing && !menu.open) { sound.update(t, !!preset.drive, m.gas, r.speed, scene.glassDamage); const own = m.b.water?.some(w => w?.lights === 2); sound.siren(own ? 1 : preset.park ? scene.siren(s.pos) : 0, r.speed, own); sound.rails(preset.city ? scene.rails(s.pos) : undefined, r.speed); engines(m.b, t.time, r.speed); } });
     r.jumped = false;
     if (charts[here()] && preset.park && now - placed > 45) { placed = now; safely(() => place(s.pos)); }
     if (document.activeElement !== slide || r.playing) slide.value = String((r.t - tape.start) / (tape.length || 1));

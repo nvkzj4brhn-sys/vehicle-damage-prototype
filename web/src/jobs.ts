@@ -1,6 +1,8 @@
 // Jobs in the city: taxi, deliveries, towing broken cars, a bus line and the fire brigade. What there is to do next, whether it has been done, and how well. No graphics here: the picture is in jobview.ts.
 import type { Fire } from './fire.ts';
 import { AVENUE, BOULEVARD, HOME, STREET, type Land } from './land.ts';
+import { climbed, LOCKED } from './doors.ts';
+import { BUS, DOORS } from './garage/bus.ts';
 import { goods, heavy, rider, together, type Load } from './payload.ts';
 import { Guide, Streets, type From, type Spot, type Turn } from './route.ts';
 import type { Sim } from './sim.ts';
@@ -19,7 +21,7 @@ export const jobOf = (id: string | undefined) => JOBS.find(j => j.id === id);
 /** Where to stop: the middle of a place on the lane, which way it lies, and how long and wide it is, m. */
 export interface Bay { x: number; y: number; z: number; heading: number; long: number; wide: number }
 /** Somebody or something at the side of the road. what: 0 a person, 1 goods, 2 a warning triangle. `look`: which clothes, or how much of the goods is whole. `count`: how many pallets. `step`: how far a person has walked, m. */
-export interface Figure { id: number; what: number; look: number; count?: number; x: number; y: number; z: number; yaw: number; step: number }
+export interface Figure { id: number; what: number; look: number; count?: number; x: number; y: number; z: number; yaw: number; step: number; /** m above the ground, on the way into a bus. */ up?: number }
 /** What the page shows. `mark`: a place without a bay, above a car. `hold`: how much of the stop is done, 0 to 1. `left`: s until it counts as late, below 0 afterwards. `route`: x, y of the way, only when it is new. */
 export interface JobState {
   kind: JobKind; title: string; says: string; bay?: Bay; mark?: number[]; far: number; next?: Turn; hold: number; left?: number; figures: Figure[]; route?: number[];
@@ -47,9 +49,13 @@ class Ride { time = 0; rough = 0; hits = 0; worst = 0; rest = 0; fixed = 0; par 
   jump() { this.past.length = 0; }
 }
 
+/** Somebody or something of a job. `way`: through the doors of the bus, m ahead of its middle and to the right; `late`: s until somebody who gets off is to be seen. */
+interface Walker { f: Figure; to: number[]; from: number[]; gone: number; slip: number; aboard: boolean; wait: number; way?: number[][]; late?: number }
+const [FRONT, MIDDLE] = DOORS.map(d => (d.back + d.front) / 2), STOPS = 4.5; // m: the doors; s that a bus stands at a stop
+
 export class Job {
   readonly state: JobState; readonly kind: JobKind; private streets: Streets; private guide: Guide; private seed: number; private phase = ''; private goal?: Spot; private reach = 2.4; private ride = new Ride(); private time = 0; private owed = 0; private looked = -9; private ids = 0; private rest = 0; private heavy: boolean; readonly vehicle: string;
-  private walkers: { f: Figure; to: number[]; from: number[]; gone: number; slip: number; aboard: boolean; wait: number }[] = []; private stray?: Stray; private began = -1; private calm = 0; private shelters: Spot[] = []; private seen: string[] = []; private riders: Load[] = []; private off = 0; private goods = ''; private pallets = 0; private each = 0; private fired = 0;
+  private walkers: Walker[] = []; private stray?: Stray; private began = -1; private calm = 0; private shelters: Spot[] = []; private seen: string[] = []; private riders: Load[] = []; private off = 0; private goods = ''; private pallets = 0; private each = 0; private fired = 0;
   constructor(kind: JobKind, land: Land, vehicle: string, seed: number, streets = new Streets(land)) {
     this.kind = kind; this.streets = streets; this.seed = seed >>> 0 || 1; this.vehicle = vehicle; this.heavy = ['truck', 'bus', 'firetruck'].includes(vehicle); this.state = { kind, title: '', says: '', far: 0, hold: 0, figures: [], done: 0, stars: 0 }; this.guide = new Guide(streets, this.heavy);
     if (kind === 'bus') for (const t of land.city!.things) if (t.kind === 'shelter') { const at = streets.nearest(t.x, t.y, t.up + 50); if (!at) continue; for (const dir of [1, -1]) { const s = streets.spot(at.road, at.i, dir); if (Math.hypot(s.walk[0] - t.x, s.walk[1] - t.y) < 5) this.shelters.push(s); } }
@@ -64,7 +70,7 @@ export class Job {
     this.owed += dt; if (this.owed < 0.05) return; const h = this.owed; this.owed = 0; this.time += h; const { sim } = w, s = this.state, o = sim.of(0), l = Math.hypot(o.hx, o.hy) || 1, me: From = { x: o.x, y: o.y, z: sim.heightOf(0), hx: o.hx / l, hy: o.hy / l }, speed = Math.hypot(o.vx, o.vy);
     if (!this.phase || (this.rest > 0 && (this.rest -= h) <= 0)) this.begin(w, me);
     if (this.rest <= 0) this[this.kind](h, w, me, speed);
-    this.lade(w); this.people(h, me, o); s.figures = this.walkers.map(q => q.f); s.route = undefined;
+    this.lade(w); this.people(h, me, o); s.figures = this.walkers.filter(q => !(q.late! > 0)).map(q => q.f); s.route = undefined;
     // Where to go is looked at twice a second, and at once when there is a new goal.
     const to = this.goal; if (!to || this.rest > 0) { if (s.far || s.next) { s.route = []; s.far = 0; s.next = undefined; } return; }
     if (this.time - this.looked > 0.45) { this.looked = this.time; s.route = this.guide.look(me, to); s.far = this.guide.far; s.next = this.guide.next; }
@@ -131,7 +137,7 @@ export class Job {
   }
   private home?: Spot; private bring = '';
   protected bus(h: number, w: World, me: From, speed: number) {
-    const s = this.state, r = this.ride; this.under(h, w, true); if (!this.goal) return; const was = s.hold, all = this.stands(me, speed, h, 4.5); if (s.hold > 0 && !was) { for (let k = 0; k < this.off; k++) this.leaves(me, this.goal, k * 0.5); s.says = 'Doors open'; } for (const q of this.walkers) if (!q.aboard && q.gone < 0) q.wait = s.hold; if (s.hold > 0) { this.spoke = this.time; s.says = `${this.waiting} get on, ${this.off} get off`; }
+    const s = this.state, r = this.ride; this.under(h, w, true); if (!this.goal) return; const was = s.hold, all = this.stands(me, speed, h, STOPS); if (s.hold > 0 && !was) { for (let k = 0; k < this.off; k++) this.leaves(me, this.goal, k * 0.5, k); s.says = 'Doors open'; } for (const q of this.walkers) if (!q.aboard && q.gone < 0) q.wait = s.hold; if (s.hold > 0) { this.spoke = this.time; s.says = `${this.waiting} get on, ${this.off} get off`; }
     if (!all) return; for (const q of this.walkers) if (q.gone < 0 && !q.aboard) q.aboard = true; const on = this.waiting; for (let k = 0; k < this.off; k++) this.riders.splice(Math.floor(this.dice() * this.riders.length), 1); for (let k = 0; k < on; k++) this.enters(); this.seen.push(this.goal.name); if (this.seen.length > 9) this.seen.shift();
     this.finish(5.2 - r.late - Math.min(2, r.rough * 2.5) - r.hits * 0.8 - r.worst / 6 - r.fixed, `${on} got on, ${this.off} got off`, this.tale(r), 0.05);
   }
@@ -151,19 +157,37 @@ export class Job {
   }
 
   // --- People and goods at the side of the road --------------------------------------------------------------------------
-  private thing(what: number, look: number, x: number, y: number, z: number, yaw: number) { return { f: { id: ++this.ids, what, look, x, y, z, yaw, step: 0 } as Figure, to: [x, y], from: [x, y], gone: -1, slip: 0, aboard: false, wait: 0 }; }
+  private thing(what: number, look: number, x: number, y: number, z: number, yaw: number): Walker { return { f: { id: ++this.ids, what, look, x, y, z, yaw, step: 0 } as Figure, to: [x, y], from: [x, y], gone: -1, slip: 0, aboard: false, wait: 0 }; }
   private person(at: Spot, k: number) { const c = Math.cos(at.heading), s = Math.sin(at.heading), d = (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 1.1, o = 0.35 * (k % 3); this.walkers.push(this.thing(0, Math.floor(this.dice() * 1000), at.walk[0] + c * d + s * o, at.walk[1] + s * d - c * o, at.walk[2], at.heading + Math.PI / 2 + (this.dice() - 0.5) * 0.7)); }
   private pile(at: Spot, share: number) { const q = this.thing(1, share, at.walk[0] + Math.sin(at.heading) * 0.6, at.walk[1] - Math.cos(at.heading) * 0.6, at.walk[2], at.heading); q.f.count = this.pallets; this.walkers.push(q); }
   /** Somebody gets out and walks to the pavement. */
-  private leaves(me: From, at: Spot, after = 0) { const c = Math.cos(at.heading), s = Math.sin(at.heading), d = 2.2 + this.dice() * 2 + after, q = this.thing(0, Math.floor(this.dice() * 1000), me.x + me.hy * 1.4, me.y - me.hx * 1.4, at.z, at.heading - Math.PI / 2); q.to = [at.walk[0] + c * d + s * 0.6, at.walk[1] + s * d - c * 0.6, at.walk[2]]; q.gone = 0; this.walkers.push(q); }
+  private leaves(me: From, at: Spot, after = 0, turn = -1) { const c = Math.cos(at.heading), s = Math.sin(at.heading), d = 2.2 + this.dice() * 2 + after, q = this.thing(0, Math.floor(this.dice() * 1000), me.x + me.hy * 1.4, me.y - me.hx * 1.4, at.z, at.heading - Math.PI / 2); q.to = [at.walk[0] + c * d + s * 0.6, at.walk[1] + s * d - c * 0.6, at.walk[2]]; q.gone = 0; if (turn >= 0) { const { f } = q; q.late = 0.7 + turn * 0.75; q.way = [[MIDDLE, 0.6], [MIDDLE, 2.05]]; f.x = me.x + me.hx * (MIDDLE + 1) + me.hy * 0.35; f.y = me.y + me.hy * (MIDDLE + 1) - me.hx * 0.35; } this.walkers.push(q); }
+  /** Whether the bus of the job has its doors open: from the moment it stands at the stop until everybody is through them. */
+  get boards() { return this.kind === 'bus' && (this.state.hold > 0 || this.walkers.some(q => q.way?.length)); }
+  /** In or out through the doors of the bus, one after the other. Gives where to walk to, or nothing if it is none of their business. */
+  private through(q: Walker, me: From, h: number, speed: number): number[] | undefined {
+    const f = q.f, x = f.x - me.x, y = f.y - me.y, on = x * me.hx + y * me.hy, off = x * me.hy - y * me.hx, getsOn = q.gone < 0, called = q.aboard || q.wait > 0.04;
+    f.up = Math.abs(on) < BUS.nose && off < 1.7 && off > -BUS.half ? climbed(off) : 0;
+    if (getsOn) { if (!called) q.way = undefined; else q.way ??= [[FRONT, 1.75], [FRONT, 0.6], [FRONT - 1.3, 0.35]]; }
+    if (!q.way?.length) return;
+    if (speed > LOCKED) { if (!getsOn || q.way.length < 3) q.gone = 999; else if (q.aboard) q.gone = 999; return; } // the bus is gone, and who was in it as well
+    if (getsOn && q.aboard && (q.wait += h) > 7) { q.gone = 999; return; }
+    const at = (ahead: number, right: number) => [me.x + me.hx * ahead + me.hy * right, me.y + me.hy * ahead - me.hx * right];
+    if (getsOn && q.way.length === 3) { // the others line up beside the bus until the door is open and free
+      const outside = this.walkers.filter(o => o.gone < 0 && o.way?.length === 3), place = outside.indexOf(q), free = (q.aboard || this.state.hold * STOPS > 1.1) && !this.walkers.some(o => o.gone < 0 && o.way?.length === 2);
+      if (place || !free) return at(FRONT - 0.55 * place, 1.75);
+    }
+    const [a, r] = q.way[0]; if (Math.hypot(on - a, off - r) < 0.18) q.way.shift(); if (!q.way.length) { if (getsOn) q.gone = 999; return; }
+    return at(q.way[0][0], q.way[0][1]);
+  }
   private people(h: number, me: From, o: { vx: number; vy: number }) {
-    const long = this.vehicle === 'bus' ? 5.6 : this.heavy ? 4 : 2.5, wide = this.heavy ? 1.3 : 1;
+    const long = this.vehicle === 'bus' ? 5.6 : this.heavy ? 4 : 2.5, wide = this.heavy ? 1.3 : 1, doors = this.kind === 'bus', speed = Math.hypot(o.vx, o.vy);
     for (const q of this.walkers) {
-      const f = q.f; if (q.gone >= 0) q.gone += h; if (f.what) continue;
+      const f = q.f; if (q.late! > 0) { q.late! -= h; if (speed > LOCKED) q.gone = 999; continue; } if (q.gone >= 0) q.gone += h; if (f.what) continue;
       // To the car while it stands there, and into it; or away from it.
-      let [tx, ty] = q.to; if ((q.wait > 0.04 || q.aboard) && q.gone < 0) { tx = me.x + me.hy * wide; ty = me.y - me.hx * wide; }
+      let [tx, ty] = q.to; if (doors) [tx, ty] = this.through(q, me, h, speed) ?? q.to; else if ((q.wait > 0.04 || q.aboard) && q.gone < 0) { tx = me.x + me.hy * wide; ty = me.y - me.hx * wide; }
       const dx = tx - f.x, dy = ty - f.y, d = Math.hypot(dx, dy); if (d > 0.08) { const v = Math.min(d, 1.9 * h); f.x += dx / d * v; f.y += dy / d * v; f.step += v; f.yaw = Math.atan2(dy, dx); if (q.gone >= 0 && q.to[2] !== undefined) f.z += (q.to[2] - f.z) * Math.min(1, h * 3); }
-      if (q.aboard && q.gone < 0 && (d < 0.9 || q.wait > 3)) q.gone = 999; else if (q.aboard) q.wait += h;
+      if (doors) { if (q.way?.length) continue; } else if (q.aboard && q.gone < 0 && (d < 0.9 || q.wait > 3)) q.gone = 999; else if (q.aboard) q.wait += h;
       // Whoever would be hit jumps aside.
       if (!q.aboard && !(q.wait > 0.04)) for (const t of [0, 0.35]) { const px = f.x - me.x - o.vx * t, py = f.y - me.y - o.vy * t, on = px * me.hx + py * me.hy, off = py * me.hx - px * me.hy; if (Math.abs(on) < long + 0.8 && Math.abs(off) < wide + 0.7) { const way = off < 0 ? -1 : 1, v = 5 * h; f.x -= me.hy * way * v; f.y += me.hx * way * v; f.step += v; q.to = [f.x, f.y, f.z]; } }
     }
