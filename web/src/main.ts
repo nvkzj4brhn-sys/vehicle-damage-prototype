@@ -45,7 +45,7 @@ import { Duo, FOR_TWO, type Player } from './duo.ts';
 import { raw, SOUTH } from './region.ts';
 import { SavedCars } from './saved.ts';
 import type { MateMove } from './worker.ts';
-import type { DragSetup } from './drag.ts';
+import { rivalOf, type DragSetup } from './drag.ts';
 import type { Upgrades } from './upgrades.ts';
 import { RaceView } from './raceview.ts';
 import { MOST, PACK } from './traffic.ts';
@@ -79,7 +79,7 @@ function start() {
   const real = () => !!drag || picks.handling === 'realistic', moreNow = () => (drag ? drag.lanes[0].more : tuned[vehicles[0]]?.more);
   /** The cars the player has put on this map. */
   const putCars = () => (preset.placed ?? []).filter(i => i.kind === 'car');
-  const models = () => vehicles.map((vehicle, i) => ({ vehicle, car: cars[i], style: i ? undefined : dressed(), tone: i === 1 && duo?.role ? duo.friend.color : (c => c && COLORS[c.paint!][1])(putCars()[i - (preset.other ? 2 : 1)]), tires: i === 1 && duo?.role ? duo.friend.easy && !drag ? undefined : sized(duo.friend.setup.more) : drag ? sized(drag.lanes[i]?.more) : i || !preset.drive || !real() ? undefined : sized(tuned[picks.vehicle]?.more) }));
+  const models = () => vehicles.map((vehicle, i) => ({ vehicle, car: cars[i], style: i ? (i === 1 && drag?.rival ? rivalOf(drag.rival)?.style : undefined) : dressed(), tone: i === 1 && duo?.role ? duo.friend.color : i === 1 && drag?.rival ? rivalOf(drag.rival)?.style.color : (c => c && COLORS[c.paint!][1])(putCars()[i - (preset.other ? 2 : 1)]), tires: i === 1 && duo?.role ? duo.friend.easy && !drag ? undefined : sized(duo.friend.setup.more) : drag ? sized(drag.lanes[i]?.more) : i || !preset.drive || !real() ? undefined : sized(tuned[picks.vehicle]?.more) }));
   let duo: Duo | undefined; // a game for two
   let kinds = USUAL, playing = '', fleetShown = ''; // which kinds of vehicles drive in the traffic; those of this run, and those that can be drawn
   let derby: DerbySetup | undefined; // in the arena

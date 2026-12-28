@@ -1,13 +1,15 @@
 // The drag strip: both lanes are alike, engines make the difference they should, and the clocks are exact.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Drag, early, enginesFor, setupFor, type DragSetup, type Entry } from '../../web/src/drag.ts';
+import { Drag, early, enginesFor, LENGTHS, rivalSetup, setupFor, type DragSetup, type Entry } from '../../web/src/drag.ts';
+import { guess, suggest } from '../../web/src/dragtune.ts';
+import { STRIP_RIVALS } from '../../web/src/rivals.ts';
 import { cleanDesign, IDEAS, OWN } from '../../web/src/engine/design.ts';
 import { LANE, PRESETS } from '../../web/src/presets.ts';
 import { DT, NO_INPUT, Sim, type Controls } from '../../web/src/sim.ts';
 import { carOf } from '../../web/src/structures.ts';
 import { vehicleOf } from '../../web/src/vehicles.ts';
-import { power } from '../../web/src/upgrades.ts';
+import { cleaned, electric, power } from '../../web/src/upgrades.ts';
 import { KIND } from './which.ts';
 
 const P = PRESETS.find(p => p.drag)!, RACES = KIND !== 'tank', stock: Entry = { vehicle: KIND, engine: 'stock', rest: 'stock' };
@@ -37,4 +39,20 @@ test('every engine offered fits and is what the car gets', { skip: !RACES }, () 
   const mine = OWN[KIND] ? { own: cleanDesign({ ...IDEAS[0][2], name: 'Mine' }, OWN[KIND]) } : { engine: 'turbo' }, v = vehicleOf(KIND), saved = IDEAS.map(i => ({ ...i[2], name: `My ${i[2].name}` }));
   for (const o of enginesFor(KIND, saved, mine)) { const s = setupFor({ ...stock, engine: o.id }, {}, saved); if (o.own) assert.equal(s.more?.own?.name, o.own.name, o.id); else if (o.id !== 'mine' && o.id !== 'stock') assert.equal(s.more?.engine, o.id); }
   assert.equal(setupFor({ ...stock, rest: 'track' }, {}, []).more?.engine, undefined, 'the class brings no engine of its own'); assert.equal(setupFor({ vehicle: KIND, engine: 'stock', rest: 'mine' }, { more: { engine: 'turbo' } }, []).more?.engine, undefined); assert.ok(power(v, {}) > 0);
+});
+test('the rivals: everything they have fits, each is quicker than the one before, and as quick as the list says', { skip: !RACES }, async t => {
+  for (const r of STRIP_RIVALS) { const more = rivalSetup(r).more ?? {}; assert.deepEqual(Object.keys(more).sort(), Object.keys(r.more).sort(), r.id); assert.ok(r.takes[0] < r.takes[1] && r.takes[1] < r.takes[2]); } assert.equal(new Set(STRIP_RIVALS.map(r => r.id)).size, STRIP_RIVALS.length); assert.ok(new Set(STRIP_RIVALS.map(r => r.vehicle)).size >= 8);
+  STRIP_RIVALS.forEach((r, i) => i && assert.ok(r.takes[1] < STRIP_RIVALS[i - 1].takes[1], r.id));
+  for (const r of STRIP_RIVALS.filter(r => r.vehicle === KIND)) {
+    const s = rivalSetup(r), sim = await Sim.create(carOf(KIND, 'basic'), P, 0, DT, false, undefined, undefined, s, [carOf(KIND, 'basic')], undefined, undefined, s), d = new Drag({ lanes: [s, s], length: 402.34, auto: true, driver: 'pro' }, () => 0.5); sim.byAngle(0); while (d.time < 40 && d.state.phase !== 'done') { sim.step(20); d.step(20 * DT, sim); }
+    const l = d.state.lanes[1]; t.diagnostic(`${r.name}: ${l.end?.t.toFixed(2)} s`); assert.ok(Math.abs(l.marks[1]!.t - r.takes[0]) < 0.15 && Math.abs(l.end!.t - r.takes[1]) < 0.2, r.id); assert.equal(sim.of(1).broken, 0);
+  }
+});
+test('gears of one’s own on the strip: they reach the car, the expected time is close, and the suggestion is no worse', { skip: !RACES }, async t => {
+  const v = vehicleOf(KIND), own = setupFor({ ...stock, gears: { final: 130, cogs: [5, 2.5, 1.5, 1] } }, { more: { final: 80, spread: 90 } }, []).more ?? {}; assert.equal(own.final, 130); assert.equal(own.spread, undefined);
+  for (const [length] of LENGTHS) { const g = guess(v, {}, length); assert.ok(g.t > 4 && g.t < 60 && g.v > 15 && g.gear <= g.gears); }
+  if (electric(v)) return assert.equal(suggest(v, {}, 402.34), undefined); assert.deepEqual(own.cogs, cleaned(v, { cogs: [5, 2.5, 1.5, 1] }).cogs);
+  const poor = { cogs: cleaned(v, { cogs: v.gearbox.gear.map((g, i) => g * 0.6 ** (i ? 1 : 0)) }).cogs }, cogs = suggest(v, poor, 402.34)!; assert.equal(cogs.length, v.gearbox.gear.length); assert.ok(guess(v, { cogs }, 402.34).t < guess(v, poor, 402.34).t); assert.equal(suggest(v, { cogs }, 402.34), undefined, 'good already'); const plain = suggest(v, {}, 402.34);
+  const r = await run([stock, { ...stock, gears: { cogs: plain ?? cogs } }], { length: 402.34 }), [a, b] = r.lanes.map(l => l.end!.t); t.diagnostic(`${a.toFixed(2)} s, expected ${guess(v, {}, 402.34).t.toFixed(2)}; with ${plain ? 'better' : 'other'} gears ${(plain ?? cogs).join(' ')}: ${b.toFixed(2)} s`);
+  assert.ok(Math.abs(guess(v, {}, 402.34).t / a - 1) < 0.08); assert.ok(b < a * (plain ? 1 : 1.03), `${b} after ${a}`);
 });

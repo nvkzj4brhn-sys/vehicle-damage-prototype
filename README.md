@@ -427,15 +427,19 @@ Two cars side by side in a straight line: in the menu under **Drag strip**.
 
 | | |
 | --- | --- |
-| You drive | You are in the left lane, the computer in the right one. Three yellow lights, then green: whoever moves before that gets a red light and has lost. The opponent reacts sleepily, awake or like a professional |
-| Compare engines | The computer drives both cars in exactly the same way and starts both at the same moment, so only the cars count. Less than 5 ms between them is a tie |
+| Beat the rivals | Thirteen opponents with cars, engines, tuning and colors of their own: a plain hatchback, an electric limousine, a seven-tonne truck, a sixteen-cylinder sports car, a Le Mans car. The quarter mile takes them between 17.1 and 8.3 s. Each has a time to beat for every distance; whoever is beaten is marked, and after a win one button leads to the next |
+| Any opponent | You are in the left lane, any car you choose in the right one. Three yellow lights, then green: whoever moves before that gets a red light and has lost. The opponent reacts sleepily, awake or like a professional |
+| Compare cars | The computer drives both cars in exactly the same way and starts both at the same moment, so only the cars count. Less than 5 ms between them is a tie |
 | Each lane | Any car except the tank; any engine that fits: standard, stage 1 and 2, big turbo, those you built in the workshop and the workshop's ideas; everything else as built, as in your garage, or in a tuning class |
+| Gears | As the car is set up, or gears of your own for the strip: a slider for each gear, the number of gears and the final drive. Below stand the time to expect, and the gear and revs at the finish. *Find good gears for this distance* suggests some. They are kept for each car and leave the garage as it is |
 | Distance | 1/8 mile, 1/4 mile or 1000 m |
 | Afterwards | A time slip for both lanes: start after green, times at 18 m, 1/8 and 1/4 mile, time and speed at the finish, 0–100 and 0–200 km/h, and the differences. The best run of every car with every engine is remembered in a list |
 
 As at a real strip, a lane's clock starts when its car has rolled one foot (30 cm), and whoever is first over the finish line wins, whatever the clocks say. Times are worked out between two steps of the physics. The strip always uses realistic handling. The air is calm, the tires are always warm and the track grips evenly, so times come out more regular than on a real one, and turbo cars cannot build up pressure before the start.
 
-`web/src/drag.ts` holds the lights, clocks and drivers, `web/src/dragview.ts` the windows, `web/src/stripview.ts` the picture; `physics/tests/drag.test.ts` checks them.
+The expected time is worked out without driving. In the runs compared it was within 8% of the simulation, mostly within 2%. Standard gears are often good already: then it says so and leaves them. For two players the gears from the garage count.
+
+`web/src/rivals.ts` has the rivals, `web/src/dragtune.ts` the gears. `web/src/drag.ts` holds the lights, clocks and drivers, `web/src/dragview.ts` the windows, `web/src/stripview.ts` the picture; `physics/tests/drag.test.ts` checks them.
 
 ## The whole map
 

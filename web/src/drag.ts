@@ -3,6 +3,9 @@ import { cleanDesign, IDEAS, isDesign, OWN, type EngineDesign } from './engine/d
 import { fits } from './engine/fit.ts';
 import { LANE } from './presets.ts';
 import { CLASSES } from './race.ts';
+import type { Gearing } from './dragtune.ts';
+import { airOf } from './garage/extras.ts';
+import { STRIP_RIVALS, type StripRival } from './rivals.ts';
 import type { Controls, Sim } from './sim.ts';
 import { cleaned, offered, PARTS, MOTORS, electric, rebuilt, type Upgrades } from './upgrades.ts';
 import { vehicleOf, type Setup } from './vehicles.ts';
@@ -18,7 +21,7 @@ export const DRIVERS: [string, string, number, number][] = [['easy', 'Sleepy', 0
 
 /** `auto`: the computer drives both cars, and both go at the same moment. */
 /** `duo`: a second player drives in the right lane. */
-export interface DragSetup { lanes: [Setup, Setup]; length: number; auto: boolean; driver: string; duo?: boolean }
+export interface DragSetup { lanes: [Setup, Setup]; length: number; auto: boolean; driver: string; duo?: boolean; /** Which of STRIP_RIVALS stands in the right lane. */ rival?: string }
 export interface LaneState {
   x: number; v: number;            // metres from the start, m/s
   go?: number;                     // when it left the line, s after green; below zero is too early
@@ -88,7 +91,7 @@ export class Drag {
 
 // ---- what stands in a lane
 /** `engine`: 'mine' as in the garage, a part of PARTS.engine, 'saved:name' from the workshop or 'idea:name'. `rest`: everything else, 'mine' or one of CLASSES. */
-export interface Entry { vehicle: string; engine: string; rest: string }
+export interface Entry { vehicle: string; engine: string; rest: string; /** Gears for the strip; without them those that belong to `rest`. */ gears?: Gearing }
 export interface Mine { more?: Upgrades; front?: number; lock?: number; air?: Setup['air'] }
 /** The engines that fit this car: how it was built, tuned, from the workshop, and the workshop's ideas. */
 export function enginesFor(vehicle: string, saved: EngineDesign[], mine?: Upgrades): { id: string; name: string; group: string; own?: EngineDesign }[] {
@@ -102,13 +105,17 @@ export function setupFor(e: Entry, mine: Mine, saved: EngineDesign[]): Setup {
   const v = vehicleOf(e.vehicle), base: Upgrades = { ...(e.rest === 'mine' ? mine.more : CLASSES.find(c => c.id === e.rest)?.more) }; delete base.engine; delete base.own;
   if (e.engine === 'mine') Object.assign(base, mine.more?.own ? { own: mine.more.own } : mine.more?.engine ? { engine: mine.more.engine } : {});
   else { const o = enginesFor(e.vehicle, saved).find(o => o.id === e.engine); if (o?.own) base.own = o.own; else if (o) base.engine = o.id; }
+  if (e.gears) { delete base.spread; base.cogs = e.gears.cogs; base.final = e.gears.final; }
   const more = cleaned(v, base), own = e.rest === 'mine';
   return { vehicle: e.vehicle, aids: 'all', manual: false, more: Object.keys(more).length ? more : undefined, ...(own ? { front: mine.front, lock: mine.lock, air: mine.air } : {}) };
 }
+export const rivalOf = (id?: string) => STRIP_RIVALS.find(r => r.id === id);
+/** A rival's car, as the physics needs it. */
+export function rivalSetup(r: StripRival): Setup { return { vehicle: r.vehicle, aids: 'all', manual: false, more: cleaned(vehicleOf(r.vehicle), r.more), air: airOf(r.style) }; }
 /** What was chosen, in words: runs with the same words are compared with each other. */
 export function describe(e: Entry, mine: Mine, saved: EngineDesign[]): { car: string; engine: string; rest: string } {
-  const o = enginesFor(e.vehicle, saved, mine.more).find(o => o.id === e.engine), rest = e.rest === 'mine' ? 'your settings' : e.rest === 'stock' ? '' : CLASSES.find(c => c.id === e.rest)?.name.toLowerCase() ?? '';
-  return { car: vehicleOf(e.vehicle).name, engine: (o?.name ?? 'Standard').replace('As in your garage: ', ''), rest };
+  const o = enginesFor(e.vehicle, saved, mine.more).find(o => o.id === e.engine), rest = e.rest === 'mine' ? 'your settings' : e.rest === 'stock' ? '' : CLASSES.find(c => c.id === e.rest)?.name.toLowerCase() ?? '', gears = e.gears ? 'own gears for the strip' : '';
+  return { car: vehicleOf(e.vehicle).name, engine: (o?.name ?? 'Standard').replace('As in your garage: ', ''), rest: [rest, gears].filter(Boolean).join(', ') };
 }
 export const weightOf = (s: Setup) => rebuilt(vehicleOf(s.vehicle), s.more ?? {}).body.mass;
 export const keptEngines = (text: string | null): EngineDesign[] => { try { const k = JSON.parse(text ?? '[]'); return Array.isArray(k) ? k.filter(isDesign).slice(0, 40).map(d => cleanDesign(d)) : []; } catch { return []; } };
