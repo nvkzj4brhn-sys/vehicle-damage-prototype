@@ -56,7 +56,7 @@ API int sim_strut(int a, int b, double k, double c, double preload, double trave
   w->addStrut(a, b, k, c, preload, travel, stretch);
   return int(w->beams.size()) - 1;
 }
-API void sim_ramp(double x, double y, double len, double hw, double h, double yaw) { w->addRamp(x, y, len, hw, h, yaw); }
+API void sim_ramp(double x, double y, double len, double hw, double h, double yaw, double z, double deep) { w->addRamp(x, y, len, hw, h, yaw, z, deep); }
 API void sim_wheel(int right, int left, int top, int bottom, int mountA, int mountB, double radius, double inertia,
                    double brake, int driven, int handbrake, int steerRod, double steerSign) {
   Wheel x{};
@@ -187,6 +187,8 @@ API void sim_shift(int car, int up) { w->cars[car].shifts = up; }
 // 0: the keys turn the front wheels, 1: they turn a steering wheel, 2: the steering is the position of that wheel.
 API void sim_smooth(int car, int how) { w->cars[car].smooth = how > 0; w->cars[car].byHand = how > 1; }
 API void sim_pole(double x, double y, double r) { w->addPole(x, y, r); }
+/** The newest pole stands from there to there: it neither goes on through a bridge nor reaches into the sky. */
+API void sim_pole_span(double bottom, double top) { w->spanPole(bottom, top); }
 // Breakable obstacles: pieces, half their size in metres, and the bonds between them (b = -1: the ground), strength in N for each of four places at +-u +-v.
 API int sim_piece(double x, double y, double z, double hx, double hy, double hz, double yaw, double mass, int round) { return w->addPiece({x, y, z}, {hx, hy, hz}, yaw, mass, round); }
 API void sim_bond(int a, int b, double x, double y, double z, double ux, double uy, double uz, double vx, double vy, double vz, double strength) { w->addBond(a, b, {x, y, z}, {ux, uy, uz}, {vx, vy, vz}, strength); }

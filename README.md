@@ -4,7 +4,7 @@ A browser-based car crash simulator. Damage comes from a node-beam (soft-body) p
 
 **Status: milestone 6 of 6, polish. All planned milestones are built.** Drive a sedan, a sports car, a hatchback, an SUV, a pickup, a dune buggy, a Le Mans hybrid, a city bus, a fire truck with a water cannon, a large European cab-over truck or a tank with a working gun, each with its own body and its own structure of points and beams, that dent, crumple and crack their windows around walls, poles, a ramp and a parked second vehicle, explore a large nature park, set up your own crashes with up to eight cars in the crash test center, or run eleven crash tests, including a rollover and three between two cars, with adjustable speed and slow motion. The hood, trunk lid, doors, bumpers and wheels hang loose or come off when their hinges, latches, mounts or suspension arms break. A small picture of each car shows where it is damaged, and engine, tire and crash sounds follow the physics.
 
-Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park (and, pressed again, the city), X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound, Q and E are the indicators. In the bus O opens and shuts the doors. In the fire truck Shift or L opens the water cannon and O switches siren and blue lights.
+Drive with W A S D or the arrow keys (Space is the handbrake), or the on-screen pedals on a touch screen. Esc opens the menu, N the nature park (and, pressed again, the city), X the crash test center, C changes the camera (behind the car, driver's seat, hood, free), + builds on the map you are on, Z starts the free camera in the park (W A S D fly, E and Q climb and sink, Shift is fast, drag to look around, the arrow keys still drive), V switches the steering (keys, smooth keys, mouse), M switches the sound, Q and E are the indicators. In the bus O opens and shuts the doors. In the fire truck Shift or L opens the water cannon and O switches siren and blue lights.
 
 H switches between two kinds of handling, F opens the window "Driving forces" (beside a gas pump it fills the tank) and I the window "Impact forces", G opens the garage, where there is also the way into the engine workshop: driven wheels (FWD, RWD, AWD with adjustable share), the largest steering angle (15 to 55 degrees), tuning, upgrades, body parts and paint. It is remembered for each car and works with realistic handling. The "Braking power" slider in the side panel and the menu goes from 25 to 200% and works with both kinds of handling, also while driving.
 
@@ -464,6 +464,20 @@ Another map: an empty space for replaying real crashes. Up to 8 cars and 20 obst
 
 Until something hits a car, it keeps exactly the speed and direction it was given: no driver, tire grip or air drag. The change of speed is the most that hits, without the car's own brakes, have changed its velocity within 0.15 s, which is close to what crash investigators call delta-v. Breakable obstacles are solid pieces held together by bonds that tear one by one (`physics/src/pieces.cpp`; what each is made of is in `web/src/breakable.ts`). Their strength can be set from 25% to 400%, a barrel's weight from 10 to 300 kg. Pieces hit cars, the ground and each other, and cost nothing while they lie still.
 
+### Building on the maps
+
+The same can be done in free drive, the nature park, the city and on the race track, and then you drive there yourself. Press **+** while driving, click **Build**, or pick a map under **Build** in the menu.
+
+| Step | How |
+| --- | --- |
+| Look around | W A S D or dragging the ground moves the map, the mouse wheel zooms, C tilts it. A click on the small map jumps there |
+| Place things | As in the crash test center: up to 7 more cars with trailers and 60 other things. New ones land in the middle of the picture. Your own car can be moved too; that is where you go on |
+| Cars | Stay parked, or drive off straight ahead at a speed of your choice once you are as close as you say (10 to 200 m), and then brake or roll on after a hit |
+| Drive | **Drive**, Enter or + again. Your car is repaired for it. R later repairs everything and puts every placed thing back |
+| Keep it | Every map remembers what you put there, also after closing the page, and has its own saved setups. **Clear all** removes everything |
+
+Walls, barriers and ramps follow the ground, also on slopes and on bridges. Cars, dummies and breakable things cannot stand in houses, trees, street furniture, the lake or each other; the panel says what is in the way. The traffic drives round what stands on the road or waits behind it, nobody is parked where you have put something, and no car of the traffic appears within 16 m of it. During races and with two players the things are not there.
+
 ### Highway barriers
 
 | Barrier | How it works | Measured: sedan, 110 km/h, 20° |
@@ -567,6 +581,7 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 | `web/src/traffic.ts`, `web/src/crowd.ts` | The traffic in the park: its drivers, and how many cars are drawn at once |
 | `web/src/fleet.ts` | Which vehicles can drive in the traffic: how many of each kind, how big they are and how people drive them |
 | `web/src/busstops.ts`, `stopview.ts` | The bus stops and the people at them |
+| `web/src/site.ts`, `web/src/placed.ts` | Building on the maps: how things stand on the ground there and what is in their way; and what they do while you drive |
 | `web/src/aboard.ts`, `seatview.ts` | The people inside the buses |
 | `web/src/doors.ts` | The doors of the bus: how the leaves swing, and when they open and shut |
 | `web/src/circuit.ts`, `web/src/circuitview.ts` | The race track, its clock, and how it is drawn |
@@ -606,6 +621,7 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 - Traffic comes in ten colors, with the basic structure; trucks have no trailer. The cars drive with realistic handling, without stability control. A car that ends up facing the wrong way or far off the road stays there. Now and then one runs into something by itself. At most 8 can be real at once: of the usual vehicles 7 sedans, 4 hatchbacks, 4 SUVs, 2 sports cars, 3 trucks and 3 buses stand ready, and 2 or 3 of each kind if you choose more. If more pile up near you, further ones wait or pass through.
 - On the narrow park roads, a driver who overtakes something that stands sometimes meets somebody coming the other way and overlaps with them: in 8 test runs of two minutes with 100 cars this happened to 8 pairs, by 0.1 to 0.8 m and once by 2 m. Cars that drive by themselves only collide for real once they are near you.
 - In the crash test center the ground is always flat dry asphalt, and walls, plain barriers, poles and ramps never move. Breakable obstacles use typical strengths, and a brick or plank cannot itself bend or split. So results show what kind of damage to expect, not evidence for a real case. With more than two cars, Auto usually picks the basic car. Many cars crashing at once can play slower than real time.
+- Cars you place on a map drive straight ahead only, without looking where they go. With several of them the ones that are not yours use the basic structure, and every one that moves costs computing time; parked ones cost next to nothing until something hits them. A wall across a whole road stops the traffic there for good.
 - Above 120 km/h, crashes are computed less exactly: up to about 3% of the energy goes missing at 160 km/h, against under 1% at 50 km/h.
 - Only the doors of the bus can be opened; other doors and lids open through damage. The open doors are only in the picture: for the physics they stay shut, so nothing can be pushed or shot in through them, and the leaves do not swing with a crash.
 - The passengers in a bus are only a picture as well. They go along with the body when it bends and duck under a dented roof, but they are not thrown about in a crash and cannot be hurt. They appear in their seat once they are through the door instead of walking to it, and are drawn up to 85 m away. Test dummies are what shows the forces in a crash.

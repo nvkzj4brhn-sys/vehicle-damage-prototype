@@ -58,7 +58,7 @@ Vec3 World::twist(const std::vector<std::pair<int, double>>& at, Vec3 moment) {
 
 void World::hitchForces(double dt) {
   for (Hitch& h : hitches) {
-    if (!h.held) continue;
+    if (!h.held || (cars[h.car[0]].asleep && cars[h.car[1]].asleep)) continue;
     h.gap = h.gap * std::max(0.0, 1 - dt / kClose);
     const Vec3 off = placeOf(h.at[1]) - placeOf(h.at[0]) - h.gap;
     Vec3 v{}; for (auto& [i, w] : h.at[1]) v = v + vel[i] * w; for (auto& [i, w] : h.at[0]) v = v - vel[i] * w;

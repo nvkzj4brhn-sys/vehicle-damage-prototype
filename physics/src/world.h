@@ -377,9 +377,10 @@ class World {
   int addBeam(int a, int b, double k, double c, double yieldForce, double maxStretch);
   void addStrut(int a, int b, double k, double c, double preload, double travel, double maxStretch);
   void addWheel(const Wheel& w);
-  void addRamp(double x, double y, double length, double halfWidth, double height, double yaw);
+  void addRamp(double x, double y, double length, double halfWidth, double height, double yaw, double z = 0, double deep = 0);  // z: the ground where it begins; deep: how far it goes down from there, 0: endlessly
   void addBox(double x, double y, double halfX, double halfY, double height, double yaw);
   void addPole(double x, double y, double radius);
+  void spanPole(double bottom, double top);  // the newest one: from there to there, instead of endlessly
   void addBlock(double x, double y, double halfX, double halfY, double bottom, double top, double yaw);
   int addMover();
   void setMover(int k, double x, double y, double lift, Vec3 v);  // how far it is from where it was built

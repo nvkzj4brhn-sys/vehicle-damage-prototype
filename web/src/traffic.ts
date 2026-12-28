@@ -94,7 +94,7 @@ export class Traffic {
   /** How many of the first cars are driven by people: 2 in a game for two. */
   players = 1;
   /** Those who race through the streets, how many cars of the traffic may be real beside them, and everybody on the road at the moment. */
-  guests: Thing[] = []; most = REAL; things: Thing[] = []; racing = false; // racing: they are under way, and nobody has to stop for the grid any more
+  guests: Thing[] = []; /** What the player has put on the map, see placed.ts: things that stand there, places to keep away from, and parking spaces that are taken. */ built?: { things: Thing[]; spots: { x: number; y: number }[]; taken: number[] }; most = REAL; things: Thing[] = []; racing = false; // racing: they are under way, and nobody has to stop for the grid any more
   private mine: Mine[] = [{ x: 1e9, y: 1e9 }]; private me = this.mine[0]; // where the players are, and the one a new car is sent to
   /** Which kinds drive here, see fleet.ts. */
   mix = USUAL; private dealt = ''; // dealt: the choice the cars on the road were taken from
@@ -151,13 +151,15 @@ export class Traffic {
   }
   /** A new drive: all cars are whole again, and those too close to the start go elsewhere. */
   restart(x: number, y: number) {
-    this.mine = Array.from({ length: this.players }, () => ({ x, y })); this.me = this.mine[0]; this.taken = Array(SLOT_KINDS.length).fill(undefined); this.parked.length = 0; this.ways?.parking.moved.clear(); for (const c of this.strays.slice()) if (c.gone) this.strays.splice(this.strays.indexOf(c), 1); for (const c of [...this.cars, ...this.strays]) c.slot = -1; this.police.reset(x, y);
+    this.mine = Array.from({ length: this.players }, () => ({ x, y })); this.me = this.mine[0]; this.taken = Array(SLOT_KINDS.length).fill(undefined); this.parked.length = 0; this.ways?.parking.moved.clear(); for (const k of this.built?.taken ?? []) this.ways?.parking.moved.add(k); for (const c of this.strays.slice()) if (c.gone) this.strays.splice(this.strays.indexOf(c), 1); for (const c of [...this.cars, ...this.strays]) c.slot = -1; this.police.reset(x, y);
     if (this.patrols) this.fit(true, this.patrols, undefined, 250);
     const choice = this.mix.join(), other = this.dealt !== '' && this.dealt !== choice; this.dealt = choice; // another choice: all of them anew, or the old mix would stay for minutes
-    for (const c of this.cars) { const d = Math.hypot(c.px - x, c.py - y); c.slot = -1; if ((this.ways && d > BRING) || (!c.cop && this.only === undefined && (other || !this.mix.includes(c.kind)))) this.send(c, 60); else if (c.wreck || c.hurt || d < 110 || this.crowds(c.px, c.py, c.v)) this.send(c, 250); }
+    for (const c of this.cars) { const d = Math.hypot(c.px - x, c.py - y); c.slot = -1; if ((this.ways && d > BRING) || (!c.cop && this.only === undefined && (other || !this.mix.includes(c.kind)))) this.send(c, 60); else if (c.wreck || c.hurt || d < 110 || this.crowds(c.px, c.py, c.v) || this.full(c.px, c.py)) this.send(c, 250); }
   }
   /** Whether that is among those who are about to race, or too close to stop before them at speed `v`. */
   private crowds(x: number, y: number, v: number) { const far = 45 + v * v / 7; return this.guests.some(g => Math.hypot(g.x - x, g.y - y) < far); }
+  /** Whether something the player has put there is in the way. */
+  private full(x: number, y: number) { return !!this.built?.spots.some(s => Math.abs(s.x - x) < 16 && Math.abs(s.y - y) < 16); }
   /** Metres to the nearest player. */
   private gap(c: Driver) { let best = Infinity; for (const m of this.mine) best = Math.min(best, Math.hypot(c.px - m.x, c.py - m.y)); return best; }
   /** The player with the fewest cars around. */
@@ -180,6 +182,7 @@ export class Traffic {
       const p = roads[road].points, n = p.length / 3, edge = this.ways ? 4 : 12, i = edge + Math.floor(this.dice() * Math.max(1, n - 2 * edge)), dir = this.dice() < 0.5 && !roads[road].oneway ? -1 : 1, x = p[i * 3], y = p[i * 3 + 1];
       if (this.mine.some(m => Math.hypot(x - m.x, y - m.y) < away) || (this.ways ? !this.ways.leads(road, i, dir) || !this.around(x, y, away) || (tries < 500 && !this.ways.free(road, i, dir)) || (this.heavy(c) && roads[road].kind === HOME) : this.dead(road) && tries < 200)) continue;
       if (tries < 200 && (!this.open(road, dir) || (c.cop && Math.hypot(x - this.me.x, y - this.me.y) > PATROL_AREA) || this.cars.some(o => o !== c && Math.hypot(o.px - x, o.py - y) < 40))) continue;
+      if (this.full(x, y)) continue;
       if (greet && tries < 160) { const { x: mx, y: my, hx = 0, hy = 0 } = this.me, d = Math.hypot(x - mx, y - my), tx = (p[i * 3 + 3] - p[i * 3 - 3]) * dir, ty = (p[i * 3 + 4] - p[i * 3 - 2]) * dir; if ((x - mx) * hx + (y - my) * hy < 0.8 * d || tx * hx + ty * hy > 0.3 * Math.hypot(tx, ty)) continue; }
       if (this.ways && (this.cars.some(o => o !== c && Math.hypot(o.px - x, o.py - y) < 26) || this.crowds(x, y, this.racing ? 0 : PACE[roads[road].kind]))) continue;
       this.quit(c); Object.assign(c, { x: [], y: [], z: [], d: [], limit: [], on: [], way: [], gives: [], halts: [], stops: [], turns: [], tracks: [], at: 0, a: 0, near: 0, aside: 0, goal: 0, until: 0, slot: -1, blocked: undefined, stuck: 0, calm: 0, hit: -1, wreck: false, seen: undefined, seenFor: 0, passing: undefined, eager: 0, hurt: false, bad: false, since: 99, gas: 0 });
@@ -480,7 +483,7 @@ export class Traffic {
     for (const c of this.cars.filter(c => c.gone && this.gap(c) > 170 && !this.seen(c.px, c.py))) this.remove(c, sim);
     if (this.patrols && !this.police.chasing && this.tick % 100 === 0) this.fit2(sim);
     const cars = this.cars.slice(), shells = sim?.armed ? sim.shells().shells : undefined, loose = things.slice(); // loose: what others must be real for
-    for (const g of this.guests) { things.push(g); if (g.slot! >= 0) loose.push(g); } this.things = things;
+    for (const g of this.guests) { things.push(g); if (g.slot! >= 0) loose.push(g); } if (this.built) things.push(...this.built.things); this.things = things;
     for (const c of cars) {
       if (c.off) continue; if (c.slot >= 0 && sim) this.sense(c, sim, dt);
       const t: Thing = { x: c.px, y: c.py, z: c.pz, vx: c.hx * c.v, vy: c.hy * c.v, hx: c.hx, hy: c.hy, shape: c.type.shape, car: c, id: -1 };

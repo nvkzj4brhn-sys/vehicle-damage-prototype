@@ -529,7 +529,7 @@ void World::tireForces(Car& car, Wheel& w, double driveTorque, double brakeTorqu
     else if (least > 0) touch(n, dist, !o.isRamp || (each && std::fabs(n.z) < 0.1));
   }
   for (int near : car.wheelPoles) {
-    const Pole& o = poles[near];
+    const Pole& o = poles[near]; if (hub.z - radius > o.height || hub.z + radius < o.bottom) continue;
     Vec3 d{hub.x - o.x, hub.y - o.y, 0};
     if (length(d) < o.radius + radius) touch(unit(d), length(d) - o.radius, true);
   }

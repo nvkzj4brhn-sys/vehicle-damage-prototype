@@ -181,14 +181,16 @@ void World::addBox(double x, double y, double hx, double hy, double height, doub
   }
 }
 
-// Wedge rising along `yaw` from ground level at (x, y) to `height`, then a sheer drop.
-void World::addRamp(double x, double y, double len, double hw, double height, double yaw) {
-  Vec3 u{std::cos(yaw), std::sin(yaw), 0}, v{-u.y, u.x, 0}, c{x, y, 0};
+// Wedge rising along `yaw` from ground level at (x, y) to `height` above it, then a sheer drop.
+void World::addRamp(double x, double y, double len, double hw, double height, double yaw, double z, double deep) {
+  Vec3 u{std::cos(yaw), std::sin(yaw), 0}, v{-u.y, u.x, 0}, c{x, y, z};
   Vec3 slope = unit({-u.x * height, -u.y * height, len});
   solids.push_back({{{slope, dot(slope, c)}, {u, dot(u, c) + len}, {v, dot(v, c) + hw}, {v * -1, -dot(v, c) + hw}}, true});
-  Box& b = solids.back().bounds; b = {{1e9, 1e9, -1e9}, {-1e9, -1e9, height}}; for (double s : {0.0, len}) for (double t : {-hw, hw}) { const Vec3 e = c + u * s + v * t; b.lo.x = std::min(b.lo.x, e.x); b.lo.y = std::min(b.lo.y, e.y); b.hi.x = std::max(b.hi.x, e.x); b.hi.y = std::max(b.hi.y, e.y); }
+  Box& b = solids.back().bounds; b = {{1e9, 1e9, -1e9}, {-1e9, -1e9, z + std::max(height, 0.0)}}; for (double s : {0.0, len}) for (double t : {-hw, hw}) { const Vec3 e = c + u * s + v * t; b.lo.x = std::min(b.lo.x, e.x); b.lo.y = std::min(b.lo.y, e.y); b.hi.x = std::max(b.hi.x, e.x); b.hi.y = std::max(b.hi.y, e.y); }
+  if (deep > 0) { solids.back().faces.push_back({{0, 0, -1}, deep - z}); b.lo.z = z - deep; }
 }
 void World::addPole(double x, double y, double radius) { poles.push_back({x, y, radius}); posts_.push_back({x, y, radius}); }
+void World::spanPole(double bottom, double top) { for (Pole* p : {&poles.back(), &posts_.back()}) { p->bottom = bottom; p->height = top; } }
 
 void World::addTriangle(int a, int b, int c) { triangles.push_back({a, b, c}); }
 
@@ -566,7 +568,9 @@ void World::sleepOrWake() {
       if (strewn) { for (int q = c.body; q < c.endPart; q++) if (isNear(p.bounds, parts[q].bounds, kWheelReach + 2 * kPairMargin)) return true; return false; }
       return true;
     };
-    for (size_t o = 0; o < cars.size() && alone; o++) if (o != k && isNear(cars[o].bounds, c.bounds, kWheelReach + 2 * kPairMargin))
+    int mate = -1; for (const Hitch& h : hitches) if (h.held && (h.car[0] == int(k) || h.car[1] == int(k))) mate = h.car[h.car[0] == int(k)];  // a trailer rests together with the car in front, or not at all
+    if (mate == 0 && !each) alone = false; if (mate >= 0 && !cars[mate].asleep && cars[mate].stillFor == 0) c.asleep = false;
+    for (size_t o = 0; o < cars.size() && alone; o++) if (o != k && int(o) != mate && isNear(cars[o].bounds, c.bounds, kWheelReach + 2 * kPairMargin))
       for (const Part& p : parts) if (p.car == int(o) && close(p)) alone = false;
     if (alone && pieceNear(c.bounds, kWheelReach)) alone = false;
     if (alone && !movers.empty() && moverNear(c.bounds, 2)) alone = false;
@@ -577,7 +581,7 @@ void World::sleepOrWake() {
     for (const Wheel& w : c.wheels) kinetic += 0.5 * w.inertia * w.spin * w.spin;
     const bool idle = c.controls.gas == 0 && !(c.manned && (c.controls.brake > 0 || c.controls.steer != 0));
     c.stillFor = kinetic < kStillEnergy * c.heft * c.heft && idle ? c.stillFor + kPairSteps * stepDt_ : 0;
-    if (c.stillFor < (c.manned ? 5 : 1) * kStillTime) continue;
+    if (c.stillFor < (c.manned ? 5 : 1) * kStillTime || (mate >= 0 && !cars[mate].asleep && cars[mate].stillFor < kStillTime)) continue;
     c.asleep = true;
     for (int i = c.firstNode; i < c.endNode; i++) vel[i] = {};
     for (Wheel& w : c.wheels) w.spin = 0;

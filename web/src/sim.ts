@@ -16,6 +16,7 @@ import { aroundTank, tankOf } from './fuel.ts';
 import { board, EACH, stand as standAt, type Riders, type Window } from './dummies.ts';
 import { emptied, spread, type Load } from './payload.ts';
 import { mapOf, LANE, type Preset } from './presets.ts';
+import { heightOf, lay, type Height } from './site.ts';
 import { adapt, stopOf, tuneOf, VEHICLES, vehicleOf, type Setup } from './vehicles.ts';
 
 /** Whether this browser knows vector instructions (all since 2023 do). The skin's small module is a ready example. */
@@ -108,9 +109,9 @@ export class Sim {
     this.nodeCount = car.nodes.length;
     this.beamCount = car.beams.length + car.struts.length; // struts follow the beams
     this.partCount = car.parts.length;
-    const free = preset.cars?.length ?? (preset.other ? 2 : 1); this.carCount = free + tows.length; // trailers come last
+    const base = preset.cars?.length ?? (preset.other ? 2 : 1), height = preset.placed?.length ? heightOf(preset, land) : undefined, laid = height && lay(preset.placed!, height), put = laid?.cars ?? [], free = base + put.length; this.carCount = free + tows.length; // what was put there comes after the others, and trailers last
     for (let k = 0; k < this.carCount; k++) {
-      const c = k >= free ? tows[k - free].car : k ? (k === 1 && rival && rival !== 'easy' ? adapt(others[0] ?? plain, vehicleOf(rival.vehicle), rival.more) : preset.derby && k > (rival ? 1 : 0) ? adapt(others[k - 1], vehicleOf(others[k - 1].name)) : others[k - 1] ?? plain) : car; this.cars.push(c);
+      const c = k >= free ? tows[k - free].car : k ? (k === 1 && rival && rival !== 'easy' ? adapt(others[0] ?? plain, vehicleOf(rival.vehicle), rival.more) : (preset.derby && k > (rival ? 1 : 0)) || (k >= base && !others[k - 1].tank) ? adapt(others[k - 1], vehicleOf(others[k - 1].name)) : others[k - 1] ?? plain) : car; this.cars.push(c);
       this.nodeAt.push(this.nodeAt[k] + c.nodes.length); this.beamAt.push(this.beamAt[k] + c.beams.length + c.struts.length); this.partAt.push(this.partAt[k] + c.parts.length + 1); // each car's list of parts starts with its body
     }
     const [, second] = this.cars; if (this.carCount < 2) rival = undefined; else if (rival && second.tank) rival = 'easy'; const mate = rival === 'easy' ? undefined : rival; // the second car's own setup
@@ -118,15 +119,17 @@ export class Sim {
     const v = speedKmh / 3.6;
     const own = turn(car, preset.heading, preset.tumble);
     /** Puts the trailers behind the cars in front, moving as these do. `at`: where those stand. */
-    const tow = (at: number[][][], move: (k: number) => number[], height: (x: number, y: number) => number = () => 0) => tows.forEach(({ behind: k, car: c }, i) => { load(p, c, behind(this.cars[k], at[k], c, height), 0, 0); p._sim_velocity(free + i, ...move(k)); });
+    const tow = (at: number[][][], move: (k: number) => number[], ground: (x: number, y: number) => number = () => 0) => tows.forEach(({ behind: k, car: c }, i) => { if (k >= base) return; load(p, c, behind(this.cars[k], at[k], c, ground), 0, 0); p._sim_velocity(free + i, ...move(k)); });
+    /** The cars the player has put there, parked, and then their trailers. */
+    const park = () => { const at = put.map((c, i) => { const mine = stand(this.cars[base + i], height!, c); load(p, this.cars[base + i], mine, 0, 0); p._sim_controls(base + i, 0, 0, 0, 1); return mine; }); if (put.length) this.late = () => tows.forEach(({ behind: k, car: c }) => { if (k >= base) load(p, c, behind(this.cars[k], at[k - base], c, (x, y) => height!(x, y, put[k - base].z + 1.5)), 0, 0); }); };
     if (land) {
       p._sim_land();
       const at: Place = place ?? land.start;
-      const mine = stand(car, land, at); load(p, car, mine, 0, 0); if (free > 1) load(p, second, stand(second, land, preset.other?.put ? preset.other : land.parked), 0, 0);
+      const mine = stand(car, levelOn(land), at); load(p, car, mine, 0, 0); if (base > 1) load(p, second, stand(second, levelOn(land), preset.other?.put ? preset.other : land.parked), 0, 0);
       const ground = groundAt(land.height, at.x, at.y), cos = Math.cos(at.heading), sin = Math.sin(at.heading);
       p._sim_velocity(0, v * cos, v * sin, v * (ground[1] * cos + ground[2] * sin)); // along the slope, or a fast car would start in the air
-      if (free > 1) p._sim_controls(1, 0, 0, 0, 1);
-      tow([mine], () => [v * cos, v * sin, v * (ground[1] * cos + ground[2] * sin)], (x, y) => (land.city ? levelAt(land, x, y, (at.z ?? -1e9) + 0.6) : groundAt(land.height, x, y)[0]));
+      if (base > 1) p._sim_controls(1, 0, 0, 0, 1);
+      park(); tow([mine], () => [v * cos, v * sin, v * (ground[1] * cos + ground[2] * sin)], (x, y) => (land.city ? levelAt(land, x, y, (at.z ?? -1e9) + 0.6) : groundAt(land.height, x, y)[0])); this.late?.();
       this.slots.forEach(({ car }, i) => load(p, car, car.nodes.map(n => n.pos), 1e5 + i * 1000, 0));
       for (const b of [...land.buildings, ...land.walls]) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.base + b.height, b.yaw);
       if (land.city) this.buildCity(p, land);
@@ -144,11 +147,11 @@ export class Sim {
       // In a crash test the other car's nearest point is at x = 0. In free drive its position is given directly.
       const x = preset.drive ? o.x : -Math.min(...there.map(n => n[0]));
       const start = preset.drive ? 0 : -Math.max(...own.map(n => n[0])) - preset.gap;
-      const [ax, ay] = [preset.drive && place ? place.x : start, preset.drive && place ? place.y : 0]; load(p, car, own, ax, ay); load(p, second, there, x, o.y);
+      const [ax, ay] = [preset.drive && place ? place.x : start, preset.drive && place ? place.y : 0]; const mine = height && place ? stand(car, height, place) : own.map(([x, y, z]) => [x + ax, y + ay, z]); load(p, car, mine, 0, 0); load(p, second, there, x, o.y);
       p._sim_velocity(0, v, 0, 0);
       if (o.moving) p._sim_velocity(1, -v, 0, 0);
       else p._sim_controls(1, 0, 0, 0, 1);
-      tow([own.map(([x, y, z]) => [x + ax, y + ay, z])], () => [v, 0, 0]);
+      park(); tow([mine], () => [v, 0, 0], height); this.late?.();
     } else {
       const all = tows.reduce((list, t) => [...list, ...behind(car, own, t.car, () => 0)], own), start = (preset.drive ? 0 : nearestX(preset, all)) - preset.gap; // backwards the trailer arrives first
       load(p, car, own, start, 0);
@@ -163,17 +166,25 @@ export class Sim {
     const omega = p._sim_max_frequency();
     if (dt * omega >= 2) throw new Error(`Car file: too stiff or too light to simulate (needs a time step under ${(2000 / omega).toFixed(2)} ms)`);
     for (const b of preset.boxes) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.height, b.yaw);
-    for (const r of preset.ramps ?? []) p._sim_ramp(r.x, r.y, r.length, r.halfWidth, r.height, r.yaw);
+    for (const r of preset.ramps ?? []) p._sim_ramp(r.x, r.y, r.length, r.halfWidth, r.height, r.yaw, 0, 0);
     for (const o of preset.poles) p._sim_pole(o.x, o.y, o.radius);
     for (const d of preset.breakables ?? []) {
       const made = build(d); this.erect(p, made); this.pieceCount += made.pieces.length;
     }
+    this.putBits = this.pieceCount; if (laid) {
+      for (const b of laid.blocks) p._sim_block(b.x, b.y, b.halfX, b.halfY, b.bottom, b.top, b.yaw);
+      for (const r of laid.slopes) p._sim_ramp(r.x, r.y, r.length, r.halfWidth, r.height, r.yaw, r.z, r.drop);
+      for (const o of laid.posts) { p._sim_pole(o.x, o.y, o.radius); p._sim_pole_span(o.bottom, o.top); }
+      for (const s of laid.stacks) { this.erect(p, s); this.pieceCount += s.pieces.length; }
+    }
     if (riders?.count) { let skin = 0; for (let k = 0; k < this.carCount; k++) { this.aboard.push(k >= free ? 0 : board(p, k, this.cars[k], skin, riders, this.windows)); skin += this.cars[k].surface.length; } }
     for (const q of preset.people ?? []) standAt(p, q.x, q.y, q.yaw);
-    this.dummyCount = this.aboard.reduce((a, b) => a + b, 0) + (preset.people?.length ?? 0);
+    for (const q of laid?.people ?? []) standAt(p, q.x, q.y, q.yaw, q.z);
+    this.dummyCount = this.aboard.reduce((a, b) => a + b, 0) + (preset.people?.length ?? 0) + (laid?.people.length ?? 0);
     if (land?.city) for (const f of propsOf(land)) { p._sim_group(); const first = this.erect(p, f); if (f.boom) this.booms[f.boom.crossing * 2 + (this.booms[f.boom.crossing * 2] === undefined ? 0 : 1)] = p._sim_arm(first + f.boom.piece, ...f.boom.pivot, f.boom.yaw, 9000); this.fixed += f.pieces.length; }
     else if (land && preset.park) for (const f of roadside(land).fixtures) { p._sim_group(); this.erect(p, f); this.fixed += f.pieces.length; } // after everything else that is made of pieces
     this.setups[1] = mate; if (preset.derby) this.cars.forEach((c, k) => { if (k > (rival ? 1 : 0)) this.setups[k] = trafficSetup(c.name); });
+    put.forEach((c, i) => { if (!this.cars[base + i].tank) this.setups[base + i] = trafficSetup(c.vehicle); }); this.putAt = base; this.putCount = put.length;
     this.cars.forEach((c, k) => {
       const mine = this.setups[k];
       if (mine) {
@@ -187,12 +198,15 @@ export class Sim {
     });
     this.slots.forEach(({ vehicle, setup: s }, i) => { this.tune(this.carCount + i, s ?? trafficSetup(vehicle)); p._sim_by_angle(this.carCount + i); });
     if (preset.drive) { for (const i of radiator(car)) p._sim_cooler(0, i); if (rival) for (const i of radiator(second)) p._sim_cooler(1, this.beamAt[1] + i); if (preset.derby) this.cars.forEach((c, k) => { if (k > (rival ? 1 : 0)) for (const i of radiator(c)) p._sim_cooler(k, this.beamAt[k] + i); }); }
-    if (preset.drag && !preset.duo) p._sim_by_angle(1);
+    if (preset.drag && !preset.duo) p._sim_by_angle(1); put.forEach((_, i) => { if (this.setups[base + i]) p._sim_by_angle(base + i); });
     p._sim_start();
     this.slots.forEach((_, i) => p._sim_away(this.carCount + i));
     this.meters = this.cars.map((c, k) => (this.cars.indexOf(c) === k ? dentMeter(c) : undefined)).map((m, k, all) => m ?? all[this.cars.indexOf(this.cars[k])]!);
   }
 
+  private late?: () => void;
+  /** Which of the cars the player has put there, and how many pieces come before those of the other things. */
+  putAt = 0; putCount = 0; putBits = 0;
   private level?: (x: number, y: number, z: number) => number; private movers: number[][] = []; private booms: number[] = [];
   /** Everything solid in the city, and its trains. */
   private buildCity(p: any, land: Land) {
@@ -446,9 +460,10 @@ let yardThere = false;
 /** The park once a drive there has started. */
 export const parkLand = (map: number | boolean = 0) => made[+map];
 
-/** Node positions of the car standing somewhere in the park, tilted like the ground there. */
-function stand(car: CarFile, land: Land, at: Place): number[][] {
-  const c = Math.cos(at.heading), s = Math.sin(at.heading), h = (x: number, y: number) => { const a = at.x + c * x - s * y, b = at.y + s * x + c * y; return land.city ? levelAt(land, a, b, (at.z ?? groundAt(land.height, a, b)[0]) + 0.6) : groundAt(land.height, a, b)[0]; };
+const levelOn = (land: Land): Height => (land.city ? (x, y, z) => levelAt(land, x, y, z ?? groundAt(land.height, x, y)[0] + 0.6) : (x, y) => groundAt(land.height, x, y)[0]);
+/** Node positions of the car standing somewhere, tilted like the ground there. */
+export function stand(car: CarFile, height: Height, at: Place): number[][] {
+  const c = Math.cos(at.heading), s = Math.sin(at.heading), h = (x: number, y: number) => { const a = at.x + c * x - s * y, b = at.y + s * x + c * y; return height(a, b, at.z === undefined ? undefined : at.z + 0.6); };
   const at0 = new Map(car.nodes.map(n => [n.id, n.pos[0]])), front = at0.get(car.wheels[0].left)! + 0.05, back = at0.get(car.wheels[2].left)! - 0.05, long = front - back;
   const corners = [[front, 0.8], [front, -0.8], [back, 0.8], [back, -0.8]].map(([x, y]) => h(x, y));
   const px = (corners[0] + corners[1] - corners[2] - corners[3]) / (2 * long), py = (corners[0] + corners[2] - corners[1] - corners[3]) / 3.2, base = corners.reduce((a, b) => a + b) / 4 - px * (front + back) / 2;

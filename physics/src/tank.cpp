@@ -269,7 +269,7 @@ World::Met World::trace(Vec3 a, Vec3 b, int out) const {
       const double u = -s / e;
       if (e < 0) { if (u > in) { in = u; n = f.n; } } else away = std::min(away, u);
     }
-    if (!miss && in < away && in > 0 && a.z + d.z * in > -0.1) take(in, 2, int(i), n);
+    if (!miss && in < away && in > 0 && (terrain || a.z + d.z * in > -0.1)) take(in, 2, int(i), n);
   }
   auto pole = [&](double x, double y, double r, double top, int what, int index) {
     const double ox = a.x - x, oy = a.y - y, A = d.x * d.x + d.y * d.y, B = ox * d.x + oy * d.y, C = ox * ox + oy * oy - r * r, D = B * B - A * C;
@@ -281,6 +281,7 @@ World::Met World::trace(Vec3 a, Vec3 b, int out) const {
     const Terrain& t = *terrain; auto to = [&](double v) { return std::clamp(int(std::floor((v + t.half) / t.treeCell)), 0, t.treeSide - 1); };
     for (int j = to(std::min(a.y, b.y) - 1); j <= to(std::max(a.y, b.y) + 1); j++) for (int i = to(std::min(a.x, b.x) - 1); i <= to(std::max(a.x, b.x) + 1); i++)
       if (const float* o = &t.trees[(j * t.treeSide + i) * 3]; o[2] > 0) pole(o[0], o[1], o[2], t.at(o[0], o[1]).height + 7, 6, i);
+    for (int i = 0; i < treePoles_; i++) if (const Pole& o = poles[size_t(i)]; o.height < 1e8) pole(o.x, o.y, o.radius, o.height, 3, i);  // one that somebody has put there
   } else for (size_t i = 0; i < poles.size(); i++) pole(poles[i].x, poles[i].y, poles[i].radius, 3, 3, int(i));
   std::vector<std::pair<int, int>> stand{{0, int(pieces.size())}};
   if (short_ && int(groups.size()) > kMany) {  // of thousands of things beside the streets only those along the way

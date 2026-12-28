@@ -101,7 +101,7 @@ int World::addPiece(Vec3 at, Vec3 half, double yaw, double mass, bool round) {
   double x = std::max(half.x, 0.07), y = std::max(half.y, 0.07), z = std::max(half.z, 0.07);
   p.inertia = round ? Vec3{mass * (x * x / 4 + z * z / 3), mass * (x * x / 4 + z * z / 3), mass * x * x / 2} : Vec3{mass * (y * y + z * z) / 3, mass * (x * x + z * z) / 3, mass * (x * x + y * y) / 3};
   p.share = mass; orient(p);
-  if (!(terrain && terrain->fineSide)) makeProbes(p);  // a whole city's are only worked out once something comes near
+  if (groups.empty() || !(terrain && terrain->fineSide)) makeProbes(p);  // those of a whole city's things are only worked out once something comes near
   pieces.push_back(p);
   return int(pieces.size()) - 1;
 }
@@ -414,7 +414,7 @@ void World::pieceForces(double dt) {
       if (close) walls.push_back(&o);
     }
     std::vector<const Pole*>& round = nearPoles_; round.clear();
-    for (const Pole& o : poles) if (p.box.lo.x < o.x + o.radius && p.box.hi.x > o.x - o.radius && p.box.lo.y < o.y + o.radius && p.box.hi.y > o.y - o.radius) round.push_back(&o);
+    for (const Pole& o : poles) if (p.box.lo.x < o.x + o.radius && p.box.hi.x > o.x - o.radius && p.box.lo.y < o.y + o.radius && p.box.hi.y > o.y - o.radius && p.box.lo.z < o.height && p.box.hi.z > o.bottom) round.push_back(&o);
     if (!low && walls.empty() && round.empty()) continue;
     for (int i = p.firstProbe; i < p.endProbe; i++) {
       const Probe& o = probes_[i];

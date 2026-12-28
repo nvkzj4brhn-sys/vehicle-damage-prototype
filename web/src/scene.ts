@@ -63,6 +63,7 @@ import { COLORS } from './center.ts';
 import { DummyView } from './dummyview.ts';
 import { standing, type Window } from './dummies.ts';
 import { crowded, mapOf, type Preset } from './presets.ts';
+import { heightOf, lay, type Height, type Laid } from './site.ts';
 import type { CarFile } from './sim.ts';
 import { Skin, type BodyMesh } from './skin.ts';
 import type { Ear, Motor } from './others.ts';
@@ -431,7 +432,7 @@ function baseMaterials() {
     return m;
   };
   return {
-    ...Object.fromEntries([...COLORS, ...COLORS].map(([, c], i) => [PAINT(i), paint(c)])) /* once more for their trailers */, // the player's car is red, the other one blue
+    ...Object.fromEntries([...COLORS, ...COLORS, ...COLORS].map(([, c], i) => [PAINT(i), paint(c)])) /* once more for their trailers */, // the player's car is red, the other one blue
     seam: new THREE.MeshBasicMaterial({ color: '#040505', side: THREE.DoubleSide }) as THREE.Material as THREE.MeshStandardMaterial, trim: std('#ffffff', 0.62, outside), plate: std('#ffffff', 0.4, outside),
     lamp: new THREE.MeshStandardMaterial({ map: color, roughness: 0.12, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.25, side: THREE.DoubleSide }),
     tail: new THREE.MeshStandardMaterial({ map: color, roughness: 0.12, emissive: '#ffffff', emissiveMap: color, emissiveIntensity: 0.3, side: THREE.DoubleSide }),
@@ -679,7 +680,7 @@ export class Scene {
       if (!wheels) this.wheels.set(key, wheels = model.car.wheels.map((_, k) => { const g = kit.makeWheel(k, rimmed ? { shape: (k > 1 && style.rims2) || (style.rims ?? 'none'), caliper: style.caliper ? this.materials.caliperMine : undefined, paint: k > 1 && style.rim2 ? this.materials.rimMine2 : this.materials.rimMine, edge: style.edge ? this.materials.rimEdge : undefined, size: Number(style.size ?? 100) / 100, wall: style.wall === 'wide' ? 'broad' : style.wall ? 'line' : undefined, line: this.materials.tireLine } : undefined, tires); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; }));
       this.repaint(paint, kit.maps, !!model.car.tank, fancy(style)); if (!i) this.finish(model.vehicle, style ?? {});
       const c = this.cars[i] = this.makeCar(model, paint, wheels, true);
-      if (this.preset) c.skin.setObstacles(this.preset, this.park ? this.land : undefined);
+      if (this.preset) c.skin.setObstacles(this.preset, this.park ? this.land : undefined, this.laid);
       this.warm = Math.max(this.warm, 1);
     }
   }
@@ -851,6 +852,7 @@ export class Scene {
 
   /** How much farther away the camera follows because of a trailer, 0 without one. */
   private towed = 0;
+  private laid?: Laid; // what the player has put on the map
   /** Puts the obstacles there and shows as many cars as needed. */
   place(p: Preset) {
     this.preset = p; this.park = !!p.park; this.land = this.lands[mapOf(p)]; this.nature = this.natures[mapOf(p)];
@@ -882,12 +884,20 @@ export class Scene {
       const m = new THREE.Mesh(repeat(new THREE.CylinderGeometry(o.radius, o.radius, 3, 40), Math.max(1, Math.round(o.radius * 20)), 8), swap(solids.stripes));
       add(m, o.x, o.y, 1.5); m.rotation.set(Math.PI / 2, 0, 0);
     }
-    this.placePieces(p, swap);
-    this.crew.set(p.people?.length ? new Float32Array(p.people.flatMap(q => standing(q.x, q.y, q.yaw))) : undefined);
-    const free = p.cars?.length ?? (p.other ? 2 : 1); this.count = free + (p.tows?.length ?? 0); this.behind = (p.tows ?? []).map(t => t.behind);
+    // What the player has put there stands on the ground, however that is.
+    const height = p.placed?.length && (!p.park || this.land) ? heightOf(p, this.land) : undefined, laid = this.laid = height && lay(p.placed!, height);
+    for (const b of laid?.blocks ?? []) {
+      add(new THREE.Mesh(new THREE.BoxGeometry(b.halfX * 2, b.halfY * 2, b.top - b.bottom), swap(solids.concrete)), b.x, b.y, (b.top + b.bottom) / 2, b.yaw); if (b.plain) continue;
+      for (const side of [1, -1]) { const face = new THREE.Mesh(repeat(new THREE.PlaneGeometry(b.halfY * 2, 0.4), b.halfY * 2 / 0.4, 1), swap(solids.stripes)), out = b.halfX + 0.004, c = Math.cos(b.yaw) * side, s = Math.sin(b.yaw) * side; face.position.set(b.x - out * c, b.y - out * s, b.top - 0.2); face.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(s, -c, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-c, -s, 0))); this.obstacles.add(face); }
+    }
+    for (const r of laid?.slopes ?? []) { const geo = new THREE.ExtrudeGeometry(new THREE.Shape([[0, -r.drop], [r.length, -r.drop], [r.length, r.height], [0, 0]].map(([x, y]) => new THREE.Vector2(x, y))), { depth: r.halfWidth * 2, bevelEnabled: false }); geo.rotateX(Math.PI / 2).translate(0, r.halfWidth, 0); add(new THREE.Mesh(geo, swap(solids.ramp)), r.x, r.y, r.z, r.yaw); }
+    for (const o of laid?.posts ?? []) { const m = new THREE.Mesh(repeat(new THREE.CylinderGeometry(o.radius, o.radius, o.top - o.bottom, 40), Math.max(1, Math.round(o.radius * 20)), 9), swap(solids.stripes)); add(m, o.x, o.y, (o.top + o.bottom) / 2); m.rotation.set(Math.PI / 2, 0, 0); }
+    this.placePieces([...(p.breakables ?? []).flatMap(d => build(d).pieces), ...(laid?.stacks ?? []).flatMap(s => s.pieces)], swap);
+    const people = [...(p.people ?? []).map(q => ({ ...q, z: 0 })), ...laid?.people ?? []]; this.crew.set(people.length ? new Float32Array(people.flatMap(q => standing(q.x, q.y, q.yaw, q.z))) : undefined);
+    const free = (p.cars?.length ?? (p.other ? 2 : 1)) + (laid?.cars.length ?? 0); this.count = free + (p.tows?.length ?? 0); this.behind = (p.tows ?? []).map(t => t.behind);
     this.towed = Math.max(0, ...(p.tows ?? []).filter(t => !t.behind).map(t => ({ semi: 3.7, caravan: 2.4 })[t.trailer] ?? 1.8));
     this.needCars(this.count);
-    for (const c of [...this.cars, ...this.real]) c?.skin.setObstacles(p, this.park ? this.land : undefined);
+    for (const c of [...this.cars, ...this.real]) c?.skin.setObstacles(p, this.park ? this.land : undefined, laid);
     for (let i = 0; i < this.count; i++) {
       const m = this.materials[PAINT(i)], color = i < free ? (i ? this.models[i]?.tone : this.models[0].style?.color) ?? COLORS[p.cars?.[i].paint ?? i][1] : '#efefec';
       m.color.set(color); (this.twins.get(m) as THREE.MeshStandardMaterial | undefined)?.color.set(color);
@@ -896,9 +906,9 @@ export class Scene {
   }
 
   /** Breakable obstacles: all pieces of one shape and stuff are drawn in one go. */
-  private placePieces(p: Preset, swap: (m: THREE.Material) => THREE.Material) {
+  private placePieces(all: PieceDef[], swap: (m: THREE.Material) => THREE.Material) {
     const looks = { rail: beam, post: () => outlined(C), concrete: () => outlined([...CONCRETE.profile.map(([x, z]) => [x, z - CONCRETE.foot]), ...CONCRETE.profile.map(([x, z]) => [-x, z - CONCRETE.foot]).reverse()]) };
-    const all = (p.breakables ?? []).flatMap(d => build(d).pieces), groups = new Map<string, PieceDef[]>(), hues: Record<Stuff, string> = { brick: '#a3543c', wood: '#a67c4e', steel: '#8f979b', plastic: '#d8641c', lamp: '#e6e2d4' };
+    const groups = new Map<string, PieceDef[]>(), hues: Record<Stuff, string> = { brick: '#a3543c', wood: '#a67c4e', steel: '#8f979b', plastic: '#d8641c', lamp: '#e6e2d4' };
     for (const d of all) { const k = d.stuff + (d.shape ?? (d.round ? 'o' : '')); (groups.get(k) ?? groups.set(k, []).get(k)!).push(d); }
     const meshes = new Map<PieceDef, [THREE.InstancedMesh, number]>(), color = new THREE.Color();
     for (const list of groups.values()) {
@@ -907,7 +917,7 @@ export class Scene {
       mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.renderOrder = ORDER.obstacles; this.obstacles.add(mesh);
     }
     this.pieces = all.map(def => { const [mesh, at] = meshes.get(def)!; return { mesh, at, def }; });
-    this.setPieces(new Float32Array(all.flatMap(d => [...d.at, 0, 0, Math.sin(d.yaw / 2), Math.cos(d.yaw / 2)])));
+    const q = new THREE.Quaternion(); this.setPieces(new Float32Array(all.flatMap(d => [...d.at, ...(d.tilt ? q.setFromEuler(new THREE.Euler(d.tilt, 0, d.yaw, 'ZYX')).toArray() : [0, 0, Math.sin(d.yaw / 2), Math.cos(d.yaw / 2)])])));
   }
   /** Place xyz and turn xyzw of each piece; between `was` and `now` if `u` is below 1. */
   setPieces(now: Float32Array, was?: Float32Array, u = 1) {
@@ -924,7 +934,7 @@ export class Scene {
 
   setPreset(p: Preset) {
     if (this.preset?.id !== p.id || p.center) { this.tireMarks.clear(); this.spill.clear(); this.fires.clear(); }
-    this.center = !!p.center; this.focus = 0;
+    this.center = !!p.center; this.focus = 0; this.ground = undefined;
     this.place(p);
     this.setPark(!!p.park);
     this.eye = p.camera; this.aim = p.aim ?? [0, 0]; this.look3 = 0; this.hits = [];
@@ -955,7 +965,7 @@ export class Scene {
     const crowd = this.town?.crowd ?? new Crowd([]); if (!this.town) this.world.add(crowd.group);
     for (const k of kinds) if (!crowd.knows(k)) crowd.put(k, this.lookOf(KINDS[k], kindOf(k).car, real[SLOT_KINDS.indexOf(k)], settled[k]!, makers.get(k)!));
     this.town = { real, crowd }; this.roofs = []; if (!this.bars) { this.bars = new LightBars(kindOf(SEDAN).car, settled[SEDAN]!); this.world.add(this.bars.group); }
-    this.showCrowd(); if (this.preset) for (const r of real) r.skin.setObstacles(this.preset, this.park ? this.land : undefined);
+    this.showCrowd(); if (this.preset) for (const r of real) r.skin.setObstacles(this.preset, this.park ? this.land : undefined, this.laid);
     this.styled = undefined; this.setView(this.view); this.warm = Math.max(this.warm, 1);
   }
   private stable = new Map<number, CarView[]>(); // every real car that has ever been needed, by kind
@@ -1122,7 +1132,7 @@ export class Scene {
     if (k !== (this.preset ? mapOf(this.preset) : 0)) { nature.group.visible = false; return; }
     this.land = land; this.nature = nature;
     this.setPark(this.park);
-    for (const c of [...this.cars, ...this.real]) if (this.preset) c.skin.setObstacles(this.preset, this.park ? land : undefined);
+    for (const c of [...this.cars, ...this.real]) if (this.preset) c.skin.setObstacles(this.preset, this.park ? land : undefined, this.laid);
     this.nature.setRich(!this.plain); this.setGround(...this.surface);
     this.warm = Math.max(this.warm, 1);
   }
@@ -1221,27 +1231,39 @@ export class Scene {
   /** Makes this car the one that the camera follows. */
   setFocus(i: number) { this.focus = i; this.jump = true; }
   /** For planning: `middle` and `reach` in metres. From above, dragging the ground moves the plan; at an angle it turns it. */
-  planCamera(above: boolean, middle?: [number, number], reach = 0) {
-    const { camera, controls } = this, t = controls.target;
+  planCamera(above: boolean, middle?: [number, number], reach = 0, height?: Height) {
+    const { camera, controls } = this, t = controls.target; this.ground = height; if (height) controls.maxDistance = 420; if (this.seat || this.flight) this.setFlying(false);
     this.sit(false); this.chase = this.hood = this.follow = false; this.look3 = 0;
     const tan = Math.tan(camera.fov * Math.PI / 360), away = middle ? Math.max(12, reach / tan / Math.min(1, camera.aspect) * 1.12) : camera.position.distanceTo(t);
-    if (middle) t.set(middle[0], 0, -middle[1]); else t.y = 0;
+    if (middle) t.set(middle[0], 0, -middle[1]); t.y = height?.(t.x, -t.z) ?? 0;
     camera.position.copy(t).add(above ? new THREE.Vector3(0, away, 0.001) : new THREE.Vector3(0, away * 0.6, away * 0.8));
     controls.mouseButtons.LEFT = above ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE; controls.touches.ONE = above ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
     controls.screenSpacePanning = false; controls.update();
   }
+  private ground?: Height; // while building on a map
+  /** Moves the view over the map, `right` and `up` on the plan in metres; the camera keeps its distance to the ground below. */
+  glide(right: number, up: number, limit: number) {
+    const t = this.controls.target, c = this.camera.position, d = this.camera.getWorldDirection(new THREE.Vector3()), l = Math.hypot(d.x, d.z), [ux, uz] = l > 0.05 ? [d.x / l, d.z / l] : [0, -1];
+    const x = Math.max(-limit, Math.min(limit, t.x - uz * right + ux * up)), z = Math.max(-limit, Math.min(limit, t.z + ux * right + uz * up)), y = this.ground?.(x, -z) ?? 0, by = new THREE.Vector3(x - t.x, (y - t.y) * 0.2, z - t.z); t.add(by); c.add(by);
+  }
+  /** How far the camera is from what it looks at, m. */
+  get away() { return this.camera.position.distanceTo(this.controls.target); }
   /** Lets something else have the pointer. */
   holdCamera(on: boolean) { this.controls.enabled = !on; }
   get middle(): [number, number] { return [this.controls.target.x, -this.controls.target.z]; }
   /** Where a point on the ground is in the picture, in pixels of the page. */
-  toScreen(x: number, y: number): [number, number] {
-    const el = this.renderer.domElement, p = new THREE.Vector3(x, 0, -y).project(this.camera);
+  toScreen(x: number, y: number, z = this.ground?.(x, y) ?? 0): [number, number] {
+    const el = this.renderer.domElement, p = new THREE.Vector3(x, z, -y).project(this.camera);
     return [(p.x + 1) / 2 * el.clientWidth, (1 - p.y) / 2 * el.clientHeight];
   }
   /** The point on the ground that is shown there, if any. */
   toGround(px: number, py: number): [number, number] | undefined {
     const el = this.renderer.domElement, ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(px / el.clientWidth * 2 - 1, 1 - py / el.clientHeight * 2), this.camera);
+    const { origin: o, direction: d } = ray.ray, high = this.ground; if (high) { // along the line until it is below the ground
+      let from = 0, to = 0; const below = (t: number) => o.y + d.y * t < high(o.x + d.x * t, -(o.z + d.z * t)); while (!below(to)) { from = to; to += Math.max(0.5, (to || 20) * 0.03); if (to > 1500) return; }
+      for (let k = 0; k < 18; k++) { const t = (from + to) / 2; if (below(t)) to = t; else from = t; } return [o.x + d.x * to, -(o.z + d.z * to)];
+    }
     const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
     return at ? [at.x, -at.z] : undefined;
   }

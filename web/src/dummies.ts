@@ -194,16 +194,16 @@ function body(p: any, at: Pose) {
   });
   return { first: first[0], joints };
 }
-/** Someone who stands on the ground, looking along `yaw`. */
-export function stand(p: any, x: number, y: number, yaw: number) {
+/** Someone who stands on the ground at height `z`, looking along `yaw`. */
+export function stand(p: any, x: number, y: number, yaw: number, z = 0) {
   const q = face(yaw), t: Q[] = BODY.map(() => NEUTRAL); reach(t, [0, 0, 0], [[0.06, 0.27, -0.13], [0.06, -0.27, -0.13]]);
-  const at = pose([0, 0, 0], t).map(o => ({ at: add(spin(q, o.at), [x, y, HIPS]), q: times(q, o.q) })), made = body(p, at);
+  const at = pose([0, 0, 0], t).map(o => ({ at: add(spin(q, o.at), [x, y, z + HIPS]), q: times(q, o.q) })), made = body(p, at);
   p._sim_dummy(15, -1, -1, 0, 0); return made;
 }
 /** For the picture while planning: the same, as the list the physics gives. */
-export function standing(x: number, y: number, yaw: number): number[] {
+export function standing(x: number, y: number, yaw: number, z = 0): number[] {
   const q = face(yaw), t: Q[] = BODY.map(() => NEUTRAL); reach(t, [0, 0, 0], [[0.06, 0.27, -0.13], [0.06, -0.27, -0.13]]);
-  const all = pose([0, 0, 0], t).flatMap(o => [...add(spin(q, o.at), [x, y, HIPS]), ...times(q, o.q)]); return [...all, ...Array(EACH - all.length).fill(0)];
+  const all = pose([0, 0, 0], t).flatMap(o => [...add(spin(q, o.at), [x, y, z + HIPS]), ...times(q, o.q)]); return [...all, ...Array(EACH - all.length).fill(0)];
 }
 /** A window a head can break: a place on it, and when it cracked and broke (s), or never. */
 export interface Window { car: number; at: number[]; cracked?: number; open?: number }

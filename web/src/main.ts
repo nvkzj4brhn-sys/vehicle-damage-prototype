@@ -18,9 +18,10 @@ import { jobOf, type JobKind } from './jobs.ts';
 import { crowded, mapOf, PRESETS, type Preset } from './presets.ts';
 import { GasPedal } from './limiter.ts';
 import { drawCityChart } from './citychart.ts';
-import { Planner } from './planner.ts';
+import { Planner, type MapSite } from './planner.ts';
+import { buildsOf, heightOf, reachOf, SITES, spaces, Taken } from './site.ts';
 import { Scene, type View, type Quality, SEATS } from './scene.ts';
-import { IMPACT, NO_INPUT, type CarFile, type Controls } from './sim.ts';
+import { IMPACT, NO_INPUT, type CarFile, type Controls, type Place } from './sim.ts';
 import { Sound } from './sound.ts';
 import { Others } from './others.ts';
 import { drop, lastShot, RELOAD, SHELLS, sightAngle, ZOOMS, shellsAt, ShotLog, T, tanksAt } from './shells.ts';
@@ -69,7 +70,9 @@ function start() {
   const sized = (m?: Upgrades) => (m?.tireSize || m?.tireWide ? { tall: (m.tireSize ?? 100) / 100, wide: (m.tireWide ?? 100) / 100 } : undefined);
   /** Whether the player's car drives the realistic way: always on the drag strip. */
   const real = () => !!drag || picks.handling === 'realistic', moreNow = () => (drag ? drag.lanes[0].more : tuned[vehicles[0]]?.more);
-  const models = () => vehicles.map((vehicle, i) => ({ vehicle, car: cars[i], style: i ? undefined : dressed(), tone: i === 1 ? duo?.friend.color : undefined, tires: i === 1 && duo?.role ? duo.friend.easy && !drag ? undefined : sized(duo.friend.setup.more) : drag ? sized(drag.lanes[i]?.more) : i || !preset.drive || !real() ? undefined : sized(tuned[picks.vehicle]?.more) }));
+  /** The cars the player has put on this map. */
+  const putCars = () => (preset.placed ?? []).filter(i => i.kind === 'car');
+  const models = () => vehicles.map((vehicle, i) => ({ vehicle, car: cars[i], style: i ? undefined : dressed(), tone: i === 1 && duo?.role ? duo.friend.color : (c => c && COLORS[c.paint!][1])(putCars()[i - (preset.other ? 2 : 1)]), tires: i === 1 && duo?.role ? duo.friend.easy && !drag ? undefined : sized(duo.friend.setup.more) : drag ? sized(drag.lanes[i]?.more) : i || !preset.drive || !real() ? undefined : sized(tuned[picks.vehicle]?.more) }));
   let duo: Duo | undefined; // a game for two
   let kinds = USUAL, playing = '', fleetShown = ''; // which kinds of vehicles drive in the traffic; those of this run, and those that can be drawn
   let derby: DerbySetup | undefined; // in the arena
@@ -110,17 +113,22 @@ function start() {
   };
   document.body.dataset.vehicle = vehicles.join(' ');
   /** Shows these cars, if they are others than now. */
-  const wear = (list: string[], as: Build) => {
-    if (as === build && list.length === vehicles.length && list.every((v, i) => v === vehicles[i])) return;
-    vehicles = list; build = as; cars = list.map(v => carOf(v, as)); car = cars[0]; document.body.dataset.build = as; document.body.dataset.vehicle = list.join(' ');
+  const wear = (list: string[], as: Build, each?: Build[]) => {
+    if (as === build && list.length === vehicles.length && list.every((v, i) => v === vehicles[i]) && each?.join() === bodies?.join()) return;
+    vehicles = list; build = as; bodies = each; cars = list.map((v, i) => carOf(v, each?.[i] ?? as)); car = cars[0]; document.body.dataset.build = as; document.body.dataset.vehicle = list.join(' ');
     focus = Math.min(focus, list.length - 1); scene.setCars(models()); learn();
   };
+  let bodies: Build[] | undefined; // how each car is built, if they differ
+  /** What the player has put on this map. It is there while driving as usual, not in a race and not with two players. */
+  const putOn = (p: Preset) => (SITES.includes(p.id) && !race && !duo?.role ? planner.placedOn(p.id) : []);
+  const eachBuild = () => buildsOf(wanted(), build, detail, preset.other ? 2 : 1, putCars().length, preset.tows);
   /** What the cars of the chosen test are. */
-  const wanted = () => [...(derby ? [picks.vehicle, ...(duo?.role ? [duo.friend.vehicle] : []), ...derby.rivals.map(r => r.vehicle)] : preset.center ? preset.cars!.map(c => c.vehicle ?? 'sedan') : duo?.role ? [picks.vehicle, duo.friend.vehicle] : drag ? drag.lanes.map(l => l.vehicle) : preset.other ? [picks.vehicle, picks.other] : [picks.vehicle]), ...(preset.tows ?? []).map(t => t.trailer)];
+  const wanted = () => [...(derby ? [picks.vehicle, ...(duo?.role ? [duo.friend.vehicle] : []), ...derby.rivals.map(r => r.vehicle)] : preset.center ? preset.cars!.map(c => c.vehicle ?? 'sedan') : duo?.role ? [picks.vehicle, duo.friend.vehicle] : drag ? drag.lanes.map(l => l.vehicle) : preset.other ? [picks.vehicle, picks.other] : [picks.vehicle]), ...putCars().map(i => i.vehicle ?? 'sedan'), ...(preset.tows ?? []).map(t => t.trailer)];
   /** The trailer the player chose, for the truck and for all cars. */
   const towing: Record<string, string> = {}, towKind = () => (picks.vehicle === 'truck' ? 'truck' : 'car'), towed = () => (trailersFor(picks.vehicle).some(t => t.id === towing[towKind()]) ? towing[towKind()] : '');
   /** A test with the player's trailer. Nothing hangs on a car that is thrown onto its roof. */
-  const withTrailer = (p: Preset): Preset => (p.derby ? { ...p, duo: !!duo?.role, tows: [], cars: derbyCars(derby ? wanted() : [picks.vehicle]), boxes: arenaWalls(), ramps: [] } : duo?.role ? { ...p, duo: true, breakables: [], tows: [], other: p.other ?? { x: 0, y: 0, heading: 0 } } : p.center ? p : { ...p, tows: towed() && !p.tumble && !p.drag && !race ? [{ behind: 0, trailer: towed() }] : [] });
+  const withTrailer = (p: Preset): Preset => (p.derby ? { ...p, duo: !!duo?.role, tows: [], cars: derbyCars(derby ? wanted() : [picks.vehicle]), boxes: arenaWalls(), ramps: [] } : duo?.role ? { ...p, duo: true, breakables: [], tows: [], other: p.other ?? { x: 0, y: 0, heading: 0 } } : p.center ? p : withPlaced({ ...p, tows: towed() && !p.tumble && !p.drag && !race ? [{ behind: 0, trailer: towed() }] : [] }));
+  const withPlaced = (p: Preset): Preset => { const put = putOn(p); return { ...p, placed: put.length ? put : undefined, tows: [...p.tows!, ...put.filter(i => i.kind === 'car').flatMap((i, k) => (i.trailer ? [{ behind: (p.other ? 2 : 1) + k, trailer: i.trailer }] : []))] }; };
   let focus = 0; // the car whose values are shown
   learn();
   const own = (): Setup => ({ vehicle: picks.vehicle, aids: picks.aids as Aids, manual: picks.gears === 'manual', ...tuned[picks.vehicle], air: airOf(styles[picks.vehicle] ?? {}) });
@@ -137,12 +145,13 @@ function start() {
     if (data.type === 'error') return fail(data.message);
     if (data.type === 'land') { const k = data.land.map; lands[k] = data.land; scene.setLand(data.land); charts[k] = data.land.city ? drawCityChart(data.land) : drawChart(data.land); if (k === 1) { laps = new Laps(data.land.roads[0]); newLaps(); } return; }
     if (data.type === 'fleet') { cast(data.mix); scene.setTraffic(data.settled); fleetShown = data.mix.join(); return; }
+    if (data.type === 'taken') { takens[data.preset] = new Taken(data.list, data.preset === 'park'); planner.know(); return; }
     if (data.run !== run || duo?.role === 'guest') return;
     if (data.type === 'field') { if (!race) return; const land = lands[here()]!; course = buildCourse(COURSES.find(c => c.id === race!.course)!, land); scene.setField(race.rivals, data.settled, course, land, data.posts); lead(lands[2]?.city?.lights ?? [], data.leads); fielded = true; fieldOf = data.run; pictures = 0; return; }
     arrived(data); duo?.forward(data, preset.id, ground());
   };
   const arrived = (data: Snapshot) => {
-    wear(data.vehicles, data.build);
+    wear(data.vehicles, data.build, data.builds);
     ages.push(performance.now() - data.at); if (ages.length > 60) ages.shift();
     scene.layMarks(data, [1, 0.4][ground()] ?? 0); scene.layFuel(data);
     shots.add(data.shots); pierced.add(data.holes, data.asleep.length, data.slots); snaps.push(data);
@@ -163,7 +172,10 @@ function start() {
   const auto = $<HTMLInputElement>('auto');
   // For trying out places: `#at=x,y,degrees` in the address starts the park there. `&seed=1` always gives the same jobs.
   const spot = /^#at=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)(?:,([\d.]+))?(?:&seed=(\d+))?$/.exec(location.hash), asked = spot ? { x: +spot[1], y: +spot[2], heading: +spot[3] * Math.PI / 180 } : undefined;
-  const crash = (here = true, by = 0) => {
+  /** Building on a map: what stands there anyway, once the physics has told; where the player put their own car, which is where a new one begins; and whether to begin building as soon as the map can be seen. */
+  const takens: Record<string, Taken> = {}; let home: Place | undefined, wantsSite = false;
+  const crash = (here = true, by = 0, put?: Place) => {
+    if (planner.editing && planner.site) return shutSite();
     if (replay) leave();
     if (duo?.role === 'guest' && !following) return duo.again();
     if (preset.center) {
@@ -176,14 +188,14 @@ function start() {
     }
     if (preset.derby && derby) { const list = wanted(), guest = duo?.role === 'guest'; derbyView.begin(derby, +guest, guest ? [list[1], list[0], ...list.slice(2)] : list); }
     if (preset.drag) { drag = dragView.make(); dragView.begin(drag); scene.strip?.setLength(drag.length); }
-    if (!planner.editing) wear(wanted(), build);
+    if (!planner.editing) wear(wanted(), build, eachBuild());
     scene.setCars(models()); scene.repair(); sound.reset(); others.reset(); sound.learn([...kinds.map(k => KINDS[k]), ...vehicles, ...race?.rivals.map(r => r.vehicle) ?? []]); shots.clear(); pierced.clear(); told0 = -1;
     if (!race && fielded) { fielded = false; scene.setField(); lead(lands[2]?.city?.lights ?? []); }
     if (race && !here) raceView.begin(race); if (duo?.role === 'host') duo.game = { bold: derby?.bold, course: race?.course, laps: race?.laps, length: drag?.length, mix: kinds, anew: !here || duo.game.anew };
     if (preset.park && !preset.race && !lands[0] && !lands[2]) kinds.forEach((id, k) => setTimeout(() => scene.expect(KINDS[id]), 60 + k * 30)); // the cars of the traffic, while the park is being built
     pictures = 0; tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps(); if (stalk.way || ajarWish) { stalk.reset(); ajarWish = false; steerCar(); }
     tell(); if (following) return sync();
-    playing = kinds.join(); jobs.begin(); send({ type: 'start', mix: kinds, job: jobs.kind && preset.city && !race && !duo?.role ? { kind: jobs.kind, anew: !here, seed: spot?.[5] ? +spot[5] : undefined } : undefined, left: !here && spot?.[4] ? +spot[4] : undefined, duo: duo?.role ? { setup: duo.friend.easy && !drag ? undefined : duo.friend.setup, by } : undefined, riders: manned() && !duo?.role && !derby ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, derby, layout: preset.center || preset.derby ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: preset.yard ? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked, race: race?.mate ? { ...race, rivals: [] } : race });
+    playing = kinds.join(); jobs.begin(); send({ type: 'start', mix: kinds, job: jobs.kind && preset.city && !race && !duo?.role ? { kind: jobs.kind, anew: !here, seed: spot?.[5] ? +spot[5] : undefined } : undefined, left: !here && spot?.[4] ? +spot[4] : undefined, duo: duo?.role ? { setup: duo.friend.easy && !drag ? undefined : duo.friend.setup, by } : undefined, riders: manned() && !duo?.role && !derby ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, derby, layout: preset.center || preset.derby ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, placed: preset.placed, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: put ?? (preset.yard ? home ?? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? undefined : asked), race: race?.mate ? { ...race, rivals: [] } : race });
     sync();
   };
   function storedKinds() { try { const l = JSON.parse(localStorage.getItem('trafficKinds') ?? 'null'); return cleanMix(Array.isArray(l) ? l.map(id => KINDS.indexOf(id)) : l); } catch { return USUAL; } }
@@ -192,6 +204,34 @@ function start() {
   /** How fast the physics should run. */
   const tell = () => send({ type: 'rate', rate: duo?.role ? 1 : paused || replay || planner.editing || menu.open || raceView.dialog.open || dragView.dialog.open || derbyView.dialog.open || document.querySelector<HTMLDialogElement>('#savedCars')!.open || workshop?.open || document.hidden ? 0 : rate });
   document.addEventListener('visibilitychange', tell); // nobody watches: the car waits, and the processor rests
+  /** Build mode on a map: the drive waits, everything can be put where one likes, and then it goes on from there. */
+  const canBuild = () => SITES.includes(preset.id) && !race && !duo?.role;
+  const siteHere = (): MapSite => {
+    const p = PRESETS.find(q => q.id === preset.id)!, land = p.park ? lands[mapOf(p)] : undefined, height = heightOf(p, land), pos = snaps.at(-1)?.pos, me: MapSite['me'] = { kind: 'car', me: true, vehicle: picks.vehicle, trailer: towed() || undefined, x: 0, y: 0, dir: 90, speed: 0 };
+    if (pos) { // from where its front and its back are now
+      const [f, b] = [nose, tail].map(o => car.nodes[o / 3].pos), way = Math.atan2(pos[nose + 1] - pos[tail + 1], pos[nose] - pos[tail]) - Math.atan2(f[1] - b[1], f[0] - b[0]), c = Math.cos(way), s = Math.sin(way);
+      me.x = Math.round(((pos[nose] + pos[tail]) / 2 - (f[0] + b[0]) / 2 * c + (f[1] + b[1]) / 2 * s) * 10) / 10; me.y = Math.round(((pos[nose + 1] + pos[tail + 1]) / 2 - (f[0] + b[0]) / 2 * s - (f[1] + b[1]) / 2 * c) * 10) / 10; me.dir = ((Math.round(90 - way * 180 / Math.PI) % 360) + 360) % 360;
+      const under = height(me.x, me.y, pos[nose + 2] + 0.5); if (height(me.x, me.y) - under > 1.5) me.z = under; // below a bridge
+    }
+    return { id: p.id, name: p.name, height, half: reachOf(p), taken: () => takens[p.id], me, color: styles[picks.vehicle]?.color ?? COLORS[0][1], other: p.other && (land?.parked ?? p.other), show: () => {
+      preset = withTrailer(p); wear(wanted(), build, eachBuild()); scene.setCars(models()); scene.place(preset); if (land?.city) scene.setCity({ empty: spaces(land.city.stalls, planner.placedOn(p.id)) }); return { cars, tows: preset.tows ?? [] };
+    } };
+  };
+  const openSite = () => {
+    if (planner.editing) return; if (!canBuild()) return note(duo?.role ? 'With two players nothing can be built on the maps so far.' : race ? 'Nothing can be built during a race.' : 'Things can be placed in free drive, the nature park, the city and on the race track.');
+    if (!snaps.length || (preset.park && !lands[here()])) { wantsSite = true; return; } // as soon as there is something to see
+    wantsSite = false; const site = siteHere(); if (replay) leave(); if (menu.open) menu.close(); if (tune.open) tune.close(); if (workshop?.open) workshop.dialog.close(); aimCable(false); letAim(); release(); if (scene.flying) setFlying(false);
+    tape.clear(); run++; snaps = []; paused = false; sound.hush(); $('status').textContent = ''; document.body.classList.add('editing', 'building'); document.body.dataset.run = `${preset.id}-build`;
+    if (!takens[preset.id]) send({ type: 'taken', preset: preset.id });
+    scene.setPreset(preset); scene.repair(); scene.updateTraffic(undefined, { traffic: undefined, slots: [] }, 1); scene.setStirred(); scene.setDummies(undefined); scene.setCables(undefined, undefined, 1); scene.setSeats(undefined, undefined); planner.open(site); planner.know(); tell(); sync();
+  };
+  /** Drives on, from where the player's car stands on the plan now. */
+  const shutSite = () => {
+    if (!planner.ready) return note('Something is in the way. See the red text in the panel.'); const { x, y, dir, z } = planner.me!, at = { x, y, heading: (90 - dir) * Math.PI / 180, z }; home = preset.yard ? at : undefined;
+    planner.close(); document.body.classList.remove('editing', 'building'); $<HTMLButtonElement>('crash').disabled = false; preset = withTrailer(PRESETS.find(p => p.id === preset.id)!); wear(wanted(), build, eachBuild()); scene.setPreset(preset); showFlying(); crash(true, 0, at);
+  };
+  /** From the menu: to that map, and there straight to building. */
+  const buildOn = (id: string) => { const k = PRESETS.findIndex(p => p.id === id); if (PRESETS[k].center) return choose(k); if (preset.id === id && canBuild()) { if (menu.open) menu.close(); return openSite(); } choose(k); if (preset.id === id) openSite(); };
   /** The setup screen of the crash test center. */
   const edit = () => {
     if (replay) leave();
@@ -214,7 +254,7 @@ function start() {
     if (PRESETS[i].derby && !wrecks) return openDerby();
     if (duo?.role && !following) { if (menu.open) menu.close(); if (duo.role === 'guest') return note('The host chooses the place.'); if (!FOR_TWO.includes(PRESETS[i].id)) return note('For two there are free drive, the nature park, the city, the race track, the drag strip and the derby so far.'); }
     race = against; if (!race) raceView.begin(); if (derby && !wrecks) derbyView.begin(); derby = wrecks;
-    if (planner.editing) { planner.close(); document.body.classList.remove('editing'); $<HTMLButtonElement>('crash').disabled = false; }
+    home = undefined; wantsSite = false; if (planner.editing) { planner.close(); document.body.classList.remove('editing', 'building'); $<HTMLButtonElement>('crash').disabled = false; }
     preset = withTrailer(PRESETS[i]); focus = 0; if (preset.drag) drag = dragView.make(); else if (drag) { drag = undefined; dragView.begin(); }
     document.body.classList.toggle('center', !!preset.center);
     if (menu.open && run) menu.close();
@@ -223,9 +263,9 @@ function start() {
     send({ type: 'autoSlow', on: auto.checked && !preset.drive });
     document.body.classList.toggle('park', !!preset.park); document.body.classList.toggle('race', !!preset.race); document.body.classList.toggle('town', !!preset.city);
     if (preset.park && !lands[here()]) { $('status').classList.remove('usual'); $('status').textContent = preset.city ? 'Building the city' : preset.race ? 'Building the race track' : 'Building the nature park'; }
-    if (!preset.center) { wear(wanted(), build); scene.setPreset(preset); }
+    if (!preset.center) { wear(wanted(), build, eachBuild()); scene.setPreset(preset); }
     showFlying();
-    crash(false);
+    crash(false); const n = preset.placed?.length; if (n && !following) note(`What you placed here is still there: ${n} ${n > 1 ? 'things' : 'thing'}. ${armed() ? 'The Build button changes it.' : 'Press + to change it.'}`);
   };
   // A game for two. The host plays as always, only that somebody else drives the second car. The guest's page is told what to show.
   let following = false, noted = 0; // following: the guest's page does what the host's says
@@ -282,9 +322,10 @@ function start() {
 
   for (const [id, wanted] of [['go', PRESETS.filter(p => (p.drive && !p.drag && !p.derby) || p.center)], ['walls', PRESETS.filter(p => !p.drive && !p.other && !p.center)], ['others', PRESETS.filter(p => !p.drive && p.other)]] as const)
     $(id).append(...wanted.map(p => button(p.name, () => choose(PRESETS.indexOf(p)), p.id, p.about)));
+  $('buildMenu').append(...PRESETS.filter(p => SITES.includes(p.id) || p.center).map(p => button(p.name, () => buildOn(p.id), p.id, 'Nothing placed yet')));
   // Work in the city. Who has the right car for it, and is there already, just begins.
   const jobs: JobPanel = new JobPanel(button, kind => {
-    if (duo?.role) { if (menu.open) menu.close(); return note('Jobs are for one player so far.'); } if (replay) leave(); $('jobQuit').blur(); $('jobStop').blur(); jobs.kind = kind; jobs.begin(); jobs.sync();
+    if (duo?.role) { if (menu.open) menu.close(); return note('Jobs are for one player so far.'); } if (planner.editing && planner.site) { if (menu.open) menu.close(); shutSite(); if (planner.editing) return; } if (replay) leave(); $('jobQuit').blur(); $('jobStop').blur(); jobs.kind = kind; jobs.begin(); jobs.sync();
     if (!kind) { send({ type: 'job' }); return; } const j = jobOf(kind)!, was = [picks.vehicle, towed()].join(); if (!j.fits.includes(picks.vehicle)) picks.vehicle = j.usual;
     if (kind === 'cargo' && !towed()) towing[towKind()] = trailersFor(picks.vehicle)[0]?.id ?? ''; else if (kind === 'tow' && towed()) towing[towKind()] = ''; // the cable needs the rear
     if (preset.city && !race && was === [picks.vehicle, towed()].join()) { if (menu.open) menu.close(); send({ type: 'job', kind: kind as JobKind }); } else if (preset.city && !race) { if (menu.open) menu.close(); changed(); } else choose(PRESETS.findIndex(p => p.city)); // with another vehicle, but at the same place
@@ -317,7 +358,7 @@ function start() {
     ground: GROUNDS.map((n, i) => [String(i), n]), weather: WEATHER.map(([n, i]) => [String(i), n]), spot: STARTS.map(s => [s.id, s.name]),
   };
   /** Another car or handling: the same test again, seen from where that car needs it. A race begins anew. */
-  const changed = () => { if (duo?.role === 'guest') { sync(); return duo.again(); } preset = withTrailer(preset); wear(wanted(), build); scene.setPreset(preset); showFlying(); crash(!race); face.present(); };
+  const changed = () => { if (duo?.role === 'guest') { sync(); return duo.again(); } if (planner.editing && planner.site) { planner.anew(picks.vehicle, towed() || undefined); sync(); face.present(); return; } preset = withTrailer(preset); wear(wanted(), build, eachBuild()); scene.setPreset(preset); showFlying(); crash(!race); face.present(); };
   const pick = (id: keyof typeof picks, v: string) => {
     if (!LISTS[id].some(o => o[0] === v) || picks[id] === v) return;
     if (derby && id === 'vehicle' && v === 'tank') { sync(); return note('No tanks in the derby.'); }
@@ -326,7 +367,7 @@ function start() {
     if ((id === 'ground' || id === 'weather') && duo?.role === 'guest' && !following) { sync(); return note('The host chooses the weather.'); }
     picks[id] = v; if (id === 'vehicle' && jobs.kind && !jobOf(jobs.kind)!.fits.includes(v)) { note(`${jobOf(jobs.kind)!.name}: not with this vehicle. The job ends here.`); jobs.kind = undefined; jobs.sync(); }
     if (id !== 'ground' && id !== 'weather' && id !== 'spot') try { localStorage.setItem(id, v); } catch { /* private window */ }
-    if (id === 'spot') return crash();
+    if (id === 'spot') { home = undefined; return crash(); }
     if (id === 'ground' || id === 'weather') { send({ type: 'ground', kind: ground() }); duo?.ground(ground()); showGround(); }
     else if (id === 'aids' || id === 'gears') sendTuning();
     else if (id === 'vehicle' ? !preset.center : id === 'other' ? preset.other : preset.drive) return changed();
@@ -530,7 +571,7 @@ function start() {
   slide.oninput = () => seek(tape.start + Number(slide.value) * tape.length); slide.onchange = () => slide.blur();
   $('replay').onclick = watch; $('tapeClose').onclick = leave; $('tapePlay').onclick = play; $('tapeBack').onclick = () => nudge(-1); $('tapeOn').onclick = () => nudge(1);
   $('pause').onclick = pause;
-  $('change').onclick = () => edit();
+  $('change').onclick = () => edit(); $('build').onclick = () => { $('build').blur(); openSite(); };
   $('stabilizer').onclick = () => { stabilize(!stable); $('stabilizer').blur(); }; $('mouseAim').onclick = () => { setMousing(!mousing); $('mouseAim').blur(); }; $('zoom').onclick = () => { zoom(0); $('zoom').blur(); };
   $('shell').onclick = () => { arm(1 - kind); $('shell').blur(); };
   $('camera').onclick = () => { scene.switchCamera(); showFlying(); };
@@ -551,6 +592,10 @@ function start() {
     }
     if (planner.editing && !menu.open && planner.key(e)) return e.preventDefault();
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; // held down, a key counts once
+    const plus = e.key === '+' || e.key === '=' || e.code === 'NumpadAdd'; if (planner.editing && planner.site && !document.querySelector('dialog[open]')) { // the keys for driving mean nothing here
+      if (plus || (e.key === 'Enter' && !(e.target as HTMLElement).matches?.('button')) || e.key.toLowerCase() === 'r') { e.preventDefault(); return crash(); } if (e.key.toLowerCase() === 'c') return planner.tilt(); if (!/^[nmx\d]$|^Escape$/i.test(e.key)) return;
+    }
+    if (plus && !armed() && !document.querySelector('dialog[open]') && canBuild()) { e.preventDefault(); return openSite(); }
     if (e.key === 'Enter' && preset.center && !menu.open && !(e.target as HTMLElement).matches?.('button')) return planner.editing ? crash() : edit();
     if (e.key === 'Enter' && canCable() && !document.querySelector('dialog[open]') && !(e.target as HTMLElement).matches?.('button,select,input')) { e.preventDefault(); return cableKey(); }
     if (e.key === 'Escape' && cable.aiming) { e.preventDefault(); return aimCable(false); }
@@ -808,7 +853,7 @@ function start() {
     }
     if (scene.flying && AIR[e.code] && !menu.open && !e.ctrlKey && !e.metaKey && !e.altKey) { if (/^(INPUT|SELECT)$/.test((e.target as HTMLElement).tagName)) (e.target as HTMLElement).blur(); e.preventDefault(); air.keys.add(e.code); return; }
     const k = (armed() && AIMS[e.code]) || KEYS[e.code];
-    if (!k || replay || !preset.drive || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!k || replay || !preset.drive || planner.editing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (menu.open) { if (e.repeat || !/^Key/.test(e.code)) return; menu.close(); } // W A S D drive off; arrows and Space work the menu
     e.preventDefault(); // Space would press the focused button, arrows would scroll or move the slider
     held[k] = true; steerCar(e.timeStamp); point(performance.now());
@@ -844,8 +889,8 @@ function start() {
     const seen = forces && !!preset.drive; $('forces').hidden = !seen; scene.showForces(seen); $('forcesOn').setAttribute('aria-pressed', String(forces));
     const struck = impact && !planner.editing; $('impact').hidden = !struck; scene.showImpact(struck); $('impactOn').setAttribute('aria-pressed', String(impact));
     showCrew(); const judged = crew.seen && !planner.editing; $('dummies').hidden = !judged; scene.markDummies(judged); $('dummiesOn').setAttribute('aria-pressed', String(crew.seen)); if (judged && snaps.length) writeDummy(replay?.shown?.m.s ?? snaps.at(-1)!);
-    $('speedOut').textContent = `${speed.value} km/h`;
-    $('now').textContent = preset.name; $('crash').textContent = planner.editing ? 'Start the crash' : preset.drag ? 'Run again' : preset.derby ? 'Start again' : preset.drive ? 'Repair car' : 'Crash again';
+    $('speedOut').textContent = `${speed.value} km/h`; const n = canBuild() ? preset.placed?.length ?? 0 : 0; for (const b of $('buildMenu').children) { const id = (b as HTMLElement).dataset.v!, n = SITES.includes(id) ? planner.placedOn(id).length : -1; b.querySelector('small')!.textContent = n < 0 ? 'A flat area where the crash runs by itself' : n ? `${n} ${n > 1 ? 'things' : 'thing'} placed` : 'Nothing placed yet'; } document.body.classList.toggle('site', canBuild()); $('build').textContent = n ? `Build (${n})` : 'Build';
+    $('now').textContent = preset.name; $('crash').textContent = planner.editing ? (planner.site ? 'Drive' : 'Start the crash') : preset.drag ? 'Run again' : preset.derby ? 'Start again' : preset.drive ? 'Repair car' : 'Crash again';
     for (const b of document.querySelectorAll('.mute')) b.textContent = sound.on ? 'Sound on' : 'Sound off';
     $('pause').textContent = paused ? 'Resume' : 'Pause';
   }
@@ -868,7 +913,7 @@ function start() {
     requestAnimationFrame(frame);
     pace(now);
     if (workshop?.open) { drawn = now; return; } // it has a picture of its own
-    if (planner.editing) { planner.draw(); scene.render(now); planner.overlay(); return; }
+    if (planner.editing) { planner.draw(); scene.render(now); planner.overlay(); if (planner.site && preset.park && charts[here()] && now - placed > 45) { placed = now; safely(() => place(new Float32Array(0), scene.middle as [number, number])); } return; } if (wantsSite && snaps.length > 2 && !menu.open) openSite();
     const gap = Math.min(100, now - drawn); drawn = now;
     // In very slow motion the steps of the physics are far apart in real time: draw later, so that there still is one on both sides. Slows down into it instead of jumping back.
     const need = Math.max(duo?.role === 'guest' ? 80 : DELAY, STEP / (snaps.at(-1)?.rate ?? 1) + 12); delay = need > delay ? Math.min(need, delay + gap * 0.8) : need;
@@ -926,7 +971,7 @@ function start() {
   /** One picture of the replay. */
   /** The engines of the others: the traffic, opponents, and the cars of this test that somebody else drives. */
   function engines(s: Snapshot, t: number, rate: number) {
-    const driven = duo?.role ? [1] : [], n = vehicles.length - (preset.tows?.length ?? 0); if (drag) driven[0] = 1; if (s.derby) for (let k = 1; k < n; k++) if (s.derby.cars[k === 1 && duo?.role === 'guest' ? 0 : k]?.out === undefined) driven.push(k); // a guest sees their own car first
+    const driven = duo?.role ? [1] : putCars().flatMap((c, k) => (c.speed ? [k + (preset.other ? 2 : 1)] : [])), n = vehicles.length - (preset.tows?.length ?? 0); if (drag) driven[0] = 1; if (s.derby) for (let k = 1; k < n; k++) if (s.derby.cars[k === 1 && duo?.role === 'guest' ? 0 : k]?.out === undefined) driven.push(k); // a guest sees their own car first
     const list = others.hear(scene.motors([...new Set(driven)], s.brakes), scene.ear, t); sound.others(list, rate); const all = list.map(h => h.vehicle).join(' '); if (document.body.dataset.engines !== all) document.body.dataset.engines = all; // for the tests
   }
   function again(now: number, dt: number) {
@@ -959,14 +1004,22 @@ function start() {
     flyOn(now); scene.render(now);
   }
 
-  /** The small map: north up, with the car as an arrow. */
-  function place(pos: Float32Array) {
+  /** Where the small map shows what, while building: `across` metres around `cx`, `cy`. */
+  let mapped = { cx: 0, cy: 0, across: 1 };
+  $('map').addEventListener('click', e => { if (!planner.editing || !planner.site) return; const r = $('map').getBoundingClientRect(), { cx, cy, across } = mapped; planner.look(cx + ((e.clientX - r.left) / r.width - 0.5) * across, cy - ((e.clientY - r.top) / r.height - 0.5) * across); });
+  /** The small map: north up, with the car as an arrow. `view`: while building, the place that is looked at, and what is there. */
+  function place(pos: Float32Array, view?: [number, number]) {
     const c = $<HTMLCanvasElement>('map'), size = Math.round(c.clientWidth * Math.min(devicePixelRatio, 2)); if (!size) return;
     if (c.width !== size) c.width = c.height = size;
-    const g = c.getContext('2d')!, across = preset.city ? 760 : 1500, scale = size / across, f = nose, b = tail;
-    const edge = HALF - across / 2, x = pos[f], y = pos[f + 1], cx = Math.max(-edge, Math.min(edge, x)), cy = Math.max(-edge, Math.min(edge, y));
+    const g = c.getContext('2d')!, across = view ? SIZE * (preset.city ? 0.6 : 1) : preset.city ? 760 : 1500, scale = size / across, f = nose, b = tail;
+    const edge = HALF - across / 2, x = view ? view[0] : pos[f], y = view ? view[1] : pos[f + 1], cx = Math.max(-edge, Math.min(edge, x)), cy = Math.max(-edge, Math.min(edge, y));
     const chart = charts[here()], k = chart.width / SIZE;
     g.drawImage(chart, (cx - across / 2 + HALF) * k, (HALF - cy - across / 2) * k, across * k, across * k, 0, 0, size, size);
+    mapped = { cx, cy, across }; const spots = (r: number) => { g.strokeStyle = '#fff'; g.lineWidth = size / 200; for (const i of planner.placedOn(preset.id)) { const u = (i.x - cx) * scale + size / 2, v = (cy - i.y) * scale + size / 2; g.fillStyle = i.kind === 'car' ? COLORS[i.paint!][1] : '#e2700f'; g.beginPath(); g.rect(u - r, v - r, 2 * r, 2 * r); g.fill(); g.stroke(); } };
+    if (view) { // the whole map, with a frame around what the picture shows
+      spots(size / 70); const me = planner.me!, u = (me.x - cx) * scale + size / 2, v = (cy - me.y) * scale + size / 2, w = Math.max(size / 40, scene.away * 0.45 * scale), a = (x - cx) * scale + size / 2, b = (cy - y) * scale + size / 2; g.fillStyle = '#d8261c'; g.beginPath(); g.arc(u, v, size / 45, 0, 7); g.fill(); g.stroke(); g.strokeStyle = '#1b1b1b'; g.lineWidth = size / 70; g.strokeRect(a - w, b - w, 2 * w, 2 * w); g.strokeStyle = '#fff'; g.lineWidth = size / 140; g.strokeRect(a - w, b - w, 2 * w, 2 * w); return;
+    }
+    if (preset.placed) spots(size / 55);
     for (const [k, p] of (stations()?.places ?? []).entries()) pumpSign(g, p, cx, cy, scale, size, gauge.low && k === nearest());
     jobs.draw(g, (px, py) => [(px - cx) * scale + size / 2, (cy - py) * scale + size / 2], size);
     if (race && course) drawRoute(g, course, (px, py) => [(px - cx) * scale + size / 2, (cy - py) * scale + size / 2], size);

@@ -1,10 +1,11 @@
 import type { BreakDef } from './breakable.ts';
+import type { Item } from './center.ts';
 
 // Free drive, then the crash tests, where the car starts just short of the obstacle and coasts along +x.
-export interface BoxDef { x: number; y: number; halfX: number; halfY: number; height: number; yaw: number }
+export interface BoxDef { x: number; y: number; halfX: number; halfY: number; height: number; yaw: number; bottom?: number } // height: of its top; bottom: where it begins, if that is not below everything
 /** Rises along `yaw` from ground level at (x, y). */
-export interface RampDef { x: number; y: number; length: number; halfWidth: number; height: number; yaw: number }
-export interface PoleDef { x: number; y: number; radius: number }
+export interface RampDef { x: number; y: number; length: number; halfWidth: number; height: number; yaw: number; z?: number; drop?: number }
+export interface PoleDef { x: number; y: number; radius: number; bottom?: number; top?: number }
 /** `heading` is where it points and `way` where it goes. After a hit it brakes, or `rolls` on. `paint`: a place in COLORS of center.ts. `vehicle`: see cars/vehicles.json; a sedan if left out. */
 export interface CarDef { x: number; y: number; heading: number; way: number; speed: number; rolls: boolean; paint: number; vehicle?: string; trailer?: string }
 export interface Preset {
@@ -41,6 +42,8 @@ export interface Preset {
   breakables?: BreakDef[];
   people?: { x: number; y: number; yaw: number }[]; // dummies that stand there
   aim?: [number, number];                   // the middle of the picture there; `camera` counts from it
+  /** What the player has put on the map, see site.ts. Those cars come after the ones above. */
+  placed?: Item[];
   drive?: boolean;                          // the player drives; otherwise the car coasts into the obstacle
 }
 

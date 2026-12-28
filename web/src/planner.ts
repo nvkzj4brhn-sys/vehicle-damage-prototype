@@ -1,8 +1,9 @@
-// The setup screen of the crash test center: drag cars and obstacles on the plan, set their values in the panel.
-import { angle, apart, AREA, BREAKABLE, COLORS, compass, EXAMPLES, HIGHWAY, lookAhead, make, MOST_CARS, MOST_OBSTACLES, MOST_PIECES, NAMES, pieceCount, restore, shape, SIZES, TOP_SPEED, toPreset, turns, type Item, type Kind, type Size, type Outlook } from './center.ts';
+// The setup screen of the crash test center: drag cars and obstacles on the plan, set their values in the panel. The same screen builds on the maps, see `MapSite`.
+import { angle, apart, AREA, BREAKABLE, clash, COLORS, compass, EXAMPLES, HIGHWAY, lookAhead, make, MOST_CARS, MOST_OBSTACLES, MOST_PIECES, NAMES, NEAR, outline, pieceCount, restore, shape, SIZES, TOP_SPEED, toPreset, turns, type Item, type Kind, type Shape, type Size, type Outlook } from './center.ts';
 import type { Preset } from './presets.ts';
 import type { Scene } from './scene.ts';
-import { turn, type CarFile } from './sim.ts';
+import { stand, turn, type CarFile } from './sim.ts';
+import { MOST_BITS, MOST_BUILT, MOST_PUT, WHAT, type Height, type Taken } from './site.ts';
 import { VEHICLES } from './vehicles.ts';
 import { behind } from './hitch.ts';
 import { sizeOf, trailersFor } from './structures.ts';
@@ -10,10 +11,20 @@ import { sizeOf, trailersFor } from './structures.ts';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const HANDLE = 11, FINGER = 24; // px: the turning handle, and how near a click must be
 const store = { get(k: string) { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } }, set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } } };
+/** A map to build on. `me`: the player's car as it stands there now, `other`: the car that belongs to the free drive. */
+export interface MapSite {
+  id: string; name: string; height: Height; half: number; taken: () => Taken | undefined; me: Item; color: string; other?: { x: number; y: number; heading: number };
+  /** Shows all this and gives back what the cars are made of: the player's, the other one, those that were put there, then all trailers and what pulls them. */
+  show: () => { cars: CarFile[]; tows: { behind: number }[] };
+}
+interface State { items: Item[]; past: Item[][]; settled: Item[]; chosen: number }
 const copy = (items: Item[]): Item[] => items.map(i => ({ ...i }));
 
 export class Planner {
   editing = false;
+  /** The map that is built on, or none: the crash test center. */
+  site?: MapSite;
+  private rest = new Map<string, State>(); private held = new Set<string>(); private then = 0; // the plans of the other places; keys that move the view
   private items: Item[];
   private chosen = 0;               // place in items, or -1
   private past: Item[][] = [];      // for Undo
@@ -33,48 +44,71 @@ export class Planner {
     this.settled = copy(this.items);
     for (const kind of Object.keys(NAMES) as Kind[]) $(HIGHWAY.includes(kind) ? 'highway' : BREAKABLE.includes(kind) ? 'breaks' : 'adds').append(this.button(NAMES[kind], () => this.add(kind), kind));
     $('undo').onclick = () => this.undo();
-    $('clear').onclick = () => { this.items = []; this.chosen = -1; this.commit(); };
+    $('clear').onclick = () => { this.items = this.items.filter(i => i.me); this.chosen = this.items.length - 1; this.commit(); };
     $('double').onclick = () => this.double();
     $('remove').onclick = () => this.remove();
     $('tilt').onclick = () => this.tilt();
     const list = $<HTMLSelectElement>('setups'), name = $<HTMLInputElement>('setupName');
     list.onchange = () => {
-      const [from, key] = [list.value[0], list.value.slice(1)], items = from === 'e' ? EXAMPLES[Number(key)].items : from === 's' ? restore(this.saved()[key]) : undefined;
+      const [from, key] = [list.value[0], list.value.slice(1)], items = from === 'e' ? EXAMPLES[Number(key)].items : from === 's' ? this.read(this.saved()[key]) : undefined;
       if (from === 's') name.value = key;
       if (!items) return;
-      this.items = copy(items); this.chosen = this.items.length ? 0 : -1; this.commit(); this.frameAll();
+      this.items = [...this.items.filter(i => i.me), ...copy(items)]; this.chosen = this.items.length ? 0 : -1; this.commit(); this.frameAll();
       $('forget').hidden = from !== 's';
     };
     $<HTMLFormElement>('saveSetup').onsubmit = e => {
       e.preventDefault();
       const key = name.value.trim(); if (!key) { name.focus(); return; }
-      store.set('setups', { ...this.saved(), [key]: this.items }); this.fillList('s' + key);
+      store.set(this.key2('setups'), { ...this.saved(), [key]: this.items.filter(i => !i.me) }); this.fillList('s' + key);
       $('savedNote').textContent = this.saved()[key] ? `Saved as "${key}" in this browser.` : 'This browser does not let the page save anything.';
     };
-    $('forget').onclick = () => { const all = this.saved(); delete all[list.value.slice(1)]; store.set('setups', all); this.fillList(''); name.value = ''; $('savedNote').textContent = 'Deleted. The plan itself is unchanged.'; };
+    $('forget').onclick = () => { const all = this.saved(); delete all[list.value.slice(1)]; store.set(this.key2('setups'), all); this.fillList(''); name.value = ''; $('savedNote').textContent = 'Deleted. The plan itself is unchanged.'; };
     this.fillList('');
     (window as any).plannerAt = (k: number) => { const i = this.items[k], r = $('view').getBoundingClientRect(), page = (p?: [number, number]) => p && [p[0] + r.left, p[1] + r.top]; return { middle: page(this.scene.toScreen(i.x, i.y)), handle: page(this.handle(i)) }; }; // for the browser test
     const stage = $('stage'), view = $('view');
     stage.addEventListener('pointerdown', e => { if (this.editing && e.target === view && e.isPrimary && e.button === 0) this.grab(e); }, { capture: true });
     addEventListener('pointermove', e => { if (this.drag && e.isPrimary) this.pull(e); else if (this.editing && e.target === view && e.pointerType === 'mouse' && !e.buttons) view.style.cursor = this.handleAt(e) ? 'grab' : this.itemAt(e) >= 0 ? 'move' : ''; });
+    addEventListener('keyup', e => this.held.delete(e.code)); addEventListener('blur', () => this.held.clear());
     for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { if (!this.drag) return; const { moved } = this.drag; this.drag = undefined; this.scene.holdCamera(false); if (moved) this.commit(); });
   }
-  private saved(): Record<string, unknown> { const s = store.get('setups'); return s && typeof s === 'object' && !Array.isArray(s) ? s : {}; }
+  private saved(): Record<string, unknown> { const s = store.get(this.key2('setups')); return s && typeof s === 'object' && !Array.isArray(s) ? s : {}; }
   private fillList(value: string) {
     const list = $<HTMLSelectElement>('setups'), group = (label: string, all: [string, string][]) => { const g = document.createElement('optgroup'); g.label = label; g.append(...all.map(([v, t]) => new Option(t, v))); return g; };
     const own = Object.keys(this.saved());
-    list.replaceChildren(new Option('Load a setup', ''), group('Examples', EXAMPLES.map((e, i) => ['e' + i, e.name])), ...(own.length ? [group('Saved by you', own.map(k => ['s' + k, k]))] : []));
+    list.replaceChildren(new Option(this.site && !own.length ? 'Nothing saved for this map yet' : 'Load a setup', ''), ...(this.site ? [] : [group('Examples', EXAMPLES.map((e, i) => ['e' + i, e.name]))]), ...(own.length ? [group('Saved by you', own.map(k => ['s' + k, k]))] : []));
     list.value = value; $('forget').hidden = value[0] !== 's';
   }
   private button(label: string, act: () => void, v: string) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.dataset.v = v; b.onclick = act; return b; }
 
   // ---- Changing the plan
 
-  open() { this.editing = true; this.stale = true; this.frameAll(); this.show(); }
-  close() { this.editing = false; this.drag = undefined; this.scene.holdCamera(false); $('view').style.cursor = ''; const c = $<HTMLCanvasElement>('plan'); c.width = c.height = 0; }
+  /** Where the plan of this place is kept: that of the crash test center as always, that of a map under its name. */
+  private key2(what: 'setup' | 'setups', id = this.site?.id) { return id ? `${what}:${id}` : what; }
+  /** What was stored, as far as it makes sense there. */
+  private read(data: unknown, map = !!this.site) { return map ? restore(data, { half: this.site?.half ?? 1e5, cars: MOST_PUT, things: MOST_BUILT, red: false }).map(i => ({ near: i.kind === 'car' ? 40 : undefined, ...i, slide: i.kind === 'car' ? 0 : undefined })) : restore(data); }
+  private keep() { store.set(this.key2('setup'), this.items.filter(i => !i.me)); }
+  /** What the player has put on this map: everything but their own car. */
+  placedOn(id: string): Item[] {
+    if (this.site?.id === id) return this.items.filter(i => !i.me); let s = this.rest.get(id);
+    if (!s) { const items = this.read(store.get(this.key2('setup', id)), true); this.rest.set(id, s = { items, past: [], settled: copy(items), chosen: -1 }); } return s.items.filter(i => !i.me);
+  }
+  get me() { return this.items.find(i => i.me); }
+  private go(to?: MapSite) {
+    const at = this.site?.id ?? '', id = to?.id ?? ''; if (at !== id) { if (id) this.placedOn(id); const s = this.rest.get(id)!; this.rest.set(at, { items: this.items, past: this.past, settled: this.settled, chosen: this.chosen }); Object.assign(this, s); } this.site = to;
+    if (to) { this.items = [to.me, ...this.items.filter(i => !i.me)]; this.settled = copy(this.items); this.past = []; this.chosen = 0; } // their own car is wherever it has been driven to
+    $('planHint').textContent = to ? matchMedia('(pointer:coarse)').matches ? 'Drag things to move them, the round handle turns them. Drag the ground to move the map.' : 'Drag things to move them, the round handle turns them. Drag the ground or press W A S D to move the map, scroll to zoom.' : this.hint; this.fillList(''); $<HTMLInputElement>('setupName').value = ''; $('savedNote').textContent = '';
+  }
+  private hint = $('planHint').textContent!;
+
+  open(site?: MapSite) { this.go(site); this.editing = true; this.stale = true; this.then = performance.now(); this.frameAll(); this.show(); }
+  /** What stands on the map is known now. A car that has been driven against something moves out of it. */
+  know() { const me = this.me; if (!this.editing || !this.site || !me) return; if (this.stuck === undefined && this.blocked(me) !== undefined && this.past.length === 0) { this.settle(me); this.settled = copy(this.items); this.frameAll(); } this.show(); }
+  /** The player's car is another one now. */
+  anew(vehicle: string, trailer?: string) { const me = this.me; if (!me) return; Object.assign(me, { vehicle, trailer }); for (const list of [this.settled, ...this.past]) for (const i of list) if (i.me) Object.assign(i, { vehicle, trailer }); this.show(); }
+  close() { this.editing = false; this.held.clear(); this.drag = undefined; this.scene.holdCamera(false); $('view').style.cursor = ''; const c = $<HTMLCanvasElement>('plan'); c.width = c.height = 0; }
   names() { return this.items.filter(i => i.kind === 'car').map(i => ({ name: `${COLORS[i.paint!][0]} car`, color: COLORS[i.paint!][1] })); }
   get aimed() { return !!this.outlook.hit; }
-  get ready() { return this.items.some(i => i.kind === 'car') && !this.outlook.overlap; }
+  get ready() { return this.items.some(i => i.kind === 'car') && !this.outlook.overlap && !this.stuck; }
   /** The finished setup, with a viewpoint that shows the first hit from the side. */
   preset(): Preset {
     const cars = this.items.filter(i => i.kind === 'car'), hit = this.outlook.hit;
@@ -88,31 +122,48 @@ export class Planner {
 
   private commit() {
     const now = JSON.stringify(this.items);
-    if (now !== JSON.stringify(this.settled)) { this.past.push(this.settled); if (this.past.length > 100) this.past.shift(); this.settled = copy(this.items); store.set('setup', this.items); }
+    if (now !== JSON.stringify(this.settled)) { this.past.push(this.settled); if (this.past.length > 100) this.past.shift(); this.settled = copy(this.items); this.keep(); }
     this.show();
   }
-  private changed() { this.stale = true; this.outlook = lookAhead(this.items); this.tell(); }
+  private stuck?: [Item, number]; // on a map: something that would stand inside a building or a tree, and what that is
+  private changed() {
+    this.stale = true; if (this.site) { this.outlook = { overlap: clash(this.items) }; this.stuck = undefined; for (const i of this.items) { const what = this.blocked(i); if (what !== undefined) { this.stuck = [i, what]; break; } } } else { this.outlook = lookAhead(this.items); this.stuck = undefined; }
+    this.tell();
+  }
+  /** What is in the way there. Walls, poles and ramps may stand anywhere: they do not move. */
+  private blocked(i: Item): number | undefined {
+    const s = this.site, t = s?.taken(); if (!s || !t || (i.kind !== 'car' && i.kind !== 'dummy' && !BREAKABLE.includes(i.kind))) return; const z = i.z ?? s.height(i.x, i.y);
+    for (const o of outline(i)) { const parts = Math.max(1, Math.ceil(o.b / 3)); for (let k = 0; k < parts; k++) { const v = o.b * ((2 * k + 1) / parts - 1), x = o.x - Math.sin(o.yaw) * v, y = o.y + Math.cos(o.yaw) * v, w = t.at({ ...o, x, y, b: o.b / parts }, i.z ?? s.height(x, y, z + 3)); if (w !== undefined) return w; } }
+  }
   undo() {
     const was = this.past.pop(); if (!was) return;
-    this.items = was; this.settled = copy(was); this.chosen = Math.min(this.chosen, was.length - 1); store.set('setup', was); this.show();
+    this.items = was; this.settled = copy(was); this.chosen = Math.min(this.chosen, was.length - 1); this.keep(); this.show();
   }
-  private room(kind: Kind) { if (BREAKABLE.includes(kind) && pieceCount(this.items) >= MOST_PIECES) return false; const car = kind === 'car'; return this.items.filter(i => (i.kind === 'car') === car).length < (car ? MOST_CARS : MOST_OBSTACLES); }
+  private room(kind: Kind) { if (BREAKABLE.includes(kind) && pieceCount(this.items) >= (this.site ? MOST_BITS : MOST_PIECES)) return false; const car = kind === 'car'; return this.items.filter(i => !i.me && (i.kind === 'car') === car).length < (car ? this.site ? MOST_PUT : MOST_CARS : this.site ? MOST_BUILT : MOST_OBSTACLES); }
   /** Puts it as near to its own place as there is room. */
   private drop(item: Item) {
     if (!this.room(item.kind)) return;
-    if (item.kind === 'car') { const used = new Set(this.items.map(i => i.paint)); while (used.has(item.paint)) item.paint = (item.paint! + 1) % MOST_CARS; }
-    const { x, y } = item;
-    for (let k = 0; k < 400; k++) {
-      const r = 0.8 * Math.sqrt(k), a = k * 2.4; item.x = limit(round(x + r * Math.cos(a))); item.y = limit(round(y + r * Math.sin(a)));
-      if (!this.items.some(o => apart(shape(item), shape(o)) < 0.3)) break;
-    }
-    this.items.push(item); this.chosen = this.items.length - 1; this.commit();
+    if (item.kind === 'car') { const used = new Set(this.items.map(i => (i.me ? 0 : i.paint))); while (used.has(item.paint)) item.paint = (item.paint! + 1) % MOST_CARS; }
+    this.settle(item); this.items.push(item); this.chosen = this.items.length - 1; this.commit();
   }
-  private add(kind: Kind) { const [x, y] = this.scene.middle; this.drop(make(kind, x, y, kind === 'car' || kind === 'ramp' ? 90 : kind === 'light' ? 0 : 270)); }
-  private double() { const i = this.items[this.chosen]; if (i) this.drop({ ...i, y: i.y - 3 }); }
-  private remove() { if (this.chosen < 0) return; this.items.splice(this.chosen, 1); this.chosen = Math.min(this.chosen, this.items.length - 1); this.commit(); }
-  tilt() { this.above = !this.above; this.scene.planCamera(this.above); this.show(); }
+  /** Moves it to the nearest place where nothing is in its way. */
+  private settle(item: Item) {
+    const { x, y } = item, others = this.items.filter(o => o !== item).flatMap(outline), far = (s: Shape, q: Shape) => Math.hypot(s.x - q.x, s.y - q.y) > Math.hypot(s.a, s.b) + Math.hypot(q.a, q.b) + 0.3;
+    for (let k = 0; k < 400; k++) {
+      const r = 0.8 * Math.sqrt(k), a = k * 2.4; item.x = this.limit(round(x + r * Math.cos(a))); item.y = this.limit(round(y + r * Math.sin(a)));
+      const own = outline(item); if (!others.some(q => own.some(s => !far(s, q) && apart(s, q) < 0.3)) && this.blocked(item) === undefined) return;
+    }
+    item.x = x; item.y = y; // no room anywhere near: then the player has to see to it
+  }
+  private limit(v: number) { const most = this.site?.half ?? AREA; return Math.min(most, Math.max(-most, v)); }
+  private add(kind: Kind) {
+    const [x, y] = this.scene.middle, me = this.me; if (me) { const turned = Math.round(me.dir / 5) * 5; return this.drop(make(kind, x, y, (turned + (kind === 'car' || kind === 'ramp' ? 0 : kind === 'light' ? 270 : 180)) % 360, kind === 'car' ? { speed: 0, near: 40, paint: this.site?.other ? 2 : 1 } : {})); } this.drop(make(kind, x, y, kind === 'car' || kind === 'ramp' ? 90 : kind === 'light' ? 0 : 270));
+  }
+  private double() { const i = this.items[this.chosen]; if (i && !i.me) this.drop({ ...i, y: i.y - 3 }); }
+  private remove() { if (this.chosen < 0 || this.items[this.chosen].me) return; this.items.splice(this.chosen, 1); this.chosen = Math.min(this.chosen, this.items.length - 1); this.commit(); }
+  tilt() { this.above = !this.above; this.scene.planCamera(this.above, undefined, 0, this.site?.height); this.show(); }
   private frameAll() {
+    const me = this.me; if (me && this.site) { const a = angle(me.dir); return this.scene.planCamera(this.above, [me.x + 12 * Math.cos(a), me.y + 12 * Math.sin(a)], 24, this.site.height); }
     const all = this.items.map(shape), xs = all.flatMap(s => [s.x - s.a, s.x + s.a]), ys = all.flatMap(s => [s.y - s.a, s.y + s.a]);
     const lo = [Math.min(...xs, 0), Math.min(...ys, 0)], hi = [Math.max(...xs, 0), Math.max(...ys, 0)];
     this.scene.planCamera(this.above, [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2], Math.max((hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2 * 1.5) + 4);
@@ -121,9 +172,9 @@ export class Planner {
   key(e: KeyboardEvent): boolean {
     const i = this.items[this.chosen], step = e.shiftKey ? 1 : 0.1, k = e.key.toLowerCase();
     if (k === 'z' && (e.ctrlKey || e.metaKey)) { this.undo(); return true; }
-    if (e.ctrlKey || e.metaKey || e.altKey || !i) return false;
+    if (e.ctrlKey || e.metaKey || e.altKey) return false; if (this.site && /^Key[WASD]$/.test(e.code)) { this.held.add(e.code); return true; } if (!i) return false;
     const by: Record<string, [number, number]> = { arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, step], arrowdown: [0, -step] };
-    if (by[k]) { i.x = limit(round(i.x + by[k][0])); i.y = limit(round(i.y + by[k][1])); }
+    if (by[k]) { i.x = this.limit(round(i.x + by[k][0])); i.y = this.limit(round(i.y + by[k][1])); delete i.z; }
     else if ((k === 'q' || k === 'e') && turns(i.kind)) i.dir = (i.dir + (k === 'e' ? 5 : 355)) % 360;
     else if (k === 'delete' || k === 'backspace') { this.remove(); return true; }
     else return false;
@@ -133,29 +184,30 @@ export class Planner {
   // ---- The panel
 
   private nameOf(i: Item) {
+    if (i.me) return 'Your car';
     if (i.kind === 'car') return `${COLORS[i.paint!][0]} car`;
     const same = this.items.filter(o => o.kind === i.kind);
     return same.length > 1 ? `${NAMES[i.kind]} ${same.indexOf(i) + 1}` : NAMES[i.kind];
   }
   private tell() {
-    const { overlap, hit } = this.outlook, low = (i: Item) => 'the ' + this.nameOf(i).toLowerCase(), note = $('outlook');
+    const { overlap, hit } = this.outlook, low = (i: Item) => (i.me ? 'your car' : 'the ' + this.nameOf(i).toLowerCase()), note = $('outlook'), n = this.items.length - 1;
     note.classList.toggle('bad', !this.ready);
-    note.textContent = !this.items.some(i => i.kind === 'car') ? 'Add a car to start.' : overlap ? `${cap(low(overlap[0]))} and ${low(overlap[1])} overlap. Move them apart to start.`
+    note.textContent = this.site ? overlap ? `${cap(low(overlap[0]))} and ${low(overlap[1])} overlap. Move them apart to drive.` : this.stuck ? `${cap(low(this.stuck[0]))} stands in ${WHAT[this.stuck[1]]}. Move it to drive.` : n ? `${n} ${n > 1 ? 'things' : 'thing'} placed on this map.` : 'Add something, then drive.' : !this.items.some(i => i.kind === 'car') ? 'Add a car to start.' : overlap ? `${cap(low(overlap[0]))} and ${low(overlap[1])} overlap. Move them apart to start.`
       : hit ? `First hit after ${hit.t.toFixed(1)} s: ${low(hit.a)} and ${low(hit.b)}.` : 'Nothing gets hit this way. Aim a car at something.';
     if (this.editing) $<HTMLButtonElement>('crash').disabled = !this.ready;
   }
   private show() {
     this.changed();
     const i = this.items[this.chosen];
-    $('items').replaceChildren(...this.items.map((o, k) => { const b = this.button(this.nameOf(o), () => { this.chosen = k; this.show(); }, String(k)); b.setAttribute('aria-pressed', String(k === this.chosen)); if (o.kind === 'car') { const dot = document.createElement('i'); dot.style.background = COLORS[o.paint!][1]; b.prepend(dot); } return b; }));
+    $('items').replaceChildren(...this.items.map((o, k) => { const b = this.button(this.nameOf(o), () => { this.chosen = k; this.visit(o); this.show(); }, String(k)); b.setAttribute('aria-pressed', String(k === this.chosen)); if (o.kind === 'car') { const dot = document.createElement('i'); dot.style.background = o.me ? this.site!.color : COLORS[o.paint!][1]; b.prepend(dot); } return b; }));
     for (const b of [...$('adds').children, ...$('breaks').children, ...$('highway').children]) (b as HTMLButtonElement).disabled = !this.room((b as HTMLElement).dataset.v as Kind);
-    $<HTMLButtonElement>('undo').disabled = !this.past.length; $<HTMLButtonElement>('clear').disabled = !this.items.length;
+    $<HTMLButtonElement>('undo').disabled = !this.past.length; $<HTMLButtonElement>('clear').disabled = !this.items.some(i => !i.me);
     $('tilt').textContent = this.above ? 'See it at an angle' : 'See it from above';
     $('chosen').hidden = !i; if (!i) return;
-    $<HTMLButtonElement>('double').disabled = !this.room(i.kind);
+    $<HTMLButtonElement>('double').disabled = !this.room(i.kind) || !!i.me; $<HTMLButtonElement>('remove').disabled = !!i.me; const map = !!this.site;
     $('chosenName').textContent = this.nameOf(i);
     const rows: HTMLElement[] = [];
-    if (i.kind === 'car') { // what it is
+    if (i.kind === 'car' && !i.me) { // what it is
       const l = document.createElement('label'), s = document.createElement('select'); s.append(...VEHICLES.map(v => new Option(v.name, v.id))); s.value = i.vehicle ?? 'sedan'; s.id = 'kindOfCar';
       s.onchange = () => { i.vehicle = s.value; if (!trailersFor(s.value).some(t => t.id === i.trailer)) i.trailer = undefined; this.commit(); $('kindOfCar').focus(); }; l.append('What it is', s); l.className = 'kind'; rows.push(l);
       const some = trailersFor(i.vehicle ?? 'sedan'); if (some.length) {
@@ -163,21 +215,28 @@ export class Planner {
         s.onchange = () => { i.trailer = s.value || undefined; this.commit(); $('trailerOfCar').focus(); }; l.append('Trailer', s); l.className = 'kind'; rows.push(l);
       }
     }
-    if (i.kind === 'car') rows.push(this.row(i, 'speed', 'Speed', 'km/h', 0, TOP_SPEED, 1));
-    if (turns(i.kind)) rows.push(this.row(i, 'dir', i.kind === 'car' ? 'Direction it drives' : i.kind === 'ramp' ? 'Direction it rises' : i.kind === 'light' ? 'Direction its arm points' : 'Direction it faces', '°', 0, 359, 1));
-    if (i.kind === 'car') rows.push(this.row(i, 'slide', 'Turned while driving', '°', -180, 180, 5, '0 is normal, 90 slides sideways, 180 goes backwards'));
+    if (i.kind === 'car' && !map) rows.push(this.row(i, 'speed', 'Speed', 'km/h', 0, TOP_SPEED, 1));
+    if (i.kind === 'car' && map && !i.me) { const parked = !i.speed; rows.push(this.choice('What it does', [['Stays parked', parked], ['Drives off', !parked]], drives => { i.speed = drives ? 50 : 0; })); if (!parked) rows.push(this.row(i, 'speed', 'Speed', 'km/h', 5, TOP_SPEED, 5), this.row(i, 'near', 'When you are this close', 'm', NEAR[0], NEAR[1], 5)); }
+    if (turns(i.kind)) rows.push(this.row(i, 'dir', i.kind === 'car' ? map && !i.speed ? 'Direction it points' : 'Direction it drives' : i.kind === 'ramp' ? 'Direction it rises' : i.kind === 'light' ? 'Direction its arm points' : 'Direction it faces', '°', 0, 359, 1));
+    if (i.kind === 'car' && !map) rows.push(this.row(i, 'slide', 'Turned while driving', '°', -180, 180, 5, '0 is normal, 90 slides sideways, 180 goes backwards'));
     for (const [k, [label, unit, lo, hi, step]] of Object.entries(SIZES[i.kind]) as [Size, [string, string, number, number, number]][]) rows.push(this.row(i, k, label, unit, lo, hi, step));
-    if (i.kind === 'car') {
-      const set = document.createElement('div'), label = document.createElement('b'); set.className = 'set two'; label.textContent = 'After a hit it';
-      for (const [t, on] of [['Brakes', false], ['Rolls on', true]] as const) { const b = this.button(t, () => { i.rolls = on; this.commit(); }, String(on)); b.setAttribute('aria-pressed', String(!!i.rolls === on)); set.append(b); }
-      rows.push(label, set);
-    }
+    if (i.kind === 'car' && (!map || i.speed)) rows.push(this.choice('After a hit it', [['Brakes', !i.rolls], ['Rolls on', !!i.rolls]], on => { i.rolls = on; }));
+    if (map) { $('values').replaceChildren(...rows); return; }
     const place = document.createElement('div'); place.className = 'place';
     for (const [k, label] of [['x', 'Right'], ['y', 'Up']] as const) { const l = document.createElement('label'); l.append(label, this.number(i, k, -AREA, AREA, 0.1, () => {}), 'm'); place.append(l); }
     rows.push(place);
     $('values').replaceChildren(...rows);
   }
-  private number(i: Item, k: 'x' | 'y' | 'dir' | 'speed' | 'slide' | Size, lo: number, hi: number, step: number, also: (v: number) => void) {
+  /** Two buttons, one of which holds. */
+  private choice(title: string, ways: [string, boolean][], pick: (second: boolean) => void) {
+    const box = document.createElement('div'), set = document.createElement('div'), label = document.createElement('b'); set.className = 'set two'; label.textContent = title; box.className = 'choice';
+    ways.forEach(([t, on], k) => { const b = this.button(t, () => { pick(!!k); this.commit(); }, String(!!k)); b.setAttribute('aria-pressed', String(on)); set.append(b); }); box.append(label, set); return box;
+  }
+  /** Shows another place of the map. */
+  look(x: number, y: number) { if (this.site) this.scene.planCamera(this.above, [this.limit(x), this.limit(y)], 40, this.site.height); }
+  /** Brings it into view, if it is somewhere else on the map. */
+  private visit(i: Item) { if (!this.site) return; const [x, y] = this.scene.middle, d = Math.hypot(i.x - x, i.y - y); if (d > this.scene.away * 0.35) this.scene.planCamera(this.above, [i.x, i.y], 24, this.site.height); }
+  private number(i: Item, k: 'x' | 'y' | 'dir' | 'speed' | 'slide' | 'near' | Size, lo: number, hi: number, step: number, also: (v: number) => void) {
     const n = document.createElement('input'); n.type = 'number'; n.min = String(lo); n.max = String(hi); n.step = String(step); n.value = String(i[k]); n.dataset.k = k;
     n.oninput = () => { const v = n.valueAsNumber; if (Number.isFinite(v) && v >= lo && v <= hi) { i[k] = v; also(v); this.changed(); } };
     n.onchange = () => { n.value = String(i[k]); this.finish(); };
@@ -186,9 +245,9 @@ export class Planner {
   /** After typing or sliding: keeps the panel as it is, so that the focus stays. */
   private finish() {
     if (JSON.stringify(this.items) === JSON.stringify(this.settled)) return;
-    this.past.push(this.settled); this.settled = copy(this.items); store.set('setup', this.items); $<HTMLButtonElement>('undo').disabled = false;
+    this.past.push(this.settled); this.settled = copy(this.items); this.keep(); $<HTMLButtonElement>('undo').disabled = false;
   }
-  private row(i: Item, k: 'dir' | 'speed' | 'slide' | Size, label: string, unit: string, lo: number, hi: number, step: number, hint = '') {
+  private row(i: Item, k: 'dir' | 'speed' | 'slide' | 'near' | Size, label: string, unit: string, lo: number, hi: number, step: number, hint = '') {
     const box = document.createElement('div'), l = document.createElement('label'), side = document.createElement('span'), r = document.createElement('input');
     r.type = 'range'; r.min = String(lo); r.max = String(hi); r.step = String(step); r.value = String(i[k]); r.setAttribute('aria-label', label);
     const n = this.number(i, k, lo, hi, step, v => { r.value = String(v); });
@@ -226,7 +285,7 @@ export class Planner {
   }
   private pull(e: PointerEvent) {
     const i = this.items[this.chosen], p = this.scene.toGround(...this.at(e)), d = this.drag!; if (!p || !i) return;
-    if (d.what === 'move') { const x = limit(round(p[0] + d.dx)), y = limit(round(p[1] + d.dy)); if (x === i.x && y === i.y) return; i.x = x; i.y = y; }
+    if (d.what === 'move') { const x = this.limit(round(p[0] + d.dx)), y = this.limit(round(p[1] + d.dy)); if (x === i.x && y === i.y) return; i.x = x; i.y = y; delete i.z; }
     else { const dir = Math.round(compass(Math.atan2(p[1] - i.y, p[0] - i.x)) / 5) * 5 % 360; if (dir === i.dir) return; i.dir = dir; }
     d.moved = true; this.changed();
     for (const n of $('values').querySelectorAll<HTMLInputElement>('input[type=number]')) { const k = n.dataset.k as 'x' | 'y' | 'dir'; n.value = String(i[k]); const r = n.closest('div')!.querySelector<HTMLInputElement>('input[type=range]'); if (r) r.value = n.value; }
@@ -236,6 +295,7 @@ export class Planner {
 
   /** Called for every picture while planning. */
   draw() {
+    if (this.site) return this.build(this.site);
     if (this.stale) {
       this.stale = false;
       const p = toPreset(this.items, this.base), cars = [...p.cars!.map(c => c.vehicle!), ...p.tows!.map(t => t.trailer)].map(vehicle => ({ vehicle, car: this.car(vehicle) }));
@@ -246,6 +306,15 @@ export class Planner {
       for (const list of placed) for (const at of list) for (const v of at) pos[o++] = v;
       this.scene.update(pos, new Float32Array(cars.reduce((n, { car: c }) => n + c.beams.length + c.struts.length, 0)), Array(cars.length * 4).fill(0), []);
     }
+  }
+  /** The same on a map: everything stands on the ground there. */
+  private build(site: MapSite) {
+    const now = performance.now(), dt = Math.min(0.1, (now - this.then) / 1000), on = (k: string) => +this.held.has('Key' + k), right = on('D') - on('A'), up = on('W') - on('S'), step = this.scene.away * 1.1 * dt; this.then = now; this.scene.glide(right * step, up * step, site.half);
+    if (!this.stale) return; this.stale = false;
+    const { cars, tows } = site.show(), me = this.me!, list = [me, ...(site.other ? [site.other] : []), ...this.items.filter(i => i.kind === 'car' && !i.me)].map((i, k) => stand(cars[k], site.height, 'kind' in i ? { x: i.x, y: i.y, heading: angle(i.dir), z: i.z } : i)), n = list.length;
+    tows.forEach((t, k) => list.push(behind(cars[t.behind], list[t.behind], cars[n + k], site.height)));
+    const pos = new Float32Array(list.reduce((n, l) => n + l.length * 3, 0)); let o = 0; for (const l of list) for (const at of l) for (const v of at) pos[o++] = v;
+    this.scene.update(pos, new Float32Array(cars.reduce((n, c) => n + c.beams.length + c.struts.length, 0)), Array(cars.length * 4).fill(0), []);
   }
   /** Ways, places of the first hit and handles, over the 3D picture. */
   overlay() {
@@ -271,10 +340,12 @@ export class Planner {
       if (hit) { g.setLineDash([5, 5]); outline(i, x * far, y * far); both(COLORS[i.paint!][1], 1.5); g.setLineDash([]); }
     }
     if (hit) { const [x, y] = at(hit.x, hit.y); g.beginPath(); for (let k = 0; k < 16; k++) { const r = k % 2 ? 5 : 11, a = k * Math.PI / 8; g.lineTo(x + r * Math.cos(a), y + r * Math.sin(a)); } g.closePath(); both('#1b1b1b', 1.5); g.fillStyle = '#f7c600'; g.fill(); }
-    for (const i of this.outlook.overlap ?? []) { outline(i, 0, 0, 0.1); both('#d8261c', 3); }
+    for (const i of [...this.outlook.overlap ?? [], ...(this.stuck ? [this.stuck[0]] : [])]) { outline(i, 0, 0, 0.1); both('#d8261c', 3); }
+    if (this.site) for (const i of this.items) { if (i !== this.items[this.chosen] && this.scale(i) < 14) { const [x, y] = at(i.x, i.y); g.beginPath(); g.arc(x, y, i.me ? 6 : 4, 0, 7); both(i.me ? '#0b63ce' : i.kind === 'car' ? COLORS[i.paint!][1] : '#e2700f', 2); g.fillStyle = '#fff'; g.fill(); } if (i.me) { const [x, y] = at(i.x, i.y); label('You', x, y + Math.max(20, 2.1 * this.scale(i))); } } // from far above even a wall is hard to find
     for (const i of cars) if (i.speed) { const [x, y] = at(i.x, i.y); label(`${i.speed} km/h`, x, y + Math.max(20, 2.1 * this.scale(i))); }
     const i = this.items[this.chosen]; if (!i) return;
     outline(i, 0, 0, 0.25); both('#0b63ce', 2);
+    if (this.site && i.kind === 'car' && i.speed && i.near) { g.setLineDash([6, 7]); trace(Array.from({ length: 60 }, (_, k) => [i.x + i.near! * Math.cos(k * Math.PI / 30), i.y + i.near! * Math.sin(k * Math.PI / 30)]), true); both('#0b63ce', 1.5); g.setLineDash([]); }
     const end = this.handle(i); if (!end) return;
     const [x, y] = at(i.x, i.y); g.beginPath(); g.moveTo(x, y); g.lineTo(...end); both('#0b63ce', 1.5);
     g.beginPath(); g.arc(end[0], end[1], HANDLE, 0, 7); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#0b63ce'; g.lineWidth = 3; g.stroke();
@@ -284,6 +355,5 @@ export class Planner {
 }
 
 const round = (v: number) => Math.round(v * 10) / 10;
-const limit = (v: number) => Math.min(AREA, Math.max(-AREA, v));
 const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);

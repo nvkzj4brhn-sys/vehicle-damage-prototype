@@ -7,6 +7,7 @@ import { levelAt } from './city.ts';
 import { groundAt, HALF, TREE_CELL, TREE_SIDE, type Land } from './land.ts';
 import { swung, type Leaf } from './doors.ts';
 import type { Preset } from './presets.ts';
+import type { Laid } from './site.ts';
 import type { CarFile } from './sim.ts';
 import { FAST, PLAIN } from './generated/skin.ts';
 
@@ -185,15 +186,16 @@ export class Skin {
   }
 
   /** Obstacles the skin must not poke into: the physics stops the nodes, but the skin sits a little outside them. */
-  setObstacles(p: Preset, land?: Land) {
+  setObstacles(p: Preset, land?: Land, laid?: Laid) {
     this.solids = []; this.land = land; this.yard = !land && p.yard ? buildYard() : undefined; this.treesAt = [1e9, 0];
     if (land) p = { ...p, boxes: [...land.buildings, ...land.walls].map(b => ({ ...b, height: b.base + b.height })) };
+    if (laid) p = { ...p, boxes: [...p.boxes, ...laid.blocks.map(b => ({ ...b, height: b.top }))], poles: [...p.poles, ...laid.posts], ramps: [...p.ramps ?? [], ...laid.slopes] };
     for (const b of p.boxes) {
       const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
       this.solids.push({ x: b.x, y: b.y, reach: Math.hypot(b.halfX, b.halfY), apart: beside(b.x, b.y, c, s, -b.halfX, b.halfX, b.halfY), close: (px, py) => Math.abs(c * (px - b.x) + s * (py - b.y)) < b.halfX + NEAR && Math.abs(c * (py - b.y) - s * (px - b.x)) < b.halfY + NEAR, push: (q, i) => {
         const dx = q[i] - b.x, dy = q[i + 1] - b.y, x = c * dx + s * dy, y = -s * dx + c * dy;
         const px = b.halfX - Math.abs(x), py = b.halfY - Math.abs(y), pz = b.height - q[i + 2];
-        if (px <= 0 || py <= 0 || pz <= 0) return;
+        if (px <= 0 || py <= 0 || pz <= 0 || q[i + 2] < (b.bottom ?? -1e9)) return;
         if (pz < px && pz < py) q[i + 2] += pz;
         else if (px < py) { const m = x > 0 ? px : -px; q[i] += c * m; q[i + 1] += s * m; }
         else { const m = y > 0 ? py : -py; q[i] -= s * m; q[i + 1] += c * m; }
@@ -204,8 +206,8 @@ export class Skin {
       const c = Math.cos(r.yaw), s = Math.sin(r.yaw);
       this.solids.push({ x: r.x, y: r.y, reach: Math.hypot(r.length, r.halfWidth), apart: beside(r.x, r.y, c, s, 0, r.length, r.halfWidth), close: (px, py) => { const x = c * (px - r.x) + s * (py - r.y); return x > -NEAR && x < r.length + NEAR && Math.abs(c * (py - r.y) - s * (px - r.x)) < r.halfWidth + NEAR; }, push: (q, i) => {
         const dx = q[i] - r.x, dy = q[i + 1] - r.y, x = c * dx + s * dy, y = -s * dx + c * dy;
-        const up = x / r.length * r.height - q[i + 2], end = r.length - x, side = r.halfWidth - Math.abs(y);
-        if (x <= 0 || end <= 0 || side <= 0 || up <= 0) return;
+        const up = (r.z ?? 0) + x / r.length * r.height - q[i + 2], end = r.length - x, side = r.halfWidth - Math.abs(y);
+        if (x <= 0 || end <= 0 || side <= 0 || up <= 0 || (r.drop && q[i + 2] < r.z! - r.drop)) return;
         if (up < end && up < side) q[i + 2] += up; // onto the slope, or out through the nearer wall
         else if (end < side) { q[i] += c * end; q[i + 1] += s * end; }
         else { const m = y > 0 ? side : -side; q[i] -= s * m; q[i + 1] += c * m; }
@@ -213,10 +215,10 @@ export class Skin {
     }
     this.fixed = this.solids.length;
   }
-  private addPole(o: { x: number; y: number; radius: number }) {
+  private addPole(o: { x: number; y: number; radius: number; bottom?: number; top?: number }) {
     this.solids.push({ x: o.x, y: o.y, reach: o.radius, apart: (r, m) => o.x + o.radius + m < r[0] || o.x - o.radius - m > r[2] || o.y + o.radius + m < r[1] || o.y - o.radius - m > r[3], close: (px, py) => Math.hypot(px - o.x, py - o.y) < o.radius + NEAR, push: (q, i, nodeX, nodeY) => {
       const dx = q[i] - o.x, dy = q[i + 1] - o.y;
-      if (dx * dx + dy * dy >= o.radius * o.radius) return;
+      if (dx * dx + dy * dy >= o.radius * o.radius || (o.top !== undefined && (q[i + 2] > o.top || q[i + 2] < o.bottom!))) return;
       // Out on the side of the structure behind it, or a deep dent would show metal behind the pole.
       const nx = nodeX - o.x, ny = nodeY - o.y, l = Math.hypot(nx, ny) || 1, along = (dx * nx + dy * ny) / l, side = (dy * nx - dx * ny) / l;
       const move = Math.sqrt(o.radius * o.radius - side * side) - along;

@@ -15,6 +15,7 @@ const press = (what: string, text: string, act: () => void) => { const b = make(
 /** The pages of the new menu: name, heading, what stands below it. A text in the list is a heading, `#id` or `.class` something that moves there from the classic page. */
 const PAGES: { id: string; name: string; title: string; about: string; holds: string[] }[] = [
   { id: 'drive', name: 'Drive', title: 'Where to?', about: 'Every place is open. Your vehicle comes along.', holds: ['#go', 'Work in the city', '#jobsMenu'] },
+  { id: 'build', name: 'Build', title: 'Build your own', about: 'Put cars, walls, ramps, barriers and dummies wherever you like, then drive there. What you placed stays until you clear it.', holds: ['#buildMenu'] },
   { id: 'compete', name: 'Compete', title: 'Race and wreck', about: 'Against the computer, or against a friend on another computer.', holds: ['.raceOpen', '.derbyOpen', '.dragOpen', '.duoOpen'] },
   { id: 'tests', name: 'Crash tests', title: 'Crash tests', about: 'One click and it hits. The speed can be set in the panel on the right afterwards.', holds: ['One car', '#walls', 'Two cars', '#others'] },
   { id: 'car', name: 'Your car', title: 'Your car', about: 'Twelve on wheels and one on tracks.', holds: ['.tools', '#vehicleMenu', '#towMenu'] },
@@ -26,7 +27,8 @@ const PAGES: { id: string; name: string; title: string; about: string; holds: st
 const KEYS: [string, [string, string][]][] = [
   ['Driving', [['W A S D', 'Drive, also with the arrow keys'], ['Space', 'Handbrake'], ['R', 'Repair, in the park on the nearest road'], ['Q E', 'Indicators; the key right of the full stop: hazard lights'], ['O', 'Bus: doors. Fire truck: siren'], ['Enter', 'Tow cable; full stop pulls in, comma lets out'], ['F', 'Fill up at a gas pump']]],
   ['Seeing', [['C', 'Next camera'], ['Z', 'Free camera, in the park and the city'], ['B', 'Body, X-ray or beams'], ['K', 'Replay; Space plays, left and right step'], ['T', 'Slow motion'], ['P', 'Pause'], ['F I Y', 'Driving, impact and dummy forces']]],
-  ['Going places', [['Esc', 'Menu'], ['Tab', 'Panel on the right'], ['0', 'Free drive'], ['N', 'Nature park, then the city'], ['X', 'Crash test center'], ['1 – 9', 'Crash tests'], ['G', 'Garage']]],
+  ['Going places', [['Esc', 'Menu'], ['Tab', 'Panel on the right'], ['0', 'Free drive'], ['N', 'Nature park, then the city'], ['X', 'Crash test center'], ['+', 'Build on this map; again: drive on'], ['1 – 9', 'Crash tests'], ['G', 'Garage']]],
+  ['Building', [['W A S D', 'Move the map; C tilts it'], ['Arrows', 'Move what is chosen, with Shift 1 m'], ['Q E', 'Turn it'], ['Del', 'Remove it; Ctrl + Z undoes'], ['Enter', 'Drive']]],
   ['Tank and fire truck', [['Click', 'Tank: fire. Right click: sight'], ['E', 'Other shell'], ['Q', 'Sight and zoom'], ['L', 'Stabilizer; fire truck: water cannon'], ['O', 'Mouse aim on or off']]],
   ['Everything else', [['V', 'Next way of steering'], ['H', 'Easy or realistic handling'], ['M', 'Sound'], ['J U', 'See and mark hits'], ['E Q', 'Gears up and down, with manual gears']]],
 ];
@@ -65,7 +67,7 @@ export class Face {
   }
   private get drives() { return document.body.classList.contains('drive'); }
   /** Whether the panel can be seen now. In the new look only; the classic one always has it. */
-  get panel() { return this.look === 'new' && (this.drives ? this.open.drive : this.open.still || document.body.classList.contains('editing')); }
+  get panel() { return this.look === 'new' && (document.body.classList.contains('editing') || (this.drives ? this.open.drive : this.open.still)); }
 
   set(look: Look, keep = true) {
     if (keep) try { localStorage.setItem('look', look); } catch { /* private window */ }
@@ -85,7 +87,7 @@ export class Face {
     const stage = $('stage'), aside = one('aside'), menu = $<HTMLDialogElement>('menu');
     // Over the picture: the bar, what is going on at the left, the map and the race at the right, the instruments below it.
     const bar = this.add(make('nav#bar'), stage); bar.setAttribute('aria-label', 'Game');
-    for (const q of ['#menuOpen', '#crash', '#change', '#replay', '#pause', '#camera', '#fly', 'aside .mute']) this.put(one(q), bar);
+    for (const q of ['#menuOpen', '#crash', '#change', '#build', '#replay', '#pause', '#camera', '#fly', 'aside .mute']) this.put(one(q), bar);
     const more = press('button#panelOn', 'Panel', () => { this.slide(); $('panelOn').blur(); }); more.title = 'Panel with numbers, damage and settings (Tab)'; bar.append(more);
     for (const [id, title] of [['menuOpen', 'Menu (Esc)'], ['crash', 'R'], ['replay', 'Replay (K)'], ['pause', 'Pause (P)'], ['camera', 'Next camera (C)'], ['fly', 'Free camera (Z)']]) $(id).title = title;
     const left = this.add(make('div#hudLeft'), stage), right = this.add(make('div#hudRight'), stage), low = this.add(make('div#hudLow'), stage), foot = this.add(make('div#hudFoot'), stage), row = make('div#signs'); for (const q of ['#status', '#signals', '#hint']) this.put(one(q), foot);
@@ -122,7 +124,7 @@ export class Face {
   /** Pictures on the buttons: taken in the game itself, and the crash tests drawn from their numbers. */
   private pictures() {
     const hang = (b: Element | null, name: string) => { const src = picture(name); if (!b || !src) return; const i = make('img.art') as HTMLImageElement; i.src = src; i.alt = ''; i.draggable = false; b.prepend(i); this.hung.push(i); };
-    for (const b of $('go').children) hang(b, (b as HTMLElement).dataset.v!); for (const b of $('vehicleMenu').children) hang(b, `car-${(b as HTMLElement).dataset.v}`);
+    for (const b of $('go').children) hang(b, (b as HTMLElement).dataset.v!); for (const b of $('buildMenu').children) hang(b, (b as HTMLElement).dataset.v!); for (const b of $('vehicleMenu').children) hang(b, `car-${(b as HTMLElement).dataset.v}`);
     for (const [q, name] of [['.raceOpen', 'race'], ['.derbyOpen', 'derby'], ['.dragOpen', 'drag'], ['.duoOpen', 'friend']]) hang(one(`#pages ${q}`), name);
     for (const b of $('jobsMenu').children) hang(b, `car-${jobOf((b as HTMLElement).dataset.v as JobKind)!.usual}`);
     for (const id of ['walls', 'others']) for (const b of $(id).children) { const p = PRESETS.find(q => q.id === (b as HTMLElement).dataset.v); if (!p) continue; b.insertAdjacentHTML('afterbegin', plan(p)); this.hung.push(b.firstElementChild!); }
