@@ -157,6 +157,8 @@ kbd{font:700 15px/1 "Barlow Semi Condensed",Arial,sans-serif;padding:5px 7px;bor
 /* what a car can no longer do is said between the list of damage and the map where the window is not wide */
 @media(min-width:701px) and (max-width:1250px){body.new.drive #stuck{left:350px;right:calc(var(--side) + 180px);transform:none;width:fit-content;max-width:none;margin-inline:auto}}
 @media(min-width:701px) and (max-width:1600px){body.new.drive.panel #stuck{left:350px;right:calc(var(--side) + 180px);transform:none;width:fit-content;max-width:none;margin-inline:auto}}
+/* beside the open panel a narrow window has room for all buttons but the panel's own; the panel has Close */
+@media(min-width:701px) and (max-width:820px){body.new.panel.drive #bar{left:8px;gap:3px}body.new.panel.drive #bar button{padding:0 10px!important}body.new.panel.drive #bar #panelOn{display:none}}
 /* phones */
 @media(pointer:coarse),(max-width:700px){
 body.new{--gap:8px}
