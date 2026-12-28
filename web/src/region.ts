@@ -9,7 +9,7 @@ import { ASPHALT, HALF_WIDTH } from './roads.ts';
 /** One of the maps beside the city, and where its middle lies. `road`: the first of its roads in the list of all of them. */
 export interface Area { land: Land; dx: number; dy: number; road: number }
 /** What a map has to know to fit in: the ground before anything was built, and how to lay the roads over the passes. All in its own numbers. */
-export interface Join { raw: (x: number, y: number) => number; pass: (bed: Bed, lay: ReturnType<typeof layer>) => void }
+export interface Join { raw: (x: number, y: number) => number; pass: (bed: Bed, lay: ReturnType<typeof layer>) => { name: string; points: number[] } | void }
 /** From the city to the park, and from the city to the canyon: where the middle of each lies. */
 export const EAST = [4096, 0], SOUTH = [0, -4096]; // numbers, because land.ts has not run yet when this does
 /** The road out of the city begins this far behind the end of the boulevard, as wide as that, and is as narrow as other country roads after so many metres more. */
@@ -37,7 +37,7 @@ export interface Course { name: string; line: number[][]; up: number[] }
 export function buildRegion(): Land {
   const courses: Course[] = [], pass = (k: number, [dx, dy]: number[]) => (bed: Bed, lay: ReturnType<typeof layer>) => {
     const { name, points, slope } = PASSES[k], c = courses[k] ??= course(PASSES[k], bed, dx, dy), line = c.line.map(([x, y]) => [x - dx, y - dy]);
-    cut(bed, line, c.up, slope, dx, dy); lay({ name, kind: ASPHALT, points: [] }, 1, false, { line, up: c.up, most: WIDEN, wide: s => 1 + (WIDEN - 1) * (1 - ease((s - 14) / NARROW)) }); bed.roads.pop(); void points;
+    cut(bed, line, c.up, slope, dx, dy); lay({ name, kind: ASPHALT, points: [] }, 1, false, { line, up: c.up, most: WIDEN, wide: s => 1 + (WIDEN - 1) * (1 - ease((s - 14) / NARROW)) }); bed.roads.pop(); void points; return { name, points: line.flatMap(([x, y], i) => [x, y, c.up[i]]) };
   };
   const beside = (map: number, k: number, d: number[]) => buildLand(map, { raw: (x, y) => raw(x + d[0], y + d[1]), pass: pass(k, d) });
   const park = beside(0, 0, EAST), dry = beside(3, 1, SOUTH), city = buildLand(2, { raw, pass: (bed, lay) => { pass(0, [0, 0])(bed, lay); pass(1, [0, 0])(bed, lay); } });

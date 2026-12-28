@@ -1158,14 +1158,14 @@ export class Scene {
   private beyond = new WeakMap<Float32Array, Float32Array>(); private own?: number;
 
   setLand(land: Land) {
-    if (land.map === 0 || land.areas) roadside(land); // while its list of trees is whole, as in the physics
+    if (land.map === 0 || land.map === 3 || land.areas) roadside(land); // while its list of trees is whole, as in the physics
     const k = land.map, nature = this.natures[k] = new Nature(land, this.renderer); this.lands[k] = land;
     nature.setRich(!this.plain); this.world.add(nature.group);
     const v: Scene['views'][number] = this.views[k] = { at: { dx: 0, dy: 0 } };
     if (land.city) nature.group.add((v.city = new CityView(land, { ground: ORDER.ground - 0.2, things: ORDER.obstacles, glass: ORDER.glass })).group);
     const dry = land.patches ? { land, nature, dx: 0, dy: 0 } : land.areas?.map((a, i) => ({ ...a, nature: nature.areas[i].nature })).find(a => a.land.patches);
     if (dry) { dry.nature.group.add((v.rough = new OffroadView(dry.land, ORDER.obstacles, ORDER.marks, this.ruts, dry.nature.rutted!, [dry.nature.obstacle!, dry.nature.obstacleRut!], land.areas && [dry.dx, dry.dy])).group); v.at = dry; }
-    if (land.map === 0 || land.areas) nature.group.add((v.roadside = new RoadsideView(land, ORDER.obstacles, { rail: beam(), post: outlined(C) })).group);
+    if (land.map === 0 || land.map === 3 || land.areas) nature.group.add((v.roadside = new RoadsideView(land, ORDER.obstacles, { rail: beam(), post: outlined(C) })).group);
     if (k !== (this.preset ? mapOf(this.preset) : 0)) { nature.group.visible = false; return; }
     this.land = land; this.nature = nature;
     this.setPark(this.park);
@@ -1622,7 +1622,7 @@ export class Scene {
     for (let k = 0; k < 2 && k < this.count; k++) {
       const car = this.cars[k]?.model.car, f = fuel?.[k], hose = this.hoses[k]; if (!car) break;
       if (f && f.drips > 1e-5) { const at = this.leakOf(car, pos, from); leaks.push({ at, rate: f.drips, floor: this.groundHeight(at[0], at[1], at[2]) }); }
-      if (f?.on && f.pump >= 0 && this.land?.city) {
+      if (f?.on && f.pump >= 0 && this.land) {
         if (this.pumps?.land !== this.land) this.pumps = { land: this.land, all: new Stations(this.land) }; const p = this.pumps.all.pumps[f.pump];
         if (p) { const [cap, over] = inlets(car).map(i => [0, 1, 2].map(q => pos[from + i * 3 + q])).sort((a, b) => Math.hypot(a[0] - p.x, a[1] - p.y) - Math.hypot(b[0] - p.x, b[1] - p.y)), out = [cap[0] - over[0], cap[1] - over[1]], n = Math.hypot(out[0], out[1]) || 1; hose.set([p.x, p.y, p.z], cap.map((v, q) => v + (q < 2 ? out[q] / n * 0.07 : 0)), [out[0] / n, out[1] / n], this.groundHeight(cap[0], cap[1], cap[2])); } else hose.hide();
       } else hose.hide();

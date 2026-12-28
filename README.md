@@ -211,7 +211,7 @@ In free driving (test area, nature park, city, race track without opponents) eve
 - **Empty.** With the last half liter the engine sputters, then it stops and the car rolls out. An electric car first loses power. **Repair (R)** also fills the tank.
 - **Leaks.** The tank hangs under the floor in front of the rear axle; you see it when the car lies on its roof. When the metal around it is bent, it tears: backing into a wall at 50 km/h costs a sedan about 13 L a minute, at 100 km/h about 60 L. A hit at the front does nothing to it. Splinters from the armored tank's shells make holes too. Racing cars have tougher tanks. What runs out leaves a wet trail on the road and a puddle where you stop, also in the replay.
 - **Other cars leak too** when they are hit in the city or the nature park: traffic, police and parked cars, from the tank when the metal around it bends, or from a fuel line after a hard hit from any side (their speed has to change by some 9 to 25 km/h at once). They can burn like your own.
-- **Gas stations.** The city has 17, shown on the small map as green signs; when you run low the nearest one turns yellow and stays at the edge of the map. Stop beside a pump, within about 4 m, and press **F** or the button. It stops by itself when the tank is full or you drive off. The electric limousine charges there. A pump that has been knocked over gives nothing.
+- **Gas stations.** The city has 17, the nature park 3, the canyon 2, and the whole region all of these and one more on the canyon pass. They are shown on the small map as green signs; when you run low the nearest one turns yellow and stays at the edge of the map. Stop beside a pump, within about 4 m, and press **F** or the button. It stops by itself when the tank is full or you drive off. The electric limousine charges there. A pump that has been knocked over gives nothing.
 - **Two players** each have their own tank and their own setting, and the other one sees the trail and the hose.
 
 **What it does not do.** Spilled fuel is not slippery, a full tank is not heavier than an empty one, and pumps are about six times as quick as real ones. Traffic and police never need fuel.
@@ -443,6 +443,21 @@ On every map with a small map in the corner, a click or tap on it opens the whol
 - Alone, the game waits while the map is open. With two players it goes on.
 - While you build on a map, a click on the small map jumps there, as before. There **Shift + M** opens the large one, and a click on it jumps to that place.
 
+### Places beside the road
+
+Outside the city there are places to go to, each on a level yard with two ways in. They have a name board at the road, a sign on both maps and their name on the large one.
+
+| | Nature park | Off-road canyon | Whole region, as well as all of these |
+|---|---|---|---|
+| Gas stations | West Gate Fuel, East Gate Fuel, Lake Road Fuel | Base Camp Fuel, Long Haul Fuel | Canyon Pass Fuel |
+| Food and beds | Lakeview Diner, Pine Motel | | Pass Inn, Desert Motel |
+| Work | Park Freight Depot, South Ridge Sawmill, Hill Farm | Red Rock Garage, Long Haul Quarry | |
+| Sights | Ranger Station | Dry Creek Ghost Town, Old Silver Mine | |
+
+- Everything on them is solid. Pumps, price signs, lamps, benches, bins and fences break off when they are hit; buildings, containers and stacks of logs do not move.
+- The heaps of rubble in the quarry and at the mine can be driven up.
+- They are for driving to and crashing into. Nobody works there, there are no jobs, and the traffic drives past.
+
 ### Waypoints
 
 A click or tap on the large map sets a waypoint, and the way there is shown.
@@ -451,7 +466,7 @@ A click or tap on the large map sets a waypoint, and the way there is shown.
 - **On the road** as violet arrows in your lane for the next 270 m, and as a column of light where it ends.
 - **In a box** at the top left: the next turn, the name of the road you turn into, and how far it is.
 - Whoever takes another road gets a new way. One-way ramps, the highway's two sides and all trails count; paved roads are preferred, and the Long Haul only comes up when there is no other way.
-- A click close to a gas station, the base camp or the start of a trail picks exactly that.
+- A click close to a gas station, one of the [places](#places-beside-the-road), the base camp or the start of a trail picks exactly that.
 - To remove it: click on it, press **Remove waypoint** above the map, or **Remove** in the box. It goes away by itself when you arrive or change the map.
 - It works in the nature park, the city, the canyon and the whole region, for each of two players on their own. During a race and on the race track there is none. While you do a job, the box shows the job; the waypoint stays on the maps and on the road.
 
@@ -770,6 +785,7 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 | `web/src/police.ts`, `web/src/patrol.ts` | Police: patrols and chases; their markings and lights |
 | `web/src/garage/cabin.ts`, `web/src/garage/sheet.ts`, `tools/cabin.py` | The interiors: their shapes, where each picture lies on the sheet, and the script that paints it (Python with numpy and Pillow, no Blender) |
 | `web/src/fuel.ts`, `web/src/stations.ts`, `web/src/fuelpanel.ts`, `web/src/fuelview.ts` | Fuel: tanks, gas stations, the gauge, and trail and hose |
+| `web/src/venues.ts`, `web/src/venueview.ts` | Gas stations, motels, farms and so on outside the city: where they are, their ground and what is solid, and their picture |
 | `web/src/fire.ts`, `web/src/fireview.ts` | Fire: what lights fuel and how a car burns out, and how it looks |
 | `web/src/brigade.ts` | The fire truck that comes to burning cars: finding a way, driving there, putting the fire out |
 | `web/src/limiter.ts` | The gas pedal that keeps to the posted speed: what taps mean, and the gas and brakes it gives |

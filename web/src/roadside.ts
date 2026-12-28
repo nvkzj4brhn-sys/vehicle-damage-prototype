@@ -3,12 +3,15 @@
 import { railAlong, type BondDef, type LinkDef, type PieceDef } from './breakable.ts';
 import { areaAt, ASPHALT, CELL, groundAt, HALF, HALF_WIDTH, HIGHWAY, SIDE, TRACK, TREE_CELL, TREE_SIDE, type Land, type Road } from './land.ts';
 
+import type { Thing } from './citylots.ts';
+import { looseOf } from './venues.ts';
+
 /** `left`, `right`: a bend that way; `twistLeft`: several, the first to the left; `crest`: the road beyond cannot be seen; `arrowLeft`: a board that shows which way it goes on; `bus`: buses stop here. */
 export type SignKind = 'left' | 'right' | 'twistLeft' | 'twistRight' | 'crest' | 'arrowLeft' | 'arrowRight' | 'bus';
 /** `yaw`: the way its front looks. `up`: the middle of its plate, above the ground at its foot. */
 export interface Sign { kind: SignKind; x: number; y: number; z: number; yaw: number; up: number; road: string }
 /** One thing that sleeps until a car comes near. `sign`: what is on its second piece. */
-export interface Fixture { pieces: PieceDef[]; bonds: BondDef[]; links: LinkDef[]; sign?: Sign }
+export interface Fixture { pieces: PieceDef[]; bonds: BondDef[]; links: LinkDef[]; sign?: Sign; /** Of a gas station and the like, see cityprops.ts. */ thing?: Thing }
 export interface Bend { road: Road; from: number; to: number; side: number; radius: number; turn: number; drop: number }
 export interface Roadside { bends: Bend[]; crests: { road: Road; at: number }[]; signs: Sign[]; rails: { road: Road; line: number[][] }[]; fixtures: Fixture[] }
 
@@ -32,7 +35,7 @@ function whole(land: Land): Roadside {
 function build(land: Land, roads = land.roads): Roadside {
   const bends: Bend[] = [], crests: Roadside['crests'] = [], signs: Sign[] = [], rails: Roadside['rails'] = [], height = (x: number, y: number) => groundAt(land.height, x, y)[0];
   const firm = (x: number, y: number) => { const a = areaAt(land.areas, x, y); return a ? firmOf(a.land, x - a.dx, y - a.dy) : firmOf(land, x, y); }, firmOf = (land: Land, x: number, y: number) => land.firm[Math.round((y + HALF) / CELL) * SIDE + Math.round((x + HALF) / CELL)];
-  if (land.race || land.patches) return { bends, crests, signs, rails, fixtures: [] };
+  if (land.race || land.patches) return { bends, crests, signs, rails, fixtures: looseOf(land, height) };
   for (const road of roads) {
     if (road.kind === HIGHWAY) continue;
     const p = road.points, n = p.length / 3, half = HALF_WIDTH[road.kind], wrap = (i: number) => (road.closed ? (i + n - 1) % (n - 1) : Math.max(0, Math.min(n - 1, i)));
@@ -114,7 +117,7 @@ function build(land: Land, roads = land.roads): Roadside {
     };
     for (const dir of [1, -1]) { let last = -1e9; for (let i = 0; i < n; i++) { const k = dir > 0 ? i : n - 1 - i; if (i - last < STOPS / 2 || !good(k, dir)) continue; last = i; const h = way(k), m = half + 1.35, x = at(k)[0] + Math.sin(h) * m * dir, y = at(k)[1] - Math.cos(h) * m * dir; if (signs.some(s => Math.hypot(s.x - x, s.y - y) < 12)) { last = i - STOPS / 2 + 12; continue; } signs.push({ kind: 'bus', x, y, z: height(x, y), yaw: h + (dir > 0 ? Math.PI : 0), up: 2.2, road: road.name }); } }
   }
-  const fixtures: Fixture[] = [...rails.map(r => railAlong(r.line, height)), ...signs.map(post)];
+  const fixtures: Fixture[] = [...rails.map(r => railAlong(r.line, height)), ...signs.map(post), ...looseOf(land, height)];
   return { bends, crests, signs, rails, fixtures };
 }
 

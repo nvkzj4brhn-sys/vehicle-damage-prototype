@@ -2,6 +2,7 @@
 import { HALF, keepIn, SIZE, type Land } from './land.ts';
 import { HUES, LEVELS, TRIALS } from './offroad.ts';
 import { SITES } from './longroad.ts';
+import { TINT, type Sort } from './venues.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 type To = (x: number, y: number) => [number, number];
@@ -60,16 +61,16 @@ export class Atlas {
   private spot(x: number, y: number): [number, number] { const r = this.canvas.getBoundingClientRect(); return [this.cx + ((x - r.left) / r.width - 0.5) * this.across, this.cy - ((y - r.top) / r.height - 0.5) * this.across]; }
 
   /** What only the large map shows: names, what lies on the long road, and how long a stretch is. `u`: one pixel of the page. `busy`: places with a sign of their own, which stay free. */
-  names(g: CanvasRenderingContext2D, to: To, size: number, u: number, busy: number[][]) {
-    const taken: number[][] = busy.map(([x, y]) => { const [a, b] = to(x, y), r = 11 * u; return [a - r, b - r, a + r, b + r]; }).concat([[0, size - 40 * u, 0.36 * size, size]]), free = (b: number[]) => b[0] > 0 && b[1] > 0 && b[2] < size && b[3] < size && !taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
-    const label = (text: string, x: number, y: number, color: string) => { // beside the place, on the first side that is free, or not at all until one zooms in
-      const w = g.measureText(text).width + 10 * u, h = 19 * u; for (const [a, b] of [[8 * u, -h / 2], [-w - 8 * u, -h / 2], [-w / 2, -h - 8 * u], [-w / 2, 8 * u]]) { const box = [x + a, y + b, x + a + w, y + b + h]; if (!free(box)) continue; taken.push(box); g.fillStyle = '#fffdf6ec'; g.fillRect(box[0], box[1], w, h); g.fillStyle = color; g.fillRect(box[0], box[1], 3 * u, h); g.fillStyle = '#1b1b1b'; g.fillText(text, box[0] + 6.500 * u, y + b + h / 2 + 0.5 * u); return; }
+  names(g: CanvasRenderingContext2D, to: To, size: number, u: number, busy: number[][], places: { x: number; y: number; name: string; sort: Sort }[] = []) {
+    const taken: number[][] = [...busy, ...places.map(p => [p.x, p.y])].map(([x, y]) => { const [a, b] = to(x, y), r = 11 * u; return [a - r, b - r, a + r, b + r]; }).concat([[0, size - 40 * u, 0.36 * size, size]]), free = (b: number[]) => b[0] > 0 && b[1] > 0 && b[2] < size && b[3] < size && !taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
+    const label = (text: string, x: number, y: number, color: string, off = 8) => { // beside the place, on the first side that is free, or not at all until one zooms in
+      const w = g.measureText(text).width + 10 * u, h = 19 * u; for (const [a, b] of [[off * u, -h / 2], [-w - off * u, -h / 2], [-w / 2, -h - off * u], [-w / 2, off * u]]) { const box = [x + a, y + b, x + a + w, y + b + h]; if (!free(box)) continue; taken.push(box); g.fillStyle = '#fffdf6ec'; g.fillRect(box[0], box[1], w, h); g.fillStyle = color; g.fillRect(box[0], box[1], 3 * u, h); g.fillStyle = '#1b1b1b'; g.fillText(text, box[0] + 6.500 * u, y + b + h / 2 + 0.5 * u); return; }
     };
     g.font = `600 ${13 * u}px system-ui, sans-serif`; g.textAlign = 'left'; g.textBaseline = 'middle';
     if (this.land?.areas && this.across >= 5000) for (const [text, x, y] of [['City', 0, 420], ['Nature park', SIZE, 300], ['Off-road canyon', 0, -SIZE + 700]] as const) label(text, ...to(x, y), '#d8261c');
-    const dry = dryOf(this.land), all = to; if (dry) {
+    const dry = dryOf(this.land), all = to, named = () => { if (this.across < 5000) for (const p of places) label(p.name, ...all(p.x, p.y), TINT[p.sort], 13); }; if (!dry) named(); else {
       const to: To = (x, y) => all(x + dry.dx, y + dry.dy), near = this.across < 1100; if (this.across < 5000) for (const q of SITES) { const [x, y] = to((q.rect[0] + q.rect[1]) / 2, (q.rect[2] + q.rect[3]) / 2); g.beginPath(); g.arc(x, y, (near ? 6 : 4) * u, 0, 7); g.fillStyle = SORTS[q.kind][1]; g.fill(); g.lineWidth = 1.3 * u; g.strokeStyle = '#fff'; g.stroke(); taken.push([x - 5 * u, y - 5 * u, x + 5 * u, y + 5 * u]); }
-      const name = (s: string) => s.charAt(0) + s.slice(1).toLowerCase(); if (this.across < 5000) for (const t of [...TRIALS].reverse()) { const [x, y] = to(t.way[0][0], t.way[0][1]); label(name(t.name), x, y, HUES[t.level]); } label('Base camp', ...to(0, 0), '#1b1b1b');
+      named(); const name = (s: string) => s.charAt(0) + s.slice(1).toLowerCase(); if (this.across < 5000) for (const t of [...TRIALS].reverse()) { const [x, y] = to(t.way[0][0], t.way[0][1]); label(name(t.name), x, y, HUES[t.level]); } label('Base camp', ...to(0, 0), '#1b1b1b');
       if (near) for (const q of SITES) label(`${SORTS[q.kind][0]}: ${q.about.charAt(0).toLowerCase()}${q.about.slice(1)}`, ...to((q.rect[0] + q.rect[1]) / 2, (q.rect[2] + q.rect[3]) / 2), SORTS[q.kind][1]);
     }
     for (const [text, x, y] of this.roads) label(text, ...to(x, y), '#8d897e');

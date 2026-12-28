@@ -18,6 +18,7 @@ import { jobOf, type JobKind } from './jobs.ts';
 import { crowded, mapOf, PRESETS, type Preset } from './presets.ts';
 import { GasPedal } from './limiter.ts';
 import { Atlas, trailheads } from './atlas.ts';
+import { doorOf, TINT, venuesOf, type Sort } from './venues.ts';
 import { Signpost } from './signpost.ts';
 import { drawCityChart, tone } from './citychart.ts';
 import { Planner, type MapSite } from './planner.ts';
@@ -553,7 +554,7 @@ function start() {
   const setBreakdowns = (on: boolean) => { breakdowns = on; for (const s of lasting) s.checked = on; send({ type: 'breakdowns', on }); try { localStorage.setItem('breakdowns', on ? 'on' : 'off'); } catch { /* private window */ } };
   for (const s of lasting) s.onchange = () => setBreakdowns(s.checked);
   setBreakdowns(breakdowns); $('faultsFix').onclick = () => crash();
-  const gauge = new FuelPanel(send), stationsOf = new Map<Land, Stations>(), stations = () => { const l = lands[here()]; if (!preset.city || !l) return; let s = stationsOf.get(l); if (!s) stationsOf.set(l, s = new Stations(l)); return s; };
+  const gauge = new FuelPanel(send), spotted = new Map<Land, { x: number; y: number; name: string; sort: Sort }[]>(), stationsOf = new Map<Land, Stations>(), stations = () => { const l = lands[here()]; if (!preset.park || preset.race || !l) return; let s = stationsOf.get(l); if (!s) stationsOf.set(l, s = new Stations(l)); return s; };
   const setDetail = (d: Detail) => { detail = d; try { localStorage.setItem('detail', d); } catch { /* private window */ } if (planner.editing) sync(); else crash(); };
   $('detail').append(...(['auto', 'fine', 'basic'] as Detail[]).map(d => button({ auto: 'Auto', fine: 'Fine', basic: 'Basic' }[d], () => setDetail(d), d)));
   const builds = document.querySelectorAll<HTMLElement>('.structure');
@@ -1038,7 +1039,7 @@ function start() {
     if (g && (close(g) || close({ x: g.x, y: g.y + near * 1.3 }))) signpost.remove(); else { const known = landmarks(land).filter(close).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]; signpost.set(land, known?.x ?? x, known?.y ?? y, known?.name); } return false;
   });
   /** The waypoint: picked on the large map, where there are roads to choose from. */
-  const routes = () => !!preset.park && !preset.race && !race, signpost = new Signpost(() => note('You have arrived.')), landmarks = (land: Land) => [...(stations()?.places ?? []).map(([x, y]) => ({ x, y, name: 'Gas station' })), ...trailheads(land)];
+  const routes = () => !!preset.park && !preset.race && !race, signpost = new Signpost(() => note('You have arrived.')), landmarks = (land: Land) => { const all = spotsOf(land); return [...all, ...(stations()?.places ?? []).filter(([x, y]) => !all.some(v => Math.hypot(v.x - x, v.y - y) < 30)).map(([x, y]) => ({ x, y, name: 'Gas station' })), ...trailheads(land)]; };
   $('jobQuit').addEventListener('click', e => { if (!jobs.lent) return; e.stopImmediatePropagation(); signpost.remove(); }, { capture: true });
   signpost.redraw = () => { if (!atlas.open) return; $('atlasSays').textContent = hint(); if (lately) safely(() => place(...lately!)); };
   const hint = () => `${planner.editing ? 'Click a place to go there.' : routes() ? signpost.says() : ''} ${planner.editing ? '' : duo?.role ? 'The game goes on while the map is open.' : 'The game waits while the map is open.'}`.trim();
@@ -1068,13 +1069,14 @@ function start() {
     }
     if (preset.placed) spots(mark / 55);
     for (const [k, p] of (stations()?.places ?? []).entries()) if (across < 5000 || (gauge.low && k === nearest())) pumpSign(g, p, cx, cy, scale, size, mark, gauge.low && k === nearest());
+    if (preset.park && !preset.race) for (const v of spotsOf(lands[here()]!)) { const [u, w] = to(v.x, v.y), far = across >= 5000; if (v.sort !== 'gas') placeSign(g, v.sort, u, w, mark / (far ? 46 : 28), size); else if (far) pumpSign(g, [v.x, v.y], cx, cy, scale, size, mark / 1.6, false); }
     if (routes()) signpost.draw(g, to, mark, size);
     jobs.draw(g, to, mark, size);
     if (race && course) drawRoute(g, course, to, mark);
     g.fillStyle = '#1f5fa8'; g.strokeStyle = '#fff'; g.lineWidth = mark / 160; const dots: [number, number, number, string?][] = []; if (!race || race.rivals.length && preset.city) for (const [x, y, cop] of scene.trafficSpots()) dots.push([x, y, cop]); if (race) for (const [x, y] of scene.rivalSpots()) dots.push([x, y, 0, COATS[dots.reduce((n, d) => n + +!!d[3], 0)]]);
     for (const [tx, ty, cop, coat] of dots) {
       if (cop) g.fillStyle = cop > 1 ? (performance.now() % 700 < 350 ? '#d8261c' : '#0b63ce') : '#1b1b1b'; else g.fillStyle = coat ?? (race ? '#7e8a94' : '#1f5fa8'); const u = (tx - cx) * scale + size / 2, v = (cy - ty) * scale + size / 2; if (u < -4 || v < -4 || u > size + 4 || v > size + 4) continue; g.beginPath(); g.arc(u, v, mark / (cop > 1 ? 34 : cop ? 48 : coat ? 40 : 62), 0, 7); g.fill(); g.stroke(); }
-    if (names) atlas.names(g, to, size, names, [[x, y], ...(across < 5000 ? stations()?.places ?? [] : [])]);
+    if (names) atlas.names(g, to, size, names, [[x, y], ...(across < 5000 ? stations()?.places ?? [] : [])], preset.park && !preset.race ? spotsOf(lands[here()]!) : []);
     const e = scene.engine; if (e?.blue) { const edge = (v: number) => Math.max(8, Math.min(size - 8, v)), u = edge((e.x - cx) * scale + size / 2), v = edge((cy - e.y) * scale + size / 2); g.fillStyle = performance.now() % 700 < 350 ? '#d8261c' : '#0b63ce'; g.beginPath(); g.arc(u, v, mark / 30, 0, 7); g.fill(); g.stroke(); } // the fire truck that is on its way, at the edge when farther away
     const arrow = (px: number, py: number, way: number, u: number, color: string) => { g.save(); g.translate(px, py); g.rotate(-way); g.beginPath(); g.moveTo(u * 1.1, 0); g.lineTo(-u * 0.8, u * 0.75); g.lineTo(-u * 0.4, 0); g.lineTo(-u * 0.8, -u * 0.75); g.closePath(); g.fillStyle = color; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = mark / 110; g.stroke(); g.restore(); };
     if (duo?.role && cars[1]) { const at = (id: string) => (car.nodes.length + cars[1].nodes.findIndex(n => n.id === id)) * 3, o = at(cars[1].frame.front), q = at(cars[1].frame.back), edge = (v: number) => Math.max(8, Math.min(size - 8, v)), u = edge((pos[o] - cx) * scale + size / 2), v = edge((cy - pos[o + 1]) * scale + size / 2); arrow(u, v, Math.atan2(pos[o + 1] - pos[q + 1], pos[o] - pos[q]), mark / 19, duo.friend.color ?? COLORS[1][1]); } // the friend, at the edge when farther away
@@ -1088,6 +1090,17 @@ function start() {
     const r = mark / 26, edge = (v: number) => (wanted ? Math.max(r + 3, Math.min(size - r - 3, v)) : v), u = edge((x - cx) * scale + size / 2), v = edge((cy - y) * scale + size / 2); if (u < -r || v < -r || u > size + r || v > size + r) return;
     g.save(); g.translate(u, v); g.scale(r / 10, r / 10); g.beginPath(); g.rect(-10, -10, 20, 20); g.fillStyle = wanted ? '#e0a800' : '#1f7a3a'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
     g.fillStyle = '#fff'; g.fillRect(-6, -6, 8, 13); g.fillStyle = wanted ? '#e0a800' : '#1f7a3a'; g.fillRect(-4.2, -4, 4.4, 3.6); g.beginPath(); g.moveTo(2, 0); g.lineTo(5, 0.5); g.lineTo(5, 5); g.moveTo(5, 0.5); g.lineTo(5.6, -3); g.lineTo(3, -6); g.lineWidth = 1.7; g.strokeStyle = '#fff'; g.stroke(); g.restore();
+  }
+
+  /** The gas stations, motels, farms and so on of a map, where one turns in to them. */
+  function spotsOf(land: Land) { let l = spotted.get(land); if (!l) spotted.set(land, l = venuesOf(land).map(v => { const [x, y] = doorOf(v); return { x, y, name: v.name, sort: v.sort }; })); return l; }
+  /** One of them on the maps: a knife and fork, a bed, a works or a star. */
+  function placeSign(g: CanvasRenderingContext2D, sort: Sort, u: number, v: number, r: number, size: number) {
+    if (u < -r || v < -r || u > size + r || v > size + r) return; g.save(); g.translate(u, v); g.scale(r / 10, r / 10); g.beginPath(); g.rect(-10, -10, 20, 20); g.fillStyle = TINT[sort]; g.fill(); g.lineWidth = 2; g.strokeStyle = g.fillStyle = '#fff'; g.stroke(); g.lineCap = 'round';
+    if (sort === 'food') { g.lineWidth = 1.8; g.beginPath(); for (const x of [-5.4, -3.4, -1.4]) { g.moveTo(x, -6); g.lineTo(x, -2); } g.moveTo(-5.4, -2); g.lineTo(-1.4, -2); g.moveTo(-3.4, -2); g.lineTo(-3.4, 6.5); g.moveTo(3.6, 6.5); g.lineTo(3.6, -6); g.stroke(); g.beginPath(); g.ellipse(4.2, -2.6, 1.7, 3.8, 0, 0, 7); g.fill(); }
+    else if (sort === 'stay') { g.fillRect(-7, -5, 2, 11); g.fillRect(-7, 1, 14, 2.6); g.fillRect(5, 1, 2, 5); g.fillRect(-1.4, -2.4, 8.4, 3); g.beginPath(); g.arc(-3.3, -1.2, 1.7, 0, 7); g.fill(); }
+    else if (sort === 'work') { g.beginPath(); for (const [x, y] of [[-7, 6], [-7, -1], [-3, -4], [-3, -1], [1, -4], [1, -1], [3, -1], [3.6, -7], [5.8, -7], [6.6, 6]]) g.lineTo(x, y); g.fill(); }
+    else { g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, q = k % 2 ? 3 : 7; g.lineTo(q * Math.cos(a), q * Math.sin(a)); } g.fill(); } g.restore();
   }
 
   /** The way of a race on the small map, and where it ends. */

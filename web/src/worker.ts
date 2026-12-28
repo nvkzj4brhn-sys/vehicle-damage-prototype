@@ -146,7 +146,7 @@ let rescue = true, fuel = { on: true, haste: 10 }, fire = new Fire(), ease: Ease
 let cannons: (WaterCannon | undefined)[] = []; const wishes = (k: number) => (k ? mateWish.controls : controls), noWater: number[][] = [];
 /** The water cannons, and who has the right of way: traffic makes room for blue lights, and the police let them drive. */
 function hose(dt: number) {
-  cannons.forEach((c, k) => { if (c && sim) c.step(dt, sim, k, wishes(k), fire, preset?.city ? (stations ??= new Stations(parkLand(mapOf(preset))!)).hydrants : noWater); });
+  cannons.forEach((c, k) => { if (c && sim) c.step(dt, sim, k, wishes(k), fire, preset?.park && !preset.race ? (stations ??= new Stations(parkLand(mapOf(preset))!)).hydrants : noWater); });
   if (busy() && traffic) for (let k = 0; k <= +duo; k++) traffic.police.urgent[k] = cannons[k]?.state.lights === 2;
 }
 /** The fire brigade. It stays away from races, and leaves the fire to a player who drives a fire truck. */
@@ -171,7 +171,7 @@ function* fuelled(): Generator<Fuelled> {
 /** How this car stands with its fuel, and whether the pump goes on. */
 function fuelOf(car: number, pos: Float32Array, s: Stats, stirred?: Float32Array): FuelState | undefined {
   if (s.fuel < 0) return; const file = carOf(vehicles[car], build), size = tankOf(vehicles[car])!.size;
-  if (preset!.city) { stations ??= new Stations(parkLand(mapOf(preset!))!); pumps[car] = Math.hypot(s.vx, s.vy) < HALT ? stations.reach(file, pos, car ? carOf(vehicles[0], build).nodes.length * 3 : 0, pumps[car], stirred) : -1; } else pumps[car] = -1;
+  if (preset!.park && !preset!.race) { stations ??= new Stations(parkLand(mapOf(preset!))!); pumps[car] = Math.hypot(s.vx, s.vy) < HALT ? stations.reach(file, pos, car ? carOf(vehicles[0], build).nodes.length * 3 : 0, pumps[car], stirred) : -1; } else pumps[car] = -1;
   if (filling[car] && (pumps[car] < 0 || s.fuel > size - 0.01)) pour(car, false);
   return s.drips || pumps[car] >= 0 ? { drips: s.drips, pump: pumps[car], on: filling[car] } : undefined;
 }

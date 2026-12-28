@@ -2,6 +2,7 @@
 import { isHeavy } from './garage/heavy.ts';
 import { placeOfTank } from './fuel.ts';
 import { propsOf } from './cityprops.ts';
+import { roadside } from './roadside.ts';
 import type { Land } from './land.ts';
 import type { CarFile } from './sim.ts';
 
@@ -20,7 +21,8 @@ export class Stations {
   readonly hydrants: number[][] = [];
   constructor(land: Land) {
     let piece = 0; const sums: number[][] = [];
-    if (land.city) for (const f of propsOf(land)) {
+    for (const f of [...(land.city ? propsOf(land) : []), ...(!land.city && !land.race || land.areas ? roadside(land).fixtures : [])]) { // in the order in which the physics puts them up
+      if (!f.thing) { piece += f.pieces.length; continue; }
       if (f.thing.kind === 'pump') {
         const [x, y, z] = f.pieces[0].at; let k = sums.findIndex(s => Math.hypot(s[0] / s[2] - x, s[1] / s[2] - y) < NEAR); if (k < 0) k = sums.push([0, 0, 0]) - 1;
         sums[k][0] += x; sums[k][1] += y; sums[k][2]++; this.pumps.push({ x, y, z, yaw: f.pieces[0].yaw, piece, station: k });

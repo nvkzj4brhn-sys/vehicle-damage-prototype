@@ -9,6 +9,7 @@ import { SOFT } from './offroad.ts';
 import { buildLand, CELL, groundAt, HALF, SIDE, TREE_CELL, TREE_SIDE, WATER, type Land } from './land.ts';
 import { build, type BondDef, type LinkDef, type PieceDef } from './breakable.ts';
 import { roadside } from './roadside.ts';
+import { hangingOf } from './venues.ts';
 import { DECK, FINE, levelAt } from './city.ts';
 import { RAIL_Y } from './cityplan.ts';
 import { propsOf } from './cityprops.ts';
@@ -142,6 +143,7 @@ export class Sim {
       this.slots.forEach(({ car }, i) => load(p, car, car.nodes.map(n => n.pos), 1e5 + i * 1000, 0));
       for (const b of [...land.buildings, ...land.walls]) p._sim_box(b.x, b.y, b.halfX, b.halfY, b.base + b.height, b.yaw);
       for (const { land: l, dx, dy } of land.areas ?? []) for (const b of [...l.buildings, ...l.walls]) p._sim_box(b.x + dx, b.y + dy, b.halfX, b.halfY, b.base + b.height, b.yaw);
+      for (const h of hangingOf(land)) p._sim_block(h.x, h.y, h.halfX, h.halfY, h.bottom, h.top, h.yaw);
       if (land.city) this.buildCity(p, land);
     } else if (preset.cars) {
       preset.cars.forEach((c, k) => {

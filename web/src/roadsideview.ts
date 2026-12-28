@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import type { PieceDef } from './breakable.ts';
 import type { Land } from './land.ts';
 import { roadside, type SignKind } from './roadside.ts';
+import { PLAIN, shapeOf } from './cityshapes.ts';
+import { plain } from './venueview.ts';
 
 const FAR = 520, AGAIN = 25; // m: what is drawn, and how far the camera goes before that is looked at again
 const PX = 256;
@@ -34,14 +36,21 @@ function plate(board: boolean): THREE.BufferGeometry {
   g.setIndex(board ? [0, 1, 2, 0, 2, 3] : [0, 1, 2]); return g;
 }
 
+/** What a liter costs: on both sides of the tall sign in front of a gas station. */
+function prices(): THREE.BufferGeometry[] { return [1, -1].map(k => { const g = new THREE.PlaneGeometry(1.76, 3.4).applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0))).translate(0.146, 0, 0.72); return k > 0 ? g : g.rotateZ(Math.PI); }); }
+function pricePaint() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 512; const g = c.getContext('2d')!, text = (t: string, x: number, y: number, size: number, color: string, wide: number) => { g.fillStyle = color; g.font = `700 ${size}px "Arial Narrow", Arial, sans-serif`; g.fillText(t, x, y, wide); }; g.fillStyle = '#17191a'; g.fillRect(0, 0, 256, 512); g.fillStyle = '#b3261f'; g.fillRect(0, 0, 256, 120); g.textBaseline = 'middle'; g.textAlign = 'center'; text('FUEL', 128, 66, 92, '#f1efe9', 230);
+  for (const [i, [n, p]] of ([['Diesel', '1.69'], ['Super', '1.82'], ['Premium', '1.95']] as const).entries()) { g.textAlign = 'left'; text(n, 14, 186 + i * 128, 44, '#d9d7cf', 110); g.textAlign = 'right'; text(p, 244, 188 + i * 128, 72, '#f0c23a', 122); } const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; return new THREE.MeshLambertMaterial({ map, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0.2 });
+}
+
 interface Look { meshes: THREE.InstancedMesh[]; scale: (d: PieceDef) => [number, number, number] }
 export class RoadsideView {
   readonly group = new THREE.Group();
-  private looks: Look[] = []; private pieces: { def: PieceDef; look: number }[] = []; private things: { x: number; y: number; from: number; to: number }[] = [];
+  private price?: THREE.Material; private looks: Look[] = []; private pieces: { def: PieceDef; look: number }[] = []; private things: { x: number; y: number; from: number; to: number }[] = [];
   private from = [Infinity, Infinity]; private drawn?: Float32Array; private pushed = new Map<number, THREE.Matrix4>();
 
   constructor(land: Land, order: number, shapes: { rail: THREE.BufferGeometry; post: THREE.BufferGeometry }) {
-    const { fixtures } = roadside(land), steel = new THREE.MeshStandardMaterial({ color: '#a9b0b4', roughness: 0.5, metalness: 0.5, side: THREE.DoubleSide }), back = new THREE.MeshStandardMaterial({ color: '#8b9195', roughness: 0.6, metalness: 0.4, side: THREE.BackSide }), kinds = new Map<string, number>();
+    const { fixtures } = roadside(land), steel = new THREE.MeshStandardMaterial({ color: '#a9b0b4', roughness: 0.5, metalness: 0.5, side: THREE.DoubleSide }), back = new THREE.MeshStandardMaterial({ color: '#8b9195', roughness: 0.6, metalness: 0.4, side: THREE.BackSide }), kinds = new Map<string, number>(), paint = new THREE.MeshLambertMaterial({ vertexColors: true }), lookOf = (d: PieceDef) => (d as PieceDef & { look: string }).look;
     const kind = (name: string, count: () => number, make: () => Look['meshes'][number][] | [THREE.BufferGeometry, THREE.Material][], scale: Look['scale']) => {
       let k = kinds.get(name); if (k !== undefined) return k;
       const meshes = (make() as [THREE.BufferGeometry, THREE.Material][]).map(([g, m]) => { const o = new THREE.InstancedMesh(g, m, count()); o.count = 0; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; o.renderOrder = order; this.group.add(o); return o; });
@@ -51,7 +60,10 @@ export class RoadsideView {
       const from = this.pieces.length, mid = f.pieces[f.pieces.length >> (f.sign ? 1 : 2)].at;
       f.pieces.forEach((def, i) => {
         const same = (test: (d: PieceDef) => boolean) => () => fixtures.reduce((n, o) => n + o.pieces.filter(test).length, 0);
-        const look = def.shape === 'rail' ? kind('rail', same(d => d.shape === 'rail'), () => [[shapes.rail, steel]], d => [1, d.half[1], 1])
+        const own = f.thing && lookOf(def), simple = own && PLAIN[own], many = () => fixtures.reduce((n, o) => n + (o.thing ? o.pieces.filter(d => lookOf(d) === own).length : 0), 0);
+        const look = simple ? kind(own, many, () => [[simple[0] === 'tube' ? new THREE.CylinderGeometry(1, 1, 2, 8).rotateX(Math.PI / 2) : new THREE.BoxGeometry(2, 2, 2), new THREE.MeshLambertMaterial({ color: simple[1] })]], d => [d.half[0], simple[0] === 'tube' ? d.half[0] : d.half[1], d.half[2]])
+          : own ? kind(own, many, () => [[plain(shapeOf(own, def.half)), paint], ...(own === 'pricesign' ? prices().map((g, k): [THREE.BufferGeometry, THREE.Material] => [g, k ? this.price! : this.price = pricePaint()]) : [])], () => [1, 1, 1])
+          : def.shape === 'rail' ? kind('rail', same(d => d.shape === 'rail'), () => [[shapes.rail, steel]], d => [1, d.half[1], 1])
           : def.shape === 'post' ? kind('post', same(d => d.shape === 'post'), () => [[shapes.post, steel]], d => [1, 1, d.half[2]])
           : i === 0 ? kind('pole', same(d => !!d.round), () => [[new THREE.CylinderGeometry(1, 1, 2, 8).rotateX(Math.PI / 2), steel]], d => [d.half[0], d.half[0], d.half[2]])
           : kind(f.sign!.kind, () => fixtures.filter(o => o.sign?.kind === f.sign!.kind).length, () => {

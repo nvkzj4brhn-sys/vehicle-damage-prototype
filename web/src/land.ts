@@ -5,6 +5,7 @@ import { CLEAR, circuitPlan, wallsOf, type Wall } from './circuit.ts';
 import { buildCity, type City } from './city.ts';
 import { boardWalls, carve, sandy, lay as layFine, canyon, softOf, OFFROADS, type Patch, type SoftGround } from './offroad.ts';
 import { buildRegion, type Area, type Join } from './region.ts';
+import { layVenues, type Pass, type Venue } from './venues.ts';
 import { ASPHALT, DIRT, HALF_WIDTH, HIGHWAY, TRACK } from './roads.ts';
 export * from './roads.ts';
 
@@ -14,12 +15,13 @@ export const TREE_CELL = 6, TREE_SIDE = Math.floor(SIZE / TREE_CELL);
 export const WATER = 40;
 /** Road information is kept for squares of this many cells, only where there are roads. */
 export const TILE = 64, TILES = SIZE / CELL / TILE;
-const REACH = [75, 42, 36, 30], SHOULDER = [2.5, 1.6, 1.2, 0.8], GRADE = [0.05, 0.1, 0.13, 0.19], EVEN = [160, 34, 24, 14], FIRM = [255, 255, 150, 110], GRASS = 40;
+export const FIRM = [255, 255, 150, 110], GRASS = 40;
+const REACH = [75, 42, 36, 30], SHOULDER = [2.5, 1.6, 1.2, 0.8], GRADE = [0.05, 0.1, 0.13, 0.19], EVEN = [160, 34, 24, 14];
 export const SPRUCE = 0, PINE = 1, BIRCH = 2, OAK = 3, ROCK = 4;
 
 /** `wide`: times the usual width. `even` and `grade`: how far its hills are evened out, m, and the steepest rise. `firm`: instead of what this kind of road has. */
 export interface RoadPlan { name: string; kind: number; closed?: boolean; points: number[][]; wide?: number; firm?: number; even?: number; grade?: number }
-export interface Building { x: number; y: number; halfX: number; halfY: number; yaw: number; base: number; height: number }
+export interface Building { x: number; y: number; halfX: number; halfY: number; yaw: number; base: number; height: number; /** Belongs to one of the `venues`, which has a picture of its own. */ venue?: boolean }
 /** `points`: x, y, z every 2 m. */
 export interface Road { name: string; kind: number; closed: boolean; points: Float32Array; oneway?: boolean }
 /** Per corner: distance from the road's middle, to the left positive, and distance along it. `FAR` where there is none. */
@@ -32,7 +34,7 @@ export interface Land {
   trees: Float32Array;        // per square: x, y, trunk radius; 0 = none
   treeKind: Uint8Array; treeHeight: Float32Array;
   tiles: Map<number, RoadTile>; // key: tile index * 4 + kind
-  roads: Road[]; buildings: Building[];
+  roads: Road[]; buildings: Building[]; /** Gas stations, farms and so on beside the roads. */ venues?: Venue[];
   walls: Wall[];              // of the race track
   race: boolean;
   map: number;                // 0 the nature park, 1 the race track, 2 the city, 3 the off-road map, 4 all but the race track, side by side
@@ -65,8 +67,8 @@ export function dice(i: number, j: number, k = 0): number {
   h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; h = Math.imul(h, 2246822519); h ^= h >>> 13;
   return (h >>> 0) / 4294967296;
 }
-function clamp(v: number, lo = 0, hi = 1) { return v < lo ? lo : v > hi ? hi : v; } // a function, because offroad.ts needs `curve` before this file has run
-const ease = (v: number) => { v = clamp(v); return v * v * (3 - 2 * v); };
+export function clamp(v: number, lo = 0, hi = 1) { return v < lo ? lo : v > hi ? hi : v; } // a function, because offroad.ts needs `curve` before this file has run
+export const ease = (v: number) => { v = clamp(v); return v * v * (3 - 2 * v); };
 
 /** The ground of the race track before that was built: low, long hills, and high ones around it all. */
 function meadow(x: number, y: number): number {
@@ -262,8 +264,8 @@ export function buildLand(map = 0, join?: Join): Land {
   if (rough) carve(height, firm, hard, clear);
   const all = plan.roads.slice().sort((a, b) => a.kind - b.kind);
 
-  const bed: Bed = { height, firm, hard, clear, tiles, roads }, lay = layer(bed, race);
-  for (const kind of [HIGHWAY, ASPHALT]) { for (const r of all) if (r.kind === kind) lay(r); if (kind === HIGHWAY) join?.pass(bed, lay); }
+  let passing: Pass | undefined; const bed: Bed = { height, firm, hard, clear, tiles, roads }, lay = layer(bed, race);
+  for (const kind of [HIGHWAY, ASPHALT]) { for (const r of all) if (r.kind === kind) lay(r); if (kind === HIGHWAY) passing = join?.pass(bed, lay) || undefined; }
 
   const buildings: Building[] = []; let start: Land['start'], parked: Land['parked'];
   if (rough) start = parked = { x: 0, y: 8, heading: 0.9 };
@@ -288,6 +290,7 @@ export function buildLand(map = 0, join?: Join): Land {
   }
   for (const kind of [DIRT, TRACK]) for (const r of all) if (r.kind === kind) lay(r);
   if (race) roads.length = 1; // the gravel beside it is no road
+  const sites = race ? undefined : layVenues(map, bed, passing); if (sites) buildings.push(...sites.buildings);
 
   // Small unevenness: rough in the wild, a little on unpaved roads, none on asphalt.
   for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) {
@@ -299,7 +302,7 @@ export function buildLand(map = 0, join?: Join): Land {
   const trees = new Float32Array(TREE_SIDE * TREE_SIDE * 3), treeKind = new Uint8Array(TREE_SIDE * TREE_SIDE), treeHeight = new Float32Array(TREE_SIDE * TREE_SIDE);
   plant({ height, woods, trees, treeKind, treeHeight }, clear, race, rough);
   const walls: Wall[] = race ? wallsOf(roads[0], (x, y) => groundAt(height, x, y)[0]) : [];
-  const land: Land = { height, firm, woods, trees, treeKind, treeHeight, tiles, roads, buildings, walls, race, map, start, parked };
+  const land: Land = { height, firm, woods, trees, treeKind, treeHeight, tiles, roads, buildings, walls, race, map, start, parked, venues: sites?.venues };
   if (rough) { // the picture of the wide ground lies lower wherever finer ground covers it
     land.patches = layFine(height); const drawn = land.drawn = height.slice();
     for (const p of land.patches) { const to = (v: number) => (v + HALF) / CELL, i0 = Math.floor(to(p.left)) + 1, i1 = Math.ceil(to(p.left + (p.along - 1) * p.cell)) - 1, j0 = Math.floor(to(p.low)) + 1, j1 = Math.ceil(to(p.low + (p.across - 1) * p.cell)) - 1; for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) drawn[j * SIDE + i] -= 4; }

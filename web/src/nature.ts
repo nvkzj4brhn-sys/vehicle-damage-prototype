@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { HOLE } from './ruts.ts';
 import { sendFirst } from './crowd.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { venueView } from './venueview.ts';
 import { drawCircuit } from './circuitview.ts';
 import { levelAt } from './city.ts';
 import { raw } from './region.ts';
@@ -285,7 +286,8 @@ export class Nature {
     const lake = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), this.water);
     lake.position.z = WATER; lake.renderOrder = ORDER.water; if (!land.city) this.group.add(lake);
 
-    for (const b of land.buildings) this.group.add(lodge(b));
+    for (const b of land.buildings) if (!b.venue) this.group.add(lodge(b));
+    if (land.venues?.length) this.group.add(venueView(land, ORDER.trees));
     if (spot && !land.areas) { this.environment = spots; return; } // the sky is that of the map in the middle
     if (land.areas) this.group.add(this.corner());
     const sky = this.sky(spots); this.group.add(sky);
