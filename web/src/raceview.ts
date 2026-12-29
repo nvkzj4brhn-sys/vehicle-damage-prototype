@@ -8,7 +8,7 @@ import { vehicleOf } from './vehicles.ts';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 export interface Wish { course: string; count: number; aggression: number; cars: string[]; tuning: string; laps: number; place: string }
 /** The lists of courses in the window, and the map of each, see `mapOf`. */
-const LISTS = [['courseTrack', 1], ['coursePark', 0], ['courseCity', 2]] as const;
+const LISTS = [['courseTrack', 1], ['coursePark', 0], ['courseCanyon', 3], ['courseCity', 2]] as const;
 const PLACES: [string, string][] = [['last', 'At the back'], ['middle', 'In the middle'], ['first', 'At the front']];
 const TUNINGS: [string, string, string][] = [['mine', 'Like my car', 'The same upgrades as you have'], ...CLASSES.map(c => [c.id, c.name, c.about] as [string, string, string]), ['mixed', 'Mixed', 'A bit of everything']];
 export const manner = (a: number) => (a < 15 ? 'Polite' : a < 40 ? 'Careful' : a < 65 ? 'Determined' : a < 88 ? 'Aggressive' : 'Ruthless');

@@ -65,7 +65,7 @@ const GOODS: Record<string, [string, string[]]> = {
 const SIGHTS = ['Ranger Station', 'Dry Creek Ghost Town', 'Old Silver Mine', 'Canyon Raceway', 'Quarter Mile Drag Strip', 'City Museum', 'Lakeview Diner', 'Grand Hotel'], GUESTS = ['a family of four', 'two hikers', 'a film crew', 'a couple of photographers', 'a school class'], HURT = ['an injured hiker', 'an injured climber', 'a man with a broken leg'];
 const TEAMS = ['Slipstream Oil', 'Curbside Tires', 'Bumper Cola', 'Lugnut Racing', 'Grip-O-Matic'];
 /** Where one signs up for the courses outside the city. */
-const RACE_AT: Record<string, string> = { circuit: 'Canyon Raceway', gravel: 'Ranger Station', summit: 'Pass Inn', lakeside: 'Hill Farm', highway: 'East Gate Fuel', grand: 'Park Freight Depot' };
+const RACE_AT: Record<string, string> = { circuit: 'Canyon Raceway', gravel: 'Ranger Station', summit: 'Pass Inn', lakeside: 'Hill Farm', mesa: 'Red Rock Garage', crest: 'Red Rock Garage', rim: 'Base Camp Fuel', pass: 'Canyon Pass Fuel', corners: 'Raceway Fuel', highway: 'East Gate Fuel', grand: 'Park Freight Depot' };
 /** The part of the region something lies in. */
 export const areaOf = (p: { x: number; y: number }) => (p.x > 2048 ? (p.y < -2048 ? 'Motor park' : 'Nature park') : p.y < -2048 ? 'Canyon' : 'City');
 /** The name of a vehicle in the middle of a sentence. */
@@ -80,10 +80,11 @@ function dragRival(d: () => number, level: number, easy: boolean): DragRival {
 }
 const FETCHED = ['a parcel', 'spare parts', 'urgent papers', 'medicine', 'a wedding cake', 'a violin', 'camera equipment', 'the pay for the week'];
 /** The races, from easy to hard. */
-const RACES: { course: string; level: number; km: number; laps?: number }[] = [{ course: 'circuit', level: 3, km: 3.5, laps: 1 }, { course: 'dash', level: 3, km: 1.4 }, { course: 'downtown', level: 3, km: 2.4, laps: 2 }, { course: 'summit', level: 4, km: 3 }, { course: 'gravel', level: 4, km: 6.3 }, { course: 'circuit', level: 5, km: 3.5, laps: 2 }, { course: 'crosstown', level: 5, km: 2.6 }, { course: 'lakeside', level: 5, km: 3 }, { course: 'freeway', level: 6, km: 4, laps: 2 }, { course: 'highway', level: 7, km: 6 }, { course: 'cityring', level: 8, km: 6 }, { course: 'circuit', level: 8, km: 3.5, laps: 3 }, { course: 'grand', level: 9, km: 8 }];
+const RACES: { course: string; level: number; km: number; laps?: number }[] = [{ course: 'circuit', level: 3, km: 3.5, laps: 1 }, { course: 'mesa', level: 3, km: 1.3, laps: 2 }, { course: 'crest', level: 3, km: 1.2 }, { course: 'dash', level: 3, km: 1.4 }, { course: 'downtown', level: 3, km: 2.4, laps: 2 }, { course: 'summit', level: 4, km: 3 }, { course: 'gravel', level: 4, km: 6.3 }, { course: 'rim', level: 4, km: 4.1 }, { course: 'circuit', level: 5, km: 3.5, laps: 2 }, { course: 'pass', level: 5, km: 2.3 }, { course: 'crosstown', level: 5, km: 2.6 }, { course: 'lakeside', level: 5, km: 3 }, { course: 'freeway', level: 6, km: 4, laps: 2 }, { course: 'mesa', level: 6, km: 1.3, laps: 4 }, { course: 'corners', level: 6, km: 7.3 }, { course: 'highway', level: 7, km: 6 }, { course: 'cityring', level: 8, km: 6 }, { course: 'circuit', level: 8, km: 3.5, laps: 3 }, { course: 'rim', level: 8, km: 4.1, laps: 2 }, { course: 'grand', level: 9, km: 8 }];
+const CANYON = ['mesa', 'crest', 'rim', 'pass'];
 const TESTS = { sprint: [[12, 2], [9.5, 3], [7.5, 4], [6, 6], [4.8, 8], [3.6, 10]], brake: [[52, 1], [46, 2], [42, 4], [38, 6]], top: [[150, 1], [185, 3], [220, 5], [260, 7], [300, 9]] } as const;
 /** How many of each kind are offered at a time. */
-const OFFERED: Partial<Record<Kind, number>> = { taxi: 3, cargo: 3, courier: 3, test: 2, tow: 2, trial: 2, trail: 3, transfer: 3, race: 5, drag: 4, team: 2, supply: 4, shuttle: 3, patrol: 2, rescue: 2, rally: 2 };
+const OFFERED: Partial<Record<Kind, number>> = { taxi: 3, cargo: 3, courier: 3, test: 2, tow: 2, trial: 2, trail: 3, transfer: 3, race: 7, drag: 4, team: 2, supply: 4, shuttle: 3, patrol: 2, rescue: 2, rally: 2 };
 const pick = <T>(d: () => number, l: readonly T[]) => l[Math.floor(d() * l.length)], nice = (n: number) => Math.round(n / 10) * 10, gap = (a: Stop, b: Stop) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** What is offered today. What has been taken makes room for another. */
@@ -123,9 +124,9 @@ function build(kind: Kind, q: Contract, d: () => number, places: Place[], city: 
   else if (kind === 'drag') { if (slot === '0') q.level = Math.max(1, level - 2); const r = dragRival(d, q.level, slot === '0' && q.level < 3); q.pay = 70 * q.level + r.hp * 0.35 - (r.how === 'old' ? 70 : 0); q.race = { course: 'strip', laps: 1, rivals: 1, bold: 0.55 + 0.04 * q.level, tuning: '', drag: r }; q.fits = RACERS; q.title = `Drag race against ${r.name}`; }
   else if (kind === 'team') { const of = 3 + Math.floor(d() * 3); q.deal = { team: pick(d, TEAMS), of, start: nice(120 + 95 * level), bonus: nice((420 + 260 * level) * of / 3) }; q.pay = q.deal.start * of + q.deal.bonus; q.fits = RACERS; q.title = `${of} races for ${q.deal.team}`; }
   else {
-    const l = RACES.filter(r => r.level <= Math.max(3, level)), r = pick(d, course ? RACES.filter(r => r.course === course).slice(0, 2) : slot === '0' ? l.filter(r => r.course === 'circuit') : l.slice(-5)), def = COURSES.find(c => c.id === r.course); if (!def) return;
+    const l = RACES.filter(r => r.level <= Math.max(3, level)), r = pick(d, course ? RACES.filter(r => r.course === course).slice(0, 2) : slot === '0' ? l.filter(r => r.course === 'circuit') : /^[12]$/.test(slot) ? l.filter(r => CANYON.includes(r.course)).slice(-4) : l.slice(-6)), def = COURSES.find(c => c.id === r.course); if (!def) return;
     const start = places.find(p => p.name === RACE_AT[r.course]) ?? (RACE_AT[r.course] ? at : places.find(p => p.name === 'City Arena') ?? at), laps = def.loop ? r.laps ?? 1 : 1, rivals = 3 + Math.floor(d() * 3), tuning = level < 5 ? 'stock' : level < 7 ? 'mixed' : level < 9 ? 'street' : 'sport';
-    q.level = Math.max(3, Math.min(level < 3 ? 3 : level, r.level + (level > 6 ? 1 : 0))); q.far = r.km * 1000 * laps; q.pay = rivals * 90; q.at = { x: start.x, y: start.y, name: start.name }; q.giver = start.name; q.race = { course: r.course, laps, rivals, bold: Math.min(0.9, 0.25 + 0.06 * level), tuning }; q.fits = RACERS; q.title = `${def.name}, ${rivals + 1} cars`;
+    q.level = Math.max(3, Math.min(level < 3 ? 3 : level, r.level + (level > 6 ? 1 : 0))); q.far = r.km * 1000 * laps; q.pay = rivals * 90; q.at = { x: start.x, y: start.y, name: start.name }; q.giver = start.name; q.race = { course: r.course, laps, rivals, bold: Math.min(0.9, 0.25 + 0.06 * level), tuning: def.rough ? (level < 6 ? 'stock' : 'offroad') : tuning }; q.fits = RACERS; q.title = `${def.name}, ${rivals + 1} cars`;
   }
   return q;
 }
