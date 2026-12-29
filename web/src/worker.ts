@@ -2,6 +2,8 @@
 import { DID, follow } from './shells.ts';
 import { carOf, type Build, type Structure } from './structures.ts';
 import { crowded, mapOf, PRESETS, type Preset } from './presets.ts';
+import { staged, type Stage } from './carrier.ts';
+import type { Load } from './payload.ts';
 import { Limiter } from './limiter.ts';
 import { pourOf, tankOf } from './fuel.ts';
 import { hasCannon, WaterCannon, type WaterState } from './water.ts';
@@ -14,7 +16,7 @@ import { Railway, type RailState } from './rail.ts';
 import { nearestRoad, WATER, type Land } from './land.ts';
 import { cast, mix, slotCars, SLOT_KINDS } from './fleet.ts';
 import { Brigade, type BrigadeState } from './brigade.ts';
-import { MOST, REAL, settle, Traffic } from './traffic.ts';
+import { MOST, REAL, settle, Traffic, type Thing } from './traffic.ts';
 import { Cables, type Cable, type CableMove } from './cable.ts';
 import { Derby, type DerbySetup, type DerbyState } from './derby.ts';
 import { PATROLS, type Chase } from './police.ts';
@@ -43,7 +45,7 @@ export type ToWorker =
   // `left`: what is in the tank at the start, for tests
   // `job`: what to do in the city meanwhile. `anew`: a new one, even if it is the same kind
   // `mix`: which kinds of vehicles drive in the traffic, see fleet.ts
-  | { type: 'start'; /** No ruts are left. */ level?: boolean; mix?: number[]; job?: { kind: JobKind; anew?: boolean; seed?: number; plan?: Plan }; task?: Task; /** In the career: the harm that the player's car has from before, and that it is to be told again and again. */ owned?: { kept?: Kept }; left?: number; preset: string; vehicles: string[]; speed: number; run: number; detail: Detail; structure?: Structure; setup?: Setup; ground?: number; at?: Place; here?: boolean; layout?: Pick<Preset, 'cars' | 'boxes' | 'poles' | 'ramps' | 'breakables' | 'people'>; placed?: Item[]; riders?: Riders; tows?: Preset['tows']; race?: RaceSetup; drag?: DragSetup; derby?: DerbySetup; duo?: { setup?: Setup; by: number } } // duo: the second car has a driver too, set up like this, else with the easy handling; `by`: with `here`, whose place counts // race: against these opponents; with `here` the one going on is not started again.  here: repair the car on the nearest road instead of going back to the start
+  | { type: 'start'; /** No ruts are left. */ level?: boolean; mix?: number[]; job?: { kind: JobKind; anew?: boolean; seed?: number; plan?: Plan }; task?: Task; /** In the career: the harm that the player's car has from before, and that it is to be told again and again. */ owned?: { kept?: Kept }; left?: number; preset: string; vehicles: string[]; speed: number; run: number; detail: Detail; structure?: Structure; setup?: Setup; ground?: number; at?: Place; here?: boolean; layout?: Pick<Preset, 'cars' | 'boxes' | 'poles' | 'ramps' | 'breakables' | 'people'>; placed?: Item[]; /** In the career: what stands there, and what lies on the trailer. */ stage?: Stage; aboard?: Load; riders?: Riders; tows?: Preset['tows']; race?: RaceSetup; drag?: DragSetup; derby?: DerbySetup; duo?: { setup?: Setup; by: number } } // duo: the second car has a driver too, set up like this, else with the easy handling; `by`: with `here`, whose place counts // race: against these opponents; with `here` the one going on is not started again.  here: repair the car on the nearest road instead of going back to the start
   | { type: 'foresee'; ask: number; preset: string; items: Item[]; me: Item; ends: (number | undefined)[]; ground: number } // the plan wants to know who of the traffic gets in the way there; ends: when each car has run into something else, s
   | { type: 'taken'; preset: string }     // the page wants to know what stands on that map, to build there
   | { type: 'job'; kind?: JobKind; plan?: Plan; task?: Task; seed?: number }      // begins to work, or stops, wherever the player is
@@ -98,7 +100,7 @@ export interface Snapshot {
   rail?: RailState; time?: number; empty?: number[]; // in the city: the trains and gates, seconds for the traffic lights, and the parked cars that are real now or were pushed away
 }
 /** How a car of the career is: its harm, where it stands and what is in its tank. */
-export interface Kept1 { type: 'kept'; run: number; ask?: number; kept: Kept; at: Place; fuel: number }
+export interface Kept1 { type: 'kept'; run: number; ask?: number; kept: Kept; at: Place; fuel: number; /** Where the trailer is that belongs to it. */ trailer?: Place }
 export type FromWorker = Snapshot | Kept1 | { type: 'forged'; kept?: Kept } | ({ type: 'foreseen'; ask: number } & Foreseen) | { type: 'taken'; preset: string; list: Float32Array } | { type: 'land'; land: Land } | { type: 'fleet'; mix: number[]; settled: (Float32Array | undefined)[] } | { type: 'field'; run: number; settled: Float32Array[]; posts: Post[]; leads: [number, number][] } | { type: 'error'; message: string }; // fleet: which kinds of vehicles drive, and how each stands. field: how each opponent's car stands, before the first snapshot of a race, what stands beside the course, and in the city the traffic lights that favour it
 
 const TICK = 8; // ms: pause between rounds
@@ -172,8 +174,9 @@ function hire(p: Preset, vehicle: string, j?: { kind: JobKind; seed?: number; pl
 let netOf: Land | undefined; const YARD = [612, -668]; // where the pieces go that a car of the career has lost before
 /** Tells the page how the player's car is: for the career, which keeps it. */
 function tellKept(ask?: number) {
-  if (!sim) return; const p = sim.positions(), car = sim.fileOf(0), at = (id: string) => car.nodes.findIndex(q => q.id === id), f = at(car.frame.front), b = at(car.frame.back), [F, B] = [car.nodes[f].pos, car.nodes[b].pos], way = Math.atan2(p[f * 3 + 1] - p[b * 3 + 1], p[f * 3] - p[b * 3]) - Math.atan2(F[1] - B[1], F[0] - B[0]), c = Math.cos(way), s = Math.sin(way);
-  const it = sim.keep(0); self.postMessage({ type: 'kept', run, ask, kept: it, fuel: sim.stats(undefined, undefined, false, 0).fuel, at: { x: (p[f * 3] + p[b * 3]) / 2 - (F[0] + B[0]) / 2 * c + (F[1] + B[1]) / 2 * s, y: (p[f * 3 + 1] + p[b * 3 + 1]) / 2 - (F[0] + B[0]) / 2 * s - (F[1] + B[1]) / 2 * c, heading: way, z: p[f * 3 + 2] - 0.4 } } satisfies Kept1, { transfer: [it.off.buffer, it.harm.buffer] as Transferable[] }); keptAt = wall();
+  if (!sim) return; const p = sim.positions(), own = preset?.tows?.[0]?.behind === 0 ? sim.carCount - preset.tows.length : 0; let after = 0; for (let k = 0; k < own; k++) after += sim.fileOf(k).nodes.length;
+  const where = (car: CarFile, from: number): Place => { const at = (id: string) => car.nodes.findIndex(q => q.id === id), f = at(car.frame.front), b = at(car.frame.back), [F, B] = [car.nodes[f].pos, car.nodes[b].pos], [i, j] = [(from + f) * 3, (from + b) * 3], way = Math.atan2(p[i + 1] - p[j + 1], p[i] - p[j]) - Math.atan2(F[1] - B[1], F[0] - B[0]), c = Math.cos(way), s = Math.sin(way); return { x: (p[i] + p[j]) / 2 - (F[0] + B[0]) / 2 * c + (F[1] + B[1]) / 2 * s, y: (p[i + 1] + p[j + 1]) / 2 - (F[0] + B[0]) / 2 * s - (F[1] + B[1]) / 2 * c, heading: way, z: p[i + 2] - 0.4 }; };
+  const it = sim.keep(0); self.postMessage({ type: 'kept', run, ask, kept: it, fuel: sim.stats(undefined, undefined, false, 0).fuel, at: where(sim.fileOf(0), 0), trailer: own ? where(sim.fileOf(own), after) : undefined } satisfies Kept1, { transfer: [it.off.buffer, it.harm.buffer] as Transferable[] }); keptAt = wall();
 }
 const quit = () => { if (job && sim) for (let k = 0; k < sim.carCount; k++) sim.carry(k); for (const c of strays.values()) c.gone = true; strays.clear(); job = undefined; fire.ease = ease; };
 /** Whether fuel can burn: always while the fire brigade is needed. */
@@ -294,8 +297,10 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       if (data.duo && !chosen.drag && !chosen.derby) chosen.other = { ...(next2 ? next2.resumeOf(1) : besides(chosen, place)), put: true };
       const builds = buildsOf(data.vehicles, wanted, data.detail, count, extra, chosen.tows) ?? data.vehicles.map(() => wanted);
       const [car, ...others] = data.vehicles.slice(0, count + extra).map((v, k) => carOf(v, builds[k])), tows = (chosen.tows ?? []).map((t, i) => ({ behind: t.behind, car: carOf(t.trailer, builds[count + extra + i]) }));
+      const set = data.stage && chosen.park ? staged(data.stage, heightOf(chosen, parkLand(mapOf(chosen)) ?? await landOf(chosen))) : undefined; if (set) chosen.rig = { slopes: set.slopes, blocks: set.blocks };
       const next = await Sim.create(car, chosen, data.speed, DT, false, place, data.race?.rivals.length ? [...(next2!.open ? slotCars() : []), ...raceSlots(data.race.rivals)] : crowded(chosen) && !data.race ? slotCars() : undefined, chosen.drive ? data.setup : undefined, others, data.riders, tows, data.duo ? data.duo.setup ?? 'easy' : data.drag?.lanes[1]);
       if (data.owned?.kept) { const [x, y] = YARD, z = heightOf(chosen, parkLand(mapOf(chosen)))(x, y); next.harm(0, data.owned.kept, [x, y, z]); }
+      if (data.aboard && tows.length) next.carry(next.carCount - tows.length, [data.aboard], true);
       const strip = data.drag && chosen.drag ? new Drag(data.drag) : undefined; if (strip?.setup.auto) next.byAngle(0); if (strip && data.duo) strip.waits = true;
       const pit = data.derby && chosen.derby ? new Derby(data.derby) : undefined; if (pit) for (const k of pit.robots) { next.byAngle(k); next.suffers(breakdowns, k); } if (pit && data.duo) pit.waits = true;
       if (chosen.drive) { next.ground(data.ground ?? 0); next.brakes(brakes); next.suffers(breakdowns); }
@@ -311,7 +316,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
         const tried = !race && !job && !!chosen.placed?.some(atOnce); // a crash test: the same traffic every time, as the plan has foretold it
         traffic = crowds.get(map); if (tried || traffic?.steady) { if (traffic) for (const c of traffic.cars.slice()) traffic.remove(c); crowds.set(map, traffic = new Traffic(land, settled, tried ? STEADY : Date.now() >>> 0)); traffic.steady = tried; } if (!traffic) crowds.set(map, traffic = new Traffic(land, settled, Date.now() >>> 0)); traffic.brigade ??= new Brigade(land, traffic); traffic.mix = mix;
         if (land.city) { rail ??= new Railway(land.city, Date.now() >>> 0); traffic.ways!.closed = k => rail!.closed(k); next.railway(rail); }
-        placed = ground && new Placed(chosen.placed!, ground, next); lanes = undefined; traffic.built = placed && { things: placed.things, spots: placed.spots, taken: land.city ? spaces(land.city.stalls, chosen.placed!) : [] };
+        placed = ground && new Placed(chosen.placed!, ground, next); lanes = undefined; traffic.built = placed && { things: placed.things, spots: placed.spots, taken: land.city ? spaces(land.city.stalls, chosen.placed!) : [] }; if (set?.feet.length) { const own = traffic.built ?? { things: [], spots: [], taken: [] }; traffic.built = { things: [...own.things, ...standThings(set.feet)], spots: [...own.spots, ...set.feet], taken: own.taken }; }
         lead(land.city?.lights ?? [], race?.course.lights); traffic.guests = race?.things ?? []; traffic.racing = !!race && race.time > 0;
         limiters = [new Limiter(), new Limiter()]; { const t = traffic; begin(t, at, { ground: data.ground ?? 0, count: crowd, patrols: police ? PATROLS : 0, players: duo ? 2 : 1 }, () => placed?.follow(next, land, t) ?? 0); }
       } else { placed = ground && new Placed(chosen.placed!, ground, next); lanes = undefined; const land = chosen.park && placed?.roams ? parkLand(mapOf(chosen)) : undefined; if (land) { lanes = new Traffic(land, [], 1); lanes.weather(data.ground ?? 0); placed!.follow(next, land, lanes); } } // no traffic there, only those who drive what was put there
@@ -327,6 +332,8 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
 };
 
 const woods = new Map<number, Float32Array>(), standing = new Map<string, Float32Array>(); // the trees of each map, which the page takes away; and all that stands there
+/** For the traffic: something as long and wide as that, which does not move. */
+const standThings = (feet: ReturnType<typeof staged>['feet']): Thing[] => feet.map((f, k) => ({ x: f.x, y: f.y, z: f.z, vx: 0, vy: 0, hx: Math.cos(f.heading), hy: Math.sin(f.heading), shape: { nose: f.long, tail: f.long, side: f.wide, front: 0, rear: 0, track: 1, radius: 0.3, rings: Array.from({ length: 3 }, (_, i) => f.long * ((2 * i + 1) / 3 - 1)) }, id: -300 - k }));
 function takenAt(p: Preset): Float32Array { let l = standing.get(p.id); if (!l) { const land = p.park ? parkLand(mapOf(p)) : undefined; standing.set(p.id, l = land ? takenOn(land, woods.get(land.map) ?? forest(land), !!p.other) : takenBy(p)); } return l.slice(); }
 /** All trees, in the region those of all three maps. */
 const forest = (land: Land) => { if (!land.areas) return land.trees; const l: number[] = []; for (const { land: a, dx, dy } of [{ land, dx: 0, dy: 0 }, ...land.areas]) for (let q = 0; q < a.trees.length; q += 3) if (a.trees[q + 2] > 0) l.push(a.trees[q] + dx, a.trees[q + 1] + dy, a.trees[q + 2]); return Float32Array.from(l); };

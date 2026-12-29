@@ -14,7 +14,7 @@ import { makeTank, tankBody } from './tank.ts';
 import { isTrailer, makeTrailer, TRAILERS, trailerBody } from './trailer.ts';
 
 export type { Build };
-export { isTrailer, TRAILERS, trailersFor } from './trailer.ts';
+export { CARRIER, isTrailer, TRAILERS, trailersFor } from './trailer.ts';
 /** Those that are not made from forms.ts. */
 const OTHERS: Record<string, { car(): CarFile; body(): BodyMesh[] }> = { truck: { car: makeTruck, body: truckBody }, bus: { car: makeBus, body: busBody }, firetruck: { car: makeFiretruck, body: firetruckBody }, tank: { car: makeTank, body: tankBody } };
 export const MODELS = [...Object.keys(FORMS), ...HEAVY, 'tank'];

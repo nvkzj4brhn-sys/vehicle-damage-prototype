@@ -57,6 +57,8 @@ import { OffroadView } from './offroadview.ts';
 import { drawYard, type YardView } from './yardview.ts';
 import { StripView } from './stripview.ts';
 import { STRIP_AT } from './region.ts';
+import { carried, frameOf, type Rider, type Still } from './carrier.ts';
+import type { Slope } from './site.ts';
 import { ArenaView } from './arenaview.ts';
 import { CableView } from './cableview.ts';
 import type { Cable } from './cable.ts';
@@ -416,7 +418,7 @@ function cardName(gl: WebGLRenderingContext | WebGL2RenderingContext) {
 }
 
 /** Name of the paint of the car at this place in the list. */
-const PAINT = (i: number) => (i ? `paint${i + 1}` : 'paint');
+const PAINT = (i: number) => (i ? `paint${i + 1}` : 'paint'), PAINTS_AT = 17; // from there on: for what only stands there, see `setStage`
 
 export type Quality = 'auto' | 'full' | 'simple';
 
@@ -640,6 +642,28 @@ export class Scene {
     this.needCars(models.length);
     this.setView(this.view);
   }
+  // --- Cars and trailers that only stand there, and the car on a trailer: pictures without physics of their own
+  private stills: CarView[] = []; private rider?: { car: CarView; it: Rider; on: number; now: Float32Array }; private lying = ''; private planks = new THREE.Group();
+  /** `use`: which of the spare paints. */
+  private dummy(vehicle: string, color: string | undefined, use: number): CarView {
+    const model: Model = { vehicle, car: carOf(vehicle, 'fine') }, kit = this.kit(model), swap = (m: THREE.Material) => (this.plain ? this.twin(m) : m), paint = this.materials[PAINT(use)] as THREE.MeshStandardMaterial;
+    const wheels = model.car.wheels.map((_, k) => { const g = kit.makeWheel(k, undefined, undefined); g.traverse(o => { if (o instanceof THREE.Mesh) o.material = swap(o.material); }); this.world.add(g); return g; });
+    this.repaint(paint, kit.maps); const own = this.plain ? this.twins.get(paint) as THREE.MeshStandardMaterial | undefined : undefined; for (const m of [paint, own]) m?.color.set(color ?? '#efefec'); const c = this.makeCar(model, paint, wheels); c.body.visible = true; c.beamLines.visible = false; this.warm = Math.max(this.warm, 1); return c;
+  }
+  private scrap(c: CarView) { this.world.remove(c.body, c.beamLines); for (const m of c.meshes) m.geometry.dispose(); c.legs?.dispose(); c.beamGeo.dispose(); (c.beamLines.material as THREE.Material).dispose(); for (const w of c.wheels) this.world.remove(w.group); }
+  private lay(c: CarView, pos: Float32Array) { const n = c.model.car; this.draw(c, pos, new Float32Array(c.beams.length), n.wheels.map(() => 0)); for (const w of c.wheels) w.group.visible = true; }
+  /** `rider`: on the trailer that is number `on` in the list of cars. */
+  setStage(stills: Still[], rider?: Rider, on = 1, ramps: Slope[] = []) {
+    const key = JSON.stringify([stills.map(s => [s.vehicle, s.color, s.pos[0], s.pos[1]]), rider && [rider.vehicle, rider.color, rider.pos[0], on], ramps, this.plain]); if (key === this.lying) return; this.lying = key;
+    for (const m of this.planks.children as THREE.Mesh[]) m.geometry.dispose(); this.planks.clear(); this.world.add(this.planks); const steel = this.plain ? this.twin(this.materials.trailerRamp ??= new THREE.MeshStandardMaterial({ color: '#aeb4b8', roughness: 0.7 })) : this.materials.trailerRamp ??= new THREE.MeshStandardMaterial({ color: '#aeb4b8', roughness: 0.7 });
+    for (const r of ramps) for (const side of [1, -1]) for (let k = -1; k < 12; k++) { // two tracks, and bars across them for the tires
+      const long = Math.hypot(r.length, r.height), g = k < 0 ? new THREE.BoxGeometry(long, 0.56, 0.05).translate(long / 2, side * 0.74, -0.026) : new THREE.BoxGeometry(0.05, 0.5, 0.012).translate((k + 0.5) * long / 12, side * 0.74, 0.004), m = new THREE.Mesh(g, steel); m.rotation.set(0, -Math.atan2(r.height, r.length), r.yaw, 'ZYX'); m.position.set(r.x, r.y, r.z); m.castShadow = m.receiveShadow = true; m.renderOrder = ORDER.obstacles; this.planks.add(m);
+    }
+    for (const c of this.stills) this.scrap(c); if (this.rider) this.scrap(this.rider.car); this.rider = undefined; let use = PAINTS_AT; this.stills = stills.slice(0, 6).map(s => { const c = this.dummy(s.vehicle, s.color, use++); this.lay(c, s.pos); return c; });
+    if (rider) this.rider = { car: this.dummy(rider.vehicle, rider.color, use++), it: rider, on, now: new Float32Array(rider.pos.length) };
+  }
+  private ride(pos: Float32Array, starts: number[]) { const r = this.rider, on = r && this.cars[r.on]; if (!r || !on || !on.model.car.trailer) return; this.lay(r.car, carried(frameOf(pos.subarray(starts[r.on], starts[r.on + 1]), on.model.car), r.it, r.now)); }
+
   private drop(i: number) {
     const c = this.cars[i]; delete (this.cars as (CarView | undefined)[])[i];
     this.world.remove(c.body, c.beamLines);
@@ -1414,6 +1438,7 @@ export class Scene {
       c.still = !!asleep[k];
       this.draw(c, pos.subarray(starts[k], starts[k + 1]), strain.subarray(strains[k], strains[k + 1]), spin.slice(k * 4, k * 4 + 4), this.tanks?.[k]);
     });
+    this.ride(pos, starts);
   }
 
   private draw(c: CarView, pos: Float32Array, strain: Float32Array, spin: number[], tank?: Float32Array) {

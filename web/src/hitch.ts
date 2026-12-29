@@ -29,7 +29,11 @@ export function hitchOf(car: CarFile): { at: number[]; on: [number, number][] } 
 /** Node places of the trailer behind a car whose nodes are at `front`. `ground`: height of the ground somewhere. */
 export function behind(car: CarFile, front: number[][], trailer: CarFile, ground: (x: number, y: number) => number): number[][] {
   const { on } = hitchOf(car), H = [0, 1, 2].map(k => on.reduce((s, [i, w]) => s + front[i][k] * w, 0)), of = (id: string) => front[car.nodes.findIndex(n => n.id === id)];
-  const f = of(car.frame.front), b = of(car.frame.back), yaw = Math.atan2(f[1] - b[1], f[0] - b[0]), c = Math.cos(yaw), s = Math.sin(yaw);
+  const f = of(car.frame.front), b = of(car.frame.back); return hanging(trailer, H, Math.atan2(f[1] - b[1], f[0] - b[0]), ground);
+}
+/** The same for a trailer whose coupling is held at `H`, and that points along `yaw`. */
+export function hanging(trailer: CarFile, H: number[], yaw: number, ground: (x: number, y: number) => number): number[][] {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
   const [hx, , hz] = trailer.trailer!.at, far = hx - trailer.trailer!.axle, wide = 0.9, g = [-wide, wide].map(y => ground(H[0] - c * far - s * y, H[1] - s * far + c * y));
   const px = (H[2] - hz - (g[0] + g[1]) / 2) / far, py = (g[1] - g[0]) / (2 * wide);
   const lx = Math.hypot(1, px), X = [1 / lx, 0, px / lx], l = Math.hypot(px, py, 1), Z = [-px / l, -py / l, 1 / l], Y = [Z[1] * X[2] - Z[2] * X[1], Z[2] * X[0] - Z[0] * X[2], Z[0] * X[1] - Z[1] * X[0]];

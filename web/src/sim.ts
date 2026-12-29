@@ -184,7 +184,8 @@ export class Sim {
     for (const d of preset.breakables ?? []) {
       const made = build(d); this.erect(p, made); this.pieceCount += made.pieces.length;
     }
-    this.putBits = this.pieceCount; if (laid) {
+    this.putBits = this.pieceCount; if (preset.rig) { for (const b of preset.rig.blocks) p._sim_block(b.x, b.y, b.halfX, b.halfY, b.bottom, b.top, b.yaw); for (const r of preset.rig.slopes) p._sim_ramp(r.x, r.y, r.length, r.halfWidth, r.height, r.yaw, r.z, r.drop); }
+    if (laid) {
       for (const b of laid.blocks) p._sim_block(b.x, b.y, b.halfX, b.halfY, b.bottom, b.top, b.yaw);
       for (const r of laid.slopes) p._sim_ramp(r.x, r.y, r.length, r.halfWidth, r.height, r.yaw, r.z, r.drop);
       for (const o of laid.posts) { p._sim_pole(o.x, o.y, o.radius); p._sim_pole_span(o.bottom, o.top); }

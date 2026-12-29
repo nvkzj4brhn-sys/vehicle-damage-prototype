@@ -82,7 +82,7 @@ test('hanging on the coupling is no hit: both keep their speed until something e
 });
 
 test('bodies hang on their structures, and every vehicle has its choice', ONCE, () => {
-  assert.deepEqual(['sedan', 'truck', 'tank'].map(v => trailersFor(v).map(t => t.id)), [['cargo', 'caravan'], ['semi'], []]);
+  assert.deepEqual(['sedan', 'truck', 'tank'].map(v => trailersFor(v).map(t => t.id)), [['cargo', 'caravan', 'carrier'], ['semi'], []]);
   for (const id of Object.keys(TRAILERS)) {
     const car = carOf(id, 'fine'), mass = car.nodes.reduce((m, n) => m + n.mass, 0), body = bodyOf(id); assert.ok(mass > 500 && mass < 12000);
     for (const m of body) { assert.ok(m.idx.every(i => i * 3 < m.pos.length)); for (let i = 0; i < m.pos.length; i += 3) { const p = m.pos.slice(i, i + 3); assert.ok(Math.min(...car.nodes.map(n => Math.hypot(n.pos[0] - p[0], n.pos[1] - p[1], n.pos[2] - p[2]))) < 1.3, `${id} ${m.kind} at ${p.map(v => v.toFixed(2))}`); } }

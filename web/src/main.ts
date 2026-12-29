@@ -50,6 +50,7 @@ import { rivalOf, type DragSetup } from './drag.ts';
 import type { Upgrades } from './upgrades.ts';
 import { RaceView } from './raceview.ts';
 import { stripLights } from './stripview.ts';
+import { onto, riderOf, rigOf, staged, weightOf, type Rider, type Stage } from './carrier.ts';
 import { MOST, PACK } from './traffic.ts';
 import { SIDES, writeForces, writeImpact } from './forces.ts';
 import { keepIn, placeIn, setFine } from './land.ts';
@@ -136,6 +137,9 @@ function start() {
   let bodies: Build[] | undefined; // how each car is built, if they differ
   /** What the player has put on this map. It is there while driving as usual, not in a race and not with two players. */
   const putOn = (p: Preset) => (SITES.includes(p.id) && !race && !duo?.role ? planner.placedOn(p.id) : []);
+  /** What the career has put on the map: trailers, and a car on one of them. */
+  let stage: Stage | undefined, rider: Rider | undefined; const heightAt = () => { const l = lands[here()]; return l && heightOf(preset, l); };
+  const setStage = () => { const h = heightAt(), on = working() && !race, set = on && stage && h ? staged(stage, h) : undefined; scene.setStage(set?.stills ?? [], on ? rider : undefined, vehicles.length - (preset.tows?.length ?? 0), set?.slopes); };
   const eachBuild = () => buildsOf(wanted(), build, detail, preset.other ? 2 : 1, putCars().length, preset.tows);
   /** What the cars of the chosen test are. */
   const wanted = () => [...(derby ? [picks.vehicle, ...(duo?.role ? [duo.friend.vehicle] : []), ...derby.rivals.map(r => r.vehicle)] : preset.center ? preset.cars!.map(c => c.vehicle ?? 'sedan') : duo?.role ? [picks.vehicle, duo.friend.vehicle] : drag ? drag.lanes.map(l => l.vehicle) : preset.other ? [picks.vehicle, picks.other] : [picks.vehicle]), ...putCars().map(i => i.vehicle ?? 'sedan'), ...(preset.tows ?? []).map(t => t.trailer)];
@@ -158,7 +162,7 @@ function start() {
   worker.onerror = () => fail('The physics could not start in this browser.');
   worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
     if (data.type === 'error') return fail(data.message);
-    if (data.type === 'land') { const k = data.land.map; lands[k] = data.land; setFine(data.land); scene.setLand(data.land); charts[k] = chartOf(data.land); if (k === 1) { laps = new Laps(data.land.roads[0]); newLaps(); } return; }
+    if (data.type === 'land') { const k = data.land.map; lands[k] = data.land; setFine(data.land); scene.setLand(data.land); charts[k] = chartOf(data.land); setStage(); if (k === 1) { laps = new Laps(data.land.roads[0]); newLaps(); } return; }
     if (data.type === 'fleet') { cast(data.mix); scene.setTraffic(data.settled); fleetShown = data.mix.join(); return; }
     if (data.type === 'foreseen') return planner.foreseen(data);
     if (data.type === 'taken') { takens[data.preset] = new Taken(data.list, data.preset === 'region' ? 'outside' : ['park', 'offroad'].includes(data.preset)); planner.know(); return; }
@@ -209,14 +213,14 @@ function start() {
     if (preset.derby && derby) { const list = wanted(), guest = duo?.role === 'guest'; derbyView.begin(derby, +guest, guest ? [list[1], list[0], ...list.slice(2)] : list); }
     if (preset.drag) { drag = dragView.make(); dragView.begin(drag); scene.strip?.setLength(drag.length); }
     if (!planner.editing) wear(wanted(), build, eachBuild());
-    scene.setCars(models()); scene.repair(); sound.reset(); others.reset(); sound.learn([...kinds.map(k => KINDS[k]), ...vehicles, ...race?.rivals.map(r => r.vehicle) ?? []]); shots.clear(); pierced.clear(); told0 = -1;
+    scene.setCars(models()); scene.repair(); setStage(); sound.reset(); others.reset(); sound.learn([...kinds.map(k => KINDS[k]), ...vehicles, ...race?.rivals.map(r => r.vehicle) ?? []]); shots.clear(); pierced.clear(); told0 = -1;
     if (!race && fielded) { fielded = false; scene.setField(); lead(lands[mapOf(preset)]?.city?.lights ?? []); }
     if (race && !here) raceView.begin(race); if (duo?.role === 'host') duo.game = { bold: derby?.bold, course: race?.course, laps: race?.laps, length: drag?.length, mix: kinds, anew: !here || duo.game.anew };
     if (crowded(preset) && !lands[0] && !lands[2] && !lands[4]) kinds.forEach((id, k) => setTimeout(() => scene.expect(KINDS[id]), 60 + k * 30)); // the cars of the traffic, while the park is being built
     const again = here && hasTrails() && !put ? trailBack(by) : undefined; if (again && !by) trails.resume(again.x - dry()[0], again.y - dry()[1]); else trails.reset(); showTrail();
     pictures = 0; tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps(); if (stalk.way || ajarWish) { stalk.reset(); ajarWish = false; steerCar(); }
     tell(); if (following) return sync();
-    playing = kinds.join(); jobs.begin(); const level = scene.ruts.fresh; if (level) { scene.ruts.fresh = false; leveled = run; } send({ type: 'start', level, mix: kinds, job: working() && !race ? asJob(career!.work) : jobs.kind && preset.city && !race && !duo?.role ? { kind: jobs.kind, anew: !here, seed: spot?.[5] ? +spot[5] : undefined } : undefined, left: working() ? career!.left : !here && spot?.[4] ? +spot[4] : undefined, duo: duo?.role ? { setup: duo.friend.easy && !drag ? undefined : duo.friend.setup, by } : undefined, riders: manned() && !duo?.role && !derby ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, derby, layout: preset.center || preset.derby ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, placed: preset.placed, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure: working() ? 'current' : structure, owned: working() && { kept: career!.kept }, task: working() && !race ? career!.work?.task : undefined, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: put ?? begins ?? (preset.yard ? home ?? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? again : asked), race: race?.mate ? { ...race, rivals: [] } : race }); begins = undefined;
+    playing = kinds.join(); jobs.begin(); const level = scene.ruts.fresh; if (level) { scene.ruts.fresh = false; leveled = run; } send({ type: 'start', level, mix: kinds, job: working() && !race ? asJob(career!.work) : jobs.kind && preset.city && !race && !duo?.role ? { kind: jobs.kind, anew: !here, seed: spot?.[5] ? +spot[5] : undefined } : undefined, left: working() ? career!.left : !here && spot?.[4] ? +spot[4] : undefined, duo: duo?.role ? { setup: duo.friend.easy && !drag ? undefined : duo.friend.setup, by } : undefined, riders: manned() && !duo?.role && !derby ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, derby, layout: preset.center || preset.derby ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, placed: preset.placed, stage: working() && !race ? stage : undefined, aboard: working() && !race && rider && preset.tows?.length ? weightOf(carOf(rider.vehicle, 'fine'), rider) : undefined, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure: working() ? 'current' : structure, owned: working() && { kept: career!.kept }, task: working() && !race ? career!.work?.task : undefined, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: put ?? begins ?? (preset.yard ? home ?? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? again : asked), race: race?.mate ? { ...race, rivals: [] } : race }); begins = undefined;
     sync();
   };
   const asJob = (w?: Work) => (w && !w.task ? { kind: w.kind as JobKind, plan: w.plan, seed: w.seed } : undefined);
@@ -1275,11 +1279,12 @@ function start() {
   career = new CareerView({
     note, land: () => (preset.region ? lands[here()] : undefined), hire: w => { jobs.hired = w ? `Pays about ${career!.now ? moneyOf(career!.now.q.pay) : ''}` : ''; jobs.begin(); jobs.sync(); send(w ? { type: 'job', kind: w.task ? undefined : w.kind as JobKind, plan: w.plan, task: w.task, seed: w.seed } : { type: 'job' }); },
     start: d => {
-      if (tune.open) tune.close(); if (replay) leave(); picks.vehicle = d.vehicle; picks.handling = 'realistic'; tuned[d.vehicle] = structuredClone(d.tuning); styles[d.vehicle] = Object.keys(d.style).length ? { ...d.style } : undefined; towing.car = towing.truck = ''; restart = false; begins = d.race ? undefined : d.at; const w = career!.work; jobs.hired = w ? `Pays about ${moneyOf(career!.now!.q.pay)}` : ''; jobs.sync();
+      if (tune.open) tune.close(); if (replay) leave(); picks.vehicle = d.vehicle; picks.handling = 'realistic'; tuned[d.vehicle] = structuredClone(d.tuning); styles[d.vehicle] = Object.keys(d.style).length ? { ...d.style } : undefined; towing.car = towing.truck = ''; if (d.trailer) towing[towKind()] = d.trailer; stage = d.stage; rider = d.rider; restart = false; begins = d.race ? undefined : d.at; const w = career!.work; jobs.hired = w ? `Pays about ${moneyOf(career!.now!.q.pay)}` : ''; jobs.sync();
       if (vehicles[0] === d.vehicle) scene.setCars(models()); byCareer = true; try { choose(PRESETS.findIndex(p => p.region), d.race); } finally { byCareer = false; } sendTuning();
     },
+    rig: (vehicle, at) => { const h = heightAt()!; return rigOf(carOf(vehicle, 'fine'), h, at); }, onto: rig => onto(rig, cars[0], snaps.at(-1)?.pos ?? new Float32Array(cars[0].nodes.length * 3)), rider: (rig, color) => riderOf(rig, cars[0], vehicles[0], color, snaps.at(-1)!.pos),
     ask: () => new Promise(done => { const n = ++asks; asked1.set(n, done); send({ type: 'keep', ask: n }); setTimeout(() => { if (asked1.delete(n)) done(undefined); }, 2500); }),
-    way: (x, y, name) => { const l = lands[here()]; if (l) signpost.set(l, x, y, name); }, noWay: () => signpost.remove(), garage: () => openTune(), workshop: () => openWorkshop(), shut: () => { if (tune.open) tune.close(); else career?.leaveParts(); }, onto: (x, y, heading, z) => nearestRoad(lands[here()]!, x, y, heading, z),
+    way: (x, y, name) => { const l = lands[here()]; if (l) signpost.set(l, x, y, name); }, noWay: () => signpost.remove(), garage: () => openTune(), workshop: () => openWorkshop(), shut: () => { if (tune.open) tune.close(); else career?.leaveParts(); }, road: (x, y, heading, z) => nearestRoad(lands[here()]!, x, y, heading, z),
     look: () => { const t = tuned[picks.vehicle]; return { more: t?.more ?? {}, style: styles[picks.vehicle] ?? {}, front: t?.front }; },
     put: (t, s) => { tuned[picks.vehicle] = structuredClone(t); styles[picks.vehicle] = Object.keys(s).length ? { ...s } : undefined; restart = false; scene.setCars(models()); scene.setPreset(preset); sendTuning(); showTuning(); crash(); },
     opened: () => { $('faultsFix').textContent = career?.on ? 'Help (R)' : 'Repair (R)'; if (!freePlay && career?.on) { const old = { picks: { ...picks }, tuned, styles: { ...styles }, towing: { ...towing } }, stored: Record<string, string | null> = {}; try { for (const k of KEPT) stored[k] = localStorage.getItem(k); localStorage.setItem('freePlay', JSON.stringify(stored)); } catch { /* private window */ }
@@ -1287,7 +1292,7 @@ function start() {
         tuned = {}; for (const v of VEHICLES) styles[v.id] = undefined; send({ type: 'police', on: true }); send({ type: 'breakdowns', on: true }); send({ type: 'fuel', on: true, haste: gauge.haste }); }
       if (menu.open) menu.close(); release(); sound.hush(); tell(); },
     closed: () => { const w = career?.wear; if (w && working()) { tuned[picks.vehicle] = { ...tuned[picks.vehicle], worn: w }; sendTuning(); } tell(); sync(); },
-    leave: () => { freePlay?.(); freePlay = undefined; $('faultsFix').textContent = 'Repair (R)'; scene.setCars(models()); jobs.hired = ''; jobs.sync(); signpost.remove(); if (tune.open) tune.close(); send({ type: 'police', on: cops }); send({ type: 'breakdowns', on: breakdowns }); gauge.set(gauge.on, gauge.haste); sendTuning(); },
+    leave: () => { stage = rider = undefined; scene.setStage([]); freePlay?.(); freePlay = undefined; $('faultsFix').textContent = 'Repair (R)'; scene.setCars(models()); jobs.hired = ''; jobs.sync(); signpost.remove(); if (tune.open) tune.close(); send({ type: 'police', on: cops }); send({ type: 'breakdowns', on: breakdowns }); gauge.set(gauge.on, gauge.haste); sendTuning(); },
     used: how => { if (how < 0) choose(PRESETS.findIndex(p => p.id === 'region')); else crash(); },
     forge: o => new Promise(done => { const w = new PhysicsWorker(), end = (k?: Kept) => { clearTimeout(late); w.terminate(); done(k); }, late = setTimeout(end, 40000); w.onerror = () => end(); w.onmessage = ({ data }: MessageEvent<FromWorker>) => { if (data.type === 'forged') end(data.kept); }; w.postMessage({ type: 'forge', vehicle: o.vehicle, how: o.hit!.how, speed: o.hit!.speed } satisfies ToWorker); }),
   });

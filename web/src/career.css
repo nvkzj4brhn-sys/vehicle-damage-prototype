@@ -35,3 +35,5 @@ body.new #workOpen b{background:#17201f;color:#fff}
 #careerTabs{grid-template-columns:1fr 1.7fr 1fr 1fr 1fr}
 body.quarter #raceLap{display:none}
 @media (width<=640px){#career .chips{flex-wrap:nowrap;overflow-x:auto}#careerTabs{grid-template-columns:repeat(6,1fr)}#careerTabs button{grid-column:span 2}#careerTabs button:nth-child(2){grid-column:span 4}}
+#trailerOff{position:absolute;z-index:2;left:50%;bottom:26px;transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:12px;background:var(--glass,#f4f2ecf2);color:var(--ink);font:inherit;font-weight:700;cursor:pointer}#trailerOff[hidden],body:not(.career) #trailerOff,body.replaying #trailerOff,body.fitting #trailerOff,body.racing #trailerOff,#visitGo[hidden]{display:none}
+@media(pointer:coarse),(max-width:640px){#trailerOff{bottom:auto;top:290px;left:auto;right:62px;transform:none;font-size:14px;padding:0 12px}}

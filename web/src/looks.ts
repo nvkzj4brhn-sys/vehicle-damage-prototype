@@ -58,5 +58,5 @@ export const LOOKS: Record<string, Look> = {
   tank: { ao: [], color: tankColor, normal: tankNormal, surface: tankSurface, repeat: true },
   ...Object.fromEntries(['buggy', 'proto'].map(id => [id, { ao: [], color: specialColor, normal: specialNormal, surface: specialSurface }])),
   ...Object.fromEntries(['bus', 'firetruck'].map(id => [id, { ao: [], color: serviceColor, normal: serviceNormal, surface: serviceSurface }])),
-  ...Object.fromEntries(['semi', 'cargo', 'caravan'].map(id => [id, { ao: [], color: trailerColor, normal: trailerNormal, surface: trailerSurface }])),
+  ...Object.fromEntries(['semi', 'cargo', 'caravan', 'carrier'].map(id => [id, { ao: [], color: trailerColor, normal: trailerNormal, surface: trailerSurface }])),
 };

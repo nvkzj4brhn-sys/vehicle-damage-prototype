@@ -1,5 +1,6 @@
 import type { BreakDef } from './breakable.ts';
 import type { Item } from './center.ts';
+import type { Block, Slope } from './site.ts';
 
 // Free drive, then the crash tests, where the car starts just short of the obstacle and coasts along +x.
 export interface BoxDef { x: number; y: number; halfX: number; halfY: number; height: number; yaw: number; bottom?: number } // height: of its top; bottom: where it begins, if that is not below everything
@@ -43,6 +44,8 @@ export interface Preset {
   center?: boolean;
   /** Trailers, and the place in the list of cars of the one that pulls each. They come after all the cars. */
   tows?: { behind: number; trailer: string }[];
+  /** Where a car is driven onto a trailer: its ramps and floor, and what stands around it, see carrier.ts. */
+  rig?: { slopes: Slope[]; blocks: Block[] };
   breakables?: BreakDef[];
   people?: { x: number; y: number; yaw: number }[]; // dummies that stand there
   aim?: [number, number];                   // the middle of the picture there; `camera` counts from it

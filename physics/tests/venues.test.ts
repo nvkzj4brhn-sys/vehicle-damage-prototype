@@ -17,7 +17,7 @@ const open = async (id: string, map: number) => { await Sim.create(car, presets[
 const knock = (sim: Sim) => sim.reports(sim.positions(), sim.strain())[0].peakG;
 const inside = (v: Venue, x: number, y: number, more = 0) => { const X = x - v.x, Y = y - v.y, a = Math.cos(v.yaw) * X + Math.sin(v.yaw) * Y, b = Math.cos(v.yaw) * Y - Math.sin(v.yaw) * X; return Math.abs(a) < v.half + more && b > -more && b < v.deep + more; };
 
-for (const [id, map, count, gas] of [['park', 0, 9, 3], ['offroad', 3, 6, 2], ['region', 4, 18, 6]] as const) test(`${id}: ${count} places, ${gas} of them gas stations, on level ground and with nothing in the way`, async () => {
+for (const [id, map, count, gas] of [['park', 0, 9, 3], ['offroad', 3, 6, 2], ['region', 4, 21, 7]] as const) test(`${id}: ${count} places, ${gas} of them gas stations, on level ground and with nothing in the way`, async () => {
   const land = await open(id, map), all = venuesOf(land), stations = new Stations(land); assert.equal(all.length, count); assert.equal(all.filter(v => v.sort === 'gas').length, gas); assert.equal(new Set(all.map(v => v.name)).size, count); assert.ok(new Set(all.map(v => v.sort)).size >= 3);
   for (const v of all.filter(v => v.sort === 'gas')) { const own = stations.pumps.filter(p => inside(v, p.x, p.y)); assert.equal(own.length, 4, v.name); const at = stations.nearest(...doorOf(v))!; assert.ok(at.far < 12, `${v.name}: ${at.far}`); }
   for (const part of [{ land, dx: 0, dy: 0 }, ...(land.areas ?? [])]) {

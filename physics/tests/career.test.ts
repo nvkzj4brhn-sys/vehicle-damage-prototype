@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as K from '../../web/src/career.ts';
-import { areaOf, barred, board, dealRace, GARAGE, KINDS, NEW_CARS, placesOf, raceOf, settle, USED_CARS, type Contract } from '../../web/src/contracts.ts';
+import { areaOf, barred, board, dealRace, GARAGE, KINDS, needs, NEW_CARS, ON_TRAILER, placesOf, raceOf, settle, USED_CARS, type Contract } from '../../web/src/contracts.ts';
 import { buildCourse, COURSES } from '../../web/src/courses.ts';
 import { levelAt } from '../../web/src/city.ts';
 import { jointsOf } from '../../web/src/crossways.ts';
@@ -115,4 +115,11 @@ test('a racing contract: one race after another, and it is kept', () => {
 
 test('there is work in every part of the region', () => {
   for (const points of [0, 500]) { const n: Record<string, number> = {}; for (let seed = 1; seed < 6; seed++) for (const q of board(at(points, seed), places)) n[areaOf(q.at)] = (n[areaOf(q.at)] ?? 0) + 1; for (const a of ['City', 'Nature park', 'Canyon', 'Motor park']) assert.ok(n[a] >= 10, `${a}: ${n[a]}`); }
+});
+
+test('trailers: bought, kept, and needed for some of the work', () => {
+  const c = at(1500), poor = at(0); poor.money = 100; assert.equal(typeof K.buyTrailer(poor, 'cargo'), 'string'); c.money = 60000; for (const kind of Object.keys(K.TRAILER_PRICES)) { const kinds = KINDS.filter(k => needs(k.id) === kind); assert.ok(kinds.length, `${kind} is good for nothing`); }
+  const all = [1, 2, 3, 4, 5, 6].flatMap(s => board(at(1500, s), places)).filter(q => q.trailer), truck = { ...c.cars[0], vehicle: 'truck' }; for (const kind of ['haul', 'transport', 'tour', 'freight']) assert.ok(all.some(q => q.kind === kind), kind); for (const q of all) { const car = q.kind === 'freight' ? truck : c.cars[0]; if (q.level <= K.levelOf(1500)) assert.match(barred(c, q, car)!, /Needs your own/); }
+  const t = K.buyTrailer(c, 'carrier'); assert.ok(typeof t !== 'string'); if (typeof t === 'string') return; t.on = true; for (const q of all) if (q.kind === 'transport' && q.level <= K.levelOf(1500)) { assert.equal(barred(c, q, c.cars[0]), undefined); assert.ok(q.cargo && ON_TRAILER.includes(q.cargo)); assert.ok(barred(c, q, truck), 'not with a truck'); }
+  assert.deepEqual(K.careerFrom(careerless(c))!.trailers, careerless(c.trailers)); const old = careerless(c); delete old.trailers; assert.deepEqual(K.careerFrom(old)!.trailers, [], 'a career from before there were any'); const m = c.money; K.sellTrailer(c, t.id); assert.ok(c.money > m && c.trailers.length === 0);
 });

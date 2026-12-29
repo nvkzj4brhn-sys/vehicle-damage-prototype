@@ -3,14 +3,15 @@
 import './career.css';
 import * as K from './career.ts';
 import { money, type Career, type Offer, type Owned } from './career.ts';
-import { areaOf, barred, board, dealRace, GARAGE, kindOf, KINDS, lower, NEW_CARS, placesOf, raceOf, settle, USED_CARS, type Contract, type Kind, type Place as Named } from './contracts.ts';
+import { areaOf, barred, board, dealRace, GARAGE, kindOf, KINDS, lower, needs, NEW_CARS, placesOf, raceOf, settle, USED_CARS, type Contract, type Kind, type Place as Named } from './contracts.ts';
 import { isErrand, type Task } from './errand.ts';
 import type { JobKind, JobState, Plan } from './jobs.ts';
 import { faultsOf, formOf, pack, unpack, type Kept } from './kept.ts';
 import type { Land } from './land.ts';
 import { COATS, type RaceSetup, type RaceState } from './race.ts';
 import type { Place } from './sim.ts';
-import { carOf } from './structures.ts';
+import { carOf, sizeOf, TRAILERS, trailersFor } from './structures.ts';
+import { couplingOf, type Rider, type Rig, type Stage } from './carrier.ts';
 import { vehicleOf, type Tuning } from './vehicles.ts';
 import { COLORS } from './center.ts';
 import { tankOf } from './fuel.ts';
@@ -18,16 +19,17 @@ import { styled, type Style } from './garage/extras.ts';
 import type { Kept1, Snapshot } from './worker.ts';
 
 /** A drive that is to begin: with this car, there, and with that to do. */
-export interface Drive { vehicle: string; tuning: Tuning; style: Style; fuel?: number; at?: Place; race?: RaceSetup }
+export interface Drive { vehicle: string; tuning: Tuning; style: Style; fuel?: number; at?: Place; race?: RaceSetup; /** What hangs on it, what stands around, and what is on the trailer. */ trailer?: string; stage?: Stage; rider?: Rider }
 export interface CareerHooks {
   note(t: string): void; land(): Land | undefined; start(d: Drive): void; /** Asks the physics how the car is now. */ ask(): Promise<Kept1 | undefined>;
   hire(w?: Work): void; way(x: number, y: number, name: string): void; noWay(): void; garage(): void; workshop(): void; /** Closes the window of the garage. */ shut(): void; look(): { more: NonNullable<Tuning['more']>; style: Style; front?: number }; put(t: Tuning, s: Style): void;
-  opened(): void; closed(): void; leave(): void; forge(o: Offer): Promise<Kept | undefined>; onto(x: number, y: number, heading: number, z?: number): Place; used(ticks: number): void;
+  opened(): void; closed(): void; leave(): void; forge(o: Offer): Promise<Kept | undefined>; /** On the nearest road. */ road(x: number, y: number, heading: number, z?: number): Place;
+  /** The player's car with the car trailer behind it, ready to be loaded; whether the car that is driven stands on that trailer; and how it rides along then. */ rig(vehicle: string, at: Place): Rig; onto(rig: Rig): { on: boolean; says: string }; rider(rig: Rig, color?: string): Rider; used(ticks: number): void;
 }
 /** What the physics has to know about a contract. */
 export interface Work { kind: JobKind | string; plan?: Plan; task?: Task; seed: number }
-type Phase = 'meet' | 'work' | 'bill';
-interface Now { q: Contract; phase: Phase; /** The customer's vehicle, while it is driven. */ loan?: { vehicle: string; kept?: Kept; fuel?: number }; mine?: boolean }
+type Phase = 'meet' | 'load' | 'work' | 'bill'; // load: the customer's car is being driven onto the trailer
+interface Now { q: Contract; phase: Phase; /** The customer's vehicle, while it is driven. */ loan?: { vehicle: string; kept?: Kept; fuel?: number }; mine?: boolean; /** The trailer while it is loaded, and then the car on it with the harm it has. */ rig?: Rig; rider?: Rider; cargo?: { vehicle: string; kept?: Kept } }
 
 const PICTURES = import.meta.glob<string>('./pictures/car-*.webp', { eager: true, import: 'default' });
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -40,7 +42,7 @@ const say = (id: string, t: string) => { const e = $(id); if (e.textContent !== 
 const far = (m: number) => (m > 950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`), kms = (n: number) => `${Math.round(n).toLocaleString('en')} km`, stars = (n: number) => '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(n);
 const TABS: [string, string][] = [['home', 'Overview'], ['work', 'Jobs and contracts'], ['cars', 'My cars'], ['shop', 'Dealers'], ['bank', 'Money']];
 /** What the list of work can be cut down to: by what it is, and by where it begins. */
-const SORTS: [string, string, Kind[]?][] = [['all', 'All work'], ['race', 'Racing', ['race', 'team']], ['drag', 'Drag strip', ['drag']], ['carry', 'Deliveries', ['cargo', 'courier', 'supply', 'transfer', 'escape']], ['people', 'Passengers', ['taxi', 'bus', 'shuttle']], ['clock', 'Against the clock', ['trial', 'rally', 'patrol', 'trail', 'test']], ['help', 'Rescue', ['tow', 'fire', 'rescue']]];
+const SORTS: [string, string, Kind[]?][] = [['all', 'All work'], ['race', 'Racing', ['race', 'team']], ['drag', 'Drag strip', ['drag']], ['carry', 'Deliveries', ['cargo', 'courier', 'supply', 'transfer', 'escape']], ['people', 'Passengers', ['taxi', 'bus', 'shuttle']], ['tow', 'With a trailer', ['haul', 'transport', 'tour', 'freight']], ['clock', 'Against the clock', ['trial', 'rally', 'patrol', 'trail', 'test']], ['help', 'Rescue', ['tow', 'fire', 'rescue']]];
 const AREAS: [string, string][] = [['all', 'Whole map'], ...['City', 'Nature park', 'Canyon', 'Motor park'].map((a): [string, string] => [a, a])];
 export const REACH = 85, TOW = { fee: 120, km: 45 }, LIFT = 60, CAN = 50;
 
@@ -54,6 +56,7 @@ export class CareerView {
     $('careerClose').onclick = close; this.dialog.onclick = e => { if (e.target === this.dialog) close(); }; this.dialog.addEventListener('close', () => h.closed()); this.bill.addEventListener('close', () => { const f = this.after; this.after = undefined; f?.(); h.closed(); }); $('billClose').onclick = () => this.bill.close();
     $('purse').onclick = () => { $('purse').blur(); this.open(); }; $('workOpen').onclick = () => { $('workOpen').blur(); this.open('work'); };
     for (const b of document.querySelectorAll<HTMLElement>('.careerJobs')) b.onclick = () => { b.blur(); if (!this.c) return this.welcome(); if (this.on) { h.opened(); this.open('work'); } else { this.wants = true; this.begin(); } };
+    $('trailerOff').onclick = () => { $('trailerOff').blur(); void this.unhitch(); };
     $('visitMore').onclick = () => { $('visitMore').blur(); this.chosen = undefined; this.open('cars'); };
     $('visitGo').onclick = () => { $('visitGo').blur(); this.visit(); };
     $('careerTabs').append(...TABS.map(([id, name]) => { const b = el('button', name) as HTMLButtonElement; b.type = 'button'; b.dataset.v = id; b.onclick = () => { this.tab = id; say('careerSays', ''); this.draw(); this.dialog.scrollTop = 0; }; return b; }));
@@ -77,18 +80,19 @@ export class CareerView {
   /** Gets into the car that was driven last, where it was left. */
   begin() { const c = this.c; if (!c) return this.welcome(); this.on = true; this.now = undefined; document.body.classList.add('career'); this.h.opened(); void this.drive(); this.menu(); }
   /** Another map has been chosen, or a game with a friend. */
-  end() { if (!this.on) return; this.fitting = undefined; document.body.classList.remove('fitting'); this.on = false; this.settleFuel(); if (this.now) this.now = undefined; this.store(); this.live = undefined; document.body.classList.remove('career'); for (const id of ['purse', 'visit', 'workOpen']) $(id).hidden = true; if (this.dialog.open) this.dialog.close(); this.menu(); this.h.leave(); }
+  end() { if (!this.on) return; this.fitting = undefined; document.body.classList.remove('fitting'); this.on = false; this.settleFuel(); if (this.now) this.now = undefined; this.store(); this.live = undefined; document.body.classList.remove('career'); for (const id of ['purse', 'visit', 'workOpen', 'trailerOff']) $(id).hidden = true; if (this.dialog.open) this.dialog.close(); this.menu(); this.h.leave(); }
   /** The harm on the car that is about to be set down, for the start of a drive. */
   get kept(): Kept | undefined { return this.now?.loan ? this.now.loan.kept : this.live; }
   get left(): number | undefined { return this.now?.loan ? this.now.loan.fuel : this.fuel; }
   get work(): Work | undefined { const w = this.now; if (!w || w.phase !== 'work' || w.q.race) return; return { kind: w.q.kind, plan: w.q.plan, task: w.q.task, seed: w.q.seed }; }
   private async drive(at?: Place, race?: RaceSetup) {
-    const c = this.c!, l = this.now?.loan, car = this.car!; this.last = -1; this.tank = -1; const from = at ?? (car.at ? { x: car.at[0], y: car.at[1], heading: car.at[2], z: car.at[3] } : this.spot(GARAGE)); this.fuel = car.fuel < 0 ? undefined : car.fuel; this.moving = true; try { this.live = car.kept ? await unpack(car.kept) : undefined; } finally { this.moving = false; } if (!this.on) return;
-    if (l) return this.h.start({ vehicle: l.vehicle, tuning: {}, style: l.vehicle === 'truck' || l.vehicle === 'bus' || l.vehicle === 'firetruck' ? {} : { color: COLORS[this.now!.q.seed % COLORS.length][1] } as Style, at, race }); this.key = '';
-    this.h.start({ vehicle: car.vehicle, tuning: { ...car.tuning, worn: K.wornOf(car) }, style: car.style, at: from, race }); void c;
+    const c = this.c!, w = this.now, l = w?.loan, car = this.car!, hung = K.towed(c), stage: Stage = { trailers: c.trailers.flatMap(t => (t.at && !t.on ? [{ kind: t.kind, at: { x: t.at[0], y: t.at[1], heading: t.at[2], z: t.at[3] } }] : [])), load: w?.phase === 'load' && w.rig ? { vehicle: car.vehicle, color: car.style.color ?? COLORS[0][1], at: this.stop! } : undefined }; this.torn = false; this.last = -1; this.tank = -1; const from = at ?? (car.at ? { x: car.at[0], y: car.at[1], heading: car.at[2], z: car.at[3] } : this.spot(GARAGE)); this.fuel = car.fuel < 0 ? undefined : car.fuel; this.moving = true; try { this.live = car.kept ? await unpack(car.kept) : undefined; } finally { this.moving = false; } if (!this.on) return;
+    if (l) return this.h.start({ vehicle: l.vehicle, tuning: {}, style: l.vehicle === 'truck' || l.vehicle === 'bus' || l.vehicle === 'firetruck' ? {} : { color: this.colorOf(this.now!.q) } as Style, at, race, stage }); this.key = '';
+    this.h.start({ vehicle: car.vehicle, tuning: { ...car.tuning, worn: K.wornOf(car) }, style: car.style, at: from, race, trailer: race ? undefined : hung?.kind, stage, rider: hung ? w?.rider : undefined }); void c;
   }
+  private stop?: Place; private torn = false; // where the player's car stands while its trailer is loaded; and whether the trailer has come off
   /** On the road in front of a place. Before the map is there, it is known where the garage lies. */
-  private spot(name: string): Place { const p = this.places.find(q => q.name === name); if (!p) return { x: 916.1, y: 7.5, heading: Math.PI }; const [a, b] = [0, Math.PI].map(h => this.h.onto(p.x, p.y, h)), far = (q: Place) => Math.hypot(q.x - p.x, q.y - p.y); return far(a) < far(b) ? a : b; }
+  private spot(name: string): Place { const p = this.places.find(q => q.name === name); if (!p) return { x: 916.1, y: 7.5, heading: Math.PI }; const [a, b] = [0, Math.PI].map(h => this.h.road(p.x, p.y, h)), far = (q: Place) => Math.hypot(q.x - p.x, q.y - p.y); return far(a) < far(b) ? a : b; }
   private look(land: Land) { if (this.of === land) return; this.of = land; this.places = placesOf(land); this.spots = undefined; }
   offers(): Contract[] { const c = this.c; if (!c) return []; const key = `${c.seed} ${c.day} ${c.points} ${c.taken.length} ${this.places.length} ${c.deal?.left} ${c.deal?.seed}`; if (key !== this.listed.key) { const next = dealRace(c, this.places), all = board(c, this.places); this.listed = { key, all: next ? [next, ...all] : all }; } return [...this.listed.all]; }
   private listed: { key: string; all: Contract[] } = { key: '', all: [] };
@@ -99,7 +103,8 @@ export class CareerView {
     const c = this.c, land = this.h.land(); if (!this.on || !c || !land) return; this.look(land); const t = s.stats, v = Math.hypot(t.vx, t.vy), dt = this.last < 0 ? 0 : t.time - this.last; this.last = t.time; const g = dt > 0 ? Math.hypot(t.vx - this.vel[0], t.vy - this.vel[1]) / dt / 9.81 : 0; this.vel = [t.vx, t.vy]; this.at = { x, y, v, heading, z }; const w = this.now; if (this.wants && this.places.length) { this.wants = false; this.open('work'); }
     if (dt > 0 && dt < 2) { this.rubber = this.rubber * 0.9 + 0.1 * Math.min(1, Math.max(0, g - 0.55) / 0.5); const news = K.lived(c, dt, v * dt, v > 3 ? this.rubber : 0, !w?.loan); if (news.length) { this.spots = undefined; this.h.note(`${news.join(', ')}.`); this.store(); } }
     this.pump(s, t.fuel); if (s.police?.state === 'busted' && this.wanted !== 'busted' && !s.race) this.fined(s.police.level); this.wanted = s.police?.state ?? '';
-    if (s.job?.over && s.job.news && w?.phase === 'work') { w.phase = 'bill'; void this.finish(s.job.news.stars, s.job); } if (s.race && w?.q.race && w.phase === 'work' && (s.race.done || s.race.busted) && !this.raced) { this.raced = true; const r = s.race; setTimeout(() => { if (this.now === w) void this.finish(0, undefined, r); }, 3200); w.phase = 'bill'; }
+    if (s.hitched?.[0] === false && !w?.loan && !this.torn && K.towed(c)) { this.torn = true; this.h.note('The trailer has come off.'); } if (this.torn && v < 1 && K.towed(c) && !this.asked) void this.lost();
+    if (s.job?.over && s.job.news && w?.phase === 'work') { w.phase = 'bill'; void this.finish(w.q.trailer && (this.torn || !K.towed(c)) ? 1 : s.job.news.stars, s.job); } if (s.race && w?.q.race && w.phase === 'work' && (s.race.done || s.race.busted) && !this.raced) { this.raced = true; const r = s.race; setTimeout(() => { if (this.now === w) void this.finish(0, undefined, r); }, 3200); w.phase = 'bill'; }
     if (performance.now() - this.saved > 15000 && !this.fitting) { this.saved = performance.now(); this.store(); } this.purse(); this.near();
   }
   /** The harm on the car, told by the physics every few seconds. */
@@ -124,21 +129,48 @@ export class CareerView {
     const c = this.c!, l = K.levelOf(c.points), [from, name] = K.LEVELS[l - 1], to = K.LEVELS[l]?.[0] ?? from, text = [money(c.money - this.bought), name, `Day ${c.day}, ${K.hour(c)}`].join('|'); this.count(); $('workOpen').hidden = $('purse').hidden = this.dialog.open || document.body.classList.contains('replaying'); if (text === this.key) return; this.key = text; say('purseMoney', money(c.money - this.bought)); $('purseMoney').classList.toggle('minus', c.money - this.bought < 0);
     say('purseLevel', `${l} ${name}`); say('purseDay', `Day ${c.day}, ${K.hour(c)}`); $('purseBar').style.width = `${to > from ? Math.round((c.points - from) / (to - from) * 100) : 100}%`; document.body.dataset.career = `${Math.round(c.money)} ${c.points} ${c.day}`;
   }
+  // --- Trailers ---------------------------------------------------------------------------------------------------------
+  /** It has been torn off the coupling, and stays where it is. */
+  private async lost() { const t = K.towed(this.c!); if (!t) return; this.asked = true; let k: Kept1 | undefined; try { k = await this.h.ask(); } finally { this.asked = false; } if (!k?.trailer) return; t.on = undefined; t.at = [k.trailer.x, k.trailer.y, k.trailer.heading, k.at.z ?? 0]; this.store(); this.h.note('Back up to the trailer to hitch it up again.'); }
+  /** Which trailer stands right behind the car, and whether it can be hitched up from there. */
+  private behindMe(): { t: K.OwnTrailer; ready: boolean } | undefined {
+    const c = this.c!, car = this.car!, a = this.at; if (K.towed(c) || this.now?.loan) return; const long = sizeOf(car.vehicle).long + 0.2, rear = { x: a.x - long * Math.cos(a.heading), y: a.y - long * Math.sin(a.heading) }; let best = 14, out: { t: K.OwnTrailer; ready: boolean } | undefined;
+    for (const t of c.trailers) if (t.at) { const p = couplingOf({ kind: t.kind, at: { x: t.at[0], y: t.at[1], heading: t.at[2] } }), d = Math.hypot(p.x - rear.x, p.y - rear.y); if (d < best) { best = d; out = { t, ready: d < 4.5 && Math.cos(t.at[2] - a.heading) > 0.35 }; } } return out;
+  }
+  private can(kind: string) { return trailersFor(this.car!.vehicle).some(t => t.id === kind); }
+  private async hitch(t: K.OwnTrailer) { if (this.asked) return; this.asked = true; try { await this.sync(); } finally { this.asked = false; } const at = this.car!.at; t.at = undefined; t.on = true; this.store(); this.h.note(`The ${TRAILERS[t.kind].name.toLowerCase()} is on.`); void this.drive(at && { x: at[0], y: at[1], heading: at[2], z: at[3] }); }
+  private async unhitch() {
+    const c = this.c!, t = K.towed(c); if (!t || this.asked || this.now?.phase === 'work' || this.now?.phase === 'load') return; if (this.at.v > 1.5) return this.h.note('Stop first.'); this.asked = true; let k: Kept1 | undefined; try { k = await this.h.ask(); if (k) await this.told(k); } finally { this.asked = false; } if (!k?.trailer || K.towed(c) !== t) return;
+    t.on = undefined; t.at = [k.trailer.x, k.trailer.y, k.trailer.heading, k.at.z ?? 0]; this.store(); this.h.note(`The ${TRAILERS[t.kind].name.toLowerCase()} stays here. Back up to it to hitch it up again.`); const at = this.car!.at; void this.drive(at && { x: at[0], y: at[1], heading: at[2], z: at[3] });
+  }
+  /** Those that are owned, on the page with the cars. */
+  private trailers(c: Career, at: boolean, busy: string | false): Bit[] {
+    if (!c.trailers.length) return [el('h2', 'Trailers'), el('p', `You have none. ${NEW_CARS} sells them, and some work needs one.`)]; const on = K.towed(c);
+    return [el('h2', 'Trailers'), el('ul.list', ...c.trailers.map(t => { const s = TRAILERS[t.kind], far1 = t.at && Math.hypot(t.at[0] - this.at.x, t.at[1] - this.at.y), li = el('li.card', el('div', el('b', s.name), el('p', t.on ? 'Behind your car' : t.at ? `Stands ${far(far1!)} away` : 'In your garage')), el('div.deal',
+      t.on ? this.press('Unhitch', () => { this.dialog.close(); void this.unhitch(); }, undefined, busy) : t.at ? this.press('Show me the way', () => this.go(s.name, t.at![0], t.at![1])) : this.press('Hitch up', () => { this.dialog.close(); void this.hitch(t); }, undefined, !at && `Only at ${GARAGE}` || busy || !!on && 'Another one hangs on your car' || !this.can(t.kind) && 'Your car cannot pull it'),
+      !t.on && t.at && this.press('Fetch it', () => { K.book(c, `${s.name} brought to the garage`, -60); t.at = undefined; this.store(); this.dialog.close(); void this.sync().then(() => { const a = this.car!.at; void this.drive(a && { x: a[0], y: a[1], heading: a[2], z: a[3] }); }); }, `${money(60)}, to your garage`, busy))); li.dataset.trailer = t.kind; return li; }))];
+  }
+  private async buyTrailer(kind: string) {
+    const c = this.c!, t = K.buyTrailer(c, kind); if (typeof t === 'string') return void say('careerSays', t); this.key = ''; this.spots = undefined; const s = TRAILERS[kind].name.toLowerCase(); if (!this.now && !K.towed(c) && this.can(kind)) { this.dialog.close(); await this.hitch(t); this.h.note(`The ${s} is yours, and hangs on your car.`); } else { this.store(); this.draw(); say('careerSays', `The ${s} is yours. It is in your garage.`); }
+  }
   private close(name: string, reach = REACH) { const p = this.places.find(q => q.name === name); return !!p && Math.hypot(p.x - this.at.x, p.y - this.at.y) < reach; }
   /** The question that is asked where the car stands. */
   private near() {
     let title = '', text = '', go = '', here = ''; const w = this.now, still = this.at.v < 2.5 && !this.busy;
-    if (still && w?.phase === 'meet' && Math.hypot(w.q.at.x - this.at.x, w.q.at.y - this.at.y) < REACH) { here = 'meet'; title = w.q.at.name; text = w.q.title.replace('CAR', w.q.loan ? vehicleOf(w.q.loan).name : 'Car'); go = w.q.race ? (w.q.race.drag ? 'To the start line' : 'To the starting grid') : 'Take the vehicle'; }
+    if (still && w?.phase === 'meet' && Math.hypot(w.q.at.x - this.at.x, w.q.at.y - this.at.y) < REACH) { here = 'meet'; title = w.q.at.name; text = w.q.title.replace('CAR', w.q.loan ? vehicleOf(w.q.loan).name : 'Car'); go = w.q.trailer ? K.towed(this.c!)?.kind !== w.q.trailer ? '' : w.q.cargo ? 'Load the car' : 'Load up and go' : w.q.race ? (w.q.race.drag ? 'To the start line' : 'To the starting grid') : 'Take the vehicle'; if (!go) { const near = this.behindMe(); if (near?.ready) here = ''; else text = `Come with your ${TRAILERS[w.q.trailer!].name.toLowerCase()} behind the car`; } }
+    else if (still && w?.phase === 'load') { const o = this.h.onto(w.rig!); here = o.on ? 'strap' : 'load'; title = this.title(w.q); text = o.says; go = o.on ? 'Strap it down' : ''; }
     else if (still && !w) {
       const n = this.offers().filter(q => q.giver !== GARAGE && Math.hypot(q.at.x - this.at.x, q.at.y - this.at.y) < REACH && !barred(this.c!, q, this.car)).length;
       if (this.close(GARAGE)) { here = 'garage'; title = GARAGE; text = 'Your garage: tuning, repairs, your other cars'; go = 'Tune your car'; } else if (this.close(NEW_CARS)) { here = 'new'; title = NEW_CARS; text = 'New cars, and they buy yours'; go = 'Look around'; } else if (this.close(USED_CARS)) { here = 'used'; title = USED_CARS; text = 'Used cars, and they buy yours'; go = 'Look around'; }
       else if (n) { const q = this.offers().find(q => Math.hypot(q.at.x - this.at.x, q.at.y - this.at.y) < REACH && !barred(this.c!, q, this.car))!; here = `offer ${q.giver}`; title = q.giver; text = n > 1 ? `${n} contracts for you here` : `A contract for you: ${this.title(q)}, ${money(q.pay)}`; go = 'Ask about it'; }
     }
-    this.here = here; const box = $('visit'); box.hidden = !here; document.body.dataset.visit = here; if (!here) return; say('visitName', title); say('visitSays', text); say('visitGo', `${go} (X)`); $('visitMore').hidden = here !== 'garage';
+    if (still && here !== 'garage' && (!w || w.phase === 'meet')) { const b = this.behindMe(); if (b && (!here || b.ready && this.can(b.t.kind))) { const s = TRAILERS[b.t.kind].name, fits = this.can(b.t.kind); here = b.ready && fits ? 'hitch' : 'trailer'; title = `Your ${s.toLowerCase()}`; text = !fits ? 'This car cannot pull it' : b.ready ? 'You stand right in front of it' : 'Back up to its coupling'; go = b.ready && fits ? 'Hitch it up' : ''; } }
+    const on = K.towed(this.c!), off = $('trailerOff'); off.hidden = !on || !still || this.torn || !!w && w.phase !== 'meet' || !!here && here !== 'meet'; if (on) say('trailerOff', `Unhitch the ${TRAILERS[on.kind].name.toLowerCase()}`);
+    this.here = here; const box = $('visit'); box.hidden = !here; document.body.dataset.visit = here; if (!here) return; say('visitName', title); say('visitSays', text); say('visitGo', `${go} (X)`); $('visitGo').hidden = !go; $('visitMore').hidden = here !== 'garage';
   }
   /** X, or the button. Says whether there was something. */
   visit(): boolean {
-    const h = this.here; if (!h || $('visit').hidden) return false; if (h === 'meet') { void this.set(); return true; } if (h === 'garage') { this.tune(); return true; } this.chosen = undefined; if (h === 'new' || h === 'used') this.tab = 'shop'; else this.tab = 'work'; this.open(); return true;
+    const h = this.here; if (!h || $('visit').hidden) return false; if ($('visitGo').hidden) return true; if (h === 'meet') { void this.set(); return true; } if (h === 'strap') { void this.strap(); return true; } if (h === 'hitch') { const b = this.behindMe(); if (b) void this.hitch(b.t); return true; } if (h === 'garage') { this.tune(); return true; } this.chosen = undefined; if (h === 'new' || h === 'used') this.tab = 'shop'; else this.tab = 'work'; this.open(); return true;
   }
 
   /** Tuning is done in the garage: there it opens, from anywhere else this shows the way. `engine`: into the engine workshop. */
@@ -153,21 +185,31 @@ export class CareerView {
   title(q: Contract) { return q.title.replace('CAR', q.loan ? vehicleOf(q.loan).name : 'Car'); }
   async take(q: Contract) {
     const c = this.c!; if (this.now) return this.h.note('Finish the contract you have first, or give it up.'); if (barred(c, q, this.car)) return; if (q.loan && q.loan === this.car?.vehicle && (q.kind === 'cargo' || q.kind === 'tow' || q.kind === 'bus' || q.kind === 'fire')) q = { ...q, loan: undefined, pay: Math.round(q.pay * 1.25 / 10) * 10 }; // with one's own
-    if (this.dialog.open) this.dialog.close(); if (q.loan || q.race) { this.now = { q, phase: 'meet' }; this.h.way(q.at.x, q.at.y, q.at.name); this.h.note(`Drive to ${q.at.name}.`); return; }
+    if (this.dialog.open) this.dialog.close(); if (q.loan || q.race || q.trailer) { this.now = { q, phase: 'meet' }; this.h.way(q.at.x, q.at.y, q.at.name); this.h.note(`Drive to ${q.at.name}.`); return; }
     this.now = { q, phase: 'work' }; this.h.noWay(); this.h.hire(this.work);
   }
   /** At the meeting point: into the customer's vehicle, or onto the grid. */
+  private colorOf(q: Contract) { const own = this.car?.style.color ?? COLORS[0][1], k = q.seed % COLORS.length; return COLORS[COLORS[k][1] === own ? (k + 1) % COLORS.length : k][1]; } // not that of the player's own car
   private async set() {
     const w = this.now; if (!w || w.phase !== 'meet' || this.asked) return; this.asked = true; try { await this.sync(); } finally { this.asked = false; } if (this.now !== w) return; const { q } = w; this.h.noWay(); this.raced = false;
     if (q.race) { const car = this.car!; w.phase = 'work'; return void this.drive(undefined, raceOf(q, { vehicle: car.vehicle, more: car.tuning.more })); }
-    w.loan = { vehicle: q.loan! }; w.phase = 'work'; const a = this.at; void this.drive(this.h.onto(a.x + 14 * Math.cos(a.heading), a.y + 14 * Math.sin(a.heading), a.heading, a.z));
+    if (q.trailer) {
+      if (K.towed(this.c!)?.kind !== q.trailer) { this.h.way(q.at.x, q.at.y, q.at.name); return; } if (!q.cargo) { w.phase = 'work'; this.key = ''; return this.h.hire(this.work); }
+      this.stop = this.spot(q.at.name); w.rig = this.h.rig(this.car!.vehicle, this.stop); w.loan = { vehicle: q.cargo }; w.phase = 'load'; return void this.drive(w.rig.start);
+    }
+    w.loan = { vehicle: q.loan! }; w.phase = 'work'; const a = this.at; void this.drive(this.h.road(a.x + 14 * Math.cos(a.heading), a.y + 14 * Math.sin(a.heading), a.heading, a.z));
+  }
+  /** The customer's car stands on the trailer: from now on it rides along. */
+  private async strap() {
+    const w = this.now; if (!w?.rig || w.phase !== 'load' || this.asked || !this.h.onto(w.rig).on) return; this.asked = true; try { await this.sync(); } finally { this.asked = false; } if (this.now !== w || !w.rig || !w.loan || !this.h.onto(w.rig).on) return;
+    w.rider = this.h.rider(w.rig, this.colorOf(w.q)); w.cargo = { vehicle: w.loan.vehicle, kept: w.loan.kept }; const at = this.stop!; w.loan = undefined; w.rig = undefined; w.phase = 'work'; this.key = ''; this.car!.at = [at.x, at.y, at.heading, at.z ?? 0]; this.h.note('It is strapped down. Drive carefully.'); void this.drive(at);
   }
   private async finish(n: number, job?: JobState, race?: RaceState) {
-    const w = this.now, c = this.c; if (!w || !c) return; await this.sync(); if (this.now !== w) return; const { q } = w, car = this.car!, l = w.loan, loss = l?.kept ? K.total(K.repairs(l.vehicle, faultsHere(l.vehicle, l.kept))) : 0;
+    const w = this.now, c = this.c; if (!w || !c) return; await this.sync(); if (this.now !== w) return; const { q } = w, car = this.car!, l = w.loan, on = l ?? w.cargo, harm = on?.kept ? K.total(K.repairs(on.vehicle, faultsHere(on.vehicle, on.kept))) : 0, loss = w.cargo ? Math.max(0, harm - 450) : harm; /* what the ramps scratch is nobody's fault */
     const b = settle(q, n, K.conditionOf(car.vehicle, car.faults), loss, race && !race.busted ? race.place : undefined), was = K.levelOf(c.points); c.points = Math.max(0, c.points + b.points); K.book(c, this.title(q), b.pay); c.taken = [...c.taken.filter(t => t.startsWith(`${c.day}-`)), q.id]; const d = c.done[q.kind] ??= { n: 0, stars: 0 }; d.n++; d.stars += b.stars; if (!l) { car.earned += b.pay; if (q.race && race?.place === 1) car.log.unshift({ day: c.day, what: `Won: ${this.title(q)}`, money: b.pay }); } car.log.length = Math.min(60, car.log.length); this.spots = undefined; const gift = race && !race.busted ? this.keys(q, race.place) : [], team = race ? this.dealt(q, race.busted ? (q.race?.rivals ?? 5) + 1 : race.place) : [], level = K.levelOf(c.points); this.store();
     say('billTitle', race ? race.busted ? 'Stopped by the police' : race.place === 1 ? 'You won!' : q.race?.drag ? `${q.race.drag.name} was faster` : `You finished ${['', '1st', '2nd', '3rd'][race.place] ?? `${race.place}th`}` : job?.news?.title ?? 'Done'); const row = (a: string, m: number, k = '') => el(`tr${k}`, el('td', a), el('td', money(m)));
     $('billBody').replaceChildren(el('p.stars', race ? '' : stars(b.stars)), el('p', race ? this.title(q) : job?.news?.text ?? ''), el('table', el('tbody', ...b.lines.map(([a, m]) => row(a, m)), row('You get', b.pay, '.sum'))), el('p', `Reputation ${b.points < 0 ? '−' : '+'}${Math.abs(b.points)}. You have ${money(c.money)}.`), ...gift, ...team, ...(level > was ? [el('p.up', `New level: ${level}, ${K.LEVELS[level - 1][1]}. Better contracts are open to you now.`)] : [])); document.body.dataset.bill = `${q.kind} ${b.stars} ${b.pay} ${b.points}`;
-    const back = !!l || !!race; this.after = () => { if (this.now === w) this.now = undefined; this.key = ''; if (!this.on) return; if (back) { if (race) { const a = this.at; void this.drive(this.h.onto(a.x, a.y, a.heading, a.z)); } else void this.drive(); } else this.h.hire(); }; if (this.dialog.open) this.dialog.close(); if (!this.bill.open) this.bill.showModal(); this.h.opened(); $('billClose').focus();
+    const back = !!l || !!race || !!w.cargo; this.after = () => { if (this.now === w) this.now = undefined; this.key = ''; if (!this.on) return; if (back) { if (race || w.cargo) { const a = this.at; void this.drive(this.h.road(a.x, a.y, a.heading, a.z)); } else void this.drive(); } else this.h.hire(); }; if (this.dialog.open) this.dialog.close(); if (!this.bill.open) this.bill.showModal(); this.h.opened(); $('billClose').focus();
   }
   // --- A racing contract: several races for one team ---------------------------------------------------------------------
   private sign(q: Contract) {
@@ -197,7 +239,7 @@ export class CareerView {
   }
   private after?: () => void;
   private moving = false; // the car is about to be set down somewhere else: what is still told about the old place does not count
-  giveUp() { const w = this.now, c = this.c; if (!w || !c || w.phase === 'bill') return; c.points = Math.max(0, c.points - (w.phase === 'meet' ? 1 : 3)); c.taken.push(w.q.id); this.spots = undefined; if (w.q.team) this.dealt(w.q, (w.q.race?.rivals ?? 5) + 1); const back = !!w.loan || w.phase === 'work' && !!w.q.race; this.now = undefined; this.key = ''; this.h.noWay(); this.h.hire(); this.h.note('You gave the contract up. That costs a little reputation.'); this.store(); if (back) void this.drive(); }
+  giveUp() { const w = this.now, c = this.c; if (!w || !c || w.phase === 'bill') return; c.points = Math.max(0, c.points - (w.phase === 'meet' ? 1 : 3)); c.taken.push(w.q.id); this.spots = undefined; if (w.q.team) this.dealt(w.q, (w.q.race?.rivals ?? 5) + 1); const back = !!w.loan || !!w.cargo || w.phase === 'work' && !!w.q.race; this.now = undefined; this.key = ''; this.h.noWay(); this.h.hire(); this.h.note('You gave the contract up. That costs a little reputation.'); this.store(); if (back) void this.drive(); }
 
   // --- Stuck, broken or empty -------------------------------------------------------------------------------------------
   /** Instead of the repair of free drive. */
@@ -210,7 +252,7 @@ export class CareerView {
       !loan && !racing && this.press('Tow it to the garage', () => away(() => { if (this.now) this.giveUp(); pay('Towed to the garage', tow); car.at = undefined; void this.drive(); }), `${money(tow)}${this.now ? '. The contract is lost' : ''}`),
       this.now && this.press('Give the contract up', () => away(() => this.giveUp()), 'It costs a little reputation'))); this.bill.showModal(); this.h.opened();
   }
-  private async again(a: { x: number; y: number; heading: number; z: number }) { const l = this.now?.loan, at = this.h.onto(a.x, a.y, a.heading, a.z); if (l) l.fuel = (l.fuel ?? 0) < 1 ? 20 : l.fuel; await this.drive(at); }
+  private async again(a: { x: number; y: number; heading: number; z: number }) { const w = this.now; if (w?.phase === 'load' && w.rig) return this.drive(w.rig.start); const l = w?.loan, at = this.h.road(a.x, a.y, a.heading, a.z); if (l) l.fuel = (l.fuel ?? 0) < 1 ? 20 : l.fuel; await this.drive(at); }
 
   // --- The window -------------------------------------------------------------------------------------------------------
   open(tab?: string) { if (!this.on || !this.c || this.bill.open) return; if (tab) this.tab = tab; void this.sync().then(() => { if (this.dialog.open) this.draw(); }); this.dialog.dataset.page = 'main'; say('careerSays', ''); this.draw(); this.show(); }
@@ -272,11 +314,12 @@ export class CareerView {
     else out.push(el('div.set', this.press('Fit parts and paint', () => this.tune(), 'Everything the garage of the game has, with its price', busy || !mine && 'Drive it first' || r.full > 300 && 'Repair it first'), this.press('Build an engine', () => this.tune(true), 'Design one in the workshop. The bill comes with the parts', busy || !mine && 'Drive it first' || r.full > 300 && 'Repair it first')));
     const line = el('label.check') as HTMLLabelElement, tick = el('input') as HTMLInputElement; tick.type = 'checkbox'; tick.checked = q.insured; tick.onchange = () => act(() => K.insure(q, tick.checked)); line.append(tick, ` Insured: ${money(K.premium(q.vehicle))} a day. A repair then costs at most ${money(K.excess(q.vehicle))}`); out.push(el('h2', 'Insurance'), line);
     out.push(el('h2', 'History'), el('p', `${q.former ? `${q.former} owner${q.former > 1 ? 's' : ''} before you` : 'You are the first owner'}, yours since day ${q.since}. It cost ${money(q.paid)} and has earned ${money(q.earned)}.`), el('ul.log', ...q.log.slice(0, 12).map(e => el('li', `Day ${e.day}: ${e.what}`, e.money !== undefined && el('b', money(e.money))))));
+    out.push(...this.trailers(c, at, busy));
     out.push(el('h2', 'Places in the garage'), el('p', `${c.cars.length} of ${c.slots} in use. The first car stands for free, every other one costs $12 a day.`), this.press(`One more place for ${money(K.SLOT_PRICE)}`, () => act(() => K.moreRoom(c)), undefined, need)); return out.filter((x): x is Node => !!x);
   }
   private fresh = false;
-  private async swap(q: Owned) { const c = this.c!; await this.sync(); const old = this.car!; old.at = undefined; c.active = q.id; q.at = undefined; this.chosen = undefined; this.store(); this.dialog.close(); void this.drive(this.spot(GARAGE)); }
-  private async mend(q: Owned) { const c = this.c!, mine = q.id === c.active; if (mine) await this.sync(); const says = K.repair(c, q); if (says) return void say('careerSays', says); this.key = ''; if (mine) { this.live = undefined; const a = this.at; this.dialog.close(); this.store(); this.h.note('Repaired.'); void this.drive(this.h.onto(a.x, a.y, a.heading, a.z)); } else { this.store(); this.draw(); } }
+  private async swap(q: Owned) { const c = this.c!; await this.sync(); const old = this.car!, hung = K.towed(c); if (hung && !trailersFor(q.vehicle).some(t => t.id === hung.kind)) hung.on = undefined; old.at = undefined; c.active = q.id; q.at = undefined; this.chosen = undefined; this.store(); this.dialog.close(); void this.drive(this.spot(GARAGE)); }
+  private async mend(q: Owned) { const c = this.c!, mine = q.id === c.active; if (mine) await this.sync(); const says = K.repair(c, q); if (says) return void say('careerSays', says); this.key = ''; if (mine) { this.live = undefined; const a = this.at; this.dialog.close(); this.store(); this.h.note('Repaired.'); void this.drive(this.h.road(a.x, a.y, a.heading, a.z)); } else { this.store(); this.draw(); } }
   private wreck(q: Owned) { const c = this.c!, p = Math.max(200, Math.round(K.worth(q) * 0.5)); K.book(c, `${q.name}, to the recycling yard`, p); c.cars = [{ ...q, id: c.ids++, vehicle: 'hatch', name: vehicleOf('hatch').name, tuning: {}, style: { color: '#8d9399' } as Style, km: 214000, fuel: -1, upkeep: { tires: 0.6, oil: 0.6, pads: 0.6 }, kept: undefined, faults: [], at: undefined, insured: false, fitted: [], paid: 0, earned: 0, since: c.day, former: 5, log: [{ day: c.day, what: 'From the recycling yard' }] }]; c.active = c.cars[0].id; this.live = undefined; this.store(); this.dialog.close(); void this.drive(); }
 
   // --- Dealers ----------------------------------------------------------------------------------------------------------
@@ -285,6 +328,8 @@ export class CareerView {
     const bill = (p: number) => c.money < p && `You need ${money(p - c.money)} more`, card = (vehicle: string, color: string | undefined, name: string, about: string, price: number, buy: () => void, no: string | false) => { const li = el('li.card.car', SIGHT(vehicle, color), el('div', el('b', name), el('p', about)), el('div.deal', el('b', money(price)), this.press('Buy', buy, undefined, no))); li.dataset.car = vehicle; return li; };
     out.push(el('h2', USED_CARS), el('p', 'What stands here has been driven, and some of it has been hit. The damage is real, and you get it with the car.'), !isUsed && this.lead(USED_CARS), el('ul.list', ...c.market.filter(o => !o.sold).sort((a, b) => K.priced(a) - K.priced(b)).map(o => { const v = vehicleOf(o.vehicle), wait = !!o.hit && !o.faults, state = o.hit ? o.faults ? K.conditionOf(o.vehicle, o.faults) : 1 : 1; return card(o.vehicle, o.style.color, v.name, [kms(o.km), `${K.hpOf({ vehicle: o.vehicle, tuning: { more: o.more } })} hp`, o.more?.engine && 'chip-tuned', o.style.finish === 'rust' && 'rusty', wait ? 'being looked at' : K.inWords(state).toLowerCase(), o.faults?.length ? `${o.faults[0].what.toLowerCase()}${o.faults.length > 1 ? ` and ${o.faults.length - 1} more` : ''}, about ${money(K.total(K.repairs(o.vehicle, o.faults)))} to repair` : '', o.upkeep.tires > 0.7 && 'worn tires'].filter(Boolean).join(', '), K.priced(o), () => this.buy(K.buyUsed(c, o.id)), !isUsed && `Only at ${USED_CARS}` || busy || full || wait && 'They are still looking at it' || bill(K.priced(o))); })));
     out.push(el('h2', NEW_CARS), el('p', 'New, with nothing on the clock.'), !isNew && this.lead(NEW_CARS), el('ul.list', ...Object.entries(K.PRICES).map(([id, p]) => card(id, undefined, vehicleOf(id).name, `${K.hpOf({ vehicle: id })} hp. ${vehicleOf(id).about ?? ''}`, p, () => this.buy(K.buyNew(c, id)), !isNew && `Only at ${NEW_CARS}` || busy || full || bill(p)))));
+    out.push(el('h2', 'Trailers'), el('p', `Some work needs one of your own. ${NEW_CARS} has them all; it hangs on your car at once if that can pull it.`), el('ul.list', ...Object.entries(K.TRAILER_PRICES).map(([id, p]) => { const t = TRAILERS[id], work = KINDS.filter(k => needs(k.id) === id).map(k => k.name).join(', '), li = el('li.card', el('div', el('b', t.name), el('p', `${t.about}. ${t.for === 'truck' ? 'Only for a truck' : 'For every car'}. Work: ${work}${c.trailers.some(q => q.kind === id) ? '. You have one' : ''}`)), el('div.deal', el('b', money(p)), this.press('Buy', () => void this.buyTrailer(id), undefined, !isNew && `Only at ${NEW_CARS}` || busy || bill(p)))); li.dataset.trailer = id; return li; })));
+    if (c.trailers.length) out.push(el('h2', 'Sell a trailer'), el('ul.list', ...c.trailers.map(t => el('li.card', el('div', el('b', TRAILERS[t.kind].name)), el('div.deal', el('b', money(K.trailerWorth(t))), this.press('Sell', () => { const on = t.on, got = K.sellTrailer(c, t.id); this.key = ''; this.store(); if (on) { this.dialog.close(); void this.sync().then(() => { const a = this.car!.at; void this.drive(a && { x: a[0], y: a[1], heading: a[2], z: a[3] }); }); } else this.draw(); this.h.note(`Sold for ${money(got)}.`); }, undefined, !(isNew || isUsed) && 'Only at a dealer' || busy))))));
     out.push(el('h2', 'Sell a car'), el('p', 'Both dealers buy. They pay what it is worth now, less their share.'), el('ul.list', ...c.cars.map(q => { const li = el('li.card.car', SIGHT(q.vehicle, q.style.color), el('div', el('b', q.name), el('p', `${kms(q.km)}, ${K.inWords(K.conditionOf(q.vehicle, q.faults)).toLowerCase()}`)), el('div.deal', el('b', money(K.sale(q))), this.press('Sell', () => void this.sell(q), undefined, !(isNew || isUsed) && 'Only at a dealer' || busy || c.cars.length < 2 && 'You need at least one car'))); return li; }))); return out.filter((x): x is Node => !!x);
   }
   private buy(got: Owned | string) { if (typeof got === 'string') return void say('careerSays', got); this.key = ''; this.store(); this.draw(); say('careerSays', `The ${got.name.toLowerCase()} is yours. It is in your garage.`); }

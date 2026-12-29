@@ -1,5 +1,5 @@
-// Trailers: a box on a frame with wheels at the back and a coupling in front. A semi-trailer for the truck; a cargo trailer and a caravan for
-// the cars. Metres and kilograms; x points forward, z up, and x = 0 is the middle of the box.
+// Trailers: a box on a frame with wheels at the back and a coupling in front. A semi-trailer for the truck; a cargo trailer, a caravan and a flat
+// one that carries a car for the cars. Metres and kilograms; x points forward, z up, and x = 0 is the middle of the box.
 // Simplified: real ones have solid axles. These hang on arms like the cars' wheels, so that they share their tires, brakes and damage.
 import { isHeavy } from './heavy.ts';
 import type { CarFile } from '../sim.ts';
@@ -29,7 +29,13 @@ export const TRAILERS: Record<string, TrailerShape> = {
     id: 'caravan', name: 'Caravan', about: 'One axle, 1100 kg, thin walls', for: 'car', half: 1.1, low: 0.42, high: 2.56, long: 4.7, axles: [-0.2], radius: 0.32, tire: 0.19, inner: 0.78, outer: 0.98,
     rail: 0.4, arms: [0.2, 0.48], tower: [0.62, 0.9], hitch: [3.55, 0.42], mass: 1100, load: 260, loadAt: 0.1, hub: 7, brake: 1500, spring: 42000, heft: 1, grip: 0.68, strong: 1, cells: [7, 3, 4],
   },
+  carrier: {
+    id: 'carrier', name: 'Car trailer', about: 'Two axles, 740 kg, carries one car', for: 'car', half: 1.0, low: 0.44, high: 0.58, long: 5, axles: [0.12, -0.72], radius: 0.31, tire: 0.18, inner: 1.07, outer: 1.24,
+    rail: 0.44, arms: [0.2, 0.42], tower: [0.96, 0.84], hitch: [3.75, 0.42], mass: 700, load: 0, loadAt: 0, hub: 6, brake: 1100, spring: 120000, heft: 1, grip: 0.8, strong: 1.2, cells: [6, 3, 1],
+  },
 };
+/** The one that cars are driven onto, and where they stand on it: the floor from its rear end to its front end, m. */
+export const CARRIER = { id: 'carrier', back: -2.5, front: 2.35, floor: 0.58, half: 1.0, most: 2300 };
 export const isTrailer = (id: string) => id in TRAILERS;
 /** The trailers this vehicle can pull. */
 export const trailersFor = (id: string) => Object.values(TRAILERS).filter(t => (id === 'truck' ? t.for === 'truck' : id !== 'tank' && !isHeavy(id) && t.for === 'car'));
@@ -56,7 +62,7 @@ export function makeTrailer(id: string): CarFile {
     arm: { k: semi ? 9e6 : 1.5e6, damping: semi ? 12000 : 2000, yield: semi ? 700000 : 60000, break: semi ? 0.06 : 0.045, wear: semi ? 0.06 : 0.045 },
     upright: { k: semi ? 9e6 : 1.5e6, damping: semi ? 1500 : 150, yield: semi ? 900000 : 120000, break: 0.5 },
   };
-  const r3 = (v: number) => Math.round(v * 1000) / 1000;
+  const flat = id === 'carrier', r3 = (v: number) => Math.round(v * 1000) / 1000;
   const node = (pos: V, mass: number, part = 'body', zone = 'cabin') => nodes.push({ id: 'n' + nodes.length, pos: pos.map(r3), mass, part, zone, radius: 0.02 }) - 1;
   const dist = (a: number, b: number) => Math.hypot(...nodes[a].pos.map((v, k) => v - nodes[b].pos[k]));
   const join = (a: number, b: number, material: string, more: object = {}) => { beams.push({ a: 'n' + a, b: 'n' + b, material, ...more }); };
@@ -72,7 +78,7 @@ export function makeTrailer(id: string): CarFile {
   CX.forEach((x, i) => CY.forEach((y, j) => CZ.forEach((z, k) => {
     if (i > 0 && i < NX && j > 0 && j < NY && k > 0 && k < NZ) return;
     const side = i / NX * 2 - 1, back = nose(t, z, side) * Math.abs(side) ** 3 * Math.sign(side);
-    const n = node([x - back, y, z], (k === 0 ? 2 : 1) * (semi ? 9 : 1.1), 'body', side > 0.34 ? 'front' : side < -0.34 ? 'rear' : 'cabin'); box.set([i, j, k].join(), n); cell.set(n, [i, j, k]);
+    const n = node([x - back, y, z], (k === 0 ? 2 : 1) * (semi ? 9 : flat ? 2.2 : 1.1), 'body', side > 0.34 ? 'front' : side < -0.34 ? 'rear' : 'cabin'); box.set([i, j, k].join(), n); cell.set(n, [i, j, k]);
   })));
   const walls = [...box.values()], floor = walls.filter(n => cell.get(n)![2] === 0);
   walls.forEach((a, q) => { for (const b of walls.slice(q + 1)) {
@@ -81,13 +87,13 @@ export function makeTrailer(id: string): CarFile {
     const edge = [NX, NY, NZ].filter((n, k) => A[k] === B[k] && A[k] % n === 0).length > 1 && total === 1;
     join(a, b, A[2] + B[2] === 0 ? 'floor' : edge ? 'post' : 'wall');
   } });
-  const ribs = new Map<string, number>(), DEEP = semi ? 0.16 : 0.1;
+  const ribs = new Map<string, number>(), DEEP = semi ? 0.16 : flat ? 0.055 : 0.1;
   for (const axis of [0, 1, 2]) for (const end of [0, 1]) {
     const size = [NX + 1, NY + 1, NZ + 1], [p, q] = [0, 1, 2].filter(k => k !== axis);
     for (let s = 0; s + 1 < size[p]; s++) for (let u = 0; u + 1 < size[q]; u++) {
       const c = (ds: number, dt: number) => { const v = [0, 0, 0]; v[axis] = end * (size[axis] - 1); v[p] = s + ds; v[q] = u + dt; return box.get(v.join())!; };
       const four = [c(0, 0), c(1, 0), c(1, 1), c(0, 1)]; square(four, [0, 1, 2].map(k => (k === axis ? 2 * end - 1 : 0)));
-      const n = node([0, 1, 2].map(k => four.reduce((z, i) => z + nodes[i].pos[k], 0) / 4 + (k === axis ? (1 - 2 * end) * DEEP : 0)), semi ? 6 : 0.9); ribs.set([axis, end, s, u].join(), n);
+      const n = node([0, 1, 2].map(k => four.reduce((z, i) => z + nodes[i].pos[k], 0) / 4 + (k === axis ? (1 - 2 * end) * DEEP : 0)), semi ? 6 : flat ? 2 : 0.9); ribs.set([axis, end, s, u].join(), n);
       const how = axis === 2 && !end ? 'floor' : 'rib';
       for (const i of four) join(n, i, how);
       for (const o of [ribs.get([axis, end, s - 1, u].join()), ribs.get([axis, end, s, u - 1].join())]) if (o !== undefined) join(n, o, how);
@@ -142,8 +148,8 @@ export function makeTrailer(id: string): CarFile {
     const links: number[] = [], link = (a: number, b: number, what: string) => { links.push(beams.length); join(a, b, 'arm', { joint: `${part} ${what}` }); };
     for (const d of [-1, 1]) { link(bottom, frame[i + d][k][0], 'lower arm'); link(top, frame[i + d][k][1], 'upper arm'); }
     link(arm, frame[i - 1][k][0], 'trailing arm');
-    const tower = node([ax, s * t.tower[0], t.tower[1]], semi ? 20 : 3); for (const b of [...near(tower, under, 4), ...near(tower, rails, 5)]) join(tower, b, 'frame');
-    struts.push({ a: 'n' + top, b: 'n' + tower, k: t.spring, damping: t.spring * (semi ? 0.14 : 0.1), preload: Math.round(body * G * onAxles / t.axles.length / 2 * 1.06), travel: semi ? 0.1 : 0.09, break: 0.6 });
+    const tower = node([ax, s * t.tower[0], t.tower[1]], semi ? 20 : flat ? 9 : 3); for (const b of [...near(tower, under, 4), ...near(tower, rails, 5)]) join(tower, b, 'frame');
+    struts.push({ a: 'n' + top, b: 'n' + tower, k: t.spring, damping: t.spring * (semi ? 0.14 : flat ? 0.055 : 0.1), preload: Math.round(body * G * onAxles / t.axles.length / 2 * 1.06), travel: semi ? 0.1 : 0.09, break: 0.6 });
     wheels.push({
       name, right: 'n' + (s > 0 ? inner : outer), left: 'n' + (s > 0 ? outer : inner), top: 'n' + top, bottom: 'n' + bottom, torqueMounts: ['n' + frame[i - 1][k][0], 'n' + frame[i + 1][k][0]],
       radius: t.radius, width: t.tire, inertia: semi ? 13 : 0.8, brake: t.brake, driven: false, handbrake: false, steerRod: -1, steerSign: 0, links,
@@ -161,11 +167,17 @@ const SHEET = [2048, 1088], PX = 140, ATLAS: Record<string, [number, number]> = 
 const TILE = 0.32;
 /** The visible body. */
 export function trailerBody(id: string): BodyMesh[] {
-  const t = TRAILERS[id], semi = id === 'semi', van = id === 'caravan', L = t.long / 2, { half: B, low, high } = t, { grid, box, meshes } = collect((low + high) / 2);
+  const t = TRAILERS[id], semi = id === 'semi', van = id === 'caravan', bed = id === 'carrier', L = t.long / 2, { half: B, low, high } = t, { grid, box, meshes } = collect((low + high) / 2);
   const bar = (kind: string, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, n = Math.max(1, Math.round((x1 - x0) / (semi ? 0.7 : 0.4)))) => { const r = range(x0, x1, n); for (let i = 0; i < n; i++) box(r[i], r[i + 1], y0, y1, z0, z1, 0, kind); };
 
+  const wheel = t.axles[0];
+  if (bed) { // two tracks for the wheels, a grid between them, a rail on each side and a post with a winch in front
+    bar('paint', -L, L, 0.32, B - 0.02, high - 0.035, high, 12); bar('plastic', -L + 0.05, L - 0.05, 0, 0.32, high - 0.06, high - 0.03, 10); for (const x of range(-L + 0.1, L - 0.14, 14)) box(x, x + 0.04, 0.34, B - 0.05, high, high + 0.008, 0, 'plastic');
+    bar('paint', -L, L, B - 0.03, B + 0.03, high - 0.12, high + 0.05, 12); box(-L - 0.02, -L + 0.05, 0, B, high - 0.14, high - 0.01, 0, 'paint'); box(L - 0.05, L + 0.02, 0, B, high - 0.14, high + 0.05, 0, 'paint');
+    box(L - 0.12, L - 0.04, 0, 0.05, high, high + 0.62, 0, 'metal'); box(L - 0.2, L - 0.02, 0, 0.13, high + 0.42, high + 0.58, 0, 'plastic'); box(L - 0.24, L - 0.18, 0, 0.09, high + 0.2, high + 0.3, 0, 'plastic');
+  } else {
   // The box, with rounded edges along the roof and the corners.
-  const round = van ? 0.12 : semi ? 0.03 : 0.05, NX = semi ? 44 : van ? 30 : 14, NZ = semi ? 9 : 12, wheel = t.axles[0];
+  const round = van ? 0.12 : semi ? 0.03 : 0.05, NX = semi ? 44 : van ? 30 : 14, NZ = semi ? 9 : 12;
   const end = (z: number, e: number) => nose(t, z, e), arch = (x: number) => (van ? Math.max(low, t.radius + Math.sqrt(Math.max(0, 0.4 ** 2 - (x - wheel) ** 2)) * (Math.abs(x - wheel) < 0.4 ? 1 : 0)) : low);
   const WIN = { low: 1.36, high: 2.02 }, side = [[1.0, 1.72], [-1.75, -0.75]], xs = van ? withKeys(range(-1, 1, NX), [...side.flat().map(x => x / L), ...[-0.4, -0.36, -0.25, 0, 0.25, 0.36, 0.4].map(d => (wheel + d) / L)], 0.02) : range(-1, 1, NX);
   const zs = van ? withKeys(range(0, 1, NZ), [WIN.low, WIN.high].map(z => (z - low) / (high - low)), 0.04) : range(0, 1, NZ);
@@ -189,8 +201,9 @@ export function trailerBody(id: string): BodyMesh[] {
     });
     grid(across.map(y => [0, 1].map(k => (k ? top(e, y) : [e * (L - end(high - round, e)), y, high - round] as P))), () => ({ kind: 'paint' }));
   }
+  }
   if (van) { box(-L + 0.1, -1.2, 0, 0.95, low + 0.05, 0.95, 0, 'interior'); box(0.6, L - 0.4, 0.35, 0.95, low + 0.05, 1.3, 0, 'interior'); box(-0.9, 0.3, 0.5, 1.0, low + 0.05, 1.3, 0, 'interior'); } // a bed, benches and a kitchen behind the windows
-  grid(range(-L, L, semi ? 14 : 6).map(x => [0, B / 2, B].map(y => [x, y, low] as P)), (i) => (van && Math.abs((i + 0.5) / 6 * 2 * L - L - wheel) < 0.4 ? { kind: 'liner' } : { kind: 'liner' }));
+  if (!bed) grid(range(-L, L, semi ? 14 : 6).map(x => [0, B / 2, B].map(y => [x, y, low] as P)), (i) => (van && Math.abs((i + 0.5) / 6 * 2 * L - L - wheel) < 0.4 ? { kind: 'liner' } : { kind: 'liner' }));
 
   // The frame and what hangs on it.
   if (semi) {
@@ -207,7 +220,7 @@ export function trailerBody(id: string): BodyMesh[] {
     box(L - 0.02, L + 0.05, 0.2, 0.9, 1.5, 2.6, 0, 'metal'); for (const y of [0, 0.12]) box(L, L + 0.07, y, y + 0.06, 1.35, 1.45, 0, 'plastic'); // in front: a panel and the plugs for air and current
   } else {
     const [hx, hz] = t.hitch, mudguard = B + (van ? -0.02 : 0.3);
-    bar('metal', -L + 0.05, L - 0.02, t.rail - 0.03, t.rail + 0.03, low - 0.12, low, 5); box(wheel - 0.03, wheel + 0.03, 0, t.inner, t.radius - 0.03, t.radius + 0.03, 0, 'metal');
+    bar('metal', -L + 0.05, L - 0.02, t.rail - 0.03, t.rail + 0.03, low - 0.12, low, 5); for (const a of t.axles) box(a - 0.03, a + 0.03, 0, t.inner, t.radius - 0.03, t.radius + 0.03, 0, 'metal');
     { // two bars that meet, with the coupling and a small wheel to stand on
       const from = [L - 0.05, t.rail], to = [hx - 0.24, 0.045], n = 5, at = (k: number, dy: number, z: number): P => [lerp(from[0], to[0], k / n), lerp(from[1], to[1], k / n) + dy, z];
       const [z0, z1] = [hz - 0.05, hz + 0.03], ring = [[-0.03, z0], [0.03, z0], [0.03, z1], [-0.03, z1], [-0.03, z0]];
@@ -216,7 +229,8 @@ export function trailerBody(id: string): BodyMesh[] {
       box(hx - 0.5, hx - 0.45, 0.05, 0.1, 0.24, 0.72, 0, 'metal'); const disc = range(0, 2 * Math.PI, 14); for (const y of [0.045, 0.105]) grid(disc.map(q => [[hx - 0.475, y, 0.2], [hx - 0.475 + 0.09 * Math.cos(q), y, 0.2 + 0.09 * Math.sin(q)]] as P[]), () => ({ kind: 'plastic' })); grid(disc.map(q => [0.045, 0.105].map(y => [hx - 0.475 + 0.09 * Math.cos(q), y, 0.2 + 0.09 * Math.sin(q)] as P)), () => ({ kind: 'plastic' }));
     }
     if (van) box(L - 0.02, L + 0.42, 0, 0.62, 0.5, 0.98, -0.18, 'paint'); // the box for the gas bottles
-    if (!van) { const arc = range(-0.25, Math.PI + 0.25, 14); grid(arc.map(q => [B - 0.01, mudguard - 0.03, mudguard, mudguard].map((y, k) => [wheel + (0.38 - (k === 3 ? 0.03 : 0)) * Math.cos(q), y, 0.31 + (0.38 - (k === 3 ? 0.03 : 0)) * Math.sin(q)] as P)), () => ({ kind: 'plastic' })); }
+    if (bed) for (const a of t.axles) { const arc = range(-0.1, Math.PI + 0.1, 12); grid(arc.map(q => [B + 0.02, 1.25, 1.28, 1.28].map((y, k) => [a + (0.39 - (k === 3 ? 0.03 : 0)) * Math.cos(q), y, 0.31 + (0.39 - (k === 3 ? 0.03 : 0)) * Math.sin(q)] as P)), () => ({ kind: 'plastic' })); }
+    else if (!van) { const arc = range(-0.25, Math.PI + 0.25, 14); grid(arc.map(q => [B - 0.01, mudguard - 0.03, mudguard, mudguard].map((y, k) => [wheel + (0.38 - (k === 3 ? 0.03 : 0)) * Math.cos(q), y, 0.31 + (0.38 - (k === 3 ? 0.03 : 0)) * Math.sin(q)] as P)), () => ({ kind: 'plastic' })); }
     bar('plastic', -L - 0.05, -L + 0.02, 0, B - 0.03, van ? 0.48 : 0.4, van ? 0.66 : 0.54, 1); const z = van ? 0.5 : 0.415;
     flat('tail', -L - 0.054, B - 0.42, B - 0.06, z, z + (van ? 0.14 : 0.11)); flat('plate', -L - 0.053, 0, 0.26, z, z + 0.11);
     for (const x of [-L + 0.2, L - 0.3]) strip('lamp', x, x + 0.08, B + 0.004, low + 0.05, low + 0.09);
@@ -240,6 +254,7 @@ export function trailerBody(id: string): BodyMesh[] {
         else if (m.kind === 'lamp') put(1232, 816);
         else if (way === 2 && id === 'cargo' && p[2] > high - 0.2) put(1350 + (L - p[0]) * 120, 400 + Math.abs(p[1]) * 110); // the tarpaulin's top
         else if (way === 2 || (way === 0 && x > 0 && semi) || Math.abs(x) > L + 0.03) put(60 + (Math.abs(p[0]) * 60) % 380, 830 + Math.abs(p[1]) * 90);
+        else if (bed) put(60 + (Math.abs(p[0]) * 60) % 380, 830 + Math.abs(p[1]) * 90);
         else if (flank) { const [a, b] = ATLAS[van ? `caravan ${flank}` : `${id} side`]; put(a + PX * (y > 0 ? L - p[0] : p[0] + L), b + PX * (high - p[2])); }
         else { const [a, b] = ATLAS[`${id} end`]; put(a + PX * (x > 0 ? B - p[1] : p[1] * -1 + B), b + PX * (high - p[2])); }
       }

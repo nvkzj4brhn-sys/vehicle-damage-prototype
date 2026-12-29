@@ -493,9 +493,11 @@ You begin with $2,500, a rusty hatchback with 187,400 km on it and no reputation
 | Dealers | Used and new cars, and selling yours (only at Eastside Used Cars and Prestige Motors) |
 | Money | What a day costs, your credit, the account |
 
-- **Contracts.** Taxi rides, deliveries, parcels, car tests, recovery with the tow cable, time trials, off-road trails, vehicle transfers, races, drag races, supply runs, guest shuttles, ranger patrols, mountain rescue, rally stages, bus shifts, fire calls and risky parcels with the police behind you. Hard ones need a better reputation (ten levels). During car tests and time trials the police let you be fast. What is far and hard pays more; four stars bring the agreed pay, five a tip, fewer cost something, and so does arriving with a battered car. A borrowed vehicle has to come back in one piece: its damage is taken from your pay. Where a contract begins far away, a transporter takes you and your car there for a fee.
+- **Contracts.** Taxi rides, deliveries, parcels, car tests, recovery with the tow cable, time trials, off-road trails, car deliveries, races, drag races, supply runs, guest shuttles, ranger patrols, mountain rescue, rally stages, bus shifts, fire calls and risky parcels with the police behind you. Hard ones need a better reputation (ten levels). During car tests and time trials the police let you be fast. What is far and hard pays more; four stars bring the agreed pay, five a tip, fewer cost something, and so does arriving with a battered car. A borrowed vehicle has to come back in one piece: its damage is taken from your pay. Where a contract begins far away, a transporter takes you and your car there for a fee.
 - **Drag races.** On the strip of the motor park, against one tuned car, whose power you see before you accept. Only the winner is paid. Now and then the loser hands over the keys, more often of a cheap car than of a dear one; if your garage is full, you sell it on the spot.
 - **Racing contracts.** You sign for three to five races with a team, the race track and other courses in turn. It pays for every start, and a bonus if you are third or better on average. Leaving the team costs reputation.
+- **Trailers.** Prestige Motors sells a cargo trailer, a caravan, a car trailer and, for a truck, a semi-trailer. **Hitch it up (X)** appears when you have backed up to it, and **Unhitch** whenever you stand still; then it stays there until you come back. Trailer hauls, holiday trips, heavy freight and transfers need one of your own.
+- **Transfer.** Come with your car trailer. You get into the customer's car, drive it up the ramps, strap it down with **X**, and bring it to its new owner. It is part of the load then: the trailer gets as heavy as the car is.
 - **Damage stays.** The bent shape of the car, torn off parts and every fault are stored and put back the next time you get in. Only the garage repairs them. **R** asks what to do when you are stuck: back onto the road, a tow to the garage, a can of fuel, or giving the contract up.
 - **Used cars.** Those that were hit have really been crashed: the game does it in the background, and you buy the car as it came out.
 - **Upkeep.** Tires, oil and brake pads wear with distance and with how hard you drive, and worn ones hold, pull and brake less. Gas, fines, insurance ($18 and more a day) and a second place in the garage cost money. A day lasts 20 minutes at the wheel.
@@ -504,7 +506,7 @@ You begin with $2,500, a rusty hatchback with 187,400 km on it and no reputation
 
 Everything is stored in the browser, on this computer only. A contract that is not finished when you close the page is simply gone, without a penalty. The career is for one player.
 
-It is made of `web/src/career.ts` (money, cars, wear), `web/src/contracts.ts` (who offers what, and the bill), `web/src/errand.ts` (contracts outside the streets), `web/src/kept.ts` with `physics/src/kept.cpp` (keeping the damage of a car) and `web/src/careerview.ts` (window and flow).
+It is made of `web/src/career.ts` (money, cars, wear), `web/src/contracts.ts` (who offers what, and the bill), `web/src/errand.ts` (contracts outside the streets), `web/src/carrier.ts` (loading the car trailer), `web/src/kept.ts` with `physics/src/kept.cpp` (keeping the damage of a car) and `web/src/careerview.ts` (window and flow).
 
 ## The whole region
 
