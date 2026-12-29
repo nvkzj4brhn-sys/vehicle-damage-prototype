@@ -20,6 +20,8 @@ export class Sound {
   private nodes?: ReturnType<typeof build>;
   private last?: Stats;
   private glass = 0;
+  /** How loud the exhaust of the player's car is, times what it was built with. */
+  pipes = 1;
   private loud = 0;
   private quietUntil = 0;
   private crunchAt = 0;
@@ -139,8 +141,8 @@ export class Sound {
     const v = VOICES[n.running], [low, high] = v.at, rough = 1 - s.engine, rev = Math.max(s.rpm, 300), mix = Math.min(1, Math.max(0, Math.log(rev / (low * 1.25)) / Math.log(high / low / 1.5))), turning = Math.min(1.1, rev / high);
     this.gas += (gas - this.gas) * Math.min(1, dt * 14);
     to(n.slowRate, rev / low * slow); to(n.fastRate, rev / high * slow); to(n.slowly.gain, Math.cos(mix * Math.PI / 2)); to(n.fast.gain, Math.sin(mix * Math.PI / 2));
-    to(n.tone, (320 + 900 * turning + this.gas * (900 + 3600 * turning)) * slow);
-    to(n.engine.gain, driving && s.engine > 0.02 && s.rpm > 60 ? v.loud * (v.whine ? Math.min(1, s.rpm / 1500) * (0.05 + 0.16 * this.gas + 0.07 * turning) : 0.1 + 0.13 * this.gas + 0.08 * turning) * (Math.random() < rough * 0.5 ? 0.2 : 1) : 0);
+    to(n.tone, (320 + 900 * turning + this.gas * (900 + 3600 * turning)) * slow * (0.4 + 0.6 * this.pipes));
+    to(n.engine.gain, driving && s.engine > 0.02 && s.rpm > 60 ? v.loud * this.pipes * (v.whine ? Math.min(1, s.rpm / 1500) * (0.05 + 0.16 * this.gas + 0.07 * turning) : 0.1 + 0.13 * this.gas + 0.08 * turning) * (Math.random() < rough * 0.5 ? 0.2 : 1) : 0);
     to(n.road.gain, Math.min(0.15, speed / 230)); to(n.wind.gain, Math.min(0.11, (speed / 75) ** 2 * 0.11));
 
     // Tires: they scrub when they slide a little, and squeal when they slide on asphalt.

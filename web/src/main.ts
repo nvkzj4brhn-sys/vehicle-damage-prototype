@@ -6,7 +6,7 @@ import { ASPHALT, HALF, HIGHWAY, SIDE, SIZE, WATER, type Land } from './land.ts'
 import { COLORS } from './center.ts';
 import { airOf, styled, type Style } from './garage/extras.ts';
 import { GarageView } from './garageview.ts';
-import { anew, cleaned, electric } from './upgrades.ts';
+import { anew, cleaned, electric, loudness, redlineOf } from './upgrades.ts';
 import { blendAngle, mixed } from './crowd.ts';
 import { hasCannon, TANKFUL, FLOW } from './water.ts';
 import { LOCKED } from './doors.ts';
@@ -996,7 +996,7 @@ function start() {
       scene.setClock(b.stats.time, false);
       const t = b.stats, was = a?.stats ?? t, u = a ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 1;
       const kmh = Math.hypot(was.vx + (t.vx - was.vx) * u, was.vy + (t.vy - was.vy) * u) * 3.6, turns = was.rpm + (t.rpm - was.rpm) * u; scene.setGauges(kmh, turns); face.tick(kmh, turns, redline(), gearName(t.gear), now);
-      scene.setTanks(tanksAt(a, b, u), was.time + (t.time - was.time) * u); scene.setFaults(t); sound.voice(voice()); sound.inside(scene.seated);
+      scene.setTanks(tanksAt(a, b, u), was.time + (t.time - was.time) * u); scene.setFaults(t); sound.voice(voice()); sound.pipes = !preset.center && real() ? loudness(moreNow() ?? {}) : 1; sound.inside(scene.seated);
       scene.setDoors(b.doors, b.visits, was.time + (t.time - was.time) * u); showDoors(Math.hypot(t.vx, t.vy));
       scene.update(pos, b.strain, b.spin.map((v, k) => (a ? blendAngle(a.spin[k], v, u) : v)), b.asleep, t.vx, t.vy); scene.setSteam(t, pos); scene.setFuel(b.fuel, was.time + (t.time - was.time) * u, pos, b.leaks); fireworks(a, b, was.time + (t.time - was.time) * u, b.rate);
       if (b.pieces) scene.setPieces(b.pieces, a?.pieces, u); scene.setStirred(b.stirred, a?.stirred, u); scene.setCity(b, a, u); if (hasTrails()) scene.throwMud(was.time + (t.time - was.time) * u, { ...b, pos }, a ?? b, [t.gear < 0, (b.mate?.stats.gear ?? 0) < 0]);
@@ -1205,8 +1205,8 @@ function start() {
   /** Writes a text only when it has changed: every change makes the browser lay out the page again. */
   const say = (id: string, text: string) => { const e = $(id); if (e.textContent !== text) e.textContent = text; };
   /** Whether the player's car is an electric one, and what sits at the front of any. */
-  const gearName = (g: number) => (g < 0 ? 'R' : g === 0 ? 'N' : current() ? 'D' : String(g)), redline = () => { const own = preset.drive && real() ? moreNow()?.own : undefined; if (spins.own !== own || spins.of !== vehicles[0]) Object.assign(spins, { own, of: vehicles[0], red: own ? engineFor(vehicles[0], own).redline : vehicleOf(vehicles[0]).engine.redline }); return spins.red; };
-  const spins: { own?: EngineDesign; of: string; red: number } = { of: '', red: 6000 }; // where the red part of the dial begins
+  const gearName = (g: number) => (g < 0 ? 'R' : g === 0 ? 'N' : current() ? 'D' : String(g)), redline = () => { const more = preset.drive && real() ? moreNow() : undefined; if (spins.more !== more || spins.of !== vehicles[0]) Object.assign(spins, { more, of: vehicles[0], red: redlineOf(vehicleOf(vehicles[0]), more ?? {}) }); return spins.red; };
+  const spins: { more?: Upgrades; of: string; red: number } = { of: '', red: 6000 }; // where the red part of the dial begins
   const current = (which = 0) => electric(vehicleOf(vehicles[which])), blockOf = (which: number) => (current(which) ? 'Front motor' : 'Engine');
   function readout(s: Snapshot, [dent, other] = [maxDent, otherDent]) {
     const t = s.stats, e = t.startEnergy || 1, mine = s.cars?.[focus];

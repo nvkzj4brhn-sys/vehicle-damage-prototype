@@ -4,7 +4,7 @@ import { isHeavy } from './garage/heavy.ts';
 import { colored, EDGE_COLORS, EXTRAS, extrasFor, INNER, KITS, kitted, optionsFor, PAINTWORK, RIM, ROUND, TINTS, wears, WHEELWORK, type Paintwork, type Style } from './garage/extras.ts';
 import { carOf } from './garage/index.ts';
 import { rimOf } from './garage/wheels.ts';
-import { carries, cleaned, electric, MOTORS, tallest, ownOf, PARTS, offered, power, rebuilt, SLIDERS, tippy, type Part, type Slider, type Upgrades } from './upgrades.ts';
+import { BOLTED, carries, cleaned, electric, idleOf, redlineOf, MOTORS, tallest, ownOf, PARTS, offered, power, rebuilt, SLIDERS, tippy, type Part, type Slider, type Upgrades } from './upgrades.ts';
 import { CHASSIS } from './engine/design.ts';
 import type { Vehicle } from './vehicles.ts';
 
@@ -15,7 +15,7 @@ type Look = 'body' | 'wheels' | 'paint' | 'marks' | 'inside';
 const LOOKS: readonly Tab[] = ['body', 'wheels', 'paint', 'marks', 'inside'];
 const MARKS: Paintwork[] = ['decals', 'disc', 'lamps', 'tails', 'plates', 'tint', 'glassy'];
 type Color = keyof typeof TINTS;
-const WHERE: Record<Exclude<Tab, 'drive' | Look>, (Part | Slider)[]> = { power: ['engine', 'nitro', 'hybrid'], gears: ['final', 'range', 'gearbox', 'diff', 'spread'], grip: ['tires', 'discs', 'brakeF'], ride: ['kit', 'height', 'spring', 'springR', 'damping', 'barF', 'barR'], set: ['camberF', 'camberR', 'toeR', 'spacers', 'steerFast'], frame: ['weight', 'cage', 'wing'] };
+const WHERE: Record<Exclude<Tab, 'drive' | Look>, (Part | Slider)[]> = { power: ['engine', 'intake', 'pipes', 'camshaft', 'revs', 'flywheel', 'idle', 'nitro', 'hybrid'], gears: ['final', 'range', 'gearbox', 'diff', 'spread'], grip: ['tires', 'discs', 'brakeF'], ride: ['kit', 'height', 'spring', 'springR', 'damping', 'barF', 'barR'], set: ['camberF', 'camberR', 'toeR', 'spacers', 'steerFast'], frame: ['weight', 'cage', 'wing'] };
 const SIZES: Slider[] = ['tireSize', 'tireWide'];
 /** Ready-made sets, as a place to start from. */
 const SETS: [string, Upgrades][] = [
@@ -108,10 +108,10 @@ export class GarageView {
     const rim = $<HTMLInputElement>('s-size'), size = Number(s.size ?? 100); rim.value = String(size); rim.previousElementSibling!.querySelector('output')!.textContent = this.inches(size); (rim.nextElementSibling as HTMLElement).hidden = rim.hidden;
     for (const [name, , kit] of KITS) document.querySelector(`#kits [data-v="${name}"]`)?.setAttribute('aria-pressed', String(wears(v.id, s, kit)));
     for (const k of Object.keys(PARTS) as Part[]) press('t-' + k, u[k] ?? PARTS[k].of[0][0]);
-    for (const k of Object.keys(SLIDERS) as Slider[]) { const i = $<HTMLInputElement>('t-' + k), n = u[k] ?? ownOf(v, k), unit = SLIDERS[k].unit; i.value = String(n); i.previousElementSibling!.querySelector('output')!.textContent = k === 'tireSize' ? `${(this.wheel.radius * 2 * n).toFixed(0)} cm` : k === 'tireWide' ? `${Math.round(this.wheel.width * n / 100 * 200) * 5} mm` : `${n > 0 && SLIDERS[k].own === 0 ? '+' : ''}${n}${unit}`; }
-    for (const k of [...Object.keys(PARTS), ...Object.keys(SLIDERS)] as (Part | Slider)[]) { const box = $('t-' + k), gone = !offered(v, k); box.hidden = (box.previousElementSibling as HTMLElement).hidden = gone; if (k in SLIDERS && box.nextElementSibling?.classList.contains('about')) (box.nextElementSibling as HTMLElement).hidden = gone; }
+    for (const k of Object.keys(SLIDERS) as Slider[]) { const i = $<HTMLInputElement>('t-' + k), n = u[k] ?? ownOf(v, k), unit = SLIDERS[k].unit; i.value = String(n); i.previousElementSibling!.querySelector('output')!.textContent = k === 'idle' ? `${idleOf(v, u).toLocaleString('en')} rpm` : k === 'tireSize' ? `${(this.wheel.radius * 2 * n).toFixed(0)} cm` : k === 'tireWide' ? `${Math.round(this.wheel.width * n / 100 * 200) * 5} mm` : `${n > 0 && SLIDERS[k].own === 0 ? '+' : ''}${n}${unit}`; }
+    for (const k of [...Object.keys(PARTS), ...Object.keys(SLIDERS)] as (Part | Slider)[]) { const box = $('t-' + k), gone = !offered(v, k) || (!!u.own && (BOLTED as readonly string[]).includes(k)); box.hidden = (box.previousElementSibling as HTMLElement).hidden = gone; if (k in SLIDERS && box.nextElementSibling?.classList.contains('about')) (box.nextElementSibling as HTMLElement).hidden = gone; }
     $('garageTabs').querySelector<HTMLElement>('[data-v=tab-set]')!.hidden = v.id === 'tank';
-    const own = u.own, box = $('ownEngine'); box.hidden = !own; $('ownOpen').hidden = !CHASSIS.includes(v.id); if (own) $('ownSays').textContent = `${own.name}: your own engine, ${power(v, u)} hp. A stage below would take its place.`;
+    const own = u.own, box = $('ownEngine'); box.hidden = !own; $('ownOpen').hidden = !CHASSIS.includes(v.id); if (own) $('ownSays').textContent = `${own.name}: your own engine, ${power(v, u)} hp. A stage below would take its place. Intake, exhaust and the like are part of it.`;
     $<HTMLInputElement>('s-number').value = s.number ?? ''; $('numberRow').querySelector('button')!.setAttribute('aria-pressed', String(!s.number));
     for (const [name, set] of SETS) $('sets').querySelector(`[data-v="${name}"]`)!.setAttribute('aria-pressed', String(same(cleaned(v, u.own ? { ...set, own: u.own } : set), u)));
     for (const k of extrasFor(v.id)) press('s-' + k, s[k] ?? 'none');
@@ -119,7 +119,7 @@ export class GarageView {
     for (const [k, t] of Object.entries(TINTS)) { const c = s[k as 'color'] ?? t.own; press('c-' + k, c); $('c-' + k).querySelector('input')!.value = c || s.color || TINTS.color.own; $('c-' + k).hidden = ($('c-' + k).previousElementSibling as HTMLElement).hidden = !colored(v.id, k as Color); }
     $<HTMLInputElement>('s-plate').value = s.plate ?? ''; $('plateRow').querySelector('button')!.setAttribute('aria-pressed', String(!s.plate)); const war = v.id === 'tank'; for (const t of ['tab-inside', 'tab-marks']) $('garageTabs').querySelector<HTMLElement>(`[data-v=${t}]`)!.hidden = war;
     for (const [id, gone] of [['decals', isHeavy(v.id)], ['tint', v.id === 'buggy'], ['glassy', v.id === 'buggy']] as const) $('s-' + id).hidden = ($('s-' + id).previousElementSibling as HTMLElement).hidden = gone;
-    const hp = power(v, u), kg = Math.round(rebuilt(v, u).body.mass / 10) * 10; $('powerSays').textContent = `${hp} hp, ${kg.toLocaleString('en')} kg: ${Math.round(hp / kg * 1000)} hp per tonne`;
+    const hp = power(v, u), kg = Math.round(rebuilt(v, u).body.mass / 10) * 10; $('powerSays').textContent = `${hp} hp, ${kg.toLocaleString('en')} kg: ${Math.round(hp / kg * 1000)} hp per tonne. Redline ${redlineOf(v, u).toLocaleString('en')} rpm`;
     for (const b of document.querySelectorAll<HTMLElement>('#t-kit button')) b.hidden = !carries(v, b.dataset.v!);
     $('tippy').hidden = !tippy(v, u); $<HTMLInputElement>('t-tireSize').max = String(tallest(u)); this.showGears();
     $('garageTabs').querySelector<HTMLElement>('[data-v=tab-gears]')!.textContent = electric(v) ? 'Gearing' : 'Gearbox';

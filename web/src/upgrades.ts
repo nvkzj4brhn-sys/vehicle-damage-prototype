@@ -9,6 +9,7 @@ import { FORMS } from './garage/forms.ts';
 /** Sliders: from, to, step and standard. Percent of the car's own value unless said otherwise. `anew`: the car has to be put together again for it. */
 export const SLIDERS = {
   final: { name: 'Final drive', from: 50, to: 200, step: 5, own: 100, unit: '%', about: 'Makes all gears shorter or longer at once. Low is a higher top speed, high is quicker away.' },
+  idle: { name: 'Idle speed', from: 0, to: 1500, step: 50, own: 0, unit: ' rpm', about: 'How fast the engine turns while you stand still. High gets away harder and sounds angrier; wild camshafts raise it by themselves.' },
   tail: { name: 'Rear-wheel steering', from: 0, to: 25, step: 1, own: 0, unit: '°', anew: true, about: 'How far the rear wheels can turn as well. 0: not at all. How they do it is chosen while driving.' },
   brakeF: { name: 'Brake force at the front', from: 50, to: 85, step: 1, own: NaN, unit: '%', about: 'Less at the front helps to turn while braking, but the tail may step out.' },
   height: { name: 'Ride height', from: -40, to: 50, step: 5, own: 0, unit: ' mm', anew: true, about: 'Low corners flatter, high clears rough ground.' },
@@ -33,8 +34,13 @@ export type Slider = keyof typeof SLIDERS;
 /** Parts to choose from; the first one of each is what the car comes with. */
 export const PARTS = {
   engine: { name: 'Engine', of: [
-    ['stock', 'Standard', 'As built'], ['chip', 'Stage 1', '20% more: new software and air filter'], ['cams', 'Stage 2', '45% more: camshafts, intake and exhaust'], ['turbo', 'Big turbo', 'Up to 85% more, but it wakes up late'],
+    ['stock', 'Standard', 'As built'], ['chip', 'Stage 1', '20% more: new software and air filter'], ['cams', 'Stage 2', '45% more: camshafts, intake and exhaust'], ['blower', 'Supercharger', 'Up to 60% more, and at once: strongest at low and middle revs'], ['turbo', 'Big turbo', 'Up to 85% more, but it wakes up late'],
   ] },
+  intake: { name: 'Air intake', of: [['stock', 'Standard', 'As built'], ['cold', 'Cold air', 'Up to 5% more, mostly at high revs'], ['race', 'Racing', 'Up to 10% more at high revs, a little less at low ones']] },
+  pipes: { name: 'Exhaust system', of: [['stock', 'Standard', 'As built'], ['sport', 'Sport', 'Up to 4% more, and louder'], ['race', 'Open racing', 'Up to 10% more at high revs, a little less at low ones, and very loud']] },
+  camshaft: { name: 'Camshaft', of: [['stock', 'Standard', 'As built'], ['low', 'Torque', '10% more at low revs, less at high ones: for towing and mud'], ['sport', 'Sport', 'Up to 10% more at high revs, a slightly faster idle'], ['race', 'Racing', 'Up to 20% more at high revs, weak at low ones, idles fast']] },
+  revs: { name: 'Rev limit', of: [['stock', 'Standard', 'As built'], ['more', 'Stronger springs', 'Turns 8% faster'], ['race', 'Forged inside', 'Turns 16% faster: goes further in every gear']] },
+  flywheel: { name: 'Flywheel', of: [['stock', 'Standard', 'As built'], ['light', 'Light', 'A third lighter: revs up sooner'], ['race', 'Racing', 'Less than half: revs up at once, and drops as quickly']] },
   nitro: { name: 'Nitrous oxide', of: [['stock', 'None', 'As built'], ['small', 'Small bottle', '25% more for 8 seconds'], ['large', 'Two bottles', '45% more for 10 seconds']] },
   hybrid: { name: 'Electric motor', of: [['stock', 'Balanced', 'Three quarters by itself, all of it with the boost key'], ['attack', 'Attack', 'Always all of it: empty sooner'], ['save', 'Save', 'A third by itself, all of it with the boost key'], ['endless', 'Unlimited', 'Always all of it, and the battery never runs empty'], ['off', 'Off', 'Only the combustion engine']] },
   kit: { name: 'Suspension type', of: [
@@ -54,13 +60,40 @@ export const MOTORS: typeof PARTS.engine.of = [
   ['stock', 'Standard', 'As built'], ['chip', 'Stage 1', '20% more: new software'], ['cams', 'Stage 2', '45% more: stronger inverters and cables'], ['turbo', 'Racing motors', 'Up to 85% more, most of it at speed'],
 ] as unknown as typeof PARTS.engine.of;
 export const electric = (v: Vehicle) => !!v.electric;
+/** What can be bolted onto the engine the car comes with. One from the workshop has all of this inside already. */
+export const BOLTED = ['intake', 'pipes', 'camshaft', 'revs', 'flywheel'] as const;
 export type Part = keyof typeof PARTS;
 export type Upgrades = { [K in Slider]?: number } & { [K in Part]?: string } & { own?: EngineDesign; /** The ratio of every gear, first to last, if the driver has set them. */ cogs?: number[] }; // own: an engine from the workshop, instead of any in PARTS
 /** Wings and lips: how much they press the car down at the front and the rear, and hold it back, N per (m/s)². */
 export interface Air { front: number; rear: number; drag: number }
 
-const ENGINES: Record<string, number[]> = { chip: Array(8).fill(1.2), cams: [1, 1.1, 1.3, 1.45, 1.45, 1.47, 1.5, 1.5], turbo: [0.9, 0.95, 1.15, 1.6, 1.85, 1.85, 1.8, 1.7] };
+const ENGINES: Record<string, number[]> = { chip: Array(8).fill(1.2), cams: [1, 1.1, 1.3, 1.45, 1.45, 1.47, 1.5, 1.5], blower: [1.35, 1.45, 1.55, 1.6, 1.55, 1.5, 1.42, 1.35], turbo: [0.9, 0.95, 1.15, 1.6, 1.85, 1.85, 1.8, 1.7] };
 const DRIVES: typeof ENGINES = { chip: Array(8).fill(1.2), cams: [1.25, 1.25, 1.3, 1.45, 1.45, 1.45, 1.45, 1.45], turbo: [1.35, 1.35, 1.45, 1.8, 1.85, 1.85, 1.85, 1.85] };
+/** What the parts do to the torque at eight speeds, evenly from standstill to the standard redline. */
+const BOLTS: Record<string, Record<string, number[]>> = {
+  intake: { cold: [1.01, 1.01, 1.02, 1.03, 1.04, 1.04, 1.05, 1.05], race: [0.97, 0.98, 1, 1.04, 1.07, 1.09, 1.1, 1.1] },
+  pipes: { sport: [1.01, 1.02, 1.03, 1.04, 1.04, 1.04, 1.04, 1.04], race: [0.96, 0.98, 1.02, 1.05, 1.08, 1.1, 1.1, 1.1] },
+  camshaft: { low: [1.1, 1.1, 1.08, 1.04, 1, 0.96, 0.92, 0.9], sport: [0.95, 0.97, 1, 1.05, 1.07, 1.08, 1.09, 1.1], race: [0.85, 0.88, 0.94, 1.03, 1.1, 1.15, 1.18, 1.2] },
+};
+const REVS: Record<string, number> = { more: 1.08, race: 1.16 }, ROUGH: Record<string, number> = { sport: 0.015, race: 0.04 }, FLYWHEELS: Record<string, number> = { light: 0.67, race: 0.45 };
+/** Between eight values that are spread evenly from 0 to 1. Beyond the last one an engine runs out of breath. */
+const between = (c: ArrayLike<number>, x: number) => { const at = Math.min(6.9999, Math.max(0, x * 7)), i = Math.floor(at); return x > 1 ? c[7] * Math.max(0, 1 - 1.3 * (x - 1)) : c[i] + (at - i) * (c[i + 1] - c[i]); };
+/** The most power on such a curve, metric hp. */
+const strongest = (torque: number[], redline: number) => { let most = 0; for (let r = 0; r <= 1; r += 0.01) most = Math.max(most, between(torque, r) * r * redline / HP); return most; };
+/** The engine the car comes with, with its stage and everything bolted on: N m at eight speeds up to its redline, rpm. */
+export function engineWith(v: Vehicle, u: Upgrades): { torque: number[]; redline: number; idle: number } {
+  const e = v.engine, stage = engineOf(v, u), more = REVS[u.revs ?? ''] ?? 1, redline = Math.round(e.redline * more), bolts = Object.entries(BOLTS).flatMap(([k, of]) => { const b = of[u[k as Part] ?? '']; return b ? [b] : []; });
+  const own = e.torque.map((n, i) => n * (stage?.[i] ?? 1)); let base = own;
+  if (more > 1) { base = own.map((_, i) => between(own, i / 7 * more)); const by = Math.max(1, strongest(own, e.redline) / strongest(base, redline)); base = base.map(n => n * by); } // eight other points can miss the best one between them
+  const torque = base.map((n, i) => bolts.reduce((m, b) => m * between(b, Math.min(1, i / 7 * more)), n));
+  return { torque, redline, idle: Math.min(e.idle + Math.round((ROUGH[u.camshaft ?? ''] ?? 0) * e.redline / 10) * 10, redline * 0.45) };
+}
+/** Where the red part of the dial begins. */
+export const redlineOf = (v: Vehicle, u: Upgrades) => (u.own ? engineFor(v.id, u.own).redline : Math.round(v.engine.redline * (REVS[u.revs ?? ''] ?? 1)));
+/** How fast it turns when nobody touches the gas. */
+export const idleOf = (v: Vehicle, u: Upgrades) => { const e = u.own ? engineFor(v.id, u.own) : engineWith(v, u); return Math.round(Math.max(e.idle, Math.min(e.idle + (u.idle ?? 0), e.redline * 0.45))); };
+/** How much louder the exhaust is, times. */
+export const loudness = (u: Upgrades) => (u.own ? 1 : u.pipes === 'race' ? 1.5 : u.pipes === 'sport' ? 1.22 : 1);
 const engineOf = (v: Vehicle, u: Upgrades) => (u.own ? undefined : (electric(v) ? DRIVES : ENGINES)[u.engine ?? '']);
 /** Front, rear, off the road (0 to 1; none: as it was), and how badly they do in the wet. */
 const TIRES: Record<string, { front: number; rear: number; loose?: number; bald?: number }> = {
@@ -95,7 +128,7 @@ export const cogLimits = (v: Vehicle): [number, number] => { const g = v.gearbox
 export const gearsOf = (v: Vehicle, u: Upgrades) => { const g = u.cogs ?? v.gearbox.gear, by = (u.spread ?? 100) / 100; return g.map((n, i) => (i && by !== 1 ? g[0] * (n / g[0]) ** by : n)); };
 /** km/h in each gear at the redline, on the tires that are on it. */
 export function gearSpeeds(v: Vehicle, u: Upgrades, radius: number) {
-  const engine = u.own ? engineFor(v.id, u.own) : undefined, own = v.gearbox.final * (engine ? engine.redline / v.engine.redline : 1), final = own * (u.final ?? 100) / 100, redline = engine?.redline ?? v.engine.redline;
+  const engine = u.own ? engineFor(v.id, u.own) : undefined, own = v.gearbox.final * (engine ? engine.redline / v.engine.redline : 1), final = own * (u.final ?? 100) / 100, redline = redlineOf(v, u);
   return { redline, speeds: gearsOf(v, u).map(g => redline / 60 * 2 * Math.PI / (g * final) * radius * (u.tireSize ?? 100) / 100 * 3.6) };
 }
 const HP = 7120.9; // N m times rpm in one metric horsepower
@@ -104,17 +137,17 @@ const HP = 7120.9; // N m times rpm in one metric horsepower
 export function cleaned(v: Vehicle, u: unknown): Upgrades {
   const out: Record<string, number | string> = {}, from = (u ?? {}) as Record<string, unknown>;
   for (const [k, s] of Object.entries(SLIDERS)) { const x = from[k]; if (typeof x === 'number' && offered(v, k as Slider) && x >= s.from && x <= s.to && x !== ownOf(v, k as Slider)) out[k] = x; }
-  for (const [k, p] of Object.entries(PARTS)) { const x = from[k]; if (typeof x === 'string' && offered(v, k as Part) && p.of.findIndex(o => o[0] === x) > 0) out[k] = x; }
+  for (const [k, p] of Object.entries(PARTS)) { const x = from[k]; if (typeof x === 'string' && offered(v, k as Part) && (k === 'engine' && electric(v) ? MOTORS : p.of as readonly (readonly string[])[]).findIndex(o => o[0] === x) > 0) out[k] = x; }
   if (out.kit && !carries(v, out.kit as string)) delete out.kit;
   if (typeof out.tireSize === 'number' && out.tireSize > tallest(out as Upgrades)) out.tireSize = tallest(out as Upgrades);
   const cogs = cogsOf(v, from.cogs); if (cogs) (out as Upgrades).cogs = cogs;
-  if (isDesign(from.own) && OWN[v.id]) { const own = cleanDesign(from.own, OWN[v.id]); if (fits(v.id, own)) { (out as Upgrades).own = own; delete out.engine; } }
+  if (isDesign(from.own) && OWN[v.id]) { const own = cleanDesign(from.own, OWN[v.id]); if (fits(v.id, own)) { (out as Upgrades).own = own; delete out.engine; for (const k of BOLTED) delete out[k]; } }
   return out as Upgrades;
 }
 /** Where a slider stands on a car nobody has touched. */
 export const ownOf = (v: Vehicle, k: Slider) => (k === 'brakeF' ? Math.round(v.brakes.brakeF * 100) : k === 'camberF' || k === 'camberR' || k === 'toeR' ? v.body[k] : SLIDERS[k].own);
 /** Whether there is anything to change on this vehicle: an electric car has one gear, a truck other axles, and the rally car, the buggy and the prototype their own cage. */
-export const offered = (v: Vehicle, k: Part | Slider) => !(((k === 'nitro' && (electric(v) || v.id === 'tank')) || (k === 'hybrid' && !v.hybrid) || (k === 'cage' && FORMS[v.id]?.special)) || (electric(v) && ['gearbox', 'spread', 'range'].includes(k)) || (v.id === 'tank' && ['kit', 'range', 'tail'].includes(k)) || (isHeavy(v.id) && ['camberF', 'camberR', 'toeR', 'spacers', 'springR', 'cage'].includes(k)) || (v.id === 'rally' && k === 'cage'));
+export const offered = (v: Vehicle, k: Part | Slider) => !(((k === 'nitro' && (electric(v) || v.id === 'tank')) || (k === 'hybrid' && !v.hybrid) || (k === 'cage' && FORMS[v.id]?.special)) || ((electric(v) || v.id === 'tank') && ['idle', ...BOLTED].includes(k)) || (electric(v) && ['gearbox', 'spread', 'range'].includes(k)) || (v.id === 'tank' && ['kit', 'range', 'tail'].includes(k)) || (isHeavy(v.id) && ['camberF', 'camberR', 'toeR', 'spacers', 'springR', 'cage'].includes(k)) || (v.id === 'rally' && k === 'cage'));
 /** Set up like this it can tip over in a fast bend: high up, and soft or on tires that hold too well. */
 export const tippy = (v: Vehicle, u: Upgrades) => v.body.cog > 0.4 && ((u.height ?? 0) + (KITS[u.kit ?? '']?.lift ?? 0) * 1000 - (KITS[u.kit ?? '']?.wide ?? 0) * 500) / 10 + ((u.tireSize ?? 100) - 100) / 3 + (100 - (u.spring ?? 100)) / 20 + (200 - (u.barF ?? 100) - (u.barR ?? 100)) / 100 + (u.tires === 'slick' ? 2 : u.tires === 'sport' ? 1 : 0) >= 5;
 /** Whether going from one to the other needs a car put together anew. */
@@ -129,6 +162,11 @@ export function upgrade(v: Vehicle, t: Record<string, number>, u: Upgrades, air?
     Object.assign(t, { final: t.final * e.redline / t.redline, redline: e.redline, idle: e.idle, flywheel: e.flywheel, engineBrake: e.drag, clutch: Math.max(t.clutch, e.torque * 1.7), blown: e.blown, lag: e.lag, spool: e.spool, warms: e.heat, frail: e.frail });
   }
   if (engine) { engine.forEach((by, i) => { t[`torque${i}`] *= by; }); t.clutch *= Math.max(...engine); }
+  if (!u.own && BOLTED.some(k => u[k])) {
+    const e = engineWith(v, u), was = Math.max(...v.engine.torque.map((n, i) => n * (engine?.[i] ?? 1))); e.torque.forEach((n, i) => { t[`torque${i}`] = n; });
+    t.redline = e.redline; t.idle = e.idle; t.clutch *= Math.max(1, Math.max(...e.torque) / was); t.flywheel *= FLYWHEELS[u.flywheel ?? ''] ?? 1;
+  }
+  if (u.idle) t.idle = idleOf(v, u);
   if (u.nitro && u.nitro !== 'stock') { const large = u.nitro === 'large'; t.nitro = large ? 0.45 : 0.25; t.nitroFor = large ? 10 : 8; t.clutch *= 1 + t.nitro; }
   if (u.hybrid === 'off') t.eMotor = t.eRegen = 0; else if (u.hybrid) t.eShare = u.hybrid === 'attack' || u.hybrid === 'endless' ? 1 : u.hybrid === 'save' ? 1 / 3 : 0;
   if (u.hybrid === 'endless') t.eStore *= 1e6; // so much in the battery that nobody ever gets to the end of it
@@ -169,7 +207,5 @@ export function rebuilt(v: Vehicle, u: Upgrades): Vehicle {
 /** Most power, metric hp. */
 export function power(v: Vehicle, u: Upgrades) {
   if (u.own) return Math.round(engineFor(v.id, u.own).hp);
-  const curve = v.engine.torque.map((n, i) => n * (engineOf(v, u)?.[i] ?? 1)); let most = 0;
-  for (let r = 0; r <= 1; r += 0.01) { const at = Math.min(r * 7, 6.999), i = Math.floor(at); most = Math.max(most, (curve[i] + (at - i) * (curve[i + 1] - curve[i])) * r * v.engine.redline / HP); }
-  return Math.round(most / 5) * 5;
+  const { torque, redline } = engineWith(v, u); return Math.round(strongest(torque, redline) / 5) * 5;
 }

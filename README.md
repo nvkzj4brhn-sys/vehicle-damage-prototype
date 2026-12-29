@@ -825,6 +825,10 @@ Bus and fire truck share one small sheet for lettering, stripes and equipment, d
 
 Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 
+## Parts for the engine
+
+Besides its stages and the supercharger, the engine a car comes with takes an air intake, an exhaust system, a camshaft, a higher rev limit and a lighter flywheel, each by itself (`BOLTS` in `web/src/upgrades.ts`). The idle speed can be set up to 1,500 rpm higher, but not above 45% of the redline. The rev counter, the sound, the drag strip and the prices in the career follow. An engine from the workshop has all of this inside already; only its idle speed can be raised here.
+
 ## Several cores
 
 The physics runs in a worker of its own, and shares each step's work on the cars with up to six helpers (`physics/src/cores.cpp`, `web/src/cores.ts`): the forces and movement of every car, and its search for contacts. A car and its trailer stay together; the search for contacts between cars and what they come to is shared out as well, and only applied on one core. Tanks and cars in mud take turns with each other, beside all the rest. The result is the same to the last digit however many help, which `cores.test.ts` checks. Now and then it tries one helper more or less, and keeps what is faster, as a core that is busy with something else would hold up the others. When it suddenly gets busy, all of them come at once.

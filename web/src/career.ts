@@ -80,7 +80,7 @@ export const premium = (vehicle: string) => round(18 + PRICES[vehicle] * 0.0022,
 // --- Parts ------------------------------------------------------------------------------------------------------------------
 /** For a car of 21,000: dearer cars have dearer parts. */
 const PART_COST: Partial<Record<Part, Record<string, number>>> = {
-  engine: { chip: 900, cams: 3400, turbo: 8200 }, nitro: { small: 1200, large: 2300 }, hybrid: { attack: 4000, save: 1500, endless: 60000, off: 0 }, kit: { lift: 1300, travel: 4200, portal: 9800, giant: 16500 }, range: { two: 1100, three: 1600, four: 2400 },
+  engine: { chip: 900, cams: 3400, blower: 6200, turbo: 8200 }, intake: { cold: 320, race: 1450 }, pipes: { sport: 680, race: 1900 }, camshaft: { low: 750, sport: 950, race: 2100 }, revs: { more: 850, race: 3600 }, flywheel: { light: 480, race: 1100 }, nitro: { small: 1200, large: 2300 }, hybrid: { attack: 4000, save: 1500, endless: 60000, off: 0 }, kit: { lift: 1300, travel: 4200, portal: 9800, giant: 16500 }, range: { two: 1100, three: 1600, four: 2400 },
   gearbox: { quick: 1500, race: 5200 }, diff: { open: 150, sport: 1300, locked: 900 }, discs: { sport: 1100, carbon: 6800 }, cage: { half: 900, full: 2100 }, tires: { sport: 640, slick: 1200, rough: 700, drift: 560 },
 };
 const SLIDE_COST: Partial<Record<Slider, number>> = { tail: 5200, height: 480, spring: 620, damping: 780, barF: 220, barR: 220, springR: 260, spacers: 160, weight: 1900, final: 420, spread: 1100, tireSize: 700, tireWide: 500, wing: 60, steerFast: 240 }; // all others only have to be set

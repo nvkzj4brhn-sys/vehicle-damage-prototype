@@ -7,7 +7,7 @@ import type { Gearing } from './dragtune.ts';
 import { airOf } from './garage/extras.ts';
 import { STRIP_RIVALS, type StripRival } from './rivals.ts';
 import type { Controls, Sim } from './sim.ts';
-import { cleaned, offered, PARTS, MOTORS, electric, rebuilt, type Upgrades } from './upgrades.ts';
+import { BOLTED, cleaned, offered, PARTS, MOTORS, electric, rebuilt, type Upgrades } from './upgrades.ts';
 import { vehicleOf, type Setup } from './vehicles.ts';
 
 /** From the start line to the finish, m. */
@@ -102,8 +102,8 @@ export function enginesFor(vehicle: string, saved: EngineDesign[], mine?: Upgrad
 }
 /** The numbers this lane's car is set up with. */
 export function setupFor(e: Entry, mine: Mine, saved: EngineDesign[]): Setup {
-  const v = vehicleOf(e.vehicle), base: Upgrades = { ...(e.rest === 'mine' ? mine.more : CLASSES.find(c => c.id === e.rest)?.more) }; delete base.engine; delete base.own;
-  if (e.engine === 'mine') Object.assign(base, mine.more?.own ? { own: mine.more.own } : mine.more?.engine ? { engine: mine.more.engine } : {});
+  const v = vehicleOf(e.vehicle), base: Upgrades = { ...(e.rest === 'mine' ? mine.more : CLASSES.find(c => c.id === e.rest)?.more) }; delete base.engine; delete base.own; for (const k of BOLTED) delete base[k];
+  if (e.engine === 'mine') Object.assign(base, mine.more?.own ? { own: mine.more.own } : Object.fromEntries((['engine', ...BOLTED] as const).flatMap(k => (mine.more?.[k] ? [[k, mine.more[k]]] : []))));
   else { const o = enginesFor(e.vehicle, saved).find(o => o.id === e.engine); if (o?.own) base.own = o.own; else if (o) base.engine = o.id; }
   if (e.gears) { delete base.spread; base.cogs = e.gears.cogs; base.final = e.gears.final; }
   const more = cleaned(v, base), own = e.rest === 'mine';

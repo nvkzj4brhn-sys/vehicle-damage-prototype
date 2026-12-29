@@ -5,7 +5,7 @@ import { carFor, KIND, TRUCK as isTruck } from './which.ts';
 import { PRESETS, type Preset } from '../../web/src/presets.ts';
 import { DT, NO_INPUT, Sim } from '../../web/src/sim.ts';
 import { adapt, tuneOf, vehicleOf, type Tuning } from '../../web/src/vehicles.ts';
-import { anew, cleaned, PARTS, power, SLIDERS, type Upgrades } from '../../web/src/upgrades.ts';
+import { anew, BOLTED, cleaned, idleOf, offered, PARTS, power, redlineOf, SLIDERS, type Upgrades } from '../../web/src/upgrades.ts';
 
 const TANK = KIND === 'tank', V = vehicleOf(KIND), TRUCK = isTruck;
 const flat: Preset = { ...PRESETS.find(p => p.drive)!, boxes: [], poles: [], ramps: [], breakables: [], yard: false, other: undefined };
@@ -41,6 +41,18 @@ test('engines, gearboxes and gearing', { skip: TANK }, async t => {
   const race = sprint(await make({ gearbox: 'race' }), to), high = sprint(await make({ final: 125 }), TRUCK ? 20 : 50), low = sprint(await make({ final: 75 }), TRUCK ? 20 : 50);
   t.diagnostic(`racing gearbox ${race.toFixed(1)} s; to ${TRUCK ? 20 : 50} km/h with gearing 125% ${high.toFixed(1)} s, 75% ${low.toFixed(1)} s`);
   assert.ok(race <= times.stock && (TRUCK || high <= low + 0.05)); // the truck has to change gear once more
+});
+
+test('what is bolted onto the engine, and how fast it idles', { skip: TANK }, async t => {
+  if (!offered(V, 'idle')) { assert.deepEqual(cleaned(V, { idle: 500, camshaft: 'race', engine: 'blower' }), {}); return; } // an electric car has none of it
+  const hp = power(V, {}); for (const k of BOLTED) for (const [id] of PARTS[k].of) { const n = power(V, { [k]: id }); t.diagnostic(`${k} ${id}: ${n} hp, up to ${redlineOf(V, { [k]: id })} rpm`); if (k === 'flywheel' || id === 'stock') assert.equal(n, hp); else if (id !== 'low') assert.ok(n >= hp && n < hp * 1.27); }
+  const all: Upgrades = { engine: 'turbo', intake: 'race', pipes: 'race', camshaft: 'race', revs: 'race', flywheel: 'race', idle: 1500 }; assert.deepEqual(cleaned(V, all), all); assert.ok(power(V, all) > power(V, { engine: 'turbo' }) * 1.2);
+  const rpm = async (more?: Upgrades) => { const s = await make(more); s.step(3000); assert.ok(speed(s) < 0.05, 'it stands still'); return s.stats().rpm; };
+  const plain = await rpm(), high = await rpm({ idle: 600 }), wild = await rpm({ camshaft: 'race' }), most = await rpm(all); t.diagnostic(`idles at ${plain.toFixed(0)}, ${high.toFixed(0)} set higher, ${wild.toFixed(0)} with the racing camshaft, ${most.toFixed(0)} with everything`);
+  assert.ok(Math.abs(high - idleOf(V, { idle: 600 })) < 60 && high > plain + 250 && wild > plain + 30 && most <= redlineOf(V, all) * 0.46 + 60);
+  const s = await make(all); s.controls({ ...NO_INPUT, gas: 1 }); let top = 0; for (let i = 0; i < 240; i++) { s.step(100); top = Math.max(top, s.stats().rpm); } t.diagnostic(`with everything: ${(speed(s) * 3.6).toFixed(0)} km/h after 12 s, up to ${top.toFixed(0)} rpm`);
+  assert.ok(top > redlineOf(V, {}) * 1.02 && top < redlineOf(V, all) * 1.08); assert.equal(s.stats().brokenBeams, 0); assert.ok(s.positions().every(Number.isFinite));
+  const to = TRUCK ? 40 : 100, a = sprint(await make({}), to), b = sprint(await make({ intake: 'race', pipes: 'race', camshaft: 'sport', revs: 'more' }), to); t.diagnostic(`0-${to}: ${a.toFixed(1)} s, ${b.toFixed(1)} s with parts`); assert.ok(b <= a + 0.1);
 });
 
 test('tires: on dry, wet and loose ground', { skip: TANK }, async t => {
