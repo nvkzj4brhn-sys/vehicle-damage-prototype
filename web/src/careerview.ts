@@ -48,11 +48,11 @@ export const REACH = 85, TOW = { fee: 120, km: 45 }, LIFT = 60, CAN = 50;
 
 export class CareerView {
   /** Whether the player is in the career at the moment. */
-  on = false; c?: Career; now?: Now; private h: CareerHooks; private tab = 'home'; private places: Named[] = []; private of?: Land; private at = { x: 0, y: 0, v: 0, heading: 0, z: 0 }; private last = -1; private saved = 0; private bought = 0; private tank = -1; private filled = 0; private live?: Kept; private fuel?: number; private wanted = ''; private spots?: { x: number; y: number; q: Contract[] }[]; private key = ''; private closing = false;
+  on = false; c?: Career; now?: Now; private h: CareerHooks; private tab = 'home'; private places: Named[] = []; private of?: Land; private at = { x: 0, y: 0, v: 0, heading: 0, z: 0 }; private last = -1; private saved = 0; private bought = 0; private tank = -1; private filled = 0; private live?: Kept; private fuel?: number; private wanted = ''; private spots?: { x: number; y: number; q: Contract[] }[]; private key = '';
   private dialog = $<HTMLDialogElement>('career'); private bill = $<HTMLDialogElement>('careerBill'); private fitting?: { more: NonNullable<Tuning['more']>; style: Style; front?: number }; private forging = false; private chosen?: number; private raced = false; private here = ''; private asked = false; private rubber = 0; private vel = [0, 0];
 
   constructor(h: CareerHooks) {
-    this.h = h; this.c = K.load(); const close = () => this.dialog.close();
+    this.h = h; this.c = K.load(); if (!this.c) for (let s = 1; s <= K.SLOTS && !this.c; s++) if ((this.c = K.load(s))) K.useSlot(s); const close = () => this.dialog.close();
     $('careerClose').onclick = close; this.dialog.onclick = e => { if (e.target === this.dialog) close(); }; this.dialog.addEventListener('close', () => h.closed()); this.bill.addEventListener('close', () => { const f = this.after; this.after = undefined; f?.(); h.closed(); }); $('billClose').onclick = () => this.bill.close();
     $('purse').onclick = () => { $('purse').blur(); this.open(); }; $('workOpen').onclick = () => { $('workOpen').blur(); this.open('work'); };
     for (const b of document.querySelectorAll<HTMLElement>('.careerJobs')) b.onclick = () => { b.blur(); if (!this.c) return this.welcome(); if (this.on) { h.opened(); this.open('work'); } else { this.wants = true; this.begin(); } };
@@ -61,6 +61,7 @@ export class CareerView {
     $('visitGo').onclick = () => { $('visitGo').blur(); this.visit(); };
     $('careerTabs').append(...TABS.map(([id, name]) => { const b = el('button', name) as HTMLButtonElement; b.type = 'button'; b.dataset.v = id; b.onclick = () => { this.tab = id; say('careerSays', ''); this.draw(); this.dialog.scrollTop = 0; }; return b; }));
     for (const b of document.querySelectorAll<HTMLElement>('.careerOpen')) b.onclick = () => { b.blur(); if (this.c) this.begin(); else this.welcome(); };
+    for (const b of document.querySelectorAll<HTMLElement>('.careerSaves')) b.onclick = () => { b.blur(); if (this.on) h.opened(); this.saves(); };
     $('fitBuy').onclick = () => { $('fitBuy').blur(); this.buyParts(); }; $('fitBack').onclick = () => { $('fitBack').blur(); this.undoParts(); }; this.menu();
   }
   private wants = false; // the page with the work is to open as soon as the map is there
@@ -68,13 +69,28 @@ export class CareerView {
   get car(): Owned | undefined { return this.c && K.activeOf(this.c); }
   private press(text: string, go: () => void, about?: string, off?: string | false) { const b = el('button', text, about && el('small', about)) as HTMLButtonElement; b.type = 'button'; if (off) { b.disabled = true; b.title = off; } b.onclick = () => { b.blur(); go(); }; return b; }
   /** What the start menu says about it. */
-  private menu() { const c = this.c, car = this.car; for (const s of document.querySelectorAll('.careerNow')) s.textContent = c && car ? `Day ${c.day}. ${money(c.money)}, ${K.LEVELS[K.levelOf(c.points) - 1][1].toLowerCase()}, ${c.cars.length === 1 ? 'one car' : `${c.cars.length} cars`}` : 'Start with an old hatchback and $2,500. Take on work, buy, repair and upgrade cars'; for (const b of document.querySelectorAll('.careerOpen b')) b.textContent = c ? 'Continue the career' : 'Start a career'; }
+  private menu() { const c = this.c, car = this.car; for (const s of document.querySelectorAll('.careerNow')) s.textContent = c && car ? `Day ${c.day}. ${money(c.money)}, ${K.LEVELS[K.levelOf(c.points) - 1][1].toLowerCase()}, ${c.cars.length === 1 ? 'one car' : `${c.cars.length} cars`}` : 'Start with an old hatchback and $2,500. Take on work, buy, repair and upgrade cars'; for (const b of document.querySelectorAll('.careerOpen b')) b.textContent = c ? `Continue the career${c.name ? ` of ${c.name}` : ''}` : 'Start a career'; }
   private store() { if (this.c && !K.save(this.c) && !this.saved) { this.saved = 1; this.h.note('This browser does not keep the career: it ends with this visit.'); } }
 
+  // --- Several careers ---------------------------------------------------------------------------------------------------
+  private sure = ''; // what a second press does for good
+  /** Asks once more before something is lost. */
+  private twice(id: string, text: string, about: string, go: () => void) { return this.press(this.sure === id ? 'Press again to do it' : text, () => { if (this.sure !== id) { this.sure = id; setTimeout(() => { if (this.sure === id) { this.sure = ''; if (this.dialog.open && this.dialog.dataset.page === 'saves') this.saves(); } }, 5000); return this.saves(); } this.sure = ''; go(); }, this.sure === id ? 'Everything in this career is lost' : about); }
+  /** The list of all that are kept. */
+  private saves() {
+    if (this.on) this.store(); this.dialog.dataset.page = 'saves'; say('careerTitle', 'Your careers'); const now = K.slotNow(), all = Array.from({ length: K.SLOTS }, (_, i) => i + 1).map(slot => ({ slot, c: slot === now && this.c ? this.c : K.load(slot) }));
+    $('careerBody').replaceChildren(el('p', `Up to ${K.SLOTS} careers are kept in this browser, each with its own cars, money and reputation. They are saved by themselves.`), el('ul.list', ...all.map(({ slot, c }) => {
+      const mine = slot === now && !!c, car = c && K.activeOf(c), li = el(`li.card.save${mine ? '.mine' : ''}`, car ? SIGHT(car.vehicle, car.style.color) : '', el('div', el('b', c ? `${slot}. ${c.name || 'Career'}` : `${slot}. Empty`), el('p', c ? `Day ${c.day}, ${money(c.money)}, level ${K.levelOf(c.points)} ${K.LEVELS[K.levelOf(c.points) - 1][1].toLowerCase()}, ${c.cars.length === 1 ? 'one car' : `${c.cars.length} cars`}${mine && this.on ? '. You are playing this one' : ''}` : 'Room for another career')),
+        el('div.row', ...(c ? [!(mine && this.on) && this.press('Play', () => this.change(slot)), this.twice(`again ${slot}`, 'Restart', 'From the beginning', () => { K.forget(slot); this.change(slot, c.name); }), this.twice(`drop ${slot}`, 'Delete', 'Makes room for another', () => { K.forget(slot); if (slot === now) { this.c = undefined; this.now = undefined; this.live = undefined; if (this.on) { this.dialog.close(); this.h.used(-1); this.c = undefined; } this.menu(); } this.saves(); })] : [this.press('New career', () => this.change(slot))]).filter((x): x is HTMLButtonElement => !!x))); li.dataset.slot = String(slot); return li;
+    }))); if (!this.dialog.open) this.show();
+  }
+  /** Goes on with another one, or begins it. */
+  private change(slot: number, name = '') { if (this.on && slot !== K.slotNow()) { this.settleFuel(); this.store(); } this.now = undefined; this.live = undefined; this.fuel = undefined; this.fitting = undefined; this.key = this.counted = ''; this.spots = undefined; this.listed = { key: '', all: [] }; this.h.noWay(); K.useSlot(slot); this.c = K.load(slot); if (this.c) { this.dialog.close(); return this.begin(); } if (this.on) { this.dialog.close(); this.h.used(-1); this.c = undefined; } this.menu(); this.welcome(name); }
+
   // --- In and out -------------------------------------------------------------------------------------------------------
-  private welcome() {
-    this.dialog.dataset.page = 'first'; say('careerTitle', 'Start a career'); const name = el('input') as HTMLInputElement; name.maxLength = 24; name.placeholder = 'Your name'; name.id = 'careerName'; const label = el('label', 'What do they call you?') as HTMLLabelElement; label.htmlFor = 'careerName';
-    $('careerBody').replaceChildren(el('p', 'You have $2,500, an old hatchback with 187,400 km on it, and no reputation. The city, the nature park, the canyon and the motor park are full of people who need something driven.'), el('ul.facts', ...['Take work all over the map: taxi, deliveries, rescue, trails, races and more. The better your name, the better the pay.', 'Race tuned cars on the drag strip: sometimes the loser hands you the keys. Or sign a racing contract with a team.', 'Damage stays. Every dent, bent wheel and leak is there until you pay for the repair.', 'Buy used or new cars, fit parts, and pay for fuel, tires, service and insurance.', 'Everything is saved in this browser. Free drive and all other maps stay as they are.'].map(t => el('li', t))), label, name, this.press('Start the career', () => { this.c = K.fresh(name.value); this.store(); this.dialog.close(); this.begin(); }));
+  private welcome(called = '') {
+    this.dialog.dataset.page = 'first'; say('careerTitle', 'Start a career'); const name = el('input') as HTMLInputElement; name.maxLength = 24; name.placeholder = 'Your name'; name.id = 'careerName'; name.value = called; const label = el('label', 'What do they call you?') as HTMLLabelElement; label.htmlFor = 'careerName';
+    $('careerBody').replaceChildren(el('p', 'You have $2,500, an old hatchback with 187,400 km on it, and no reputation. The city, the nature park, the canyon and the motor park are full of people who need something driven.'), el('ul.facts', ...['Take work all over the map: taxi, deliveries, rescue, trails, races and more. The better your name, the better the pay.', 'Race tuned cars on the drag strip: sometimes the loser hands you the keys. Or sign a racing contract with a team.', 'Damage stays. Every dent, bent wheel and leak is there until you pay for the repair.', 'Buy used or new cars, fit parts, and pay for fuel, tires, service and insurance.', 'Everything is saved in this browser, and you can keep several careers. Free drive and all other maps stay as they are.'].map(t => el('li', t))), label, name, this.press('Start the career', () => { this.c = K.fresh(name.value); this.store(); this.dialog.close(); this.begin(); }));
     this.show();
   }
   /** Gets into the car that was driven last, where it was left. */
@@ -270,7 +286,7 @@ export class CareerView {
       el('h2', 'Reputation'), el('p', `Level ${l}, ${K.LEVELS[l - 1][1]}. ${next ? `${next[0] - c.points} points to “${next[1]}”` : 'You are at the top'}`), el('div.meter', bar), el('dl.facts', ...([['Contracts done', String(done)], ['Average', done ? `${(sum / done).toFixed(1)} ★` : '–'], ['Driven', kms(c.driven)], ['Cars', `${c.cars.length} of ${c.slots}`], ['Worth in all', money(c.money + c.cars.reduce((a, q) => a + K.worth(q), 0))]] as [string, string][]).map(([a, b]) => el('div', el('dt', a), el('dd', b)))),
       el('h2', 'You drive'), this.carCard(car, false), el('div.row', this.press('Jobs and contracts', () => { this.tab = 'work'; this.draw(); }), !this.close(GARAGE) && this.lead(GARAGE)), this.foot()].filter((x): x is HTMLElement => !!x);
   }
-  private foot() { return el('p.foot', this.press('Leave the career', () => { this.dialog.close(); this.h.used(-1); }, 'It is saved'), this.press('Start over', () => { if (!this.closing) { this.closing = true; setTimeout(() => { this.closing = false; this.draw(); }, 4000); this.draw(); return; } this.closing = false; K.forget(); this.c = undefined; this.now = undefined; this.live = undefined; this.dialog.close(); this.h.used(-1); this.c = undefined; this.menu(); this.welcome(); }, this.closing ? 'Everything is lost. Press again to do it' : 'A new career from the beginning')); }
+  private foot() { return el('p.foot', this.press('Leave the career', () => { this.dialog.close(); this.h.used(-1); }, 'It is saved'), this.press('Saves and restart', () => this.saves(), 'Load another career, begin a new one, or start this one over')); }
   /** The contract in hand. */
   private under(w: Now) {
     const to = w.q.at, meet = w.phase === 'meet'; return el('section.card.now', el('b', this.title(w.q)), el('p', `${money(w.q.pay)}, from ${w.q.giver}. ${meet ? `Drive to ${to.name}, ${far(Math.hypot(to.x - this.at.x, to.y - this.at.y))} away.` : 'You are working on it.'}`),

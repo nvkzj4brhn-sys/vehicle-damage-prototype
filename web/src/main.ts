@@ -138,7 +138,7 @@ function start() {
   /** What the player has put on this map. It is there while driving as usual, not in a race and not with two players. */
   const putOn = (p: Preset) => (SITES.includes(p.id) && !race && !duo?.role ? planner.placedOn(p.id) : []);
   /** What the career has put on the map: trailers, and a car on one of them. */
-  let stage: Stage | undefined, rider: Rider | undefined; const heightAt = () => { const l = lands[here()]; return l && heightOf(preset, l); };
+  let slowFrom = 0, stage: Stage | undefined, rider: Rider | undefined; const heightAt = () => { const l = lands[here()]; return l && heightOf(preset, l); };
   const setStage = () => { const h = heightAt(), on = working() && !race, set = on && stage && h ? staged(stage, h) : undefined; scene.setStage(set?.stills ?? [], on ? rider : undefined, vehicles.length - (preset.tows?.length ?? 0), set?.slopes); };
   const eachBuild = () => buildsOf(wanted(), build, detail, preset.other ? 2 : 1, putCars().length, preset.tows);
   /** What the cars of the chosen test are. */
@@ -1247,8 +1247,9 @@ function start() {
       const pct = Math.min(100, Math.max(0, v / e * 100));
       $(id).style.width = `${pct}%`; say(id + 'Out', `${pct.toFixed(0)}%`);
     }
+    slowFrom = s.behind && !paused ? slowFrom || performance.now() : 0; const late = slowFrom > 0 && performance.now() - slowFrom > 2500; // a short hitch is nothing to talk about
     say('status', paused ? 'Paused'
-      : s.behind ? 'Playing slower than real time: this device is at its limit'
+      : late ? 'A lot is happening: time runs a little slower. The physics works on one processor core, and that one is busy'
       : `${s.rate === 1 ? 'Real time' : `Slow motion, 1/${Math.round(1 / s.rate)}`}. Physics uses ${(s.load * 100).toFixed(0)}% of real time`); $('status').classList.toggle('usual', $('status').textContent!.startsWith('Real time'));
     let civil = 0, sorts = 0; if (s.traffic) for (let o = 15; o < s.traffic.length; o += PACK) if (!s.traffic[o]) { civil++; sorts |= 1 << s.traffic[o + 1]; }
     document.body.dataset.traffic = String(civil); document.body.dataset.kinds = KINDS.filter((_, k) => sorts >> k & 1).join(); document.body.dataset.waiting = String(scene.waiting); document.body.dataset.seats = scene.seatsShown; showChase(s);

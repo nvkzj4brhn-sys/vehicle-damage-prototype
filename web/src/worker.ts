@@ -103,6 +103,7 @@ export interface Snapshot {
 export interface Kept1 { type: 'kept'; run: number; ask?: number; kept: Kept; at: Place; fuel: number; /** Where the trailer is that belongs to it. */ trailer?: Place }
 export type FromWorker = Snapshot | Kept1 | { type: 'forged'; kept?: Kept } | ({ type: 'foreseen'; ask: number } & Foreseen) | { type: 'taken'; preset: string; list: Float32Array } | { type: 'land'; land: Land } | { type: 'fleet'; mix: number[]; settled: (Float32Array | undefined)[] } | { type: 'field'; run: number; settled: Float32Array[]; posts: Post[]; leads: [number, number][] } | { type: 'error'; message: string }; // fleet: which kinds of vehicles drive, and how each stands. field: how each opponent's car stands, before the first snapshot of a race, what stands beside the course, and in the city the traffic lights that favour it
 
+let eased = 0, calm = 0; // when the number of real cars around was looked at last, and for how many s there has been room for more
 const TICK = 8; // ms: pause between rounds
 const SLOW = 0.1, SLOW_FOR = 0.18;   // speed and length (simulated s) of automatic slow motion
 const FINE_LOAD: Record<number, number> = { 1: 0.4, 2: 0.25 };  // most of real time one fine car may take while it only rolls, by the number of cars: crashes take several times more
@@ -391,6 +392,7 @@ setInterval(() => {
     if (trigger || mateTrigger) { trigger = mateTrigger = false; aim(); }
     pace.took(n, performance.now() - t - posting);
   }
+  if (traffic && now - eased > 1000) { eased = now; const load = pace.stepMs / (DT * 1000); if (pace.behind) { calm = 0; traffic.most = Math.max(2, traffic.most - 2); } else if (load > 0.55) calm = 0; else if (++calm > 8 && traffic.most < REAL) { calm = 4; traffic.most++; } } // too much for one core of the processor: fewer of the others are real cars, the rest glide along
   if (race) race.tired = pace.behind || pace.stepMs / (DT * 1000) > 0.8;
   if (traffic) traffic.police.tired = pace.behind || pace.stepMs / (DT * 1000) > 0.75;
   if (owned && now - keptAt > 7000) tellKept();

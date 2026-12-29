@@ -504,7 +504,7 @@ You begin with $2,500, a rusty hatchback with 187,400 km on it and no reputation
 - **Tuning.** It is done in your garage: drive to Speedline Garage, stop, and press **X**. From anywhere else the garage button, or **G**, marks the way there. The garage and the engine workshop show a bill: buy what you have chosen, or undo it.
 - **The maps** show the garage (house), the dealers ($) and everybody who has work for you.
 
-Everything is stored in the browser, on this computer only. A contract that is not finished when you close the page is simply gone, without a penalty. The career is for one player.
+**Saved careers**, in the menu and at the bottom of the overview, keeps up to five side by side: play one, begin another, start one over or delete it. Everything is stored in the browser, on this computer only. A contract that is not finished when you close the page is simply gone, without a penalty. The career is for one player.
 
 It is made of `web/src/career.ts` (money, cars, wear), `web/src/contracts.ts` (who offers what, and the bill), `web/src/errand.ts` (contracts outside the streets), `web/src/carrier.ts` (loading the car trailer), `web/src/kept.ts` with `physics/src/kept.cpp` (keeping the damage of a car) and `web/src/careerview.ts` (window and flow).
 

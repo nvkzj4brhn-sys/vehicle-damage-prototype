@@ -181,8 +181,13 @@ export function careerFrom(o: any): Career | undefined {
   c.market = list(o.market).filter(q => known(q?.vehicle)).slice(0, 12).map(q => ({ id: num(q.id, 1, 1e7, 1), vehicle: q.vehicle, km: num(q.km, 0, 1e6, 0), upkeep: keepOf(q.upkeep), style: styled(q.vehicle, q.style), more: q.more?.engine === 'chip' ? { engine: 'chip' } : undefined, ask: num(q.ask, 0, 1e8, 1000), former: num(q.former, 0, 20, 1), hit: q.hit && HITS.includes(q.hit.how) ? { how: q.hit.how, speed: num(q.hit.speed, 5, 80, 20) } : undefined, kept: typeof q.kept === 'string' ? q.kept.slice(0, 3e5) : undefined, faults: q.faults ? faultsIn(q.faults) : undefined, sold: q.sold === true || undefined }));
   for (const [k, v] of Object.entries(o.done ?? {}).slice(0, 40)) c.done[k.slice(0, 20)] = { n: num((v as any)?.n, 0, 1e6, 0), stars: num((v as any)?.stars, 0, 5e6, 0) }; for (const [k, v] of Object.entries(o.best ?? {}).slice(0, 200)) c.best[k.slice(0, 60)] = num(v, 0, 1e6, 0); return c;
 }
-export function load(): Career | undefined { try { return careerFrom(JSON.parse(localStorage.getItem(KEY) ?? 'null')); } catch { return; } }
+/** So many careers can be kept side by side. The first one lies where the only one used to. */
+export const SLOTS = 5; const keyOf = (slot: number) => (slot > 1 ? `${KEY}${slot}` : KEY), NOW = 'careerSlot';
+/** Which of them is being played. */
+export function slotNow(): number { try { const n = Number(localStorage.getItem(NOW)); return Number.isInteger(n) && n >= 1 && n <= SLOTS ? n : 1; } catch { return 1; } }
+export function useSlot(slot: number) { try { localStorage.setItem(NOW, String(slot)); } catch { /* private window */ } }
+export function load(slot = slotNow()): Career | undefined { try { return careerFrom(JSON.parse(localStorage.getItem(keyOf(slot)) ?? 'null')); } catch { return; } }
 /** False if the browser does not keep it. */
-export function save(c: Career): boolean { try { localStorage.setItem(KEY, JSON.stringify(c)); return true; } catch { return false; } }
-export function forget() { try { localStorage.removeItem(KEY); } catch { /* private window */ } }
+export function save(c: Career, slot = slotNow()): boolean { try { localStorage.setItem(keyOf(slot), JSON.stringify(c)); return true; } catch { return false; } }
+export function forget(slot = slotNow()) { try { localStorage.removeItem(keyOf(slot)); } catch { /* private window */ } }
 export const hpOf = (c: { vehicle: string; tuning?: Tuning }) => Math.round(power(vehicleOf(c.vehicle), c.tuning?.more ?? {}));
