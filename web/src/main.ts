@@ -465,9 +465,11 @@ function start() {
     const { engine: _, ...rest } = tuned[id]?.more ?? {}; tuned[id] = { ...tuned[id], more: cleaned(vehicleOf(id), { ...rest, own: d }) }; try { localStorage.setItem('tuning', JSON.stringify(tuned)); } catch { /* private window */ }
     const other = picks.vehicle !== id; if (picks.handling !== 'realistic') pick('handling', 'realistic'); if (other) pick('vehicle', id); if (!preset.drive || race) choose(PRESETS.findIndex(p => p.drive)); else if (!other) crash(); sendTuning(); showTuning();
   } });
-  const openWorkshop = () => { if (working() && !career!.fits) return career!.open('cars'); if (replay) leave(); if (menu.open) menu.close(); if (tune.open) tune.close(); release(); sound.hush(); send({ type: 'rate', rate: 0 }); workshop!.enter(picks.vehicle); };
+  /** In the career that is done in the garage, and one drives there. */
+  const toGarage = (engine = false) => { if (menu.open) menu.close(); career!.tune(engine); };
+  const openWorkshop = () => { if (working() && !career!.fits) return toGarage(true); if (replay) leave(); if (menu.open) menu.close(); if (tune.open) tune.close(); release(); sound.hush(); send({ type: 'rate', rate: 0 }); workshop!.enter(picks.vehicle); };
   for (const b of document.querySelectorAll<HTMLElement>('.worksOpen')) b.onclick = openWorkshop;
-  const openTune = () => { if (tune.open) return tune.close(); if (working() && !career!.fits) return career!.open('cars'); if (!preset.drive) choose(0); if (menu.open) menu.close(); showTuning(); tune.show(); document.body.classList.add('tuning'); (document.activeElement as HTMLElement)?.blur(); }; tune.addEventListener('close', () => document.body.classList.remove('tuning')); tune.addEventListener('close', () => { if (!workshop?.open) career?.leaveParts(); });
+  const openTune = () => { if (tune.open) return tune.close(); if (working() && !career!.fits) return toGarage(); if (!preset.drive) choose(0); if (menu.open) menu.close(); showTuning(); tune.show(); document.body.classList.add('tuning'); (document.activeElement as HTMLElement)?.blur(); }; tune.addEventListener('close', () => document.body.classList.remove('tuning')); tune.addEventListener('close', () => { if (!workshop?.open) career?.leaveParts(); });
   tune.addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail) b.blur(); }); // else Space, the handbrake, would press it again
   $('tuneClose').onclick = () => tune.close(); tune.addEventListener('close', () => { scene.endSide(); sync(); });
   for (const b of document.querySelectorAll<HTMLElement>('.tuneOpen')) b.onclick = openTune;

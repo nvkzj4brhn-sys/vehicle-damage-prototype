@@ -499,7 +499,7 @@ You begin with $2,500, a rusty hatchback with 187,400 km on it and no reputation
 - **Damage stays.** The bent shape of the car, torn off parts and every fault are stored and put back the next time you get in. Only the garage repairs them. **R** asks what to do when you are stuck: back onto the road, a tow to the garage, a can of fuel, or giving the contract up.
 - **Used cars.** Those that were hit have really been crashed: the game does it in the background, and you buy the car as it came out.
 - **Upkeep.** Tires, oil and brake pads wear with distance and with how hard you drive, and worn ones hold, pull and brake less. Gas, fines, insurance ($18 and more a day) and a second place in the garage cost money. A day lasts 20 minutes at the wheel.
-- **Parts.** The garage and the engine workshop show a bill: buy what you have chosen, or undo it.
+- **Tuning.** It is done in your garage: drive to Speedline Garage, stop, and press **X**. From anywhere else the garage button, or **G**, marks the way there. The garage and the engine workshop show a bill: buy what you have chosen, or undo it.
 - **The maps** show the garage (house), the dealers ($) and everybody who has work for you.
 
 Everything is stored in the browser, on this computer only. A contract that is not finished when you close the page is simply gone, without a penalty. The career is for one player.

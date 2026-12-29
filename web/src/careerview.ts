@@ -54,6 +54,7 @@ export class CareerView {
     $('careerClose').onclick = close; this.dialog.onclick = e => { if (e.target === this.dialog) close(); }; this.dialog.addEventListener('close', () => h.closed()); this.bill.addEventListener('close', () => { const f = this.after; this.after = undefined; f?.(); h.closed(); }); $('billClose').onclick = () => this.bill.close();
     $('purse').onclick = () => { $('purse').blur(); this.open(); }; $('workOpen').onclick = () => { $('workOpen').blur(); this.open('work'); };
     for (const b of document.querySelectorAll<HTMLElement>('.careerJobs')) b.onclick = () => { b.blur(); if (!this.c) return this.welcome(); if (this.on) { h.opened(); this.open('work'); } else { this.wants = true; this.begin(); } };
+    $('visitMore').onclick = () => { $('visitMore').blur(); this.chosen = undefined; this.open('cars'); };
     $('visitGo').onclick = () => { $('visitGo').blur(); this.visit(); };
     $('careerTabs').append(...TABS.map(([id, name]) => { const b = el('button', name) as HTMLButtonElement; b.type = 'button'; b.dataset.v = id; b.onclick = () => { this.tab = id; say('careerSays', ''); this.draw(); this.dialog.scrollTop = 0; }; return b; }));
     for (const b of document.querySelectorAll<HTMLElement>('.careerOpen')) b.onclick = () => { b.blur(); if (this.c) this.begin(); else this.welcome(); };
@@ -130,14 +131,22 @@ export class CareerView {
     if (still && w?.phase === 'meet' && Math.hypot(w.q.at.x - this.at.x, w.q.at.y - this.at.y) < REACH) { here = 'meet'; title = w.q.at.name; text = w.q.title.replace('CAR', w.q.loan ? vehicleOf(w.q.loan).name : 'Car'); go = w.q.race ? (w.q.race.drag ? 'To the start line' : 'To the starting grid') : 'Take the vehicle'; }
     else if (still && !w) {
       const n = this.offers().filter(q => q.giver !== GARAGE && Math.hypot(q.at.x - this.at.x, q.at.y - this.at.y) < REACH && !barred(this.c!, q, this.car)).length;
-      if (this.close(GARAGE)) { here = 'garage'; title = GARAGE; text = 'Your garage: repairs, parts, your other cars'; go = 'Go in'; } else if (this.close(NEW_CARS)) { here = 'new'; title = NEW_CARS; text = 'New cars, and they buy yours'; go = 'Look around'; } else if (this.close(USED_CARS)) { here = 'used'; title = USED_CARS; text = 'Used cars, and they buy yours'; go = 'Look around'; }
+      if (this.close(GARAGE)) { here = 'garage'; title = GARAGE; text = 'Your garage: tuning, repairs, your other cars'; go = 'Tune your car'; } else if (this.close(NEW_CARS)) { here = 'new'; title = NEW_CARS; text = 'New cars, and they buy yours'; go = 'Look around'; } else if (this.close(USED_CARS)) { here = 'used'; title = USED_CARS; text = 'Used cars, and they buy yours'; go = 'Look around'; }
       else if (n) { const q = this.offers().find(q => Math.hypot(q.at.x - this.at.x, q.at.y - this.at.y) < REACH && !barred(this.c!, q, this.car))!; here = `offer ${q.giver}`; title = q.giver; text = n > 1 ? `${n} contracts for you here` : `A contract for you: ${this.title(q)}, ${money(q.pay)}`; go = 'Ask about it'; }
     }
-    this.here = here; const box = $('visit'); box.hidden = !here; document.body.dataset.visit = here; if (!here) return; say('visitName', title); say('visitSays', text); say('visitGo', `${go} (X)`);
+    this.here = here; const box = $('visit'); box.hidden = !here; document.body.dataset.visit = here; if (!here) return; say('visitName', title); say('visitSays', text); say('visitGo', `${go} (X)`); $('visitMore').hidden = here !== 'garage';
   }
   /** X, or the button. Says whether there was something. */
   visit(): boolean {
-    const h = this.here; if (!h || $('visit').hidden) return false; if (h === 'meet') { void this.set(); return true; } this.chosen = undefined; if (h === 'garage') this.tab = 'cars'; else if (h === 'new' || h === 'used') this.tab = 'shop'; else this.tab = 'work'; this.open(); return true;
+    const h = this.here; if (!h || $('visit').hidden) return false; if (h === 'meet') { void this.set(); return true; } if (h === 'garage') { this.tune(); return true; } this.chosen = undefined; if (h === 'new' || h === 'used') this.tab = 'shop'; else this.tab = 'work'; this.open(); return true;
+  }
+
+  /** Tuning is done in the garage: there it opens, from anywhere else this shows the way. `engine`: into the engine workshop. */
+  tune(engine = false) {
+    const car = this.car; if (!this.on || !car) return; if (this.dialog.open) this.dialog.close(); if (this.now) return this.h.note('Finish the contract first, then drive to the garage.');
+    if (!this.close(GARAGE)) { const g = this.places.find(p => p.name === GARAGE); if (!g) return; this.h.way(g.x, g.y, GARAGE); return this.h.note(`Tuning is done in your garage. The way to ${GARAGE} is marked: ${far(Math.hypot(g.x - this.at.x, g.y - this.at.y))}.`); }
+    if (this.at.v > 2.5) return this.h.note('Stop in front of the garage first.'); if (K.repairCost(car).full > 300) { this.chosen = undefined; this.open('cars'); return say('careerSays', 'Repair it first. After that you can tune it.'); }
+    this.shopParts(); if (engine) this.h.workshop();
   }
 
   // --- Contracts --------------------------------------------------------------------------------------------------------
@@ -259,7 +268,8 @@ export class CareerView {
     if (!mine) out.push(this.press('Drive this one', () => void this.swap(q), 'The other one stays in the garage', need || busy));
     out.push(el('h2', 'Repair')); if (r.lines.length) { const poor = c.cars.length === 1 && !K.affords(c, r.pays, true); out.push(el('table', el('tbody', ...r.lines.map(l => el('tr', el('td', l.what), el('td', money(l.cost)))), r.pays < r.full && el('tr.sum', el('td', 'Insured: you pay only'), el('td', money(r.pays))))), this.press(`Repair everything for ${money(r.pays)}`, () => void this.mend(q), undefined, need || busy)); if (poor) out.push(this.press('Hand it in for another old hatchback', () => void this.wreck(q), 'The recycling yard takes the wreck. For those who cannot pay the repair', need || busy)); } else out.push(el('p', 'Nothing to repair.'));
     out.push(el('h2', 'Upkeep'), el('div.set', ...K.UPKEEP.map(u => { const cost = u.cost(q.vehicle, q.tuning.more); return this.press(`${u.name}, ${money(cost)}`, () => act(() => { const says = K.maintain(c, q, u.id); if (!says && mine) this.fresh = true; return says; }), u.does, need || q.upkeep[u.id] < 0.04 && 'As good as new'); })));
-    out.push(el('h2', 'Parts, paint and engine'), el('div.set', this.press('Fit parts and paint', () => this.shopParts(), 'Everything the garage of the game has, with its price', need || busy || !mine && 'Drive it first' || r.full > 300 && 'Repair it first'), this.press('Build an engine', () => { this.shopParts(); this.h.workshop(); }, 'Design one in the workshop. The bill comes with the parts', need || busy || !mine && 'Drive it first' || r.full > 300 && 'Repair it first')));
+    out.push(el('h2', 'Tuning: parts, paint and engine')); if (!at) out.push(this.press('Drive to the garage for tuning', () => this.tune(), `The way to ${GARAGE} is marked on the map. Stop there, and press X`, busy));
+    else out.push(el('div.set', this.press('Fit parts and paint', () => this.tune(), 'Everything the garage of the game has, with its price', busy || !mine && 'Drive it first' || r.full > 300 && 'Repair it first'), this.press('Build an engine', () => this.tune(true), 'Design one in the workshop. The bill comes with the parts', busy || !mine && 'Drive it first' || r.full > 300 && 'Repair it first')));
     const line = el('label.check') as HTMLLabelElement, tick = el('input') as HTMLInputElement; tick.type = 'checkbox'; tick.checked = q.insured; tick.onchange = () => act(() => K.insure(q, tick.checked)); line.append(tick, ` Insured: ${money(K.premium(q.vehicle))} a day. A repair then costs at most ${money(K.excess(q.vehicle))}`); out.push(el('h2', 'Insurance'), line);
     out.push(el('h2', 'History'), el('p', `${q.former ? `${q.former} owner${q.former > 1 ? 's' : ''} before you` : 'You are the first owner'}, yours since day ${q.since}. It cost ${money(q.paid)} and has earned ${money(q.earned)}.`), el('ul.log', ...q.log.slice(0, 12).map(e => el('li', `Day ${e.day}: ${e.what}`, e.money !== undefined && el('b', money(e.money))))));
     out.push(el('h2', 'Places in the garage'), el('p', `${c.cars.length} of ${c.slots} in use. The first car stands for free, every other one costs $12 a day.`), this.press(`One more place for ${money(K.SLOT_PRICE)}`, () => act(() => K.moreRoom(c)), undefined, need)); return out.filter((x): x is Node => !!x);
