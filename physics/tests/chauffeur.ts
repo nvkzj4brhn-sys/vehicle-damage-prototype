@@ -12,6 +12,7 @@ import { settle, Traffic } from '../../web/src/traffic.ts';
 import { WaterCannon } from '../../web/src/water.ts';
 
 const city = PRESETS.find(p => p.city)!, alone = { ...PRESETS[0], boxes: [], poles: [], ramps: [], yard: false, other: undefined }, OFF: Record<number, number> = { [STREET]: 1.7, [HOME]: 1.9, [AVENUE]: 5.05, [BOULEVARD]: 7.55 };
+const WIDE_ONES = new Set(['bus', 'truck', 'firetruck']); // between parked cars they keep more to the middle
 let land: Land | undefined, settled: (Float32Array | undefined)[] | undefined, streets: Streets | undefined;
 export interface Shift { sim: Sim; job: Job; fire: Fire; water?: WaterCannon; cables: Cables; traffic: Traffic; streets: Streets; land: Land; me(): { x: number; y: number; hx: number; hy: number; v: number }; go(seconds: number, c?: Partial<Controls>): void; drive(until: () => boolean, most: number, style?: Style): boolean; strays: Map<Stray, Traffic['strays'][number]> }
 /** `brisk`: m/s on a straight road; `late`: how hard it brakes, m/s2. */
@@ -30,7 +31,7 @@ export async function begin(kind: JobKind, vehicle: string, seed: number, at?: P
     }
   };
   /** The way as it is driven: in the right lane, and into the bay at its end. */
-  const lane = () => { const out: number[][] = [], n = route.length / 2; for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = route[b * 2] - route[a * 2], dy = route[b * 2 + 1] - route[a * 2 + 1], l = Math.hypot(dx, dy) || 1; if (!i) continue; const at = streets!.nearest(route[i * 2], route[i * 2 + 1], sim.heightOf(0)), off = OFF[at ? land!.roads[at.road].kind : STREET]; out.push([route[i * 2] + dy / l * off, route[i * 2 + 1] - dx / l * off]); } return out; };
+  const lane = () => { const out: number[][] = [], n = route.length / 2; for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = route[b * 2] - route[a * 2], dy = route[b * 2 + 1] - route[a * 2 + 1], l = Math.hypot(dx, dy) || 1; if (!i) continue; const at = streets!.nearest(route[i * 2], route[i * 2 + 1], sim.heightOf(0)), kind = at ? land!.roads[at.road].kind : STREET, off = OFF[kind] - (kind === STREET && WIDE_ONES.has(vehicle) ? 0.6 : 0); out.push([route[i * 2] + dy / l * off, route[i * 2 + 1] - dx / l * off]); } return out; };
   const drive = (until: () => boolean, most: number, style: Style = {}) => {
     const { brisk = 12, late = 2, stop: before = 9 } = style; let stuck = 0;
     for (let t = 0; t < most; t += 0.1) {

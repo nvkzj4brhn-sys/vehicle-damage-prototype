@@ -52,6 +52,8 @@ export class Police {
   // Every player is watched; `me` and `trail` are those of the one they are after, or look at right now.
   /** Players with blue lights and a siren of their own. */
   readonly urgent: boolean[] = [];
+  /** They know that this player tests a car or drives against the clock for a customer. */
+  excused = false;
   private watched = [newWatch()]; private who = 0; private me = this.watched[0].me; private trail = this.watched[0].trail;
   private seen = { x: 0, y: 0, z: 0, v: 0 };
   private unseen = 0; private still = 0; private after = 0; private call = 0; private wait = 0; private tick = 0; private noteFor = 0;
@@ -269,7 +271,7 @@ export class Police {
   }
   /** Whether this player, the one they look at, gives them a reason, and somebody has seen it. */
   private check(w: Watch, cops: Driver[], h: number, k = 0) {
-    const m = w.me, kind = this.kind(), limit = m.off < HALF_WIDTH[kind] + 3 ? LIMITS[kind] : 999, over = m.v * 3.6 > limit + TOLERANCE && !this.urgent[k];
+    const m = w.me, kind = this.kind(), limit = m.off < HALF_WIDTH[kind] + 3 ? LIMITS[kind] : 999, over = m.v * 3.6 > limit + TOLERANCE && !this.urgent[k] && !(k === 0 && this.excused);
     const rammed = cops.find(c => c.slot >= 0 && c.since < 0.1 && m.v > 3 && Math.hypot(c.px - m.x, c.py - m.y) < 6.5), who = rammed ?? (over && this.state !== 'busted' && this.tick % 10 === 0 ? cops.find(c => this.sees(c, SEES)) : undefined);
     if (rammed && this.state !== 'busted') { this.start(rammed, 'You hit a police car'); return true; }
     if (who && this.state !== 'busted') { if ((w.fast += h * 2) > 0.5) { this.start(who, `Speeding: ${Math.round(m.v * 3.6)} km/h, limit ${limit}`); return true; } }

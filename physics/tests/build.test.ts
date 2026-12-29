@@ -66,7 +66,7 @@ test('on a slope the car runs into a wall, a brick wall and a parked car, and up
 
 test('what stands on a bridge is not in the way of the road below', async t => {
   const base = preset('city'), land = (await landOf(base))!; let at: Place & { top: number } | undefined;
-  for (const r of land.roads) for (let i = 30; i < r.points.length / 3 - 30 && !at; i++) { const [px, py, pz] = r.points.subarray(i * 3, i * 3 + 3), [qx, qy] = r.points.subarray(i * 3 + 9, i * 3 + 11), top = levelAt(land, px, py, 1e6); if (top - pz > 4.5 && top - pz < 14 && levelAt(land, px + 2, py + 2, 1e6) > pz + 4.5 && levelAt(land, px - 2, py - 2, 1e6) > pz + 4.5) at = { x: px, y: py, heading: Math.atan2(qy - py, qx - px), z: pz, top }; }
+  for (const r of land.roads) if (r.kind !== 0) for (let i = 30; i < r.points.length / 3 - 30 && !at; i++) { const [px, py, pz] = r.points.subarray(i * 3, i * 3 + 3), [qx, qy] = r.points.subarray(i * 3 + 9, i * 3 + 11), top = levelAt(land, px, py, 1e6); if (top - pz > 4.5 && top - pz < 14 && levelAt(land, px + 2, py + 2, 1e6) > pz + 4.5 && levelAt(land, px - 2, py - 2, 1e6) > pz + 4.5) at = { x: px, y: py, heading: Math.atan2(qy - py, qx - px), z: pz, top }; }
   assert.ok(at); const p = at, from = { ...ahead(p, -20), heading: p.heading, z: p.z }, dir = wayOf(p.heading), h = heightOf(base, land);
   assert.ok(h(p.x, p.y) > p.z! + 4 && h(p.x, p.y, p.z! + 2) < p.z! + 1);
   const with_ = await drive('city', [make('pole', p.x, p.y, 0), make('ramp', p.x, p.y, dir, { long: 4 }), make('wall', ...Object.values(ahead(p, 1)) as [number, number], dir, { long: 4 })], from, 60), without = await drive('city', [], from, 60);

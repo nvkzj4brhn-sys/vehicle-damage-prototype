@@ -151,6 +151,8 @@ function tanks(at: number) {
 function shotsNow() { const l = sim!.shotsSince(); if (fuel.on && thirsty()) for (let i = 0; l && i < l.length; i += 8) if (l[i + 1] !== DID.fired && l[i + 1] !== DID.firedDart) fire.blast(l[i + 2], l[i + 3], l[i + 4]); return l; }
 // ---- fuel. Only for driving freely: a race, the strip and the derby are over before a tank is empty.
 let rescue = true, fuel = { on: true, haste: 10 }, fire = new Fire(), ease: Ease = 'sometimes', stations: Stations | undefined; const filling = [false, false], pumps = [-1, -1];
+/** The police know why somebody is fast: a test or a drive against the clock for a customer, and a moment afterwards to slow down. */
+let told = 0; function excuse(dt: number) { told = job?.kind === 'test' || job?.kind === 'trial' ? 12 : told - dt; if (traffic) traffic.police.excused = told > 0; }
 let cannons: (WaterCannon | undefined)[] = []; const wishes = (k: number) => (k ? mateWish.controls : controls), noWater: number[][] = [];
 /** The water cannons, and who has the right of way: traffic makes room for blue lights, and the police let them drive. */
 function hose(dt: number) {
@@ -376,7 +378,7 @@ setInterval(() => {
         if (left && finely === FINELY) { const p = performance.now(); stamp = Math.max(stamp, now - (pace.owed + left) * DT * 1000 / current); post(stamp, current, load, pace.behind); posting += performance.now() - p; }
       }
       placed?.step(some * DT, sim, duo ? [sim.of(0), sim.of(1)] : [sim.of(0)]); if (lanes && placed) { lanes.built = { things: placed.things, spots: [], taken: [] }; lanes.step(some * DT, sim); }
-      if (burns()) fire.step(some * DT, sim, fuelled); if (job && traffic) work(some * DT); if (cannons.length) hose(some * DT); if (busy()) help(some * DT);
+      if (burns()) fire.step(some * DT, sim, fuelled); if (job && traffic) work(some * DT); if (cannons.length) hose(some * DT); excuse(some * DT); if (busy()) help(some * DT);
       if (race && !race.open) { race.step(some * DT, sim); steer(); } else if (drag) { const was = drag.state.phase; drag.step(some * DT, sim); if (was !== drag.state.phase) steer(); } else if (derby) { const was = derby.state.phase, n = derby.state.cars.filter(c => c.out).length; derby.step(some * DT, sim); if (was !== derby.state.phase || n !== derby.state.cars.filter(c => c.out).length) steer(); } else if (traffic && busy()) { if (controls.limit || (duo && mateWish.controls.limit)) { since = some * DT; steer(); since = 0; } const t = traffic; if (race) { t.guests = race.things; t.racing = race.time > 0; t.most = Math.max(3, REAL + 1 - race.reals); } if (t.ways) t.ways.time += some * DT; t.step(some * DT, sim); if (preset?.city && rail) { rail.step(some * DT, (y, a, b) => t.onTrack(y, a, b, sim)); sim.railway(rail); } if (race) { race.around = t.things.filter(o => o.car); race.step(some * DT, sim); hunt(race, t.police); steer(); } }
     }
     if (trigger || mateTrigger) { trigger = mateTrigger = false; aim(); }
