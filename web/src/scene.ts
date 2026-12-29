@@ -655,12 +655,25 @@ export class Scene {
   /** `rider`: on the trailer that is number `on` in the list of cars. */
   setStage(stills: Still[], rider?: Rider, on = 1, ramps: Slope[] = []) {
     const key = JSON.stringify([stills.map(s => [s.vehicle, s.color, s.pos[0], s.pos[1]]), rider && [rider.vehicle, rider.color, rider.pos[0], on], ramps, this.plain]); if (key === this.lying) return; this.lying = key;
-    for (const m of this.planks.children as THREE.Mesh[]) m.geometry.dispose(); this.planks.clear(); this.world.add(this.planks); const steel = this.plain ? this.twin(this.materials.trailerRamp ??= new THREE.MeshStandardMaterial({ color: '#aeb4b8', roughness: 0.7 })) : this.materials.trailerRamp ??= new THREE.MeshStandardMaterial({ color: '#aeb4b8', roughness: 0.7 });
-    for (const r of ramps) for (const side of [1, -1]) for (let k = -1; k < 12; k++) { // two tracks, and bars across them for the tires
-      const long = Math.hypot(r.length, r.height), g = k < 0 ? new THREE.BoxGeometry(long, 0.56, 0.05).translate(long / 2, side * 0.74, -0.026) : new THREE.BoxGeometry(0.05, 0.5, 0.012).translate((k + 0.5) * long / 12, side * 0.74, 0.004), m = new THREE.Mesh(g, steel); m.rotation.set(0, -Math.atan2(r.height, r.length), r.yaw, 'ZYX'); m.position.set(r.x, r.y, r.z); m.castShadow = m.receiveShadow = true; m.renderOrder = ORDER.obstacles; this.planks.add(m);
+    const slid = JSON.stringify(ramps); if (slid !== this.slid) { // new ones come out from under the floor, those that were there go back in
+      const was = this.planks.children as THREE.Group[], t = performance.now(), steel = this.plain ? this.twin(this.materials.trailerRamp ??= new THREE.MeshStandardMaterial({ color: '#aeb4b8', roughness: 0.7 })) : this.materials.trailerRamp ??= new THREE.MeshStandardMaterial({ color: '#aeb4b8', roughness: 0.7 }), same = new Set(ramps.map(r => JSON.stringify(r))); this.slid = slid; this.world.add(this.planks);
+      for (const g of was) { const u = g.userData; if (same.delete(u.key)) u.away = false; else if (!u.away) { u.away = true; u.from = t; } }
+      for (const r of ramps) { const key = JSON.stringify(r); if (!same.has(key)) continue; same.delete(key);
+        const long = Math.hypot(r.length, r.height), all = new THREE.Group(); all.userData = { key, from: t, away: false, pitch: Math.atan2(r.height, r.length), yaw: r.yaw }; all.position.set(r.x + r.length * Math.cos(r.yaw), r.y + r.length * Math.sin(r.yaw), r.z + r.height); // it turns about its upper end
+        for (const side of [1, -1]) for (let k = -1; k < 12; k++) { // two tracks, and bars across them for the tires
+          const g = k < 0 ? new THREE.BoxGeometry(long, 0.56, 0.05).translate(-long / 2, side * 0.74, -0.026) : new THREE.BoxGeometry(0.05, 0.5, 0.012).translate((k + 0.5) * long / 12 - long, side * 0.74, 0.004), m = new THREE.Mesh(g, steel); m.castShadow = m.receiveShadow = true; m.renderOrder = ORDER.obstacles; all.add(m);
+        }
+        this.planks.add(all);
+      }
+      this.slide(t);
     }
     for (const c of this.stills) this.scrap(c); if (this.rider) this.scrap(this.rider.car); this.rider = undefined; let use = PAINTS_AT; this.stills = stills.slice(0, 6).map(s => { const c = this.dummy(s.vehicle, s.color, use++); this.lay(c, s.pos); return c; });
     if (rider) this.rider = { car: this.dummy(rider.vehicle, rider.color, use++), it: rider, on, now: new Float32Array(rider.pos.length) };
+  }
+  private slid = '[]';
+  /** The ramps on their way: first out from under the floor, then down onto the ground; and back the other way round. */
+  private slide(now: number) {
+    for (const g of [...this.planks.children] as THREE.Group[]) { const u = g.userData, t = Math.min(1, Math.max(0, (now - u.from) / 1300)), k = u.away ? 1 - t : t, out = Math.min(1, k / 0.6), down = Math.max(0, (k - 0.6) / 0.4) ** 2; g.scale.x = Math.max(0.02, out); g.rotation.set(0, -u.pitch * down, u.yaw, 'ZYX'); if (u.away && t >= 1) { for (const m of g.children as THREE.Mesh[]) m.geometry.dispose(); this.planks.remove(g); } }
   }
   private ride(pos: Float32Array, starts: number[]) { const r = this.rider, on = r && this.cars[r.on]; if (!r || !on || !on.model.car.trailer) return; this.lay(r.car, carried(frameOf(pos.subarray(starts[r.on], starts[r.on + 1]), on.model.car), r.it, r.now)); }
 
@@ -1958,6 +1971,7 @@ export class Scene {
   }
 
   render(now: number) {
+    if (this.planks.children.length) this.slide(performance.now());
     if (this.preset?.yard && !this.park) this.yard?.look(this.camera.position.x, -this.camera.position.z, false);
     const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, r = this.renderer.getPixelRatio();
     const next = unpacked.shift(); if (next) { this.renderer.initTexture(next); awaited--; }

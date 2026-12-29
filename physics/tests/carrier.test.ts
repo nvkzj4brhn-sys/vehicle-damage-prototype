@@ -1,11 +1,12 @@
 // The car trailer: every car that is offered for it gets up the ramps, is strapped down, and rides along. And trailers that stand somewhere by themselves.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { carried, couplingOf, frameOf, onto, riderOf, rigOf, staged, weightOf } from '../../web/src/carrier.ts';
+import { before, carried, couplingOf, frameOf, inText, onto, openRig, outOf, restOn, riderOf, rigOf, staged, weightOf, type Stage } from '../../web/src/carrier.ts';
 import { ON_TRAILER } from '../../web/src/contracts.ts';
 import { PRESETS, type Preset } from '../../web/src/presets.ts';
-import { NO_INPUT, Sim } from '../../web/src/sim.ts';
-import { carOf, CARRIER, TRAILERS } from '../../web/src/structures.ts';
+import { NO_INPUT, Sim, type Place } from '../../web/src/sim.ts';
+import { carOf, CARRIER, sizeOf, TRAILERS } from '../../web/src/structures.ts';
+import { riderOn, stageOf, tidy, Trailers, type Keeper, type Trailer } from '../../web/src/trailers.ts';
 
 const ONCE = { skip: (process.env.CAR ?? 'sedan') !== 'sedan' }, flat: Preset = { ...PRESETS.find(p => p.id === 'drive')!, boxes: [], poles: [], ramps: [], yard: false, other: undefined }, own = carOf('suv', 'fine');
 const setup = (vehicle: string) => ({ vehicle, aids: 'all' as const, manual: false });
@@ -26,4 +27,26 @@ test('a trailer that has been unhitched stands level, and nobody drives through 
     const set = staged({ trailers: [{ kind, at: { x: 30, y: 0, heading: Math.PI, z: 0 } }] }, () => 0), c = couplingOf({ kind, at: { x: 30, y: 0, heading: Math.PI } }); assert.equal(set.stills.length, 1); assert.ok(c.x < 30 && Math.abs(c.y) < 1e-9); const z = Array.from(set.stills[0].pos).filter((_, i) => i % 3 === 2); assert.ok(Math.min(...z) > 0 && Math.min(...z) < 0.7, `${kind}: ${Math.min(...z)}`);
     const s = await Sim.create(carOf('sedan', 'fine'), { ...flat, rig: set }, 40, undefined, false, undefined, undefined, setup('sedan')); s.step(10000); assert.ok(s.of(0).x < 30 && s.of(0).touched, `${kind}: it is at ${s.of(0).x.toFixed(1)}`);
   }
+});
+
+/** Free drive in small: which cars there are is not limited, and time does not pass. */
+function keeper(list: Trailer[], me: string) {
+  const w = { me, at: { x: 0, y: 0, heading: 0, z: 0 } as Place, notes: [] as string[], stage: undefined as Stage | undefined, pos: undefined as ArrayLike<number> | undefined }, k: Keeper = {
+    all: () => list, me: () => w.me, vehicle: id => String(id), name: id => `the ${id}`, color: () => undefined, others: () => ['sedan', 'suv', 'hatch'].filter(v => v !== w.me), busy: () => false, note: t => { w.notes.push(t); }, height: () => () => 0, choose: async (_, l) => l[0].car,
+    here: () => { const long = sizeOf(w.me).long; return { x: w.at.x + long / 2 * Math.cos(w.at.heading), y: w.at.y + long / 2 * Math.sin(w.at.heading), v: 0, heading: w.at.heading }; }, body: () => ({ file: carOf(w.me, 'fine'), pos: w.pos ?? new Float32Array(carOf(w.me, 'fine').nodes.length * 3) }),
+    ask: async () => { const on = list.find(t => t.on); let trailer: Place | undefined; if (on) { const c = carOf(on.kind, 'fine').trailer!.at[0], p = before(carOf(w.me, 'fine'), { kind: on.kind, at: { x: 0, y: 0, heading: 0 } }); trailer = { x: w.at.x - p.x, y: w.at.y - p.y, heading: 0 }; void c; } return { at: w.at, trailer }; },
+    go: (id, at) => { w.me = String(id); w.at = at; tidy(list, w.me, () => true); w.stage = stageOf(k); },
+  }; return { k, w };
+}
+test('one key hitches and unhitches, another lets the ramps down, and a car gets on and off again', ONCE, async () => {
+  const list: Trailer[] = [{ kind: 'carrier', on: true }], { k, w } = keeper(list, 'suv'), r = new Trailers(k), t = list[0], front = () => t.front?.car;
+  await r.couple(); assert.ok(!t.on && t.at && !t.open); assert.equal(w.stage!.trailers.length, 1); assert.ok(r.prompt()!.ready, 'it stands right behind the car'); await r.couple(); assert.ok(t.on && !t.at); assert.equal(w.stage!.trailers.length, 0);
+  await r.ramps(); assert.ok(!t.on && t.open, 'set down with the ramps down'); assert.equal(staged(w.stage!, () => 0).slopes.length, 1); await r.ramps(); assert.ok(!t.open); assert.equal(staged(w.stage!, () => 0).slopes.length, 0); await r.ramps();
+  const load = r.prompt()!; assert.equal(load.go, 'Load another car'); load.act!(); await new Promise(f => setTimeout(f, 5)); assert.equal(w.me, 'sedan'); assert.equal(front(), 'suv');
+  const f = carOf('sedan', 'fine'), set = staged(w.stage!, () => 0), s = await Sim.create(f, { ...flat, yard: true, other: { x: 20, y: -60, heading: 0 }, rig: set }, 0, undefined, false, w.at, undefined, setup('sedan')), rig = openRig({ kind: 'carrier', at: { x: t.at![0], y: t.at![1], heading: t.at![2], z: 0 } }, () => 0); let on = 0;
+  for (let i = 0; i < 800 && on < 0.5; i++) { const o = s.of(0), v = Math.hypot(o.vx, o.vy), up = onto(rig, f, s.positions()).on; s.controls({ ...NO_INPUT, gas: !up && v < 2.2 ? 0.6 : 0, handbrake: up ? 1 : 0 }); s.step(100); if (up && v < 0.4) on += 0.05; } assert.ok(on >= 0.5, `it came as far as ${s.of(0).x.toFixed(1)}`); assert.equal(s.of(0).broken, 0);
+  w.pos = s.positions(); const strap = r.prompt()!; assert.equal(strap.go, 'Strap it down'); strap.act!(); await new Promise(q => setTimeout(q, 5)); assert.equal(w.me, 'suv'); assert.ok(t.on && t.load?.car === 'sedan' && t.load.pos && !t.front); w.pos = undefined; const rider = riderOn(t, k)!; assert.ok(Math.abs(rider.pos.reduce((a, v, i) => a + (i % 3 ? 0 : v), 0) / rider.pos.length * 3) < 1.2);
+  await r.couple(); assert.ok(!t.on && t.load, 'it stays on the trailer that is set down'); assert.equal(staged(w.stage!, () => 0).stills.length, 2); await r.couple(); assert.ok(t.on && t.load); await r.ramps(); const off = r.prompt()!; assert.equal(off.go, 'Unload the sedan'); off.act!(); await new Promise(q => setTimeout(q, 5)); assert.equal(w.me, 'sedan'); assert.ok(!t.load && front() === 'suv' && w.at.x < t.at![0] - 5);
+  const back = r.prompt()!; assert.equal(back.go, 'Back into the suv'); back.act!(); await new Promise(q => setTimeout(q, 5)); assert.equal(w.me, 'suv'); await r.couple(); assert.ok(t.on);
+  for (const id of ON_TRAILER) { const a = restOn(id), z = carOf(id, 'fine').wheels.slice(0, 4).map(q => a.pos[carOf(id, 'fine').nodes.findIndex(n => n.id === q.left) * 3 + 2]); assert.ok(z.every(v => v > CARRIER.floor + 0.2)); const same = outOf(inText(a.pos), id)!; assert.ok(same.every((v, i) => Math.abs(v - a.pos[i]) < 0.0011)); }
 });

@@ -302,7 +302,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       if (data.duo && !chosen.drag && !chosen.derby) chosen.other = { ...(next2 ? next2.resumeOf(1) : besides(chosen, place)), put: true };
       const builds = buildsOf(data.vehicles, wanted, data.detail, count, extra, chosen.tows) ?? data.vehicles.map(() => wanted);
       const [car, ...others] = data.vehicles.slice(0, count + extra).map((v, k) => carOf(v, builds[k])), tows = (chosen.tows ?? []).map((t, i) => ({ behind: t.behind, car: carOf(t.trailer, builds[count + extra + i]) }));
-      const set = data.stage && chosen.park ? staged(data.stage, heightOf(chosen, parkLand(mapOf(chosen)) ?? await landOf(chosen))) : undefined; if (set) chosen.rig = { slopes: set.slopes, blocks: set.blocks };
+      const set = data.stage && (chosen.park || chosen.yard) ? staged(data.stage, heightOf(chosen, chosen.park ? parkLand(mapOf(chosen)) ?? await landOf(chosen) : undefined)) : undefined; if (set) chosen.rig = { slopes: set.slopes, blocks: set.blocks };
       const next = await Sim.create(car, chosen, data.speed, DT, false, place, data.race?.rivals.length ? [...(next2!.open ? slotCars() : []), ...raceSlots(data.race.rivals)] : crowded(chosen) && !data.race ? slotCars() : undefined, chosen.drive ? data.setup : undefined, others, data.riders, tows, data.duo ? data.duo.setup ?? 'easy' : data.drag?.lanes[1]);
       if (data.owned?.kept) { const [x, y] = YARD, z = heightOf(chosen, parkLand(mapOf(chosen)))(x, y); next.harm(0, data.owned.kept, [x, y, z]); }
       if (data.aboard && tows.length) next.carry(next.carCount - tows.length, [data.aboard], true);

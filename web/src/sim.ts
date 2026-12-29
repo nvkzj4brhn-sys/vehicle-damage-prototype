@@ -167,11 +167,11 @@ export class Sim {
       // In a crash test the other car's nearest point is at x = 0. In free drive its position is given directly.
       const x = preset.drive ? o.x : -Math.min(...there.map(n => n[0]));
       const start = preset.drive ? 0 : -Math.max(...own.map(n => n[0])) - preset.gap;
-      const [ax, ay] = [preset.drive && place ? place.x : start, preset.drive && place ? place.y : 0]; const mine = height && place ? stand(car, height, place) : own.map(([x, y, z]) => [x + ax, y + ay, z]); load(p, car, mine, 0, 0); load(p, second, there, x, o.y);
+      const [ax, ay] = [preset.drive && place ? place.x : start, preset.drive && place ? place.y : 0]; const site = height ?? (preset.yard && place?.z !== undefined ? heightOf(preset, land) : undefined), mine = site && place ? stand(car, site, place) : own.map(([x, y, z]) => [x + ax, y + ay, z]); load(p, car, mine, 0, 0); load(p, second, there, x, o.y);
       p._sim_velocity(0, v, 0, 0);
       if (o.moving) p._sim_velocity(1, -v, 0, 0);
       else p._sim_controls(1, 0, 0, 0, 1);
-      park(); tow([mine], () => [v, 0, 0], height); this.late?.();
+      park(); tow([mine], () => [v, 0, 0], site); this.late?.();
     } else {
       const all = tows.reduce((list, t) => [...list, ...behind(car, own, t.car, () => 0)], own), start = (preset.drive ? 0 : nearestX(preset, all)) - preset.gap; // backwards the trailer arrives first
       load(p, car, own, start, 0);
