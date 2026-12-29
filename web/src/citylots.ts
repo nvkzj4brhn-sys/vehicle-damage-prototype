@@ -1,8 +1,9 @@
 // What stands in the city: buildings, parking lots, houses with their drives, trees, and everything along the streets.
 // Only places and sizes; how it looks is in cityview.ts and cityprops.ts. The same on every run.
 import { heightOf, layOut, spot, type CarPark } from './carpark.ts';
+import { sightAt, type Hull, type Shape, type Sight } from './citysights.ts';
 import { BIRCH, OAK, PINE, SPRUCE } from './land.ts';
-import { BED, CURB, place, type Plan, RAIL_Y, RAMP_HALF, RING_HALF, Squares, TRACKS, type Block } from './cityplan.ts';
+import { BED, BRIDGE, CURB, place, type Plan, RAIL_Y, RAMP_HALF, RING_HALF, Squares, TRACKS, type Block } from './cityplan.ts';
 
 /** How a wall looks. The numbers are known to the shader in cityview.ts. */
 export const LOOK = { glass: 0, office: 1, brick: 2, plaster: 3, hall: 4, garage: 5, plain: 6, house: 7, siding: 8, store: 9, container: 10, unit: 11, stone: 12 };
@@ -20,7 +21,7 @@ export interface Thing { kind: string; x: number; y: number; yaw: number; up: nu
 export interface Stall { x: number; y: number; yaw: number; full: boolean; up: number }
 export interface Isle { rim: number[][]; base: number; top: number; kind: number }
 export interface Tree { x: number; y: number; kind: number; tall: number }
-interface Rect { x0: number; y0: number; x1: number; y1: number }
+export interface Rect { x0: number; y0: number; x1: number; y1: number }
 interface Quad { x: number; y: number; hx: number; hy: number; yaw: number }
 
 const WALLS = ['#b9a58c', '#a8564a', '#c8bca4', '#8d8f92', '#d8d2c4', '#7a4a3c', '#b0683f', '#9aa3a6', '#c9b48a', '#85766a'], GLASS = ['#5f7f92', '#6c8a8a', '#4d6678', '#7b93a4', '#58707a', '#8b8f78'], OFFICE = ['#b7b4ac', '#c9c5ba', '#8f9396', '#a89f90', '#d6d3ca'], HALLS = ['#8fa0a8', '#b8b4a6', '#7d8f7a', '#a0705c', '#c4c8ca', '#6f7f92'];
@@ -28,6 +29,25 @@ const HOUSES = ['#e6e0d2', '#d9cdb4', '#c8d0cf', '#e9e6de', '#d8c3a5', '#b9c4b0'
 const BIG = [0, 5]; // which of the stores' parking lots get a large garage
 const STALL = 2.6, DEEP = 5, AISLE = 6.4, MODULE = DEEP * 2 + AISLE;
 const HALF_PI = Math.PI / 2;
+
+/** The blocks below the expressway, by their corner: the dice for the blocks after it, their ground, and then what stands where. The last number: which way its front looks, -1 south, 1 north; for parking, on which side the way in is. */
+type Plot = ['houses' | 'works' | 'track' | 'store' | 'square' | 'wood' | 'parking' | 'gas', number, number, number, number, number];
+const PLOTS: Record<string, [number, number, ...Plot[]]> = {
+  '871,-459': [4269902778, 3, ['store', 908, 1045, -314, -193, 1], ['gas', 876, 930, -455, -411, -1], ['wood', 950, 1040, -400, -330, 0], ['wood', 872, 905, -300, -195, 0]],
+  '669,-459': [2096060341, 3, ['store', 671, 847, -457, -318, -1], ['wood', 672, 780, -314, -260, 0], ['gas', 806, 834, -219, -193, 1]],
+  '-379,-631': [2215950534, 6, ['track', -379, -254, 0, 0, 0], ['track', -184, -15, 0, 0, 0]],
+  '-261,-459': [3917711414, 0, ['houses', -261, -228, -459, -379, 0], ['houses', -192, -159, -459, -379, 0]],
+  '-649,-789': [2819817397, 5, ['works', -649, -401, -789, -745, -1], ['works', -649, -401, -695, -649, 1]],
+  '-379,-789': [4075096736, 5, ['works', -205, -15, -789, -649, -1], ['works', -379, -213, -789, -747, -1], ['works', -379, -322, -678, -649, 1]],
+  '-141,-271': [3693641869, 0, ['houses', -141, -15, -213, -191, 1], ['houses', -92, -15, -271, -252, -1], ['parking', -40, -15, -239, -223, 1]],
+  '15,-271': [4055627302, 0, ['houses', 15, 121, -216, -191, 1], ['houses', 15, 121, -271, -246, -1], ['parking', 16, 118, -239, -223, -1]],
+  '259,-271': [1510958419, 0, ['houses', 259, 379, -216, -191, 1], ['houses', 259, 379, -271, -246, -1], ['parking', 262, 378, -239, -223, 1]],
+  '401,-271': [2596650958, 0, ['houses', 401, 452, -211, -191, 1], ['houses', 401, 452, -271, -251, -1], ['square', 454, 511, -209, -191, 0], ['square', 454, 511, -271, -253, 0], ['parking', 403, 500, -239, -223, -1]],
+  '-261,-271': [3815716510, 0, ['houses', -261, -194, -271, -191, 0], ['houses', -190, -159, -238, -191, 0]],
+  '139,-271': [1000575464, 0, ['houses', 139, 241, -216, -191, 1], ['houses', 139, 241, -271, -246, -1], ['parking', 142, 238, -239, -223, -1]],
+  '529,-271': [3271674050, 0, ['houses', 529, 651, -205, -191, 1], ['houses', 529, 651, -271, -257, -1], ['parking', 532, 606, -239, -223, -1]],
+  '-261,-361': [2836797657, 0, ['houses', -261, -225, -361, -289, 0], ['houses', -184, -159, -361, -337, -1]],
+};
 
 export class Contents {
   parts: Part[] = []; roofs: Roof[] = []; rounds: Round[] = []; patches: Patch[] = []; fills: Fill[] = []; things: Thing[] = []; stalls: Stall[] = []; isles: Isle[] = []; trees: Tree[] = []; columns: { x: number; y: number; r: number; top: number }[] = [];
@@ -45,36 +65,42 @@ export class Contents {
     plan.outline(); // now with all lowered curbs
     this.streets(); this.lights();
   }
+  sights: Sight[] = []; shapes: Shape[] = []; hulls: Hull[] = [];
+  level(x: number, y: number) { return this.ground(x, y); }
   private rnd() { this.seed = (Math.imul(this.seed, 1103515245) + 12345) >>> 0; return (this.seed >>> 8) / 16777216; }
   private pick<T>(list: readonly T[]): T { return list[Math.floor(this.rnd() * list.length)]; }
   private between(a: number, b: number) { return a + (b - a) * this.rnd(); }
 
   // --- Small helpers -----------------------------------------------------------------------------------------------------
-  private box(r: Rect | Quad, low: number, h: number, look: number, color: string, shop = false, solid = low < 0.5) {
+  box(r: Rect | Quad, low: number, h: number, look: number, color: string, shop = false, solid = low < 0.5) {
     const q = 'x0' in r ? { x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2, hx: (r.x1 - r.x0) / 2, hy: (r.y1 - r.y0) / 2, yaw: 0 } : r;
     const c = Math.cos(q.yaw), s = Math.sin(q.yaw); let z = -1e9; for (const [i, j] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [0, 0]]) z = Math.max(z, this.ground(q.x + c * q.hx * i - s * q.hy * j, q.y + s * q.hx * i + c * q.hy * j));
     this.parts.push({ ...q, z: z + CURB, low, h, look, color, seed: this.rnd(), shop, solid }); if (low < 3) this.block(q); return this.parts[this.parts.length - 1];
   }
-  private block(q: Quad) { const r = Math.hypot(q.hx, q.hy); this.taken.put(q.x - r, q.y - r, q.x + r, q.y + r, q); }
+  block(q: Quad) { const r = Math.hypot(q.hx, q.hy); this.taken.put(q.x - r, q.y - r, q.x + r, q.y + r, q); }
   /** Whether nothing stands there, with `room` around it. */
   private free(q: Quad, room = 0) {
     const r = Math.hypot(q.hx, q.hy) + room;
     for (const o of this.taken.around(q.x - r, q.y - r, q.x + r, q.y + r)) if (overlap(q, o, room)) return false;
     return true;
   }
-  private patch(kind: number, poly: number[][], more: Partial<Patch> = {}) { this.patches.push({ kind, poly, ox: poly[0][0], oy: poly[0][1], ux: 1, uy: 0, a: 0, b: 0, lift: 0.006, on: CURB, ...more }); }
-  private rect(kind: number, r: Rect, more: Partial<Patch> = {}) { this.patch(kind, [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]], more); }
+  patch(kind: number, poly: number[][], more: Partial<Patch> = {}) { this.patches.push({ kind, poly, ox: poly[0][0], oy: poly[0][1], ux: 1, uy: 0, a: 0, b: 0, lift: 0.006, on: CURB, ...more }); }
+  rect(kind: number, r: Rect, more: Partial<Patch> = {}) { this.patch(kind, [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]], more); }
   thing(kind: string, x: number, y: number, yaw = 0, up = CURB, a = 0, b = 0, text?: string) { this.things.push({ kind, x, y, yaw, up, a, b, text }); this.poles.put(x - 0.1, y - 0.1, x + 0.1, y + 0.1, [x, y]); }
   /** One tree to a square of 6 m: the physics looks for them that way. */
   tree(x: number, y: number, kind = OAK, tall = 9) {
-    const key = Math.floor((y + 2048) / 6) * 1000 + Math.floor((x + 2048) / 6); if (this.wood.has(key) || !this.free({ x, y, hx: 0.6, hy: 0.6, yaw: 0 }, kind === OAK ? 1.6 : 0.9)) return false;
+    const key = Math.floor((y + 2048) / 6) * 1000 + Math.floor((x + 2048) / 6); if (this.across(x, y) < 4 || this.wood.has(key) || !this.free({ x, y, hx: 0.6, hy: 0.6, yaw: 0 }, kind === OAK ? 1.6 : 0.9)) return false;
     this.wood.add(key); this.trees.push({ x, y, kind, tall }); return true;
   }
   private overhead(x: number, y: number) { // how far from the middle of the highway or a ramp
     const qx = Math.abs(x) - 880, qy = Math.abs(y + 280) - 480; let best = Math.abs(Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(0, Math.max(qx, qy)) - 300) - RING_HALF; // the ring is a rectangle with round corners
-    if (best < 60) for (const r of this.plan.ramps) for (let i = 0; i < r.pts.length; i += 3) best = Math.min(best, Math.hypot(r.pts[i].x - x, r.pts[i].y - y) - RAMP_HALF);
+    if (best < 60) for (const r of this.plan.ramps) if (!r.way) for (let i = 0; i < r.pts.length; i += 3) best = Math.min(best, Math.hypot(r.pts[i].x - x, r.pts[i].y - y) - RAMP_HALF);
     return best;
   }
+
+  /** How far from the edge of the expressway, its ramps and the lanes that join it to the ring; at most 30 m. */
+  private across(x: number, y: number) { if (!this.above) { this.above = new Squares(30); const put = (x: number, y: number, half: number) => this.above!.put(x - half - 30, y - half - 30, x + half + 30, y + half + 30, [x, y, half]); this.plan.ways[1].pts.forEach(([x, y], i) => { if (i % 2) put(x, y, RING_HALF); }); for (const r of [...this.plan.ramps.filter(r => r.way), ...this.plan.joints]) r.pts.forEach((p, i) => { if (i % 2) put(p.x, p.y, RAMP_HALF); }); } let best = 30; for (const [a, b, h] of this.above.at(x, y)) best = Math.min(best, Math.hypot(a - x, b - y) - h); return best; }
+  private above?: Squares<[number, number, number]>;
 
   /** A way in from the street. (x, y): on the edge of the lot, (ox, oy): out of it. Tries to either side if there is no room. */
   drive(x: number, y: number, ox: number, oy: number, half: number, kind = GROUND.lot, range = 14, dry = false): { x: number; y: number } | undefined {
@@ -116,37 +142,55 @@ export class Contents {
   // --- Blocks ------------------------------------------------------------------------------------------------------------
   private fill(b: Block) {
     const xs = b.inner.map(p => p[0]), ys = b.inner.map(p => p[1]), r = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }, x = (r.x0 + r.x1) / 2, y = (r.y0 + r.y1) / 2, put = (kind: number) => this.fills.push({ kind, poly: b.inner, level: CURB });
+    if (this.beneath(b, r, put)) return; const after = sightAt(this, r, put); if (after !== undefined) { if (x > 670 && y > -480) this.lots.push({ r, up: 1 }); this.seed = after; return; }
     if (y > 430 || x < -670) { put(GROUND.lawn); if (y > 430 && y < 640) this.below(r); return; }
     if (y < -480 && y > -640) { // the railway runs through it
-      const cut = (keep: (p: number[]) => number) => { const out: number[][] = []; b.inner.forEach((p, i) => { const q = b.inner[(i + 1) % b.inner.length], a = keep(p), c = keep(q); if (a >= 0) out.push(p); if ((a >= 0) !== (c >= 0)) out.push([p[0] + (q[0] - p[0]) * a / (a - c), p[1] + (q[1] - p[1]) * a / (a - c)]); }); return out; };
-      this.fills.push({ kind: GROUND.gravel, poly: cut(p => p[1] - RAIL_Y - BED), level: CURB }, { kind: GROUND.gravel, poly: cut(p => RAIL_Y - BED - p[1]), level: CURB }); this.track(r); return;
+      this.bedded(b); this.track(r); return;
     }
     if (y < -640) { put(GROUND.concrete); this.works(r, b); return; }
     if (x > 670) { put(GROUND.lawn); this.shops(r, b); return; }
     if (x > 130 && x < 390 && y > 185) { put(GROUND.lawn); this.park(r); return; }
     put(GROUND.paving); const far = Math.hypot(x * 0.8, y + 60); this.urban(r, far);
   }
+  /** The ground of a block that the railway runs through. */
+  private bedded(b: Block) {
+      const cut = (keep: (p: number[]) => number) => { const out: number[][] = []; b.inner.forEach((p, i) => { const q = b.inner[(i + 1) % b.inner.length], a = keep(p), c = keep(q); if (a >= 0) out.push(p); if ((a >= 0) !== (c >= 0)) out.push([p[0] + (q[0] - p[0]) * a / (a - c), p[1] + (q[1] - p[1]) * a / (a - c)]); }); return out; };
+      this.fills.push({ kind: GROUND.gravel, poly: cut(p => p[1] - RAIL_Y - BED), level: CURB }, { kind: GROUND.gravel, poly: cut(p => RAIL_Y - BED - p[1]), level: CURB });
+  }
+  /** A block with the expressway above it: what stands beside that, each piece facing its own street, and parking below. The blocks after it are built as if it were an ordinary one. */
+  private beneath(b: Block, r: Rect, put: (kind: number) => void): boolean {
+    const plot = PLOTS[`${Math.round(r.x0)},${Math.round(r.y0)}`]; if (!plot) return false; const [after, kind, ...parts] = plot, far = Math.hypot((r.x0 + r.x1) * 0.4, (r.y0 + r.y1) / 2 + 60);
+    if (kind === GROUND.gravel) this.bedded(b); else put(kind);
+    parts.forEach(([what, x0, x1, y0, y1, face], k) => {
+      const q = { x0, x1, y0, y1 }; this.seed = after + 7919 * (k + 1); if (what === 'houses') this.urban(q, far, face); else if (what === 'works') this.works(q, b, face); else if (what === 'track') this.track({ ...r, x0, x1 }); else if (what === 'store') this.shops(q, b, face);
+      else if (what === 'gas') { if (x1 - x0 > 45) this.fuel(q, face); else this.small(q, face); } else if (what === 'square') this.square(q); else if (what === 'wood') for (let n = 0; n < (x1 - x0) * (y1 - y0) / 45; n++) this.tree(this.between(x0, x1), this.between(y0, y1), this.pick([OAK, BIRCH, PINE]), this.between(5, 9));
+      else { this.lot(q, 'x', false, 0.5, false); this.drive(face > 0 ? x1 : x0, (y0 + y1) / 2, face, 0, 3); }
+    });
+    this.seed = after; return true;
+  }
   /** A block of the inner city: two rows of buildings back to back, higher towards the middle of the city. */
-  private urban(r: Rect, far: number) {
+  private urban(r: Rect, far: number, front = 0) {
     const d = r.y1 - r.y0, core = far < 230, high = 16 + 125 * Math.exp(-((far / 190) ** 2));
-    if (core && this.rnd() < 0.2) { // one tower on an open square
+    if (core && !front && this.rnd() < 0.2) { // one tower on an open square
       const cx = (r.x0 + r.x1) / 2 + this.between(-8, 8), cy = (r.y0 + r.y1) / 2, a = this.between(17, 23), c = Math.min(d / 2 - 10, this.between(16, 21)); this.tower({ x0: cx - a, y0: cy - c, x1: cx + a, y1: cy + c }, high * this.between(1, 1.35)); this.square(r); return;
     }
-    const rows = d > 58 ? [[r.y0, (r.y0 + r.y1) / 2 - 3.2, -1], [(r.y0 + r.y1) / 2 + 3.2, r.y1, 1]] : [[r.y0, r.y1, 0]];
+    const rows = d > 58 ? [[r.y0, (r.y0 + r.y1) / 2 - 3.2, -1], [(r.y0 + r.y1) / 2 + 3.2, r.y1, 1]] : [[r.y0, r.y1, front]];
     for (const [y0, y1, face] of rows) for (let x = r.x0; x < r.x1 - 8;) {
       let wide = core ? this.between(27, 44) : this.between(17, 32); if (r.x1 - x - wide < 16) wide = r.x1 - x;
       const p = { x0: x, y0, x1: x + wide, y1 }, luck = this.rnd(), oy = face || (this.rnd() < 0.5 ? 1 : -1); x += wide;
       if (wide > 17 && y1 - y0 > 24 && luck < (core ? 0.09 : 0.2)) { // a small parking lot between the houses
         const all = [this.parts, this.rounds, this.patches, this.things, this.stalls, this.isles, this.trees], had = all.map(a => a.length);
         const q = { x0: p.x0 + 0.5, y0: p.y0 + 0.5, x1: p.x1 - 0.5, y1: p.y1 - 0.5 }, lanes = this.lot(q, 'y', false, 0.72, false);
-        if (wide > 23.5 && p.x1 < 560 && this.stations.every(s => Math.hypot(s[0] - x, s[1] - y0) > 330)) { all.forEach((a, k) => { a.length = had[k]; }); const seed = this.seed; this.small(q, oy); this.seed = seed; continue; } // some of them are gas stations; the rest of the city stays as it was
+        if (!front && wide > 23.5 && p.x1 < 560 && this.stations.every(s => Math.hypot(s[0] - x, s[1] - y0) > 330)) { all.forEach((a, k) => { a.length = had[k]; }); const seed = this.seed; this.small(q, oy); this.seed = seed; continue; } // some of them are gas stations; the rest of the city stays as it was
         for (const lane of lanes) this.drive(lane, oy > 0 ? q.y1 : q.y0, 0, oy, 3); continue;
       }
       if (luck > 0.95) { this.square(p); continue; }
-      if (core && luck > 0.86 && wide > 27) { this.box({ x0: p.x0 + 0.4, y0: p.y0 + 0.4, x1: p.x1 - 0.4, y1: p.y1 - 0.4 }, 0, 3.1 * Math.round(this.between(4, 7)), LOOK.garage, '#a9a69d'); this.carpark(this.parts[this.parts.length - 1], oy); continue; }
+      if (core && !front && luck > 0.86 && wide > 27) { this.box({ x0: p.x0 + 0.4, y0: p.y0 + 0.4, x1: p.x1 - 0.4, y1: p.y1 - 0.4 }, 0, 3.1 * Math.round(this.between(4, 7)), LOOK.garage, '#a9a69d'); this.carpark(this.parts[this.parts.length - 1], oy); continue; }
       const h = high * this.between(0.45, 1.1); if (core && h > 55) this.tower(p, h); else this.mid(p, Math.max(7.4, h), oy);
     }
   }
+  /** A parking garage with this many floors. */
+  garage(r: Rect, floors: number, oy: number) { this.box(r, 0, 3.1 * floors, LOOK.garage, '#a9a69d'); this.carpark(this.parts[this.parts.length - 1], oy); }
   /** Makes a building of this size a parking garage, with its gates towards a street. */
   private carpark(b: Part, oy: number) {
     const r = { x0: b.x - b.hx, y0: b.y - b.hy, x1: b.x + b.hx, y1: b.y + b.hy }, levels = Math.round(b.h / 3.1), way = (p: CarPark, g: CarPark['gates'][number], dry: boolean) => !!this.drive(g.x, p.side > 0 ? r.y1 : r.y0, 0, p.side, g.half, GROUND.lot, 0, dry);
@@ -200,8 +244,8 @@ export class Contents {
     for (let k = 0; k < 330; k++) { const x = this.between(r.x0 + 3, r.x1 - 3), y = this.between(r.y0 + 3, r.y1 - 3); if (!onPath(x, y)) this.tree(x, y, this.pick([OAK, OAK, BIRCH, PINE]), this.between(8, 14)); }
   }
   /** Large stores behind large parking lots. */
-  private shops(r: Rect, b: Block) {
-    const inside = (q: Rect) => [[q.x0, q.y0], [q.x1, q.y0], [q.x1, q.y1], [q.x0, q.y1]].every(p => within(b.inner, p[0], p[1])), g = 4, d = r.y1 - r.y0, w = r.x1 - r.x0, up = this.rnd() < 0.5 ? 1 : -1, deep = Math.min(46, d * 0.3);
+  private shops(r: Rect, b: Block, face0 = 0) {
+    const inside = (q: Rect) => [[q.x0, q.y0], [q.x1, q.y0], [q.x1, q.y1], [q.x0, q.y1]].every(p => within(b.inner, p[0], p[1])), g = 4, d = r.y1 - r.y0, w = r.x1 - r.x0, up = face0 ? -face0 : this.rnd() < 0.5 ? 1 : -1, deep = Math.min(46, d * 0.3);
     let x0 = r.x0 + g, x1 = r.x1 - g; const y = (v: number) => (up > 0 ? r.y1 - v : r.y0 + v), slab = (a: number, c: number, e: number, f: number): Rect => ({ x0: a, x1: c, y0: Math.min(y(e), y(f)), y1: Math.max(y(e), y(f)) });
     while (!inside(slab(x0, x1, g, d - g)) && x1 - x0 > 60) { if (r.x1 > 1000) x1 -= 4; else x0 += 4; } // a round corner
     // The store at the back, with a yard for deliveries behind it.
@@ -229,7 +273,8 @@ export class Contents {
     const back = face > 0 ? r.y0 : r.y1, deep = Math.min(7, Math.abs(back - cy) - 11.5); if (deep > 3) this.box({ x0: cx - 7, x1: cx + 7, y0: Math.min(back + face * 0.5, back + face * deep), y1: Math.max(back + face * 0.5, back + face * deep) }, 0, 3.9, LOOK.store, '#dcd6c8');
     this.thing('pricesign', r.x0 + 1.3, edge - face * 1.6, face * HALF_PI); this.drive(cx - 7.4, edge, 0, face, 3); this.drive(cx + 7.4, edge, 0, face, 3);
   }
-  private fuel(r: Rect, face: number) {
+  /** A larger one, with a shop: 45 m or more along the street. */
+  fuel(r: Rect, face: number) {
     this.rect(GROUND.concrete, r, { lift: 0.004 }); const cx = (r.x0 + r.x1) / 2 - 6, cy = (r.y0 + r.y1) / 2 + face * 3, edge = face > 0 ? r.y1 : r.y0;
     this.box({ x0: cx - 13, x1: cx + 13, y0: cy - 6.5, y1: cy + 6.5 }, 5, 5.9, LOOK.store, '#c0392b', false, false); this.block({ x: cx, y: cy, hx: 13, hy: 7, yaw: 0 });
     for (const dx of [-7.5, 0, 7.5]) { this.isles.push({ rim: roundRect({ x0: cx + dx - 0.6, x1: cx + dx + 0.6, y0: cy - 4, y1: cy + 4 }, 0.5), base: CURB, top: CURB + 0.11, kind: GROUND.concrete }); for (const dy of [-2, 2]) this.thing('pump', cx + dx, cy + dy, 0, CURB + 0.11); this.thing('canopypost', cx + dx, cy, 0, CURB + 0.11); }
@@ -242,10 +287,10 @@ export class Contents {
     const q = { x0: cx - 22, x1: cx + 20, y0: Math.min(edge - face * 1, cy + face * 1.5), y1: Math.max(edge - face * 1, cy + face * 1.5) }; this.lot(q, 'x', false, 0.6, false); this.rect(GROUND.lot, { x0: q.x0, x1: q.x0 + 7, y0: r.y0, y1: r.y1 }); this.drive(q.x1, (q.y0 + q.y1) / 2, 1, 0, 3); this.drive(q.x0 + 3.5, edge, 0, face, 3.2);
   }
   /** Halls, yards, tanks and containers. */
-  private works(r: Rect, b: Block) {
+  private works(r: Rect, b: Block, front = 0) {
     const inside = (q: Rect) => [[q.x0, q.y0], [q.x1, q.y0], [q.x1, q.y1], [q.x0, q.y1]].every(p => within(b.inner, p[0], p[1])), d = r.y1 - r.y0;
     for (let x = r.x0 + 4; x < r.x1 - 40;) {
-      const w = Math.min(r.x1 - 4 - x, this.between(62, 100)), luck = this.rnd(), q = { x0: x, x1: x + w - 8, y0: r.y0 + 4, y1: r.y1 - 4 }, up = this.rnd() < 0.5 ? 1 : -1, cx = (q.x0 + q.x1) / 2; x += w;
+      const w = Math.min(r.x1 - 4 - x, this.between(62, 100)), luck = this.rnd(), q = { x0: x, x1: x + w - 8, y0: r.y0 + 4, y1: r.y1 - 4 }, up = front ? -front : this.rnd() < 0.5 ? 1 : -1, cx = (q.x0 + q.x1) / 2; x += w;
       if (!inside(q)) continue;
       if (luck < 0.55) { // a hall with a yard for trucks in front
         const deep = Math.min(d * 0.48, this.between(38, 60)), hall = up > 0 ? { ...q, y0: q.y1 - deep } : { ...q, y1: q.y0 + deep }, yard = up > 0 ? { ...q, y1: hall.y0 } : { ...q, y0: hall.y1 }; this.box(hall, 0, this.between(8.5, 13), LOOK.hall, this.pick(HALLS)); this.rect(GROUND.lot, yard);
@@ -265,10 +310,15 @@ export class Contents {
   // --- Highway and railway -----------------------------------------------------------------------------------------------
   /** Pillars under the highway and its ramps, never on a street or on the tracks. */
   private pillars() {
-    const { ring, ramps } = this.plan, ok = (x: number, y: number) => { const q = this.plan.nearest(x, y, 40); return (!q || q.kerb > this.plan.streets[q.street].sort.walk * 0.45 + 0.9) && Math.abs(y - RAIL_Y) > BED + 1.4; };
-    const n = ring.pts.length - 1, put = (i: number) => { const [x, y, z] = ring.pts[(i + n) % n], [a, b] = ring.left[(i + n) % n]; if (ring.elev[(i + n) % n] < 3.4) return true; const two = [5.4, -5.4].map(o => [x + a * o, y + b * o]); if (!two.every(p => ok(p[0], p[1]))) return false; for (const [u, v] of two) { this.columns.push({ x: u, y: v, r: 0.8, top: z - 1.9 }); this.block({ x: u, y: v, hx: 0.9, hy: 0.9, yaw: 0 }); } this.thing('beam', x, y, Math.atan2(b, a), 0, 8.4, z - 1.1); return true; };
-    for (let i = 0; i < n - 8; i += 15) for (const o of [0, 2, -2, 4, -4, 6, -6]) if (put(i + o)) break;
-    for (const r of ramps) for (let i = 10; i < r.pts.length - 10; i += 11) for (const o of [0, 2, -2, 4, -4]) { const p = r.pts[i + o]; if (p.elev < 3.6 || p.off < 15.5) break; if (!ok(p.x, p.y)) continue; this.columns.push({ x: p.x, y: p.y, r: 0.75, top: p.z - 0.9 }); this.block({ x: p.x, y: p.y, hx: 0.9, hy: 0.9, yaw: 0 }); break; }
+    const { ramps, joints, ways } = this.plan, all: { x: number; y: number; z: number; half: number; of: object }[] = []; for (const w of ways) for (const [x, y, z] of w.pts) all.push({ x, y, z, half: RING_HALF, of: w }); for (const r of [...ramps, ...joints]) for (const p of r.pts) all.push({ x: p.x, y: p.y, z: p.z, half: RAMP_HALF, of: r });
+    const ok = (x: number, y: number, of?: object, z = 0) => { const q = this.plan.nearest(x, y, 40); return (!q || q.kerb > this.plan.streets[q.street].sort.walk * 0.45 + 0.9) && Math.abs(y - RAIL_Y) > BED + 1.4 && (!of || !all.some(p => p.of !== of && p.z < z - 3 && Math.hypot(p.x - x, p.y - y) < p.half + 1.6)); }; // nor through another one below
+    const stand = (x: number, y: number, r: number, top: number) => { this.columns.push({ x, y, r, top }); this.block({ x, y, hx: 0.9, hy: 0.9, yaw: 0 }); };
+    for (const w of ways) {
+      const n = w.pts.length - 1, own = w.closed ? undefined : w, put = (i: number) => { const k = w.closed ? (i + n) % n : i, [x, y, z] = w.pts[k], [a, b] = w.left[k]; if (w.elev[k] < 3.4 || (own && y < -700 && x > BRIDGE.towers[0] - 9 && x < BRIDGE.towers[1] + 9)) return true; const two = [5.4, -5.4].map(o => [x + a * o, y + b * o]); if (!two.every(p => ok(p[0], p[1], own, z))) return false; for (const [u, v] of two) stand(u, v, 0.8, z - 1.9); this.thing('beam', x, y, Math.atan2(b, a), 0, 8.4, z - 1.1); return true; };
+      for (let i = own ? 8 : 0; i < n - 8; i += 15) for (const o of [0, 2, -2, 4, -4, 6, -6]) if (put(i + o)) break;
+    }
+    for (const r of ramps) for (let i = 10; i < r.pts.length - 10; i += 11) for (const o of [0, 2, -2, 4, -4]) { const p = r.pts[i + o]; if (p.elev < 3.6 || p.off < 15.5) break; if (!ok(p.x, p.y)) continue; stand(p.x, p.y, 0.75, p.z - 0.9); break; }
+    for (const j of joints) for (let i = 10; i < j.pts.length - 6; i += 11) for (const o of [0, 2, -2, 4, -4]) { const p = j.pts[i + o]; if (!p || p.elev < 3.6 || (p.by && Math.abs(p.by.off) < 15.5)) break; if (!ok(p.x, p.y, j, p.z)) continue; stand(p.x, p.y, 0.75, p.z - 0.9); break; }
   }
   /** Under and beside the highway: parking between the pillars. */
   private below(r: Rect) {
@@ -345,7 +395,7 @@ export class Contents {
     for (const e of plan.edges) {
       const st = plan.streets[e.street], { half, verge, id } = st.sort, A = plan.nodes[e.a.node].arms[e.a.arm], B = plan.nodes[e.b.node].arms[e.b.arm], lo = e.from + A.mouth, hi = e.to - B.mouth, long = hi - lo, m = place(st, (lo + hi) / 2, 0), urban = m.x > -664 && m.y < 400 && m.y > -480 && m.x < 664, home = m.y > 520 || m.x < -664, core = urban && Math.hypot(m.x * 0.8, m.y + 60) < 330, works = m.y < -600; if (id === 4 || long < 8) continue;
       const open = (side: number, s: number, room: number) => s > lo + (A.crossing ? 6 : 3) && s < hi - (B.crossing ? 6 : 3) && !e.drops[side > 0 ? 0 : 1].some(d => s > d.from - room && s < d.to + room);
-      const post = (kind: string, s: number, side: number, off: number, a = 0, b = 0, text?: string, room = 1, turn = 0) => { if (!open(side, s, room)) return false; const p = place(st, s, side * (half + off)); if (near(p.x, p.y, 1.1) || ((kind === 'lamp' || kind === 'utility') && this.overhead(p.x, p.y) < 3)) return false; this.thing(kind, p.x, p.y, Math.atan2(-p.ny * side, -p.nx * side) + turn, CURB, a, b, text); return true; };
+      const post = (kind: string, s: number, side: number, off: number, a = 0, b = 0, text?: string, room = 1, turn = 0) => { if (!open(side, s, room)) return false; const p = place(st, s, side * (half + off)); if (near(p.x, p.y, 1.1) || ((kind === 'lamp' || kind === 'utility') && (this.overhead(p.x, p.y) < 3 || this.across(p.x, p.y) < (kind === 'lamp' ? 3 : 12)))) return false; this.thing(kind, p.x, p.y, Math.atan2(-p.ny * side, -p.nx * side) + turn, CURB, a, b, text); return true; };
       const gap = id === 0 ? 34 : id === 1 ? 32 : id === 2 ? 30 : 38, n = Math.max(1, Math.round(long / gap));
       for (let k = 0; k < n; k++) for (const side of id <= 1 ? [1, -1] : [k % 2 ? 1 : -1]) { const s = lo + (k + 0.5) * long / n; for (const o of [0, 2, -2, 4, -4, 6, -6]) if (post(id === 3 ? 'homelamp' : 'lamp', s + o, side, 0.7, id <= 1 ? 2.6 : 1.6)) break; }
       // Trees in the strip between curb and pavement.

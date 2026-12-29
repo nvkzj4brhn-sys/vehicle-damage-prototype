@@ -452,7 +452,7 @@ On every map with a small map in the corner, a click or tap on it opens the whol
 
 ### Places beside the road
 
-Outside the city there are places to go to, each on a level yard with two ways in. They have a name board at the road, a sign on both maps and their name on the large one.
+The city has its own, see [Sights and workplaces](#sights-and-workplaces). Outside it there are places to go to, each on a level yard with two ways in. They have a name board at the road, a sign on both maps and their name on the large one.
 
 | | Nature park | Off-road canyon | Whole region, as well as all of these |
 |---|---|---|---|
@@ -590,15 +590,17 @@ How it works: the pressure under a tire grows evenly with depth (a simple form o
 
 ## The city
 
-A map of its own: downtown with towers and shops, blocks of flats, a park, an industrial area, a shopping mall, 17 gas stations (see [Fuel](#fuel)), and suburbs with 1,982 houses, all within a highway ring of about 7 km. In the menu under **City**, or press **N** in the nature park.
+A map of its own: downtown with towers and shops, blocks of flats, a park, an industrial area, a shopping mall, 17 gas stations (see [Fuel](#fuel)), and suburbs with 1,984 houses, all within a highway ring of about 7 km and with a second highway across the middle. In the menu under **City**, or press **N** in the nature park.
 
 | | |
 | --- | --- |
 | Streets | 59 named streets, 57 km in all: boulevards with a planted middle, avenues, side streets, curved streets in the suburbs with speed bumps. Curbs are 15 cm high and are felt when you drive over them; they are lowered at crosswalks and driveways |
-| Junctions | 57 with traffic lights, the others with stop signs or right of way. Crosswalks, stop lines, arrows, manholes, drains, street names |
-| Highway | A ring with ramps, on pillars where streets pass below. You can drive on it and under it |
+| Junctions | 61 with traffic lights, the others with stop signs or right of way. Crosswalks, stop lines, arrows, manholes, drains, street names |
+| Highways | A ring with ramps, on pillars where streets pass below. You can drive on it and under it. The **Downtown Expressway**, 2.8 km, leads from the west of the ring over a lake, past the industrial area, over the railway and between the towers to the east of the ring, with two exits on the way and ramps in all directions at both ends |
+| Bridge | A cable-stayed bridge carries the expressway over the lake: two towers of 46 m above the road, 350 m long. The parapet holds a car; the water below is real water |
+| Sights and works | 23 places with a name, see [Sights and workplaces](#sights-and-workplaces) |
 | Railway | Two tracks, a station and two tunnels. A passenger train stops at the station, a freight train passes through. Five level crossings with lights, bell and booms |
-| Parking | Lots and roadside bays with 7,012 parked cars. Whichever you drive into becomes a real car and deforms like yours |
+| Parking | Lots and roadside bays with about 6,800 parked cars. Whichever you drive into becomes a real car and deforms like yours |
 | Parking garages | Seven that you can drive into and up to the roof, see [Parking garages](#parking-garages) |
 | Beside the street | About 8,500 things that give way when hit: lamp posts, traffic lights, signs, parking meters, hydrants, benches, mailboxes, bins, bus shelters, fences. Power lines hang between their poles and vanish with them |
 
@@ -607,6 +609,21 @@ The traffic stops for red lights, stop signs, closed crossings and each other, l
 **What it does not do.** Trains are unstoppable boxes: they brake for what stands on the track, but nothing derails or dents them. Buildings do not break. There are no people on foot apart from those of the [jobs](#jobs), and it is always day.
 
 `web/src/cityplan.ts` lays out the streets, `web/src/citylots.ts` what stands between them, `web/src/city.ts` turns both into the ground for the physics (`physics/src/city.cpp`). `web/src/cityview.ts` draws it, with walls, roofs and ground painted by the graphics card instead of from pictures. `web/src/cityways.ts` holds the rules of the road, `web/src/rail.ts` the trains. `physics/tests/city.test.ts` checks them.
+
+### Sights and workplaces
+
+Each has a sign on both maps, its name on the large one, name boards on its buildings and a yard one can drive onto. Click its sign on the large map for the way there.
+
+| | |
+|---|---|
+| Sights | Skyline Tower (172 m), City Hall, City Museum, Grand Theatre, City Arena (drive in through the gates in the north and south), Lakeside Fun Fair with a big wheel that turns, City High School |
+| Services | Central Hospital, Police Headquarters, Fire Station, Grand Hotel, Old Market Hall |
+| Cars | Prestige Motors and Eastside Used Cars, Speedline Garage with a tire center and a car wash |
+| Industry | Foundry Power Station, Atlas Motors Factory, Eastport Container Terminal, Parcel Express Center, Golden Hop Brewery, City Recycling Yard, Northgate Building Site, City Bus Depot |
+
+- They are solid like all buildings and do not break. Lamps, benches, fences and gas pumps on their ground do.
+- They took the place of ordinary blocks; the other blocks, streets and houses are where they were.
+- `web/src/citysights.ts` says what stands where, `web/src/citysightview.ts` draws the shapes that are no boxes. `physics/tests/sights.test.ts` checks that every place can be reached from the street, that the expressway is free and that traffic uses it.
 
 ### Parking garages
 

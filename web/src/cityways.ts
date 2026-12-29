@@ -20,7 +20,7 @@ export interface Stop {
   kind: 'junction' | 'rails' | 'ramp'; node: number; crossing: number;
   rule: number; light: number; group: number; turn: number; // turn: 1 left, -1 right
   x: number; y: number; hx: number; hy: number; road: number; // its middle, and how this driver comes to it
-  go: boolean; clear: boolean; waited: number; stood: number;
+  go: boolean; clear: boolean; waited: number; stood: number; into?: number; // into: the highway a ramp leads to
 }
 
 /** What is needed from the traffic. */
@@ -73,25 +73,25 @@ export class CityWays {
     const [, , hx, hy] = T.lane(c, e.road, k / 3, e.dir, false), start = last();
     const stop: Stop = { at: 0, wait: 0, out: 0, kind: 'junction', node: 0, crossing: rails, rule: 0, light: -1, group: 0, turn: 0, x, y, hx, hy, road: e.road, go: false, clear: true, waited: 0, stood: 0 }, line = (l: number) => Math.max(start - 1, start + far * step - l - nose - 0.3);
     if (rails >= 0) { stop.kind = 'rails'; stop.at = stop.wait = line(RAILS); stop.out = start + far * step + RAILS - 1; c.stops.push(stop); walk(far); return; }
-    const pick = this.choose(c, meet, hx, hy, k / 3), rule = meet[0].rule[e.dir > 0 ? 1 : 0], m = pick.meeting ?? meet[0], o = roads[m.other], ring = e.road === 0 || m.other === 0; if (m.node === LINK) return this.link(c, m, far, walk);
+    const pick = this.choose(c, meet, hx, hy, k / 3), rule = meet[0].rule[e.dir > 0 ? 1 : 0], m = pick.meeting ?? meet[0], o = roads[m.other], ring = !!(r.free || o.free); if (m.node === LINK) return this.link(c, m, far, walk);
     Object.assign(stop, { node: m.node, rule: rule.stop, light: m.light, group: rule.group, turn: pick.turn, at: line(Math.max(rule.line, 1)) }); stop.wait = stop.at;
     if (!pick.meeting) { // straight on
       walk(far); stop.out = last() + (ring ? 0 : HALF_WIDTH[o.kind] + 2 + tail);
       if (!ring) c.stops.push(stop);
       return;
     }
-    const w = HALF_WIDTH[o.kind] / pick.slant, big = T.heavy(c) ? 2 : 0, before = ring ? (e.road === 0 ? 34 : 18) : r.kind === HIGHWAY ? 28 : w + (pick.right ? 3.4 + big : 1), after = ring ? (e.road === 0 ? 14 : 36) : o.kind === HIGHWAY ? 28 : HALF_WIDTH[r.kind] / pick.slant + (pick.right ? 3.4 + big : 2);
+    const w = HALF_WIDTH[o.kind] / pick.slant, big = T.heavy(c) ? 2 : 0, before = ring ? (r.free ? (meet[0].end && e.fast ? 90 : 34) : 18) : r.kind === HIGHWAY ? 28 : w + (pick.right ? 3.4 + big : 1), after = ring ? (r.free ? 14 : 36) : o.kind === HIGHWAY ? 28 : HALF_WIDTH[r.kind] / pick.slant + (pick.right ? 3.4 + big : 2);
     const from = Math.max(0, far - Math.ceil(before / step)); walk(from);
     const a = c.x.length - 1, [, , tx, ty] = T.lane(c, e.road, e.i, e.dir, e.fast), on = o.points.length / 3, i1 = m.j + pick.dir * Math.ceil(after / 2), to = o.closed ? (i1 + on - 1) % (on - 1) : Math.min(Math.max(i1, 0), on - 1), fast = wide(o.kind) && !ring && (pick.turn > 0 ? T.rolls(c) < 0.75 : T.rolls(c) < 0.2) && !T.heavy(c) && !this.narrows(m.other, m.j, pick.dir);
     const [x1, y1, ux, uy] = T.lane(c, m.other, to, pick.dir, fast), x0 = c.x[a], y0 = c.y[a], z0 = c.z[a], z1 = o.points[to * 3 + 2], l = Math.hypot(x1 - x0, y1 - y0), h = l * (ring ? 0.42 : pick.right ? 0.48 : 0.27), // two who turn left towards each other pass on the near side of the middle
       steps = Math.max(2, Math.ceil(l / 1.5));
-    const curve = c.d[a], leaves = e.road === 0, turn: Turn | undefined = ring || turns(tx, ty, ux, uy) ? { from: turnFrom(curve, T.paceOn(r.kind), c.stops[c.stops.length - 1]?.out), to: 0, way: ring ? (leaves ? 2 : 1) : pick.turn > 0 ? 1 : 2 } : undefined; e.road = m.other; e.i = to; e.dir = pick.dir; e.fast = fast;
+    const curve = c.d[a], leaves = !!r.free, turn: Turn | undefined = ring || turns(tx, ty, ux, uy) ? { from: turnFrom(curve, T.paceOn(r.kind), c.stops[c.stops.length - 1]?.out), to: 0, way: ring ? (leaves ? 2 : 1) : pick.turn > 0 ? 1 : 2 } : undefined; e.road = m.other; e.i = to; e.dir = pick.dir; e.fast = fast;
     for (let s = 1; s <= steps; s++) {
       const u = s / steps, v = 1 - u, b0 = v * v * v, b1 = 3 * v * v * u, b2 = 3 * v * u * u, b3 = u * u * u, first = u < 0.5;
       T.add(c, b0 * x0 + b1 * (x0 + tx * h) + b2 * (x1 - ux * h) + b3 * x1, b0 * y0 + b1 * (y0 + ty * h) + b2 * (y1 - uy * h) + b3 * y1, first ? stop.road : m.other, first ? (r.oneway ? 1 : c.way[a]) : pick.dir, z0 + (z1 - z0) * u);
     }
     stop.out = last() + tail - 1; if (turn) { turn.to = last(); c.turns.push(turn); }
-    if (ring) { if (m.other === 0) { stop.kind = 'ramp'; stop.at = stop.wait = curve - 1; c.stops.push(stop); } return; }
+    if (ring) { if (o.free) { stop.into = m.other; stop.kind = 'ramp'; stop.at = stop.wait = curve - 1; c.stops.push(stop); } return; }
     if (stop.turn > 0) { stop.clear = false; stop.wait = Math.max(stop.at, curve + before - 4.4 - nose); }
     c.stops.push(stop);
   }
@@ -112,11 +112,11 @@ export class CityWays {
   exits(c: Driver, meet: Meeting[], hx: number, hy: number, i: number): Exit[] {
     const e = c.end, { roads } = this.land, r = roads[e.road], T = this.traffic, all: Exit[] = [], ends = meet[0].end || !this.takes(c, e.road, i, e.dir); // or it goes nowhere from here
     const lone = e.fast && !c.crew?.busy && wide(r.kind) && !ends && this.narrows(e.road, i, e.dir); // the left lane ends behind this junction
-    if (!ends && !(lone && meet.some(m => m.node < 1e5))) all.push({ dir: e.dir, turn: 0, weight: e.road === 0 ? 1.6 : 1.5 * (LIKED[r.kind] ?? 1) + 0.3, right: false, slant: 1 });
+    if (!ends && !(lone && meet.some(m => m.node < 1e5))) all.push({ dir: e.dir, turn: 0, weight: r.free ? 1.6 : 1.5 * (LIKED[r.kind] ?? 1) + 0.3, right: false, slant: 1 });
     for (const m of meet) for (const dir of [1, -1]) {
       const o = roads[m.other], n = o.points.length / 3; if (!this.takes(c, m.other, m.j, dir) || (!c.crew?.busy && !useful(roads, e.road, m))) continue;
-      const [, , ux, uy] = T.lane(c, m.other, o.closed ? m.j : Math.min(Math.max(m.j + dir * 5, 1), n - 2), dir, false), cross = hx * uy - hy * ux, along = hx * ux + hy * uy, ring = e.road === 0 || m.other === 0;
-      if (ring ? along < 0.7 || e.fast : along < -0.78) continue;
+      const [, , ux, uy] = T.lane(c, m.other, o.closed ? m.j : Math.min(Math.max(m.j + dir * 5, 1), n - 2), dir, false), cross = hx * uy - hy * ux, along = hx * ux + hy * uy, ring = !!(r.free || o.free);
+      if (ring ? along < 0.7 || (e.fast && !ends) : along < -0.78) continue;
       const left = cross > 0; if (wide(r.kind) && !ends && !ring && left !== e.fast && !c.crew?.busy) continue; if (left && !ring && !c.crew?.busy && (r.kind === HIGHWAY || o.kind === HIGHWAY)) continue; // a strip of grass lies in the middle
       all.push({ meeting: m, dir, turn: ring ? 0 : left ? 1 : -1, weight: (LIKED[o.kind] ?? 0.5) * (this.home.has(m.other) ? 5 : 1) * (left ? 0.8 : 1) * (T.heavy(c) && (o.kind === HOME || o.kind === STREET || o.kind === DIRT) ? 0.05 : 1) * (T.line(c, m.other) ? 1 : 0.02) * (wide(r.kind) && ends && left !== e.fast ? 0.02 : 1), right: !left && !ring, slant: Math.max(0.6, Math.abs(cross)) });
     }
@@ -191,7 +191,7 @@ export class CityWays {
     if (s.waited > 25) return true; const mine = Math.max(0, d) / Math.max(v, 6);
     for (const t of things) {
       if (t.car === c || Math.abs((t.z ?? c.pz) - c.pz) > 4) continue; const on = (s.x - t.x) * s.hx + (s.y - t.y) * s.hy, left = s.hx * (t.y - s.y) - s.hy * (t.x - s.x), u = t.vx * s.hx + t.vy * s.hy;
-      if (left > 5.5 || left < -4 || on > 220 || on < -45 || u < 3 || (t.car && t.car.on[t.car.near] !== 0)) continue;
+      if (left > 5.5 || left < -4 || on > 220 || on < -45 || u < 3 || (t.car && t.car.on[t.car.near] !== s.into)) continue;
       const theirs = on / u; if (v < 6 ? theirs > -0.6 && theirs < 5 : Math.abs(theirs - mine) < ONTO + Math.max(0, u - v) * 0.06) return false;
     }
     return true;

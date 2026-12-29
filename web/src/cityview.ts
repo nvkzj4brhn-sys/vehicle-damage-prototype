@@ -2,6 +2,8 @@
 // Thousands of things of one shape go to the graphics card in one piece. Which of them can be seen is only looked at again after the camera has gone or turned some way.
 import * as THREE from 'three';
 import { CarParkView } from './carparkview.ts';
+import { bridgeView } from './citybridge.ts';
+import { sightView, type SightView } from './citysightview.ts';
 import { levelAt, ROUND } from './city.ts';
 import { BOX, NEARBY, PLAIN, plate, REACH, shapeOf, Signs, TUBE } from './cityshapes.ts';
 import { groundPaint, roofPaint, roofShadow, wallPaint, wallShadow } from './citypaint.ts';
@@ -54,6 +56,7 @@ export class CityView {
       const g = new THREE.BufferGeometry(), look = new THREE.InterleavedBuffer(c.look, 4); g.setAttribute('position', new THREE.BufferAttribute(c.place, 3)); g.setAttribute('info', new THREE.BufferAttribute(c.info, 4)); g.setAttribute('normal', new THREE.InterleavedBufferAttribute(look, 3, 0, true)); g.setAttribute('kind', new THREE.InterleavedBufferAttribute(look, 1, 3)); g.setIndex(new THREE.BufferAttribute(c.index, 1));
       const [x0, y0, z0, x1, y1, z1] = c.box; g.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2); const m = new THREE.Mesh(g, paint); m.receiveShadow = true; m.castShadow = c.high; m.renderOrder = order.ground; group.add(m);
     }
+    const bridge = bridgeView(land, (x, y) => groundAt(land.height, x, y)[0], order.things); if (bridge) group.add(bridge); this.sights = sightView(city, order.things); group.add(this.sights.group);
     this.build(order.things); this.parks = new CarParkView(city.carparks, (x, y) => levelAt(land, x, y), order.things); group.add(this.parks.group); const things = thingPaint(this.clock), flat = (g: THREE.BufferGeometry) => { const m = new THREE.Mesh(g, things); m.receiveShadow = true; m.renderOrder = order.things; g.computeBoundingSphere(); group.add(m); return m; };
     const high = (x: number) => groundAt(land.height, x, RAIL_Y)[0] + 0.01; flat(track(high)); flat(portals(high)); this.train = new TrainView(things, high, order.things); group.add(this.train.group);
 
@@ -133,7 +136,7 @@ export class CityView {
   /** `rail`, `time`: as in a Snapshot, between `old` and that. `stirred`: what has been hit, the same way. */
   update(e: Eye, now: number, state: { rail?: RailState; time?: number }, old: { rail?: RailState } | undefined, u: number, stirred: Float32Array | undefined, was: Float32Array | undefined, us: number) {
     const { rail, time = 0 } = state; this.clock.time.value = time % ROUND; this.clock.now.value = now % 60; rail?.gates.forEach((g, k) => { this.clock.gates.value[k] = +g.on; });
-    this.train.update(rail, old?.rail, u);
+    this.train.update(rail, old?.rail, u); this.sights.step(now);
     if (stirred !== this.was) { this.was = stirred; this.stir(stirred); }
     const again = this.cells.due(e, this.fresh); if (again) { this.gather(e); this.parks.look(e.x, e.y); } this.fresh = false; this.loose(rail, old?.rail, u, stirred, was, us, again);
   }
@@ -144,6 +147,7 @@ export class CityView {
     for (const p of now) if (!this.hidden.has(p)) { for (const d of this.pieces[p]) this.home(d, d.index * 16); put(p, false); } for (const p of this.hidden) if (!now.has(p)) put(p, true);
     this.hidden = now; if (changed) this.fresh = true;
   }
+  private sights: SightView;
   private homes = new Map<Drawn, Float32Array>();
   private home(d: Drawn, o: number) { let h = this.homes.get(d); if (!h) this.homes.set(d, h = d.cell!.m.slice(o, o + 16)); return h; }
   private cut(piece: number, on: boolean) { const l = this.wires.of.get(piece); if (!l) return; const { at } = this.wires, a = at.array as Float32Array, whole = (at as THREE.BufferAttribute & { whole?: Float32Array }).whole!; for (const k of l) for (let q = 0; q < 6; q++) a[k + q] = on ? whole[k + q] : 0; at.needsUpdate = true; }

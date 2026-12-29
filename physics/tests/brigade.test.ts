@@ -41,7 +41,8 @@ for (const [id, kind, share, left] of [['city', 4, 0.4, 1.5], ['city', 7, 0.55, 
     if (s!.phase === 'away') { assert.ok(!c.crew!.blue && s!.water.lights === 0, 'without its lights'); return time > times.at(-1)! + 6 && c.v > 3; }
   });
   t.diagnostic(`${seen.map((p, k) => `${p} ${times[k].toFixed(1)}`).join(', ')}; out after ${(out - 1).toFixed(0)} s; closest ${closest.toFixed(1)} m; overlap ${deep.toFixed(2)} m, ${off.toFixed(1)} m off the road`);
-  assert.deepEqual(seen, ['called', 'drive', 'spray', 'done', 'away']); assert.ok(out > 8 && out < 90, `out after ${out}`); assert.ok(r.fire.of(0)!.lit < 0); assert.ok(closest > 5.5, 'it keeps clear of the burning car'); assert.equal(knocks, 0, 'it hits nobody'); assert.ok(deep < 0.35, `overlap ${deep}`); assert.ok(off < 1.5, 'it stays on the road'); assert.ok(jump < 0.6, `it jumps ${jump} m`);
+  if (seen[0] === 'called') seen.shift(); // not seen if a truck is found at once
+  assert.deepEqual(seen, ['drive', 'spray', 'done', 'away']); assert.ok(out > 8 && out < 90, `out after ${out}`); assert.ok(r.fire.of(0)!.lit < 0); assert.ok(closest > 5.5, 'it keeps clear of the burning car'); assert.equal(knocks, 0, 'it hits nobody'); assert.ok(deep < 0.35, `overlap ${deep}`); assert.ok(off < 1.5, 'it stays on the road'); assert.ok(jump < 0.6, `it jumps ${jump} m`);
   assert.ok(r.b.state!.water.left < 2150 - 60, 'water was used');
 });
 

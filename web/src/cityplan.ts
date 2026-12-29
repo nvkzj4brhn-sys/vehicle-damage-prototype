@@ -31,9 +31,17 @@ export interface Drop { from: number; to: number; kind: 'walk' | 'drive' | 'rail
 /** Of a block's outline: a place on the curb, and how high curb and pavement are there. */
 export interface Rim extends Point { curb: number; path: number; way: number; verge: number; walk: number; along: number; edge: number; side: number; s: number; open?: boolean } // open: the road goes on here, out of the city; way: -1 where the curb is lowered for people, not for cars
 export interface Block { rim: Rim[]; area: number; inner: number[][] } // area below 0: around the whole city. inner: where the pavement ends
-export interface Way { pts: number[][]; elev: number[]; left: number[][] } // x, y, z; how high above the ground
-/** One ramp: leaves the ring, comes down, crosses a street and goes up again. `v`: metres before or behind that street. */
-export interface Ramp { side: 1 | -1; at: number; street: string; pts: { x: number; y: number; z: number; v: number; off: number; s: number; elev: number }[] }
+/** A highway: x, y, z; how high above the ground; and the direction to the left. */
+export interface Way { name: string; closed: boolean; pts: number[][]; elev: number[]; left: number[][]; step: number; long: number }
+/** One ramp: leaves the highway `way`, comes down, crosses a street and goes up again. `v`: metres before or behind that street. */
+export interface Ramp { way: number; side: 1 | -1; at: number; street: string; pts: { x: number; y: number; z: number; v: number; off: number; s: number; elev: number }[] }
+
+/** One lane from one highway to the other. `from`, `to`: which highway, and which of its points it leaves or joins. `by`: while it runs beside one of them, how far to the left of its middle. */
+export interface Joint { from: { way: number; i: number }; to: { way: number; i: number }; pts: { x: number; y: number; z: number; nx: number; ny: number; elev: number; by?: { way: number; off: number; i: number } }[] }
+/** The lake in the southwest of the city: a square around it. */
+export const LAKE = { x: -905, y: -795, size: 540 };
+/** The bridge over it: from where to where, the x of its two towers, how high they rise above the road, and how far they stand from its middle. */
+export const BRIDGE = { from: -1090, to: -742, towers: [-1012, -822], high: 46, out: 13.6 };
 
 const clamp = (v: number, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v);
 const ease = (v: number) => { v = clamp(v); return v * v * (3 - 2 * v); };
@@ -96,13 +104,15 @@ const NONE: unknown[] = [];
 // --- The streets ---------------------------------------------------------------------------------------------------------
 export class Plan {
   streets: Street[] = []; nodes: Node[] = []; edges: Edge[] = []; blocks: Block[] = [];
-  ring: Way & { step: number; long: number }; ramps: Ramp[] = [];
+  ring: Way; ramps: Ramp[] = []; joints: Joint[] = [];
+  /** All highways: the ring, and the expressway through the middle. */
+  ways: Way[];
   private grid = new Squares<{ street: number; i: number }>(24);
 
   /** `open`: the two boulevards lead out of the city. */
   constructor(open = false) {
     const { boulevard, avenue, street, home, ramp } = SORTS, end: Cap = open ? 'open' : 'bulb';
-    this.ring = makeRing();
+    this.ring = makeRing(); this.ways = [this.ring, makeExpressway(this.ring)];
     const add = (name: string, sort: Sort, line: number[][], from: Cap, to: Cap) => {
       line = line.map(p => p.slice()); for (const [end, cap] of [[0, from], [line.length - 1, to]] as const) if (cap === 'join') { const q = this.nearest(line[end][0], line[end][1], 40)!; if (!q) throw new Error(`${name} meets no street`); const p = place(this.streets[q.street], q.s, 0); line[end] = [p.x, p.y]; }
       const pts = resample(line), left = lefts(pts), step = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]), id = this.streets.length;
@@ -140,11 +150,11 @@ export class Plan {
     for (const [name, y] of [['Apple Lane', -325], ['Pear Lane', -90], ['Plum Lane', 90], ['Cherry Lane', 285]] as const) add(name, home, curve([[-985, y + 5], [-945, y + 9], [-905, y + 2], [-870, y], [-835, y + 3], [-800, y + 9], [-762, y + 4]]), 'bulb', 'bulb');
     this.meet();
     // The ramps cross their streets at ground level.
-    for (const [at, name] of [[[390, 500], 'Garden Avenue'], [[-390, 500], 'Mill Avenue'], [[1180, 0], 'Grand Boulevard'], [[0, -1060], 'Central Boulevard']] as [number[], string][]) for (const side of [1, -1] as const) {
-      const r = makeRamp(this.ring, at, side, name), low = r.pts.filter(p => Math.abs(p.v) <= FOOT + 8.01); this.ramps.push(r);
-      const st = add(`${name} ${side > 0 ? 'inner' : 'outer'} ramp`, ramp, low.map(p => [p.x, p.y]), 'stub', 'stub'); st.ramp = this.ramps.length - 1;
+    for (const [way, at, name] of [[0, [390, 500], 'Garden Avenue'], [0, [-390, 500], 'Mill Avenue'], [0, [1180, 0], 'Grand Boulevard'], [0, [0, -1060], 'Central Boulevard'], [1, [-390, -720], 'Mill Avenue'], [1, [660, -231], 'Exchange Street']] as [number, number[], string][]) for (const side of [1, -1] as const) {
+      const r = makeRamp(this.ways, way, at, side, name), low = r.pts.filter(p => Math.abs(p.v) <= FOOT + 8.01); this.ramps.push(r);
+      const st = add(`${name} ${way ? (side > 0 ? 'north' : 'south') : side > 0 ? 'inner' : 'outer'} ramp`, ramp, low.map(p => [p.x, p.y]), 'stub', 'stub'); st.ramp = this.ramps.length - 1;
     }
-    this.meet();
+    this.meet(); this.joints = [...makeJoints(this.ways, 0), ...makeJoints(this.ways, 1)];
     this.join(); this.rule();
   }
 
@@ -294,23 +304,65 @@ export const area = (p: number[][]) => { let a = 0; for (let i = 0, j = p.length
 
 // --- The highway ---------------------------------------------------------------------------------------------------------
 /** Around the city, counterclockwise. On pillars where it crosses streets or the railway, otherwise low. */
-function makeRing(): Plan['ring'] {
+function makeRing(): Way {
   const pts = resample(rounded([[0, -1060], [1180, -1060], [1180, 500], [-1180, 500], [-1180, -1060], [0, -1060]], 300)), n = pts.length - 1, left = lefts(pts, true), step = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
   const at = (x: number, y: number) => { let best = 1e18, k = 0; pts.forEach((p, i) => { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < best && i < n) { best = d; k = i; } }); return k; };
-  const LOW = 0.5, HIGH = 7, keys = [[0, -1060, HIGH], [140, -1060, HIGH], [330, -1060, LOW], [1180, -800, LOW], [1180, -612, HIGH + 0.5], [1180, -500, HIGH + 0.5], [1180, -400, HIGH], [-1180, 130, HIGH], [-1180, -50, LOW], [-1180, -330, LOW], [-1180, -512, HIGH + 0.5], [-1180, -608, HIGH + 0.5], [-1180, -790, LOW], [-330, -1060, LOW], [-140, -1060, HIGH]].map(([x, y, h]) => [at(x, y), h]).sort((a, b) => a[0] - b[0]);
+  const LOW = 0.5, HIGH = 7, keys = [[0, -1060, HIGH], [140, -1060, HIGH], [330, -1060, LOW], [1180, -800, LOW], [1180, -612, HIGH + 0.5], [1180, -500, HIGH + 0.5], [1180, -400, HIGH], [-1180, 130, HIGH], [-1180, -50, LOW], [-1180, -330, LOW], [-1180, -512, HIGH + 0.5], [-1180, -608, HIGH + 0.5], [-1180, -890, LOW], [-330, -1060, LOW], [-140, -1060, HIGH]].map(([x, y, h]) => [at(x, y), h]).sort((a, b) => a[0] - b[0]);
   const raw = pts.map((_, i) => { let k = keys.length - 1; while (k > 0 && keys[k][0] > i) k--; const a = keys[k], b = keys[k + 1] ?? [n, keys[0][1]]; return a[1] + (b[1] - a[1]) * clamp((i - a[0]) / (b[0] - a[0] || 1)); });
   const even = (h: number[], r: number) => h.map((_, i) => { let s = 0; for (let k = -r; k <= r; k++) s += h[(i + k + n * 2) % n]; return s / (2 * r + 1); });
   const elev = even(raw, 11), ground = even(even(pts.map(([x, y]) => relief(x, y)), 20), 20);
-  return { pts: pts.map(([x, y], i) => [x, y, ground[i] + elev[i]]), elev, left, step, long: step * n };
+  return { name: 'City Ring', closed: true, pts: pts.map(([x, y], i) => [x, y, ground[i] + elev[i]]), elev, left, step, long: step * n };
 }
-/** One lane that leaves the ring, comes down beside it, crosses the street and joins the ring again. */
-function makeRamp(ring: Plan['ring'], at: number[], side: 1 | -1, street: string): Ramp {
-  const n = ring.pts.length - 1; let best = 1e18, mid = 0; ring.pts.forEach((p, i) => { const d = (p[0] - at[0]) ** 2 + (p[1] - at[1]) ** 2; if (d < best) { best = d; mid = i; } });
-  const way = -side, LONG = 262, LANE = 7.8, pts: Ramp['pts'] = []; // on the right of the ring one goes along with it, on the left the other way
+/** How far the expressway goes on beyond the middle of the ring at both of its ends, and how high above it. */
+const BEYOND = 26, OVER = 6.6;
+/** From the ring in the west over the lake, past the works in the south, over the railway, between the towers in the middle of the city and out to the ring in the east. */
+function makeExpressway(ring: Way): Way {
+  const pts = resample(rounded([[-1180 - BEYOND, -720], [-210, -720], [-210, -231], [800, -231], [985, -420], [1180 + BEYOND, -420]], 160)), n = pts.length - 1, step = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
+  const near = (list: number[][], x: number, y: number) => { let best = 1e18, k = 0; list.forEach((p, i) => { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < best) { best = d; k = i; } }); return k; }, even = (h: number[], r: number) => h.map((_, i) => { let s = 0; for (let k = -r; k <= r; k++) s += h[clamp(i + k, 0, n)]; return s / (2 * r + 1); });
+  const ground = even(even(pts.map(([x, y]) => relief(x, y)), 20), 20), over = (x: number, y: number) => ring.pts[near(ring.pts, x, y)][2] + OVER, DECK = 7;
+  const keys = [[-1206, -720, over(-1180, -720)], [-1130, -720, over(-1180, -720)], [BRIDGE.from + 110, -720, 0, 13], [BRIDGE.to - 30, -720, 0, 13], [-600, -720, 0, DECK], [-240, -660, 0, DECK], [-210, -590, 0, DECK + 1], [-210, -530, 0, DECK + 1], [-210, -440, 0, DECK], [905, -339, 0, DECK], [1110, -420, over(1180, -420)], [1206, -420, over(1180, -420)]].map(([x, y, z, up = 0]) => { const i = near(pts, x, y); return [i, z || ground[i] + up, +(up === DECK)]; });
+  const raw = pts.map((_, i) => { let k = keys.length - 2; while (k > 0 && keys[k][0] > i) k--; const [a, h, p] = keys[k], [b, g, q] = keys[k + 1]; return p && q ? ground[i] + DECK : h + (g - h) * clamp((i - a) / (b - a)); }), z = even(even(raw, 14), 8);
+  return { name: 'Downtown Expressway', closed: false, pts: pts.map(([x, y], i) => [x, y, z[i]]), elev: pts.map(([x, y], i) => z[i] - relief(x, y)), left: lefts(pts), step, long: step * n };
+}
+/** One lane that leaves the highway, comes down beside it, crosses the street and joins the highway again. */
+function makeRamp(ways: Way[], way: number, at: number[], side: 1 | -1, street: string): Ramp {
+  const ring = ways[way], n = ring.pts.length - 1; let best = 1e18, mid = 0; ring.pts.forEach((p, i) => { const d = (p[0] - at[0]) ** 2 + (p[1] - at[1]) ** 2; if (d < best) { best = d; mid = i; } });
+  const dir = -side, LONG = 262, OUT = way ? 17.5 : RAMP_OFF, pts: Ramp['pts'] = []; // on the right of the highway one goes along with it, on the left the other way
   for (let v = -LONG; v <= LONG; v += 2) {
-    const u = mid + way * v / ring.step, i = ((Math.floor(u) % n) + n) % n, f = u - Math.floor(u), a = ring.pts[i], b = ring.pts[i + 1], p = ring.left[i], far = Math.abs(v), off = LANE + (RAMP_OFF - LANE) * ease((LONG - far) / 100);
+    const u = mid + dir * v / ring.step, i = ((Math.floor(u) % n) + n) % n, f = u - Math.floor(u), a = ring.pts[i], b = ring.pts[i + 1], p = ring.left[i], far = Math.abs(v), off = LANE + (OUT - LANE) * ease((LONG - far) / 100);
     const x = a[0] + (b[0] - a[0]) * f + p[0] * side * off, y = a[1] + (b[1] - a[1]) * f + p[1] * side * off, z = a[2] + (b[2] - a[2]) * f, free = LONG - 62, w = clamp((free - far) / (free - FOOT)), round = 0.12, down = w < round ? w * w / 2 / round : w > 1 - round ? 1 - round - (1 - w) ** 2 / 2 / round : w - round / 2; // level at both ends
     const ground = relief(x, y), low = clamp(down / (1 - round)); pts.push({ x, y, v, off, s: ((u * ring.step) % ring.long + ring.long) % ring.long, z: z + (ground - z) * low, elev: (z - ground) * (1 - low) });
   }
-  return { side, at: mid * ring.step, street, pts };
+  return { way, side, at: mid * ring.step, street, pts };
 }
+/** The middle of the lane on a highway beside which a ramp begins. */
+const LANE = 7.8;
+/** Where the expressway ends beyond the ring: four lanes from each highway to the other. Seen from there `u` goes outwards and `w` the way the outer side of the ring drives. `end`: 0 its first point, 1 its last. */
+function makeJoints(ways: Way[], end: 0 | 1): Joint[] {
+  const [ring, free] = ways, last = free.pts.length - 1, e = free.pts[end ? last : 0], k = end ? 1 : -1, ux = -free.left[end ? last : 0][1] * -k, uy = free.left[end ? last : 0][0] * -k; // outwards
+  const ox = e[0] - ux * BEYOND, oy = e[1] - uy * BEYOND, wx = -uy, wy = ux, spot = (u: number, w: number) => [ox + ux * u + wx * w, oy + uy * u + wy * w], EDGE = 6.9, OFF = 17.5, R = 55, r = 40;
+  const nearest = (way: Way, x: number, y: number) => { let best = 1e18, i = 0; way.pts.forEach((p, q) => { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < best) { best = d; i = q; } }); return i; };
+  /** Beside a highway from `a` to `b`, metres along `w` or `u`, the distance from its middle going from `p` to `q`. */
+  const beside = (a: number, b: number, p: number, q: number, put: (s: number, off: number) => number[]) => { const N = Math.ceil(Math.abs(b - a) / 2); return Array.from({ length: N + 1 }, (_, i) => put(a + (b - a) * i / N, p + (q - p) * ease(i / N))); };
+  const arc = (cu: number, cw: number, rad: number, from: number, turn: number) => { const N = Math.ceil(Math.abs(turn) * rad / 2); return Array.from({ length: N + 1 }, (_, i) => spot(cu + rad * Math.cos(from + turn * i / N), cw + rad * Math.sin(from + turn * i / N))); }, P = Math.PI;
+  // Along the expressway, which may already bend there, `u` is measured along its points.
+  const along = (u: number, off: number) => { const i = end ? last - (BEYOND - u) / free.step : (BEYOND - u) / free.step, a = Math.floor(i), f = i - a, p = free.pts[a], q = free.pts[a + 1], l = free.left[a]; return [p[0] + (q[0] - p[0]) * f + l[0] * off * k, p[1] + (q[1] - p[1]) * f + l[1] * off * k]; }, mid = nearest(ring, ox, oy), round = ring.pts.length - 1, ringed = (w: number, off: number) => { const i = mid + w / ring.step, a = Math.floor(i), f = i - a, q = (a + 2 * round) % round, p = ring.pts[q], b = ring.pts[q + 1], l = ring.left[q]; return [p[0] + (b[0] - p[0]) * f - l[0] * off, p[1] + (b[1] - p[1]) * f - l[1] * off]; };
+  const c = OFF + R, loop = OFF + 2.5 + r, wl = -EDGE - r, big = r + 14, start = -EDGE - r - 230;
+  const lines: [number, number, number[][]][] = [
+    [0, 1, [...beside(c + 80, c, -LANE, -OFF, ringed).map(([x, y], i, all) => { const [a, b] = spot(-OFF, c), q = all[all.length - 1], w = ease(i / (all.length - 1)); return [x + (a - q[0]) * w, y + (b - q[1]) * w]; }), ...arc(-c, c, R, 0, -P / 2), ...beside(-c, -c - 80, OFF, LANE, along)]], // from the inner side of the ring into the city
+    [1, 0, [...beside(-c - 80, -c, -LANE, -OFF, along), ...arc(-c, -c, R, P / 2, -P / 2), ...beside(-c, -c - 80, -OFF, -LANE, ringed)]], // and the other way
+    [1, 0, [spot(BEYOND, -EDGE), spot(loop, -EDGE), ...arc(loop, wl, r, P / 2, -1.5 * P), spot(loop - r, 14), ...beside(16, 96, loop - r, LANE, ringed)]], // over the ring and round to its outer side
+    [0, 1, [...beside(start, start + 80, LANE, OFF, ringed), ...swing(OFF, start + 86, loop + big, wl).map(([a, b]) => spot(a, b)), ...arc(loop, wl, big, 0, P / 2), spot(BEYOND, EDGE)]], // from there around it all and over the ring
+  ].map(([a, b, l]) => [a as number, b as number, resample((l as number[][]).filter((p, i, all) => !i || Math.hypot(p[0] - all[i - 1][0], p[1] - all[i - 1][1]) > 0.3))]);
+  return lines.map(([from, to, sharp]) => {
+    const line = sharp.map((p, i) => { const r = Math.min(6, i, sharp.length - 1 - i); let x = 0, y = 0; for (let k = -r; k <= r; k++) { x += sharp[i + k][0]; y += sharp[i + k][1]; } return r ? [x / (2 * r + 1), y / (2 * r + 1)] : p; }); // no kink where two pieces meet
+    const left = lefts(line), m = line.length - 1, by = line.map(([x, y], i) => { const way = i < m / 2 ? from : to, w = ways[way], q = nearest(w, x, y), p = w.pts[q], l = w.left[q], off = (x - p[0]) * l[0] + (y - p[1]) * l[1], on = Math.abs((x - p[0]) * l[1] - (y - p[1]) * l[0]); if (on < 2 && Math.abs(off) < 19 && Math.abs(left[i][0] * l[0] + left[i][1] * l[1]) > 0.9) return { way, off, i: q }; return undefined; });
+    // As high as the highway while there is no wall between them, and evenly from one to the other in between.
+    const A = ways[from], B = ways[to], tied = (q: Joint['pts'][number]['by']) => !!q && Math.abs(q.off) < RING_HALF + RAMP_HALF + 0.6; let a = 0, b = m; while (tied(by[a + 1])) a++; while (tied(by[b - 1])) b--;
+    const za = by[a] ? A.pts[by[a]!.i][2] : A.pts[nearest(A, ...(line[a] as [number, number]))][2], zb = by[b] ? B.pts[by[b]!.i][2] : B.pts[nearest(B, ...(line[b] as [number, number]))][2];
+    const z = line.map((_, i) => { if (i <= a && by[i]) return A.pts[by[i]!.i][2]; if (i >= b && by[i]) return B.pts[by[i]!.i][2]; const w = clamp((i - a) / (b - a)), t = 0.16, down = w < t ? w * w / 2 / t : w > 1 - t ? 1 - t - (1 - w) ** 2 / 2 / t : w - t / 2; return za + (zb - za) * down / (1 - t); });
+    return { from: { way: from, i: nearest(A, line[0][0], line[0][1]) }, to: { way: to, i: nearest(B, line[m][0], line[m][1]) }, pts: line.map(([x, y], i) => ({ x, y, z: z[i], nx: left[i][0], ny: left[i][1], elev: z[i] - relief(x, y), by: by[i] })) };
+  });
+}
+/** An S from (a, b) to (c, d), at both ends straight along the second axis. */
+function swing(a: number, b: number, c: number, d: number): number[][] { const N = 60; return Array.from({ length: N + 1 }, (_, i) => { const t = i / N, v = 1 - t, h = (d - b) * 0.5; return [a * (v ** 3 + 3 * v * v * t) + c * (3 * v * t * t + t ** 3), b * v ** 3 + 3 * v * v * t * (b + h) + 3 * v * t * t * (d - h) + d * t ** 3]; }); }

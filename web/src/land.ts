@@ -23,7 +23,7 @@ export const SPRUCE = 0, PINE = 1, BIRCH = 2, OAK = 3, ROCK = 4;
 export interface RoadPlan { name: string; kind: number; closed?: boolean; points: number[][]; wide?: number; firm?: number; even?: number; grade?: number }
 export interface Building { x: number; y: number; halfX: number; halfY: number; yaw: number; base: number; height: number; /** Belongs to one of the `venues`, which has a picture of its own. */ venue?: boolean }
 /** `points`: x, y, z every 2 m. */
-export interface Road { name: string; kind: number; closed: boolean; points: Float32Array; oneway?: boolean }
+export interface Road { name: string; kind: number; closed: boolean; points: Float32Array; oneway?: boolean; free?: boolean } // free: a highway of the city, joined by ramps only
 /** Per corner: distance from the road's middle, to the left positive, and distance along it. `FAR` where there is none. */
 export interface RoadTile { side: Float32Array; along: Float32Array }
 export const FAR = 1000;

@@ -466,7 +466,7 @@ function theLand(p: any, k: number): Land {
   const land = made[k] ??= buildLand(k); if (land.city) propsOf(land); if (!land.city || land.areas) roadside(land); // now, while its list of trees is whole
   if (laid === k) return land;
   laid = k; standing[k] ??= land.trees.slice(); // the picture takes its own list away
-  p._land_size(SIDE, CELL, HALF, TREE_SIDE, TREE_CELL, land.city ? -1e9 : WATER);
+  p._land_size(SIDE, CELL, HALF, TREE_SIDE, TREE_CELL, WATER);
   const fill = (land: Land, trees: Float32Array, dx: number, dy: number) => {
   p.HEAPF32.set(land.height, p._land_height() >> 2); p.HEAPU8.set(land.firm, p._land_firm()); p.HEAPF32.set(trees, p._land_trees() >> 2);
   for (const q of land.patches ?? []) { const at = p._land_patch(q.along, q.across, q.cell, q.left + dx, q.low + dy) >> 2; p.HEAPF32.set(q.height, at); p.HEAPU8.set(q.firm, p._land_patch_firm()); } // the memory may grow, so first the one, then the other

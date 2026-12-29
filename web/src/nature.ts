@@ -9,6 +9,7 @@ import { drawCircuit } from './circuitview.ts';
 import { levelAt } from './city.ts';
 import { raw } from './region.ts';
 import { ASPHALT, BIRCH, CELL, dice, FAR, groundAt, HALF, HALF_WIDTH, HIGHWAY, OAK, PINE, ROCK, SIDE, SIZE, SPRUCE, TILE, TILES, TREE_CELL, TREE_SIDE, TRACK, DIRT, WATER, type Land } from './land.ts';
+import { LAKE } from './cityplan.ts';
 
 export const HAZE = '#bfd0da';
 const SUNNY = new THREE.Vector3(-5, 11, 7).normalize(); // three's y-up space
@@ -283,8 +284,8 @@ export class Nature {
         normal = normalize(normal + (viewMatrix * vec4(rip.x, 0.0, -rip.y, 0.0)).xyz * 0.9 / (1.0 + length(vViewPosition) / 60.0));`);
     };
     if (land.race) this.group.add(drawCircuit(land, ORDER.ground - 0.5));
-    const lake = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), this.water);
-    lake.position.z = WATER; lake.renderOrder = ORDER.water; if (!land.city) this.group.add(lake);
+    const small = land.city && LAKE, lake = new THREE.Mesh(new THREE.PlaneGeometry(small ? small.size : 3000, small ? small.size : 3000), this.water); if (small) lake.position.set(small.x, small.y, 0);
+    lake.position.z = WATER; lake.renderOrder = ORDER.water; this.group.add(lake);
 
     for (const b of land.buildings) if (!b.venue) this.group.add(lodge(b));
     if (land.venues?.length) this.group.add(venueView(land, ORDER.trees));

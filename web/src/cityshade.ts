@@ -13,6 +13,7 @@ export function shadeOf(city: City, sun: number[]): THREE.DataTexture {
     g.beginPath(); for (const q of [...half(p), ...half(p.slice().reverse())]) g.lineTo(q[0], q[1]); g.fill();
   };
   const block = (x: number, y: number, hx: number, hy: number, yaw: number, low: number, high: number) => { const a = Math.cos(yaw), b = Math.sin(yaw), at = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([i, j]) => [x + a * hx * i - b * hy * j, y + b * hx * i + a * hy * j]); hull([...at.map(q => [q[0] + px * low, q[1] + py * low]), ...at.map(q => [q[0] + px * high, q[1] + py * high])]); };
+  for (const h of city.hulls) if (h.hx > 0.5) block(h.x, h.y, h.hx, h.hy || h.hx * 0.8, h.yaw, h.low, h.h);
   for (const p of city.parts) block(p.x, p.y, p.hx, p.hy, p.yaw, p.low, p.h);
   for (const r of city.roofs) { const a = Math.cos(r.yaw), b = Math.sin(r.yaw), low = 3 + r.h * 0.2; hull([[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([i, j]) => [r.x + a * r.hx * i - b * r.hy * j + px * low, r.y + b * r.hx * i + a * r.hy * j + py * low]).concat([1, -1].map(i => [r.x + a * r.hx * i + px * (r.h + 3), r.y + b * r.hx * i + py * (r.h + 3)]))); }
   for (const r of city.rounds) if (r.r > 1) { hull(Array.from({ length: 16 }, (_, i) => { const w = i / 8 * Math.PI, h = i % 2 ? r.h : 0; return [r.x + r.r * Math.cos(w) + px * h, r.y + r.r * Math.sin(w) + py * h]; })); }

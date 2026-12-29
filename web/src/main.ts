@@ -19,6 +19,7 @@ import { crowded, mapOf, PRESETS, type Preset } from './presets.ts';
 import { GasPedal } from './limiter.ts';
 import { Atlas, trailheads } from './atlas.ts';
 import { doorOf, TINT, venuesOf, type Sort } from './venues.ts';
+import { sightsOf } from './citysights.ts';
 import { Signpost } from './signpost.ts';
 import { drawCityChart, tone } from './citychart.ts';
 import { Planner, type MapSite } from './planner.ts';
@@ -1092,8 +1093,8 @@ function start() {
     g.fillStyle = '#fff'; g.fillRect(-6, -6, 8, 13); g.fillStyle = wanted ? '#e0a800' : '#1f7a3a'; g.fillRect(-4.2, -4, 4.4, 3.6); g.beginPath(); g.moveTo(2, 0); g.lineTo(5, 0.5); g.lineTo(5, 5); g.moveTo(5, 0.5); g.lineTo(5.6, -3); g.lineTo(3, -6); g.lineWidth = 1.7; g.strokeStyle = '#fff'; g.stroke(); g.restore();
   }
 
-  /** The gas stations, motels, farms and so on of a map, where one turns in to them. */
-  function spotsOf(land: Land) { let l = spotted.get(land); if (!l) spotted.set(land, l = venuesOf(land).map(v => { const [x, y] = doorOf(v); return { x, y, name: v.name, sort: v.sort }; })); return l; }
+  /** The gas stations, motels, farms, sights and works of a map, where one turns in to them. */
+  function spotsOf(land: Land) { let l = spotted.get(land); if (!l) spotted.set(land, l = venuesOf(land).map(v => { const [x, y] = doorOf(v); return { x, y, name: v.name, sort: v.sort }; }).concat(sightsOf(land))); return l; }
   /** One of them on the maps: a knife and fork, a bed, a works or a star. */
   function placeSign(g: CanvasRenderingContext2D, sort: Sort, u: number, v: number, r: number, size: number) {
     if (u < -r || v < -r || u > size + r || v > size + r) return; g.save(); g.translate(u, v); g.scale(r / 10, r / 10); g.beginPath(); g.rect(-10, -10, 20, 20); g.fillStyle = TINT[sort]; g.fill(); g.lineWidth = 2; g.strokeStyle = g.fillStyle = '#fff'; g.stroke(); g.lineCap = 'round';
@@ -1214,7 +1215,7 @@ function start() {
     if (mine0 && preset.drive) { const left = mine0[T.reload], far = mine0[T.what] ? Math.hypot(mine0[T.at] - s.pos[floor - 2], mine0[T.at + 1] - s.pos[floor - 1]) : 0; say('gunState', mine0[T.dead] ? 'Destroyed' : left > 0 ? `Loading ${left.toFixed(1)} s` : 'Loaded'); document.body.dataset.aim = String(mine0[T.what]); say('gunFar', far ? `${far.toFixed(0)} m` : 'Out of range'); say('gunDid', lastShot(shots.all, s.stats.time)); $('loading').style.width = `${(100 - left / RELOAD * 100).toFixed(0)}%`; $('gun').classList.toggle('ready', left <= 0 && !mine0[T.dead]); }
     const holed = pierced.count(s.stats.time), some = holed.through + holed.marks + holed.pieces > 0; $('holes').hidden = !some; $('seeHits').textContent = scene.flying ? 'Back (J)' : 'See hits (J)'; document.body.dataset.holes = `${holed.through} ${holed.marks}`;
     if (some) { say('holeCount', `${holed.through} hole${holed.through === 1 ? '' : 's'}`); say('holeSizes', holed.through ? (holed.big - holed.small < 1 ? `${holed.big.toFixed(0)} mm` : `${holed.small.toFixed(1)} to ${holed.big.toFixed(0)} mm`) : ''); say('holePits', holed.marks ? `${holed.marks} pits, not through` : ''); say('ripped', holed.pieces ? `${holed.pieces} piece${holed.pieces === 1 ? '' : 's'} of the body torn off` : ''); }
-    const wet = !!preset.park && s.pos[floor] < WATER - 0.2;
+    const wet = !!(preset.park || preset.city) && s.pos[floor] < WATER - 0.2;
     $('stuck').hidden = !preset.drive || !!derby || !(over || wet || (t.engine < 0.05 && !dry) || (front.length > 0 && front.every(v => v === 2)) || !!gone);
     const what = car.tank ? 'tank' : 'car';
     say('stuck', `${wet ? `The ${what} is in the lake.` : over ? `The ${what} is on its side or roof.` : `The ${what} cannot drive any more.`} ${preset.park ? preset.race ? 'Press R to go back onto the track.' : preset.rough ? 'Press R to go back to the start of the trail, or to the nearest road.' : 'Press R to go on from the nearest road.' : 'Repair it to go on.'}`);
