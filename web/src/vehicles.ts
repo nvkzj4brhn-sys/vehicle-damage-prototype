@@ -20,7 +20,8 @@ export const WEATHER: [string, number][] = [['Dry', 0], ['Rain', 1], ['Snow', 7]
 /** Share of its weight in the sedan that every part of the structure keeps: lighter ones would need smaller time steps. */
 const LIGHTEST = 0.7, LINKS = 2;
 /** What the player changed on a vehicle. `front`: share of the engine's force that goes to the front wheels: 1 front-, 0 rear-wheel drive. `lock`: how far the front wheels turn, degrees. `more`: see upgrades.ts. `air`: what the body parts add. */
-export interface Tuning { front?: number; lock?: number; more?: Upgrades; air?: Air }
+export interface Tuning { front?: number; lock?: number; more?: Upgrades; air?: Air; /** Of a car that is owned in the career: what is left of its power, grip and brakes by wear, 1 is all. */ worn?: Worn }
+export interface Worn { power: number; grip: number; brakes: number }
 export interface Setup extends Tuning { vehicle: string; aids: Aids; manual: boolean }
 export const LOCK = { least: 15, most: 55 };
 export const standard = (v: Vehicle) => ({ front: v.drive.driveF, lock: Math.round(v.steering.steerMax * 180 / Math.PI) });
@@ -39,14 +40,15 @@ export function stopOf(v: Vehicle, lock?: number, wheelbase = 2.7) {
 }
 
 /** The numbers for the physics, by the names in physics/src/tune.h. */
-export function tuneOf(v: Vehicle, { aids, manual, front, lock, more, air }: Omit<Setup, 'vehicle'>): Record<string, number> {
+export function tuneOf(v: Vehicle, { aids, manual, front, lock, more, air, worn }: Omit<Setup, 'vehicle'>): Record<string, number> {
   const { torque, ...engine } = v.engine, { gear, ...gearbox } = v.gearbox;
   const t = {
     real: 1, abs: +(aids !== 'none'), tc: +(aids === 'all'), esc: +(aids === 'all'), manual: +manual,
     ...(v.suspension as Record<string, number>), ...(v.tires as unknown as Record<string, number>), ...engine, ...gearbox, ...driveOf(v, front), ...(v.brakes as Record<string, number>), ...(v.steering as { steerMax: number; steerTime: number; ackermann: number }), ...(lock ? { steerMax: lock * Math.PI / 180 } : {}), ...(v.air as Record<string, number>), ...(v.hybrid as Record<string, number> | undefined),
     ...Object.fromEntries(torque.map((n, i) => [`torque${i}`, n])), gears: gear.length, ...Object.fromEntries(gear.map((n, i) => [`gear${i + 1}`, n])),
   } as unknown as Record<string, number>;
-  return more || air ? upgrade(v, t, more ?? {}, air) : t;
+  if (more || air) upgrade(v, t, more ?? {}, air); if (worn) { for (let i = 0; i < 8; i++) t[`torque${i}`] *= worn.power; t.gripF *= worn.grip; t.gripR *= worn.grip; t.brakes *= worn.brakes; }
+  return t;
 }
 
 /** The same structure with the block of another engine, and with a cage: what is heavier hangs in stronger mounts, so that it does not bounce. */

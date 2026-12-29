@@ -1,0 +1,103 @@
+// The career: what things cost and pay, what is kept between visits, and that every kind of contract that is offered can be done from beginning to end.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as K from '../../web/src/career.ts';
+import { barred, board, GARAGE, KINDS, NEW_CARS, placesOf, raceOf, settle, USED_CARS, type Contract } from '../../web/src/contracts.ts';
+import { buildCourse, COURSES } from '../../web/src/courses.ts';
+import { levelAt } from '../../web/src/city.ts';
+import { jointsOf } from '../../web/src/crossways.ts';
+import { Errand } from '../../web/src/errand.ts';
+import { Job, type JobKind, type World } from '../../web/src/jobs.ts';
+import { PRESETS } from '../../web/src/presets.ts';
+import { parkLand, Sim } from '../../web/src/sim.ts';
+import { Streets } from '../../web/src/route.ts';
+import { carOf } from '../../web/src/structures.ts';
+import { Net } from '../../web/src/waypoint.ts';
+import { TRIALS } from '../../web/src/offroad.ts';
+
+await Sim.create(carOf('sedan', 'basic'), PRESETS.find(p => p.region)!, 0); const land = parkLand(4)!, places = placesOf(land); let net: Net | undefined, streets: Streets | undefined;
+const newNet = () => new Net({ ...land, joints: jointsOf(land) }), at = (points: number, seed = 5) => { const c = K.fresh('Test', seed); c.points = points; return c; };
+
+test('everybody has work from the first day on, and it gets better', () => {
+  let was = 0; for (const points of [0, 100, 350, 800, 2000]) {
+    let best = 0, least = 99, sum = 0; for (let day = 1; day <= 12; day++) { const c = at(points, 100 + day); c.day = day; const l = board(c, places), can = l.filter(q => !barred(c, q, K.activeOf(c))); least = Math.min(least, can.length); best = Math.max(best, ...can.map(q => q.pay)); sum += can.reduce((a, q) => a + q.pay, 0) / can.length; assert.equal(new Set(l.map(q => q.id)).size, l.length); for (const q of l) { assert.ok(q.pay >= 100 && q.pay % 10 === 0, `${q.title} pays ${q.pay}`); assert.ok(!/undefined|NaN/.test(q.title + q.giver), q.title); } }
+    console.log(`${points} points: at least ${least} contracts, ${K.money(sum / 12)} on average, up to ${K.money(best)}`); assert.ok(least >= 5, `only ${least} at ${points}`); assert.ok(sum > was); was = sum;
+  }
+  for (const n of [GARAGE, NEW_CARS, USED_CARS]) assert.ok(places.some(p => p.name === n), n);
+  const c = at(0), q = board(c, places)[0]; c.taken.push(q.id); const next = board(c, places); assert.ok(!next.some(o => o.id === q.id)); assert.equal(next.length, board(at(0), places).length, 'another one takes its place');
+});
+
+test('money: buying, selling, repairing, insuring and owing', () => {
+  const c = at(0); assert.equal(c.money, 2500); assert.equal(c.cars.length, 1); const old = c.cars[0];
+  assert.equal(typeof K.buyNew(c, 'proto'), 'string', 'far too dear'); c.money = 60000; const car = K.buyNew(c, 'sedan'); assert.ok(typeof car !== 'string'); if (typeof car === 'string') return; assert.equal(c.money, 60000 - K.PRICES.sedan); assert.equal(typeof K.buyNew(c, 'hatch'), 'string', 'no room for a third'); K.moreRoom(c); assert.equal(c.slots, 3);
+  assert.ok(K.worth(car) < K.PRICES.sedan * 0.97 && K.sale(car) < K.worth(car), 'a car is worth less as soon as it is bought'); const w = K.worth(car); car.km += 60000; assert.ok(K.worth(car) < w * 0.85);
+  car.faults = [{ id: 'hoodF', what: 'Hood dented', share: 0.05 }, { id: 'engine', what: 'Engine damaged', share: 0.25 }]; const r = K.repairCost(car); assert.ok(r.full > 800 && r.full < 9000, `${r.full}`); assert.equal(r.pays, r.full); assert.ok(K.insure(car, true), 'not with this damage'); assert.ok(K.conditionOf('sedan', car.faults) < 0.6);
+  let m = c.money; assert.equal(K.repair(c, car), undefined); assert.equal(c.money, m - r.full); assert.equal(car.faults.length, 0); assert.equal(K.insure(car, true), undefined); car.faults = [{ id: 'engine', what: 'Engine torn out', share: 0.5 }]; const s = K.repairCost(car); assert.equal(s.pays, K.excess('sedan')); assert.ok(s.full > 3 * s.pays);
+  m = c.money; const day = c.day; let news: string[] = []; for (let k = 0; k < 1300; k++) news.push(...K.lived(c, 1, 14)); assert.equal(c.day, day + 1); assert.ok(news.length > 0); assert.ok(m - c.money > 12 && m - c.money < 200, `a day costs ${m - c.money}`); assert.ok(old.km > 187400 + 17 && old.upkeep.tires > 0.55);
+  m = c.money; const got = K.sell(c, old.id); assert.ok(typeof got === 'number' && got > 1500 && c.money === m + got); assert.equal(typeof K.sell(c, car.id), 'string', 'the last one stays');
+  c.money = 100; assert.equal(K.maintain(c, car, 'tires') === undefined, true, 'on credit'); assert.ok(c.money < 0); c.money = -K.creditOf(c); assert.equal(typeof K.repair(c, car), 'string', 'the bank says no');
+});
+
+test('parts: the bill is for what is new, and worn parts do less', () => {
+  const c = at(0), q = c.cars[0]; c.money = 50000; const was = { more: q.tuning.more ?? {}, style: q.style }, one = K.fitting('hatch', was, { ...was, more: { ...was.more, engine: 'chip' } }, []), two = K.fitting('hatch', was, { ...was, more: { ...was.more, engine: 'chip', discs: 'sport' } }, []); assert.ok(one.length === 1 && one[0].cost > 300, JSON.stringify(one)); assert.ok(K.total(two) > K.total(one)); assert.equal(K.fitting('hatch', was, was, []).length, 0);
+  const m = c.money; assert.equal(K.fit(c, q, { ...was, more: { ...was.more, engine: 'chip' } }), undefined); assert.equal(c.money, m - K.total(one)); assert.equal(q.tuning.more?.engine, 'chip');
+  q.upkeep = { tires: 1, oil: 1, pads: 1 }; const w = K.wornOf(q)!; assert.ok(w.grip < 0.92 && w.power < 0.95 && w.brakes < 0.9 && w.grip > 0.6, JSON.stringify(w)); q.km = 0; q.upkeep = { tires: 0, oil: 0, pads: 0 }; assert.equal(K.wornOf(q), undefined, 'a new one is like in free drive');
+});
+
+test('everything is there again on the next visit', () => {
+  const c = at(120); K.lived(c, 900, 4000); c.done.taxi = { n: 2, stars: 9 }; c.cars[0].at = [1, 2, 3, 4]; assert.deepEqual(careerless(K.careerFrom(JSON.parse(JSON.stringify(c)))), careerless(c));
+  for (const bad of [null, 5, {}, { version: 1 }, { ...c, cars: [] }, { ...c, cars: [{ vehicle: 'spaceship' }] }]) { const r = K.careerFrom(JSON.parse(JSON.stringify(bad))); assert.ok(r === undefined || r.cars.length > 0, 'nonsense does not start a career'); } const odd = K.careerFrom({ ...JSON.parse(JSON.stringify(c)), money: 'x' }); assert.ok(!odd || Number.isFinite(odd.money));
+});
+const car0 = carOf('sedan', 'basic'), careerless = (c: unknown) => JSON.parse(JSON.stringify(c));
+
+/** A car that goes along the way it is shown, without physics. */
+function ghost(q: Contract, task: Job | Errand, most: number, how: { v?: number; hits?: boolean } = {}) {
+  const me = { x: q.at.x, y: q.at.y, hx: 1, hy: 0, v: 0, z: 0 }; let caught = 0; { const e = (net ??= newNet()).nearest(q.at.x, q.at.y)!, p = net.place(e); me.x = p[0]; me.y = p[1]; me.z = p[2]; }
+  const police = { report: { state: 'calm', units: 0, left: 0 }, hunt: () => { police.report.state = 'chase'; police.report.units = 2; return true; } };
+  const w = { sim: { of: () => ({ x: me.x, y: me.y, hx: me.hx, hy: me.hy, vx: me.hx * me.v, vy: me.hy * me.v, touched: !!how.hits && caught++ % 900 === 899, g: how.hits ? 5 : 0 }), heightOf: () => me.z, carry: () => {}, fileOf: () => car0, carCount: 1 }, held: -1, traffic: { police } } as unknown as World; let way: number[] = [], i = 0, t = 0;
+  for (; t < most && !task.state.over; t += 0.05) {
+    task.step(0.05, w); const s = task.state, goal = s.bay ?? (s.mark && { x: s.mark[0], y: s.mark[1] }); if (s.route?.length) { way = s.route; i = 0; let best = 1e9; for (let k = 0; k < way.length; k += 2) { const d = Math.hypot(way[k] - me.x, way[k + 1] - me.y); if (d < best) { best = d; i = k; } } } if (t > 60) police.report.state = 'away';
+    const near = goal ? Math.hypot(goal.x - me.x, goal.y - me.y) : 1e9, to = near < 25 || !way.length ? goal : { x: way[Math.min(way.length - 2, i + 2)], y: way[Math.min(way.length - 1, i + 3)] }; me.v = s.bay && near < 1.2 ? 0 : how.v ?? 14; if (!to) { me.v = t % 40 < 5 ? 0 : t % 40 < 25 ? me.v + 0 : 0; continue; }
+    const d = Math.hypot(to.x - me.x, to.y - me.y); if (d > 0.01) { me.hx = (to.x - me.x) / d; me.hy = (to.y - me.y) / d; } const go = Math.min(d, me.v * 0.05); me.x += me.hx * go; me.y += me.hy * go; me.z = levelAt(land, me.x, me.y, me.z + 1); if (d < 3 && to !== goal) i += 2;
+  }
+  return t;
+}
+
+test('contracts on the roads can be done, and all of them say how it went', () => {
+  net ??= newNet(); const seen = new Set<string>(); let n = 0, slow = 0;
+  for (let seed = 1; seed < 9; seed++) for (const points of [0, 400, 1500]) for (const q of board(at(points, seed), places)) {
+    if (!q.task || q.kind === 'test' || q.kind === 'trail' || seen.has(q.kind + (n % 3) + points)) continue; const e = new Errand(q.task, net, 'sedan', land), t = ghost(q, e, 900, { v: 15 }), s = e.state; if (!s.over) assert.fail(`${q.title} did not end: ${s.title}, ${s.says}, ${s.far} m`); n++; slow = Math.max(slow, t); seen.add(q.kind + (n % 3) + points); assert.ok(s.news && s.stars >= 1 && s.stars <= 5, q.title); if (q.kind !== 'escape' && q.kind !== 'trial') assert.ok(s.stars >= 3, `${q.title}: ${s.stars} stars at 54 km/h, ${s.news.text}`); assert.ok(e.kind === q.kind);
+  }
+  console.log(`${n} contracts driven, the longest took ${slow.toFixed(0)} s`); assert.ok(n > 14);
+});
+
+test('jobs in the streets begin where the customer is, and end after one', () => {
+  streets = new Streets(land); for (const kind of ['taxi', 'cargo'] as JobKind[]) for (let seed = 1; seed < 4; seed++) {
+    const q = board(at(0, seed), places).find(q => q.kind === kind && !q.loan)!, j = new Job(kind, land, 'sedan', q.seed, streets, q.plan), t = ghost(q, j, 900, { v: 12 }), s = j.state; assert.ok(s.over, `${q.title}: ${s.title} ${s.far.toFixed(0)} m`); assert.equal(s.done, 1); assert.ok(s.stars >= 3, `${q.title}: ${s.stars}`); assert.ok(t < 500);
+  }
+});
+
+test('trails: every one that is offered can be driven to its end', () => {
+  net ??= newNet(); const c = land.areas!.find(a => a.land.map === 3)!; for (const t of TRIALS) {
+    const e = new Errand({ kind: 'trail', from: { x: 0, y: 0, name: t.name }, here: true, trail: t.id }, net, 'suv', land), me = { x: 0, y: 0, z: 0, hx: 1, hy: 0, v: 3 }, w = { sim: { of: () => ({ ...me, vx: me.hx * me.v, vy: me.hy * me.v, touched: false, g: 0 }), heightOf: () => me.z } } as unknown as World; let done = 0;
+    const p = t.way, all: number[][] = []; for (let k = 0; k + 1 < p.length; k++) { const l = Math.hypot(p[k + 1][0] - p[k][0], p[k + 1][1] - p[k][1]), n = Math.max(1, Math.round(l / 0.5)); for (let j = 0; j < n; j++) all.push([p[k][0] + (p[k + 1][0] - p[k][0]) * j / n, p[k][1] + (p[k + 1][1] - p[k][1]) * j / n]); } all.push([p.at(-1)![0], p.at(-1)![1]]); const a = all[0], b = all[1], l = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; for (let k = 1; k < 20; k++) all.unshift([a[0] - u[0] * k, a[1] - u[1] * k]); { const y = all.at(-1)!, x = all.at(-3)!, m = Math.hypot(y[0] - x[0], y[1] - x[1]); for (let k = 1; k < 20; k++) all.push([y[0] + (y[0] - x[0]) / m * k, y[1] + (y[1] - x[1]) / m * k]); }
+    for (const q of all) { me.hx = q[0] + c.dx - me.x; me.hy = q[1] + c.dy - me.y; const m = Math.hypot(me.hx, me.hy) || 1; me.hx /= m; me.hy /= m; me.x = q[0] + c.dx; me.y = q[1] + c.dy; me.z = c.land.height ? 0 : 0; e.step(0.05, w); if (e.state.over) { done = 1; break; } } assert.ok(done, `${t.name}: ${e.state.title}, ${e.state.says}`);
+  }
+});
+
+test('tests of a car: sprint, braking and top speed are measured', () => {
+  net ??= newNet(); for (const [what, goal, a, back] of [['sprint', 9, 3.4, 5], ['brake', 45, 5, 9], ['top', 150, 4, 5]] as const) for (const good of [true, false]) {
+    const e = new Errand({ kind: 'test', from: { x: 0, y: 0, name: '' }, here: true, test: { what, goal } }, net, 'sedan', land), me = { x: 900, y: 0, z: 0, hx: 0, hy: 1, v: 0 }, w = { sim: { of: () => ({ ...me, vx: 0, vy: me.v, touched: false, g: 0 }), heightOf: () => 0 } } as unknown as World; let up = true, t = 0; for (; t < 400 && !e.state.over; t += 0.05) { if (t > 2) { const most = what === 'top' ? good ? 43 : 38 : 30; if (up) me.v = Math.min(most, me.v + (good || what !== 'sprint' ? a : 2.4) * 0.05); else me.v = Math.max(0, me.v - (good || what !== 'brake' ? back : 6) * 0.05); if (me.v >= most) up = false; if (me.v <= 0) up = true; me.y += me.v * 0.05; } e.step(0.05, w); }
+    assert.ok(e.state.over, `${what} never ends`); assert.ok(good ? e.state.stars === 5 : e.state.stars < 5, `${what} ${good}: ${e.state.stars} stars, ${e.state.news?.text}`);
+  }
+});
+
+test('races of the career run on the region map, against as many as they say', () => {
+  const seen = new Set<string>(); for (let seed = 1; seed < 12; seed++) for (const points of [200, 600, 1300]) for (const q of board(at(points, seed), places)) if (q.kind === 'race' && !seen.has(q.race!.course)) { seen.add(q.race!.course); const s = raceOf(q, { vehicle: 'sports' }); assert.equal(s.rivals.length, q.race!.rivals); const c = buildCourse(COURSES.find(o => o.id === s.course)!, land); assert.ok(c.long > 700, s.course); }
+  console.log(`courses: ${[...seen].join(', ')}`); assert.ok(seen.size >= 5);
+});
+
+test('the bill: stars, tip, damage and place', () => {
+  const q = board(at(0), places).find(q => q.kind === 'courier')!, four = settle(q, 4, 1, 0), five = settle(q, 5, 1, 0), two = settle(q, 2, 1, 0), dented = settle(q, 4, 0.4, 0); assert.equal(four.pay, q.pay); assert.ok(five.pay > four.pay && two.pay < four.pay * 0.7 && dented.pay < four.pay * 0.9 && dented.pay > 0); assert.ok(five.points > four.points && settle(q, 1, 1, 0).points < 0); assert.ok(settle(q, 5, 1, 900).pay < five.pay - 500, 'damage to a customer’s car is charged');
+  const r = { ...q, kind: 'race' as const, pay: 1000 }; assert.ok(settle(r, 0, 1, 0, 1).pay > settle(r, 0, 1, 0, 2).pay && settle(r, 0, 1, 0, 2).pay > settle(r, 0, 1, 0, 5).pay); assert.ok(KINDS.every(k => k.icon.length === 1)); assert.ok(carOf('hatch', 'basic').nodes.length > 50);
+});

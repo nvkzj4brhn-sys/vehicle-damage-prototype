@@ -56,11 +56,15 @@ import { backOn, HUES, LEVELS, PLACES, TRIALS } from './offroad.ts';
 import { COST, Trails } from './trails.ts';
 import { STARTS } from './yard.ts';
 import { GROUNDS, LOCK, standard, vehicleOf, VEHICLES, WEATHER, type Tuning, type Aids, type Setup } from './vehicles.ts';
-import type { Detail, FromWorker, Snapshot, ToWorker } from './worker.ts';
+import type { Detail, FromWorker, Kept1, Snapshot, ToWorker } from './worker.ts';
+import { money as moneyOf } from './career.ts';
+import { nearestRoad } from './land.ts';
+import type { Kept } from './kept.ts';
 import { Workshop } from './engine/view.ts';
 import { CHASSIS, type EngineDesign } from './engine/design.ts';
 import { engineFor } from './engine/fit.ts';
 import { voiceOf } from './engine/model.ts';
+import { CareerView, type Work } from './careerview.ts';
 import PhysicsWorker from './worker.ts?worker&inline';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -82,6 +86,8 @@ function start() {
   const putCars = () => (preset.placed ?? []).filter(i => i.kind === 'car');
   const models = () => vehicles.map((vehicle, i) => ({ vehicle, car: cars[i], style: i ? (i === 1 && drag?.rival ? rivalOf(drag.rival)?.style : undefined) : dressed(), tone: i === 1 && duo?.role ? duo.friend.color : i === 1 && drag?.rival ? rivalOf(drag.rival)?.style.color : (c => c && COLORS[c.paint!][1])(putCars()[i - (preset.other ? 2 : 1)]), tires: i === 1 && duo?.role ? duo.friend.easy && !drag ? undefined : sized(duo.friend.setup.more) : drag ? sized(drag.lanes[i]?.more) : i || !preset.drive || !real() ? undefined : sized(tuned[picks.vehicle]?.more) }));
   let duo: Duo | undefined; // a game for two
+  let career: CareerView | undefined, byCareer = false, begins: Place | undefined, asks = 0, freePlay: (() => void) | undefined; const asked1 = new Map<number, (k?: Kept1) => void>(), working = () => (career?.on && preset.region ? career : undefined); // the career; where its next drive begins; and what brings back how it was before
+  try { const old = JSON.parse(localStorage.getItem('freePlay') ?? 'null'); if (old) { for (const [k, v] of Object.entries(old)) if (typeof v === 'string') localStorage.setItem(k, v); else localStorage.removeItem(k); localStorage.removeItem('freePlay'); } } catch { /* private window */ } // the page was closed in the middle of a career
   let kinds = USUAL, playing = '', fleetShown = ''; // which kinds of vehicles drive in the traffic; those of this run, and those that can be drawn
   let derby: DerbySetup | undefined; // in the arena
   let drag: DragSetup | undefined; // both cars on the drag strip
@@ -155,6 +161,8 @@ function start() {
     if (data.type === 'fleet') { cast(data.mix); scene.setTraffic(data.settled); fleetShown = data.mix.join(); return; }
     if (data.type === 'foreseen') return planner.foreseen(data);
     if (data.type === 'taken') { takens[data.preset] = new Taken(data.list, data.preset === 'region' ? 'outside' : ['park', 'offroad'].includes(data.preset)); planner.know(); return; }
+    if (data.type === 'forged') return;
+    if (data.type === 'kept') { asked1.get(data.ask ?? -1)?.(data.run === run ? data : undefined); asked1.delete(data.ask ?? -1); if (data.run === run && data.ask === undefined && !replay) void career?.told(data); return; }
     if (data.run !== run && data.type === 'snapshot' && data.ruts && data.run >= leveled && duo?.role !== 'guest') scene.ruts.add(data.ruts, 0); // the last ones of a drive that is over
     if (data.run !== run || duo?.role === 'guest') return;
     if (data.type === 'field') { if (!race) return; const land = lands[here()]!; course = buildCourse(COURSES.find(c => c.id === race!.course)!, land); scene.setField(race.rivals, data.settled, course, land, data.posts); lead(land.city?.lights ?? [], data.leads); fielded = true; fieldOf = data.run; pictures = 0; return; }
@@ -207,14 +215,17 @@ function start() {
     const again = here && hasTrails() && !put ? trailBack(by) : undefined; if (again && !by) trails.resume(again.x - dry()[0], again.y - dry()[1]); else trails.reset(); showTrail();
     pictures = 0; tape.clear(); snaps = []; maxDent = otherDent = 0; paused = false; run++; newLaps(); if (stalk.way || ajarWish) { stalk.reset(); ajarWish = false; steerCar(); }
     tell(); if (following) return sync();
-    playing = kinds.join(); jobs.begin(); const level = scene.ruts.fresh; if (level) { scene.ruts.fresh = false; leveled = run; } send({ type: 'start', level, mix: kinds, job: jobs.kind && preset.city && !race && !duo?.role ? { kind: jobs.kind, anew: !here, seed: spot?.[5] ? +spot[5] : undefined } : undefined, left: !here && spot?.[4] ? +spot[4] : undefined, duo: duo?.role ? { setup: duo.friend.easy && !drag ? undefined : duo.friend.setup, by } : undefined, riders: manned() && !duo?.role && !derby ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, derby, layout: preset.center || preset.derby ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, placed: preset.placed, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: put ?? (preset.yard ? home ?? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? again : asked), race: race?.mate ? { ...race, rivals: [] } : race });
+    playing = kinds.join(); jobs.begin(); const level = scene.ruts.fresh; if (level) { scene.ruts.fresh = false; leveled = run; } send({ type: 'start', level, mix: kinds, job: working() && !race ? asJob(career!.work) : jobs.kind && preset.city && !race && !duo?.role ? { kind: jobs.kind, anew: !here, seed: spot?.[5] ? +spot[5] : undefined } : undefined, left: working() ? career!.left : !here && spot?.[4] ? +spot[4] : undefined, duo: duo?.role ? { setup: duo.friend.easy && !drag ? undefined : duo.friend.setup, by } : undefined, riders: manned() && !duo?.role && !derby ? crew.riders : undefined, vehicles: wanted(), tows: preset.tows, derby, layout: preset.center || preset.derby ? { cars: preset.cars, boxes: preset.boxes, poles: preset.poles, ramps: preset.ramps, breakables: preset.breakables, people: preset.people } : undefined, placed: preset.placed, preset: preset.id, speed: preset.drive ? 0 : Number(speed.value), run, detail, structure: working() ? 'current' : structure, owned: working() && { kept: career!.kept }, task: working() && !race ? career!.work?.task : undefined, drag, setup: preset.drive && real() ? setup() : undefined, ground: ground(), here: here && !!preset.park, at: put ?? begins ?? (preset.yard ? home ?? { ...STARTS.find(s => s.id === picks.spot)!, heading: 0 } : here ? again : asked), race: race?.mate ? { ...race, rivals: [] } : race }); begins = undefined;
     sync();
   };
+  const asJob = (w?: Work) => (w && !w.task ? { kind: w.kind as JobKind, plan: w.plan, seed: w.seed } : undefined);
+  /** Repair, where the car can be repaired by itself; in the career that costs money and is done elsewhere. */
+  const fix = () => { const c = working(); if (c && snaps.length) void c.stuck(); else crash(); };
   function storedKinds() { try { const l = JSON.parse(localStorage.getItem('trafficKinds') ?? 'null'); return cleanMix(Array.isArray(l) ? l.map(id => KINDS.indexOf(id)) : l); } catch { return USUAL; } }
   /** Other kinds of vehicles have been chosen for the traffic: they begin to drive, around the same place. */
   function recast() { if (kinds.join() === playing || !preset.park || preset.race || preset.rough || (race && !preset.city) || duo?.role === 'guest' || menu.open || raceView.dialog.open || (preset.duo && !preset.city)) return; crash(); }
   /** How fast the physics should run. */
-  const tell = () => send({ type: 'rate', rate: duo?.role ? 1 : paused || replay || planner.editing || menu.open || atlas.open || raceView.dialog.open || dragView.dialog.open || derbyView.dialog.open || document.querySelector<HTMLDialogElement>('#savedCars')!.open || workshop?.open || document.hidden ? 0 : rate });
+  const tell = () => send({ type: 'rate', rate: duo?.role ? 1 : paused || replay || planner.editing || menu.open || atlas.open || raceView.dialog.open || dragView.dialog.open || derbyView.dialog.open || document.querySelector<HTMLDialogElement>('#savedCars')!.open || career?.busy || workshop?.open || document.hidden ? 0 : rate });
   document.addEventListener('visibilitychange', tell); // nobody watches: the car waits, and the processor rests
   /** Build mode on a map: the drive waits, everything can be put where one likes, and then it goes on from there. */
   const canBuild = () => SITES.includes(preset.id) && !race && !duo?.role;
@@ -230,7 +241,7 @@ function start() {
     } };
   };
   const openSite = () => {
-    if (planner.editing) return; if (!canBuild()) return note(duo?.role ? 'With two players nothing can be built on the maps so far.' : race ? 'Nothing can be built during a race.' : 'Things can be placed in free drive, the nature park, the city and on the race track.');
+    if (planner.editing) return; if (working()) return note('Building is for free drive, not for the career.'); if (!canBuild()) return note(duo?.role ? 'With two players nothing can be built on the maps so far.' : race ? 'Nothing can be built during a race.' : 'Things can be placed in free drive, the nature park, the city and on the race track.');
     if (!snaps.length || (preset.park && !lands[here()])) { wantsSite = true; return; } // as soon as there is something to see
     wantsSite = false; const site = siteHere(); if (replay) leave(); if (menu.open) menu.close(); if (tune.open) tune.close(); if (workshop?.open) workshop.dialog.close(); aimCable(false); letAim(); release(); if (scene.flying) setFlying(false);
     tape.clear(); run++; snaps = []; paused = false; sound.hush(); $('status').textContent = ''; document.body.classList.add('editing', 'building'); document.body.dataset.run = `${preset.id}-build`;
@@ -262,6 +273,7 @@ function start() {
     }));
   };
   const choose = (i: number, against?: RaceSetup, wrecks?: DerbySetup) => {
+    if (career?.on && !byCareer) { if (duo?.role && following) byCareer = false; career.end(); note('The career is saved. You find it in the menu.'); }
     if (jobs.kind && (!PRESETS[i].city || against || duo?.role)) { jobs.kind = undefined; jobs.sync(); }
     if (PRESETS[i].derby && !wrecks) return openDerby();
     if (duo?.role && !following) { if (menu.open) menu.close(); if (duo.role === 'guest') return note('The host chooses the place.'); if (!FOR_TWO.includes(PRESETS[i].id)) return note('For two there are free drive, the nature park, the city, the race track, the off-road canyon, the drag strip and the derby so far.'); }
@@ -338,6 +350,7 @@ function start() {
   $('buildMenu').append(...PRESETS.filter(p => SITES.includes(p.id) || p.center).map(p => button(p.name, () => buildOn(p.id), p.id, 'Nothing placed yet')));
   // Work in the city. Who has the right car for it, and is there already, just begins.
   const jobs: JobPanel = new JobPanel(button, kind => {
+    if (working()) { $('jobQuit').blur(); if (!kind) career!.giveUp(); else { if (menu.open) menu.close(); career!.open('work'); } return; }
     if (duo?.role) { if (menu.open) menu.close(); return note('Jobs are for one player so far.'); } if (planner.editing && planner.site) { if (menu.open) menu.close(); shutSite(); if (planner.editing) return; } if (replay) leave(); $('jobQuit').blur(); $('jobStop').blur(); jobs.kind = kind; jobs.begin(); jobs.sync();
     if (!kind) { send({ type: 'job' }); return; } const j = jobOf(kind)!, was = [picks.vehicle, towed()].join(); if (!j.fits.includes(picks.vehicle)) picks.vehicle = j.usual;
     if (kind === 'cargo' && !towed()) towing[towKind()] = trailersFor(picks.vehicle)[0]?.id ?? ''; else if (kind === 'tow' && towed()) towing[towKind()] = ''; // the cable needs the rear
@@ -374,6 +387,7 @@ function start() {
   const changed = () => { if (duo?.role === 'guest') { sync(); return duo.again(); } if (planner.editing && planner.site) { planner.anew(picks.vehicle, towed() || undefined); sync(); face.present(); return; } preset = withTrailer(preset); wear(wanted(), build, eachBuild()); scene.setPreset(preset); showFlying(); crash(!race); face.present(); };
   const pick = (id: keyof typeof picks, v: string) => {
     if (!LISTS[id].some(o => o[0] === v) || picks[id] === v) return;
+    if (working() && !byCareer && (id === 'vehicle' || id === 'handling')) { sync(); return note(id === 'vehicle' ? 'In the career you drive your own cars. Change them in your garage.' : 'The career is always driven the realistic way.'); }
     if (derby && id === 'vehicle' && v === 'tank') { sync(); return note('No tanks in the derby.'); }
     if (drag && id === 'vehicle' && duo?.role !== 'guest') { if (!RACERS.includes(v)) return choose((picks.vehicle = v, 0)); dragView.entries[0].vehicle = v; } // the tank has no place on the strip
     if (drag && id === 'handling' && !duo?.role) return;
@@ -432,7 +446,7 @@ function start() {
     scene.setCars(models()); scene.setPreset(preset); sendTuning(); showTuning();
   } });
   const showTuning = () => {
-    garage.show(vehicleOf(picks.vehicle), tuned[picks.vehicle]?.more ?? {}, styles[picks.vehicle] ?? {});
+    garage.show(vehicleOf(picks.vehicle), tuned[picks.vehicle]?.more ?? {}, styles[picks.vehicle] ?? {}); career?.parts();
     const { front, lock: angle } = now(), all = front > 0 && front < 1, v = vehicleOf(picks.vehicle);
     $('tuneCar').textContent = `${v.name}. Most changes work at once, also while driving; for the suspension, rear-wheel steering, weight and tire size the car is set down anew.`;
     for (const b of $('driven').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === (front === 1 ? 'fwd' : front === 0 ? 'rwd' : 'awd')));
@@ -446,12 +460,13 @@ function start() {
   lock.oninput = () => change({ lock: Number(lock.value) });
   $('tuneReal').onclick = () => pick('handling', 'realistic');
   workshop = new Workshop({ button, sound, own: id => tuned[id]?.more?.own, more: id => tuned[id]?.more ?? {}, closed: () => { heard = undefined; tell(); sync(); }, install: (id, d) => {
+    if (working() && id !== picks.vehicle) return note('That engine is for another car. Build one for the car you are in.');
     const { engine: _, ...rest } = tuned[id]?.more ?? {}; tuned[id] = { ...tuned[id], more: cleaned(vehicleOf(id), { ...rest, own: d }) }; try { localStorage.setItem('tuning', JSON.stringify(tuned)); } catch { /* private window */ }
     const other = picks.vehicle !== id; if (picks.handling !== 'realistic') pick('handling', 'realistic'); if (other) pick('vehicle', id); if (!preset.drive || race) choose(PRESETS.findIndex(p => p.drive)); else if (!other) crash(); sendTuning(); showTuning();
   } });
-  const openWorkshop = () => { if (replay) leave(); if (menu.open) menu.close(); if (tune.open) tune.close(); release(); sound.hush(); send({ type: 'rate', rate: 0 }); workshop!.enter(picks.vehicle); };
+  const openWorkshop = () => { if (working() && !career!.fits) return career!.open('cars'); if (replay) leave(); if (menu.open) menu.close(); if (tune.open) tune.close(); release(); sound.hush(); send({ type: 'rate', rate: 0 }); workshop!.enter(picks.vehicle); };
   for (const b of document.querySelectorAll<HTMLElement>('.worksOpen')) b.onclick = openWorkshop;
-  const openTune = () => { if (tune.open) return tune.close(); if (!preset.drive) choose(0); if (menu.open) menu.close(); showTuning(); tune.show(); document.body.classList.add('tuning'); (document.activeElement as HTMLElement)?.blur(); }; tune.addEventListener('close', () => document.body.classList.remove('tuning'));
+  const openTune = () => { if (tune.open) return tune.close(); if (working() && !career!.fits) return career!.open('cars'); if (!preset.drive) choose(0); if (menu.open) menu.close(); showTuning(); tune.show(); document.body.classList.add('tuning'); (document.activeElement as HTMLElement)?.blur(); }; tune.addEventListener('close', () => document.body.classList.remove('tuning')); tune.addEventListener('close', () => { if (!workshop?.open) career?.leaveParts(); });
   tune.addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail) b.blur(); }); // else Space, the handbrake, would press it again
   $('tuneClose').onclick = () => tune.close(); tune.addEventListener('close', () => { scene.endSide(); sync(); });
   for (const b of document.querySelectorAll<HTMLElement>('.tuneOpen')) b.onclick = openTune;
@@ -464,7 +479,7 @@ function start() {
       if (tune.open) showTuning(); if ((!preset.drive || race || drag) && !derby && !duo?.role) choose(0); else changed(); sendTuning(); sync(); note(`${c.name} is ready.`);
     },
   });
-  for (const b of document.querySelectorAll<HTMLElement>('.savedOpen')) b.onclick = () => { if (replay) leave(); if (menu.open) menu.close(); release(); sound.hush(); saved.open(); };
+  for (const b of document.querySelectorAll<HTMLElement>('.savedOpen')) b.onclick = () => { if (working()) { if (menu.open) menu.close(); return career!.open('cars'); } if (replay) leave(); if (menu.open) menu.close(); release(); sound.hush(); saved.open(); };
   // The forces on the car.
   const cells = new Map<string, HTMLElement>();
   for (const [id, name] of [['load', 'Load, kN'], ['grip', 'Grip force, kN'], ['slip', 'Slip, %'], ['angle', 'Slip angle, °'], ['speed', 'Wheel speed, km/h'], ['travel', 'Spring pressed in, mm'], ['heat', 'Brake disc, °C']]) {
@@ -554,7 +569,7 @@ function start() {
   const lasting = document.querySelectorAll<HTMLInputElement>('.breakdowns');
   const setBreakdowns = (on: boolean) => { breakdowns = on; for (const s of lasting) s.checked = on; send({ type: 'breakdowns', on }); try { localStorage.setItem('breakdowns', on ? 'on' : 'off'); } catch { /* private window */ } };
   for (const s of lasting) s.onchange = () => setBreakdowns(s.checked);
-  setBreakdowns(breakdowns); $('faultsFix').onclick = () => crash();
+  setBreakdowns(breakdowns); $('faultsFix').onclick = () => fix();
   const gauge = new FuelPanel(send), spotted = new Map<Land, { x: number; y: number; name: string; sort: Sort }[]>(), stationsOf = new Map<Land, Stations>(), stations = () => { const l = lands[here()]; if (!preset.park || preset.race || !l) return; let s = stationsOf.get(l); if (!s) stationsOf.set(l, s = new Stations(l)); return s; };
   const setDetail = (d: Detail) => { detail = d; try { localStorage.setItem('detail', d); } catch { /* private window */ } if (planner.editing) sync(); else crash(); };
   $('detail').append(...(['auto', 'fine', 'basic'] as Detail[]).map(d => button({ auto: 'Auto', fine: 'Fine', basic: 'Basic' }[d], () => setDetail(d), d)));
@@ -578,7 +593,7 @@ function start() {
       $('result').textContent = `${why} One picture takes ${ms(t.now)} to draw (60 a second need less than 16), ${ms(t.quarter)} with a quarter of the pixels, ${ms(t.simple)} with simple graphics. Physics ${(load * 100).toFixed(0)}%. ${innerWidth} × ${innerHeight} at ${devicePixelRatio}.`;
     }, 100);
   };
-  $('crash').onclick = () => crash();
+  $('crash').onclick = () => { $('crash').blur(); if (planner.editing) crash(); else fix(); };
   const slide = $<HTMLInputElement>('tapeSlide'), speeds = $<HTMLSelectElement>('tapeSpeed');
   speeds.append(...RATES.map(r => new Option(rateName(r), String(r)))); speeds.onchange = () => { setRate(Number(speeds.value)); speeds.blur(); };
   slide.oninput = () => seek(tape.start + Number(slide.value) * tape.length); slide.onchange = () => slide.blur();
@@ -614,8 +629,9 @@ function start() {
     if (e.key === 'Enter' && canCable() && !document.querySelector('dialog[open]') && !(e.target as HTMLElement).matches?.('button,select,input')) { e.preventDefault(); return cableKey(); }
     if (e.key === 'Escape' && cable.aiming) { e.preventDefault(); return aimCable(false); }
     const k = e.key.toLowerCase(), i = Number(k); // 0 is free drive
-    if (/^\d$/.test(k) && PRESETS[i]) choose(i);
-    else if (k === 'r') { if (derby && snaps.at(-1)?.derby?.phase === 'run' && snaps.at(-1)!.derby!.cars[+(duo?.role === 'guest')].out === undefined) note('No repairs in the derby. The button in the panel starts a new one.'); else crash(); }
+    if (working() && (/^\d$/.test(k) || k === 'n' || k === 'x' || k === 'h')) { if (k === 'n') career!.open(); else if (k === 'x' && !replay) career!.visit(); }
+    else if (/^\d$/.test(k) && PRESETS[i]) choose(i);
+    else if (k === 'r') { if (derby && snaps.at(-1)?.derby?.phase === 'run' && snaps.at(-1)!.derby!.cars[+(duo?.role === 'guest')].out === undefined) note('No repairs in the derby. The button in the panel starts a new one.'); else fix(); }
     else if (k === 'n') choose(PRESETS.findIndex(p => p.id === (preset.id === 'park' ? 'city' : 'park')));
     else if (k === 'x') choose(PRESETS.findIndex(p => p.center));
     else if (k === 'p') pause();
@@ -918,7 +934,7 @@ function start() {
     const struck = impact && !planner.editing; $('impact').hidden = !struck; scene.showImpact(struck); $('impactOn').setAttribute('aria-pressed', String(impact));
     showCrew(); const judged = crew.seen && !planner.editing; $('dummies').hidden = !judged; scene.markDummies(judged); $('dummiesOn').setAttribute('aria-pressed', String(crew.seen)); if (judged && snaps.length) writeDummy(replay?.shown?.m.s ?? snaps.at(-1)!);
     $('speedOut').textContent = `${speed.value} km/h`; const n = canBuild() ? preset.placed?.length ?? 0 : 0; for (const b of $('buildMenu').children) { const id = (b as HTMLElement).dataset.v!, n = SITES.includes(id) ? planner.placedOn(id).length : -1; b.querySelector('small')!.textContent = n < 0 ? 'A flat area where the crash runs by itself' : n ? `${n} ${n > 1 ? 'things' : 'thing'} placed` : 'Nothing placed yet'; } document.body.classList.toggle('site', canBuild()); $('build').textContent = n ? `Build (${n})` : 'Build';
-    $('now').textContent = preset.name; $('crash').textContent = planner.editing ? (planner.site ? 'Drive' : 'Start the crash') : preset.drag ? 'Run again' : preset.derby ? 'Start again' : preset.drive ? 'Repair car' : 'Crash again';
+    $('now').textContent = preset.name; $('crash').textContent = planner.editing ? (planner.site ? 'Drive' : 'Start the crash') : preset.drag ? 'Run again' : preset.derby ? 'Start again' : working() ? 'Help (R)' : preset.drive ? 'Repair car' : 'Crash again';
     for (const b of document.querySelectorAll('.mute')) b.textContent = sound.on ? 'Sound on' : 'Sound off';
     $('pause').textContent = paused ? 'Resume' : 'Pause';
   }
@@ -972,7 +988,7 @@ function start() {
       if (drag) { dragView.update(b.drag); scene.strip?.show(b.drag); }
       if (preset.park && !!race === fielded && !race?.mate) scene.updateTraffic(a, b, u);
       scene.setFire(b.flames, was.time + (t.time - was.time) * u, pos, t.vx, t.vy); sound.flames = scene.flames;
-      scene.setWater(a ?? b, b, u, was.time + (t.time - was.time) * u, pos); sound.water = scene.spraying; if (held.boost && hosing()) steerCar(); scene.setJob(jobs.kind && b.job, pos, now); scene.setStops(b.visits, was.time + (t.time - was.time) * u, t.vx, t.vy, now, jobs.kind && b.job); scene.setSeats(b.seats, b.buses); jobs.show(b.job, false); guide(pos, t, now); const bay = b.job?.bay; if (bay) { const w = Math.atan2(pos[nose + 1] - pos[tail + 1], pos[nose] - pos[tail]); document.body.dataset.ahead = ((bay.x - (pos[nose] + pos[tail]) / 2) * Math.cos(w) + (bay.y - (pos[nose + 1] + pos[tail + 1]) / 2) * Math.sin(w)).toFixed(1); } // m to the middle of the marks, below 0 behind the car: for the tests
+      scene.setWater(a ?? b, b, u, was.time + (t.time - was.time) * u, pos); sound.water = scene.spraying; if (held.boost && hosing()) steerCar(); scene.setJob((jobs.kind || jobs.hired) && b.job || undefined, pos, now); scene.setStops(b.visits, was.time + (t.time - was.time) * u, t.vx, t.vy, now, (jobs.kind || jobs.hired) && b.job || undefined); scene.setSeats(b.seats, b.buses); jobs.show(b.job, false); guide(pos, t, now); const bay = b.job?.bay; if (bay) { const w = Math.atan2(pos[nose + 1] - pos[tail + 1], pos[nose] - pos[tail]); document.body.dataset.ahead = ((bay.x - (pos[nose] + pos[tail]) / 2) * Math.cos(w) + (bay.y - (pos[nose + 1] + pos[tail + 1]) / 2) * Math.sin(w)).toFixed(1); } // m to the middle of the marks, below 0 behind the car: for the tests
       const time = was.time + (t.time - was.time) * u, lit = scene.setSignals(b.signals, time, b.hitched, b.brakes); if (stalk.way && stalk.follow(Math.atan2(pos[nose + 1] - pos[tail + 1], pos[nose] - pos[tail]), Math.max(Math.abs(t.wheel), byMouse() && !aim.on ? Math.abs(hand.turn) : +(held.left !== held.right)), Math.hypot(t.vx, t.vy), time)) steerCar(); showBlinks(stalk.way, lit); const all = b.signals?.map(q => q?.way ?? 0).join('') ?? ''; if (document.body.dataset.signals !== all) document.body.dataset.signals = all; const red = b.brakes?.map(Number).join('') ?? ''; if (document.body.dataset.brakes !== red) document.body.dataset.brakes = red;
       scene.setHoles(pierced, was.time + (t.time - was.time) * u);
       // Once per picture, so that hits between two pictures add up. What is still on its way when the car is held stays silent.
@@ -1047,7 +1063,7 @@ function start() {
   /** Every picture: where the car is on its way there. */
   function guide(pos: Float32Array, t: { vx: number; vy: number }, now: number, still = false) {
     signpost.on(lands[here()]); const l = Math.hypot(pos[nose] - pos[tail], pos[nose + 1] - pos[tail + 1]) || 1, at = [pos[nose], pos[nose + 1], pos[nose + 2]]; signpost.follow({ x: at[0], y: at[1], z: at[2], hx: (pos[nose] - pos[tail]) / l, hy: (pos[nose + 1] - pos[tail + 1]) / l, v: Math.hypot(t.vx, t.vy) }, now, still || atlas.open && !duo?.role);
-    const on = routes() && !still; jobs.lent = on && !jobs.kind && !!signpost.goal; signpost.show(on && !jobs.kind); scene.setWay(on ? signpost.goal : undefined, signpost.pilot, at);
+    const on = routes() && !still; jobs.lent = on && !jobs.kind && !jobs.hired && !!signpost.goal; signpost.show(on && !jobs.kind && !jobs.hired); scene.setWay(on ? signpost.goal : undefined, signpost.pilot, at);
   }
   let lately: [Float32Array, [number, number]?] | undefined; // what the maps showed last
   const openAtlas = () => { const land = lands[here()]; if (!land || !preset.park || !charts[here()] || !planner.editing && !snaps.length || document.querySelector('dialog[open]')) return; letAim(); atlas.show(land, preset.region ? 'Whole region' : preset.city ? 'City' : preset.rough ? 'Off-road canyon' : preset.race ? 'Race track' : 'Nature park', hint()); };
@@ -1072,7 +1088,7 @@ function start() {
     for (const [k, p] of (stations()?.places ?? []).entries()) if (across < 5000 || (gauge.low && k === nearest())) pumpSign(g, p, cx, cy, scale, size, mark, gauge.low && k === nearest());
     if (preset.park && !preset.race) for (const v of spotsOf(lands[here()]!)) { const [u, w] = to(v.x, v.y), far = across >= 5000; if (v.sort !== 'gas') placeSign(g, v.sort, u, w, mark / (far ? 46 : 28), size); else if (far) pumpSign(g, [v.x, v.y], cx, cy, scale, size, mark / 1.6, false); }
     if (routes()) signpost.draw(g, to, mark, size);
-    jobs.draw(g, to, mark, size);
+    working()?.drawOn(g, to, mark, size, !!names); jobs.draw(g, to, mark, size);
     if (race && course) drawRoute(g, course, to, mark);
     g.fillStyle = '#1f5fa8'; g.strokeStyle = '#fff'; g.lineWidth = mark / 160; const dots: [number, number, number, string?][] = []; if (!race || race.rivals.length && preset.city) for (const [x, y, cop] of scene.trafficSpots()) dots.push([x, y, cop]); if (race) for (const [x, y] of scene.rivalSpots()) dots.push([x, y, 0, COATS[dots.reduce((n, d) => n + +!!d[3], 0)]]);
     for (const [tx, ty, cop, coat] of dots) {
@@ -1218,7 +1234,7 @@ function start() {
     const wet = !!(preset.park || preset.city) && s.pos[floor] < WATER - 0.2;
     $('stuck').hidden = !preset.drive || !!derby || !(over || wet || (t.engine < 0.05 && !dry) || (front.length > 0 && front.every(v => v === 2)) || !!gone);
     const what = car.tank ? 'tank' : 'car';
-    say('stuck', `${wet ? `The ${what} is in the lake.` : over ? `The ${what} is on its side or roof.` : `The ${what} cannot drive any more.`} ${preset.park ? preset.race ? 'Press R to go back onto the track.' : preset.rough ? 'Press R to go back to the start of the trail, or to the nearest road.' : 'Press R to go on from the nearest road.' : 'Repair it to go on.'}`);
+    if (working()) say('stuck', `${wet ? `The ${what} is in the lake.` : over ? `The ${what} is on its side or roof.` : `The ${what} cannot drive any more.`} Press R for help.`); else say('stuck', `${wet ? `The ${what} is in the lake.` : over ? `The ${what} is on its side or roof.` : `The ${what} cannot drive any more.`} ${preset.park ? preset.race ? 'Press R to go back onto the track.' : preset.rough ? 'Press R to go back to the start of the trail, or to the nearest road.' : 'Press R to go on from the nearest road.' : 'Repair it to go on.'}`);
     const energy = { moving: t.kinetic, bent: t.plastic + t.fracture, heat: t.damping + t.friction + Math.max(t.stored, 0) };
     for (const [id, v] of Object.entries(energy)) {
       const pct = Math.min(100, Math.max(0, v / e * 100));
@@ -1232,6 +1248,8 @@ function start() {
     $<HTMLButtonElement>('replay').disabled = !replay && !tape.ready;
     document.body.dataset.tape = `${tape.frames.length} moments, ${(tape.size / 1e6).toFixed(0)} MB`;
     document.body.dataset.marks = String(scene.tireMarks.quads); document.body.dataset.ruts = `${scene.ruts.tiles.size} ${scene.rutted}`; document.body.dataset.wet = String(scene.wet); document.body.dataset.time = t.time.toFixed(3);
+    if (career?.on && duo?.role) { career.end(); note('The career is saved. You find it in the menu.'); }
+    if (working() && !replay && s.run === run) career!.drives(s, s.pos[nose], s.pos[nose + 1], Math.atan2(s.pos[nose + 1] - s.pos[tail + 1], s.pos[nose] - s.pos[tail]), s.pos[nose + 2] - 0.4);
     document.body.dataset.run = `${preset.id}-${s.run}`; // lets the browser test tell runs apart
   }
 
@@ -1244,10 +1262,33 @@ function start() {
     if (!p || !on) return;
     box.classList.toggle('on', p.state !== 'away');
     const title = { chase: 'Police chase', lost: 'Out of sight', busted: 'Busted', away: 'You got away', calm: '' }[p.state], n = `${p.units} police car${p.units === 1 ? '' : 's'} after you`;
-    const text = p.state === 'chase' ? p.note || n : p.state === 'lost' ? `Stay hidden for ${Math.ceil(p.left)} s` : p.state === 'busted' ? (race ? 'That was your race.' : 'They let you go with a warning. Drive on.') : 'The police have lost you.';
+    const text = p.state === 'chase' ? p.note || n : p.state === 'lost' ? `Stay hidden for ${Math.ceil(p.left)} s` : p.state === 'busted' ? (race ? 'That was your race.' : working() ? 'You have to pay a fine. Drive on.' : 'They let you go with a warning. Drive on.') : 'The police have lost you.';
     const [b, span] = [box.querySelector('b')!, box.querySelector('span')!]; if (b.textContent !== title) b.textContent = title; if (span.textContent !== text) span.textContent = text;
     box.querySelector('em')!.textContent = p.level ? '●'.repeat(p.level) + '○'.repeat(4 - p.level) : '';
   }
+
+  // The career: its own cars and money, on the map of the whole region. While it goes on, what the player has chosen for free drive is put aside, and it comes back afterwards.
+  const KEPT = ['tuning', 'style', 'vehicle', 'handling'];
+  career = new CareerView({
+    note, land: () => (preset.region ? lands[here()] : undefined), hire: w => { jobs.hired = w ? `Pays about ${career!.now ? moneyOf(career!.now.q.pay) : ''}` : ''; jobs.begin(); jobs.sync(); send(w ? { type: 'job', kind: w.task ? undefined : w.kind as JobKind, plan: w.plan, task: w.task, seed: w.seed } : { type: 'job' }); },
+    start: d => {
+      if (tune.open) tune.close(); if (replay) leave(); picks.vehicle = d.vehicle; picks.handling = 'realistic'; tuned[d.vehicle] = structuredClone(d.tuning); styles[d.vehicle] = Object.keys(d.style).length ? { ...d.style } : undefined; towing.car = towing.truck = ''; restart = false; begins = d.race ? undefined : d.at; const w = career!.work; jobs.hired = w ? `Pays about ${moneyOf(career!.now!.q.pay)}` : ''; jobs.sync();
+      if (vehicles[0] === d.vehicle) scene.setCars(models()); byCareer = true; try { choose(PRESETS.findIndex(p => p.region), d.race); } finally { byCareer = false; } sendTuning();
+    },
+    ask: () => new Promise(done => { const n = ++asks; asked1.set(n, done); send({ type: 'keep', ask: n }); setTimeout(() => { if (asked1.delete(n)) done(undefined); }, 2500); }),
+    way: (x, y, name) => { const l = lands[here()]; if (l) signpost.set(l, x, y, name); }, noWay: () => signpost.remove(), garage: () => openTune(), workshop: () => openWorkshop(), shut: () => { if (tune.open) tune.close(); else career?.leaveParts(); }, onto: (x, y, heading, z) => nearestRoad(lands[here()]!, x, y, heading, z),
+    look: () => { const t = tuned[picks.vehicle]; return { more: t?.more ?? {}, style: styles[picks.vehicle] ?? {}, front: t?.front }; },
+    put: (t, s) => { tuned[picks.vehicle] = structuredClone(t); styles[picks.vehicle] = Object.keys(s).length ? { ...s } : undefined; restart = false; scene.setCars(models()); scene.setPreset(preset); sendTuning(); showTuning(); crash(); },
+    opened: () => { $('faultsFix').textContent = career?.on ? 'Help (R)' : 'Repair (R)'; if (!freePlay && career?.on) { const old = { picks: { ...picks }, tuned, styles: { ...styles }, towing: { ...towing } }, stored: Record<string, string | null> = {}; try { for (const k of KEPT) stored[k] = localStorage.getItem(k); localStorage.setItem('freePlay', JSON.stringify(stored)); } catch { /* private window */ }
+        freePlay = () => { Object.assign(picks, { vehicle: old.picks.vehicle, handling: old.picks.handling }); tuned = old.tuned; for (const v of VEHICLES) styles[v.id] = old.styles[v.id]; Object.assign(towing, { car: '', truck: '' }, old.towing); try { for (const [k, v] of Object.entries(stored)) if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); localStorage.removeItem('freePlay'); } catch { /* private window */ } };
+        tuned = {}; for (const v of VEHICLES) styles[v.id] = undefined; send({ type: 'police', on: true }); send({ type: 'breakdowns', on: true }); send({ type: 'fuel', on: true, haste: gauge.haste }); }
+      if (menu.open) menu.close(); release(); sound.hush(); tell(); },
+    closed: () => { const w = career?.wear; if (w && working()) { tuned[picks.vehicle] = { ...tuned[picks.vehicle], worn: w }; sendTuning(); } tell(); sync(); },
+    leave: () => { freePlay?.(); freePlay = undefined; $('faultsFix').textContent = 'Repair (R)'; scene.setCars(models()); jobs.hired = ''; jobs.sync(); signpost.remove(); if (tune.open) tune.close(); send({ type: 'police', on: cops }); send({ type: 'breakdowns', on: breakdowns }); gauge.set(gauge.on, gauge.haste); sendTuning(); },
+    used: how => { if (how < 0) choose(PRESETS.findIndex(p => p.id === 'region')); else crash(); },
+    forge: o => new Promise(done => { const w = new PhysicsWorker(), end = (k?: Kept) => { clearTimeout(late); w.terminate(); done(k); }, late = setTimeout(end, 40000); w.onerror = () => end(); w.onmessage = ({ data }: MessageEvent<FromWorker>) => { if (data.type === 'forged') end(data.kept); }; w.postMessage({ type: 'forge', vehicle: o.vehicle, how: o.hit!.how, speed: o.hit!.speed } satisfies ToWorker); }),
+  });
+  addEventListener('pagehide', () => career?.leaving()); document.addEventListener('visibilitychange', () => { if (document.hidden) career?.leaving(); });
 
   let look: Look = 'new'; try { if (localStorage.getItem('look') === 'classic') look = 'classic'; } catch { /* private window */ }
   face.set(look, false); choose(0);

@@ -14,8 +14,8 @@ export const isDry = (s: Stats, electric: boolean) => s.fuel >= 0 && s.fuel < (e
 /** In words, like faults.ts. `station`: m to the next gas station. */
 export function fuelFaults(s: Stats, t: Tank | undefined, station?: number, fire: ReturnType<typeof fireOf> = ''): string[] {
   if (!t || s.fuel < 0) return [];
-  const list: string[] = fire ? [{ on: 'Your car is on fire. Repair puts it out and gives you a new one.', out: 'Burnt out.', smokes: 'The battery is smoking: it may catch fire.' }[fire]] : [], next = station === undefined ? '' : ` Next gas station: ${far(station)}.`;
-  if (s.fuel <= (t.electric ? 5e-4 * t.size : 1e-6)) list.push(`${t.electric ? 'Battery empty.' : 'Out of fuel.'}${next} Repair also fills it up.`);
+  const list: string[] = fire ? [{ on: `Your car is on fire. ${document.body.classList.contains('career') ? 'Wait for the fire truck.' : 'Repair puts it out and gives you a new one.'}`, out: 'Burnt out.', smokes: 'The battery is smoking: it may catch fire.' }[fire]] : [], next = station === undefined ? '' : ` Next gas station: ${far(station)}.`;
+  if (s.fuel <= (t.electric ? 5e-4 * t.size : 1e-6)) list.push(`${t.electric ? 'Battery empty.' : 'Out of fuel.'}${next} ${document.body.classList.contains('career') ? 'Press R for help.' : 'Repair also fills it up.'}`);
   else if (isDry(s, t.electric)) list.push(`${t.electric ? 'Battery nearly empty.' : 'Last drops of fuel: the engine sputters.'}${next}`);
   if (s.drips > 1e-5) { const min = s.fuel / s.drips / 60; list.push(`Fuel tank leaks: ${(s.drips * 60).toFixed(s.drips * 60 < 9.5 ? 1 : 0)} L a minute, ${min < 1 ? 'empty in less than a minute' : `empty in ${Math.round(min)} min`}.`); }
   return list;
@@ -61,7 +61,7 @@ export class FuelPanel {
     const g = $('gauge'); g.classList.toggle('low', this.low || f.drips > 1e-5); g.classList.toggle('dry', f.fuel < 0.03 * t.size); g.classList.toggle('volts', t.electric); $('gaugeBar').style.width = `${(share * 100).toFixed(1)}%`;
     say('gaugeLeft', `${f.fuel.toFixed(f.fuel < 9.95 ? 1 : 0)} ${unit}`); const fire = document.body.dataset.fire = fireOf(s.flames); g.classList.toggle('fire', fire === 'on'); say('gaugeSays', fire === 'on' ? 'On fire!' : fire === 'out' ? 'Burnt out' : f.drips > 1e-5 ? 'Tank leaks' : this.low && next ? `Gas station: ${far(next.far)}` : '');
     if (box) {
-      say('pumpName', t.electric ? 'Charging point' : `Gas pump: ${t.fuel}`); say('pumpSays', box === 'full' ? (t.electric ? 'The battery is full.' : 'The tank is full.') : box === 'on' ? `${f.fuel.toFixed(1)} of ${t.size} ${unit}` : `${f.fuel.toFixed(0)} of ${t.size} ${unit} in the ${t.electric ? 'battery' : 'tank'}`);
+      say('pumpName', t.electric ? 'Charging point' : `Gas pump: ${t.fuel}`); const cost = document.body.classList.contains('career') ? box === 'on' ? `, ${document.body.dataset.fillCost ?? '$0'}` : `. $${t.electric ? '0.45 a kWh' : '1.85 a liter'}` : ''; say('pumpSays', (box === 'full' ? (t.electric ? 'The battery is full.' : 'The tank is full.') : box === 'on' ? `${f.fuel.toFixed(1)} of ${t.size} ${unit}` : `${f.fuel.toFixed(0)} of ${t.size} ${unit} in the ${t.electric ? 'battery' : 'tank'}`) + (box === 'full' ? '' : cost));
       const b = $('pumpGo') as HTMLButtonElement; b.hidden = box === 'full'; say('pumpGo', box === 'on' ? 'Stop (F)' : t.electric ? 'Charge (F)' : 'Fill up (F)');
     }
     return fuelFaults(f, t, next?.far, fire);

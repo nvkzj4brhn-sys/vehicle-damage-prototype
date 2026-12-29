@@ -192,6 +192,9 @@ body:has(#axles:not([hidden])) #note{bottom:136px}@media(pointer:coarse){body:ha
   <div id="gauge" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="can" d="M4 21V4a1.5 1.5 0 0 1 1.5-1.5h7A1.5 1.5 0 0 1 14 4v17H4zm2.2-15.8v4.6h5.6V5.2zM15 12h1.5a1.5 1.5 0 0 1 1.5 1.5V17a1 1 0 0 0 2 0V9.5l-3-3 1.2-1.2 3.400 3.5a1.5 1.5 0 0 1 .4 1V17a3 3 0 0 1-6 0v-3h-1z"/><path class="bolt" d="M14 2 5 13.5h5.5L9 22l9.5-12H13z"/></svg><i><b id="gaugeBar"></b></i><output id="gaugeLeft"></output><small id="gaugeSays"></small></div>
   <section id="job" hidden aria-label="Your job"><p><b id="jobTitle" role="status"></b><output id="jobLeft"></output></p><p id="jobSays"></p><p id="jobRoad"><i id="jobTurn" aria-hidden="true"></i><span id="jobWay"></span><output id="jobFar"></output></p><div id="jobHold" hidden><i id="jobBar"></i></div><div id="jobEnd"><small id="jobDone"></small><button id="jobQuit" type="button">Stop</button></div></section>
   <section id="tender" hidden aria-label="Fire truck"><p><b>Water</b><output id="waterLeft"></output></p><i><b id="waterBar"></b></i><small id="waterSays"></small><button id="lights" type="button">Siren (O)</button></section>
+  <button id="purse" type="button" hidden title="Your career (N)"><b id="purseMoney"></b><span id="purseLevel"></span><span id="purseDay"></span><u><i id="purseBar"></i></u></button>
+  <section id="visit" hidden aria-label="Here"><b id="visitName"></b><p id="visitSays" role="status"></p><button id="visitGo" type="button"></button></section>
+  <section id="fit" aria-label="Bill for the parts"><p id="fitSays" role="status"></p><button id="fitBuy" type="button">Buy</button><button id="fitBack" type="button">Done</button></section>
   <section id="pump" hidden aria-label="Gas station"><b id="pumpName"></b><p id="pumpSays" role="status"></p><button id="pumpGo" type="button">Fill up (F)</button></section>
   <div id="limit" role="img" aria-label="Speed limit" hidden></div><div id="gasSays" hidden></div>
   <div id="police" role="status" hidden><i></i><i></i><p><b></b><span></span></p><em aria-hidden="true"></em></div>
@@ -339,6 +342,7 @@ body:has(#axles:not([hidden])) #note{bottom:136px}@media(pointer:coarse){body:ha
 <dialog id="menu" aria-labelledby="title">
   <header><h1 id="title">Crash test lab</h1><button id="lookNew" type="button">New look</button><button class="mute" type="button">Sound on</button></header>
   <div id="go" class="set"></div>
+  <button class="careerOpen" type="button"><b>Start a career</b><small class="careerNow"></small></button>
   <button class="raceOpen" type="button">Race against opponents<small>On the race track, in the nature park or through the city</small></button>
   <button class="derbyOpen" type="button">Demolition derby<small>An arena full of cars: the last one that still moves wins</small></button>
   <button class="dragOpen" type="button">Drag strip<small>Beat the rivals in a straight line, set your gears, or test cars against each other</small></button>
@@ -388,6 +392,11 @@ body:has(#axles:not([hidden])) #note{bottom:136px}@media(pointer:coarse){body:ha
     <details><summary>What it costs</summary><dl id="worksBill" class="facts"></dl></details>
   </div>
 </dialog>
+<dialog id="career" aria-labelledby="careerTitle">
+  <header><h1 id="careerTitle">Career</h1><p id="careerSum"></p><button id="careerClose" type="button">Close</button><div id="careerTabs" role="group" aria-label="Pages"></div><p id="careerSays" role="status"></p></header>
+  <div id="careerBody"></div>
+</dialog>
+<dialog id="careerBill" aria-labelledby="billTitle"><h1 id="billTitle"></h1><div id="billBody"></div><button id="billClose" type="button">Drive on</button></dialog>
 <dialog id="savedCars" aria-labelledby="savedTitle">
   <header><h1 id="savedTitle">My cars</h1><button id="savedClose" type="button">Close</button></header>
   <h2><label for="saveName">Save the car as it is now</label></h2><div class="enter"><input id="saveName" type="text" maxlength="30" autocomplete="off" spellcheck="false"><button id="saveNow" type="button">Save</button></div>

@@ -57,6 +57,7 @@ export class Net {
     return best;
   }
   place({ road, i }: On): number[] { return [...this.roads[road].points.subarray(i * 3, i * 3 + 3)]; }
+  kind({ road }: On) { return this.roads[road].kind; }
   name({ road }: On) { return this.roads[road].name; }
   /** The leg a point lies on when driven in the direction `dir`, and how many points into it. */
   private on(road: number, i: number, dir: number): [number, number] | undefined {

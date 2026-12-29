@@ -7,6 +7,8 @@ const TURNS: Record<string, string> = { 1: '↰', '-1': '↱', 2: '↶' }, WORDS
 type Button = (name: string, does: () => void, value: string, about?: string) => HTMLElement;
 
 export class JobPanel {
+  /** What a contract in the career pays: then it is counted there, and not here. */
+  hired = '';
   /** What the player works as at the moment. */
   kind?: JobKind; /** The box says something else at the moment, see signpost.ts. */ lent = false; private route: number[] = []; private told = 0; private until = 0; private done: Record<string, { n: number; stars: number }> = {}; private counted = 0; private now?: JobState;
   /** `start`: the player has chosen a job, or none. */
@@ -16,7 +18,7 @@ export class JobPanel {
     $('jobQuit').onclick = $('jobStop').onclick = () => start(undefined); const box = $('job'); if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => document.body.style.setProperty('--job', `${box.offsetHeight}px`)).observe(box); this.sync();
   }
   sync() {
-    document.body.classList.toggle('working', !!this.kind || this.lent); document.body.classList.toggle('employed', !!this.kind); for (const id of ['jobsMenu', 'jobs']) for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === this.kind));
+    document.body.classList.toggle('working', !!this.kind || !!this.hired || this.lent); document.body.classList.toggle('employed', !!this.kind || !!this.hired); for (const id of ['jobsMenu', 'jobs']) for (const b of $(id).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === this.kind));
     const all = this.kind && this.done[this.kind]; say('jobsDone', this.kind ? all ? `${jobOf(this.kind)!.name}: ${all.n} done so far, ${(all.stars / all.n).toFixed(1)} stars on average` : `${jobOf(this.kind)!.name}: your first day` : '');
   }
   /** A new run: what was said before no longer counts. */
@@ -24,12 +26,12 @@ export class JobPanel {
   /** The way comes only now and then, so no message may be missed. */
   hear(s?: JobState) { if (s?.route) this.route = s.route; }
   show(s: JobState | undefined, hidden: boolean) {
-    const box = $('job'); if (!this.lent) box.hidden = hidden || !s || !this.kind; document.body.dataset.job = s ? `${s.kind} ${s.done} ${s.title}` : ''; document.body.dataset.far = s ? s.far.toFixed(1) : ''; if (!s) { this.now = undefined; return; } this.now = s; if (this.lent) return;
-    if (s.news && s.news.id !== this.told) { this.told = s.news.id; this.until = performance.now() + 5200; if (s.news.id > this.counted) { this.counted = s.news.id; const d = this.done[s.kind] ??= { n: 0, stars: 0 }; d.n++; d.stars += s.news.stars; try { localStorage.setItem('jobs', JSON.stringify(this.done)); } catch { /* private window */ } this.sync(); } }
+    const box = $('job'); if (!this.lent) box.hidden = hidden || !s || !(this.kind || this.hired); document.body.dataset.job = s ? `${s.kind} ${s.done} ${s.title}` : ''; document.body.dataset.far = s ? s.far.toFixed(1) : ''; if (!s) { this.now = undefined; return; } this.now = s; if (this.lent) return;
+    if (s.news && s.news.id !== this.told) { this.told = s.news.id; this.until = performance.now() + 5200; if (s.news.id > this.counted && !this.hired) { this.counted = s.news.id; const d = this.done[s.kind as JobKind] ??= { n: 0, stars: 0 }; d.n++; d.stars += s.news.stars; try { localStorage.setItem('jobs', JSON.stringify(this.done)); } catch { /* private window */ } this.sync(); } }
     if (box.hidden) return; const news = performance.now() < this.until ? s.news : undefined; box.classList.toggle('news', !!news);
-    say('jobTitle', news ? news.title : s.title || jobOf(s.kind)!.name); say('jobSays', news ? `${starry(news.stars)}  ${news.text}` : s.says);
-    const n = s.next, goal = s.bay || s.mark; say('jobTurn', !goal || !s.far ? '' : n && (n.far < 400 || n.turn === 2) ? TURNS[n.turn] : '↑'); say('jobWay', !goal || !s.far ? '' : n?.turn === 2 && n.far < 30 ? 'Turn round when you can' : n && n.far < 400 ? `${meters(n.far)}, ${WORDS[n.turn]} into ${n.name}` : s.far < 60 ? 'You are there' : `Straight on`); say('jobFar', goal && s.far ? meters(s.far) : '');
-    $('jobBar').style.width = `${(s.hold * 100).toFixed(0)}%`; $('jobHold').hidden = !s.hold; const late = s.left !== undefined && s.left < 0; say('jobLeft', s.left === undefined ? '' : `${late ? '+' : ''}${Math.floor(Math.abs(s.left) / 60)}:${String(Math.floor(Math.abs(s.left) % 60)).padStart(2, '0')}`); $('jobLeft').classList.toggle('late', late); say('jobDone', s.done ? `${s.done} done, ${(s.stars / s.done).toFixed(1)} ★` : '');
+    say('jobTitle', news ? news.title : s.title || jobOf(s.kind)?.name || ''); say('jobSays', news ? `${starry(news.stars)}  ${news.text}` : s.says);
+    const n = s.next, goal = s.bay || s.mark; say('jobTurn', !goal || !s.far ? '' : n && (n.far < 400 || n.turn === 2) ? TURNS[n.turn] : '↑'); say('jobWay', !goal || !s.far ? '' : n?.turn === 2 && n.far < 30 ? 'Turn round when you can' : n && n.far < 400 ? `${meters(n.far)}, ${WORDS[n.turn]} into ${n.name}` : s.far < 60 ? 'You are there' : 'Straight on'); say('jobFar', goal && s.far ? meters(s.far) : '');
+    $('jobBar').style.width = `${(s.hold * 100).toFixed(0)}%`; $('jobHold').hidden = !s.hold; const late = s.left !== undefined && s.left < 0; say('jobLeft', s.left === undefined ? '' : `${late ? '+' : ''}${Math.floor(Math.abs(s.left) / 60)}:${String(Math.floor(Math.abs(s.left) % 60)).padStart(2, '0')}`); $('jobLeft').classList.toggle('late', late); say('jobDone', this.hired ? this.hired : s.done ? `${s.done} done, ${(s.stars / s.done).toFixed(1)} ★` : '');
   }
   /** The way and the goal on the small map. `to`: from places to the picture. */
   draw(g: CanvasRenderingContext2D, to: (x: number, y: number) => number[], size: number, whole = size) {

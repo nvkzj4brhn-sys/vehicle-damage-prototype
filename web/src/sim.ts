@@ -18,6 +18,7 @@ import { aroundTank, tankOf } from './fuel.ts';
 import { board, EACH, stand as standAt, type Riders, type Window } from './dummies.ts';
 import { emptied, spread, type Load } from './payload.ts';
 import { mapOf, LANE, type Preset } from './presets.ts';
+import { fitsOn, kept, settle, type Kept } from './kept.ts';
 import { heightOf, lay, type Height } from './site.ts';
 import { adapt, stopOf, tuneOf, VEHICLES, vehicleOf, type Setup } from './vehicles.ts';
 
@@ -109,7 +110,7 @@ export class Sim {
 
   private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, slots: SlotCar[] = [], setup?: Setup, others: CarFile[] = [], riders?: Riders, tows: Tow[] = [], rival?: Setup | 'easy') {
     if (car.tank) setup = undefined; // it drives the same in both ways of handling
-    this.p = p; this.setups = [setup]; this.gives = !!land?.soft; if (land?.city) this.level = (x, y, z) => levelAt(land, x, y, z);
+    this.p = p; this.setups = [setup]; this.gives = !!land?.soft; this.surface = heightOf(preset, land); if (land?.city) this.level = (x, y, z) => levelAt(land, x, y, z);
     const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle), setup.more);
     const made = new Map<string, CarFile>(); this.slots = slots.map(({ vehicle, car, setup: s }) => { const key = vehicle + (s?.more ? JSON.stringify(s.more) : ''); return { vehicle, setup: s, car: made.get(key) ?? made.set(key, adapt(car, vehicleOf(vehicle), s?.more)).get(key)! }; });
     this.slots.forEach(({ car: c }, i) => { this.slotAt.push(this.slotAt[i] + c.nodes.length); this.slotBeamAt.push(this.slotBeamAt[i] + shown(c) + hidden(c)); });
@@ -219,7 +220,7 @@ export class Sim {
   private late?: () => void;
   /** Which of the cars the player has put there, and how many pieces come before those of the other things. */
   putAt = 0; putCount = 0; putBits = 0;
-  private level?: (x: number, y: number, z: number) => number; private movers: number[][] = []; private booms: number[] = [];
+  private surface: Height; private level?: (x: number, y: number, z: number) => number; private movers: number[][] = []; private booms: number[] = [];
   /** Everything solid in the city, and its trains. */
   private buildCity(p: any, land: Land) {
     for (const b of land.city!.solids) if (b.hy) { p._sim_block(b.x, b.y, b.hx, b.hy, b.bottom, b.top, b.yaw); if (b.steep) p._sim_slope(b.steep); } else p._sim_pole(b.x, b.y, b.hx);
@@ -385,6 +386,13 @@ export class Sim {
     if (police) this.tune(k, PURSUIT, t => ({ ...Object.fromEntries(Object.entries(t).map(([n, q]) => [n, n.startsWith('torque') || n === 'clutch' ? q * POWER : q])), shiftTime: 0.12, gripF: t.gripF * 1.15, gripR: t.gripR * 1.2 }));
   }
   away(slot: number) { this.p._sim_away(this.carCount + slot); }
+  /** The lasting harm on one of the player's cars, see kept.ts. */
+  keep(k = 0): Kept { const n = this.p._sim_kept_size(k), at = this.p._sim_keep(k); return kept(this.cars[k], this.places(this.nodeAt[k], this.nodeAt[k + 1]), this.copy(at, n)); }
+  /** Puts it onto a car that stands where it was made, and leaves what has come off `aside`. False if it was made for another car. */
+  harm(k: number, it: Kept, aside: number[]): boolean {
+    const car = this.cars[k]; if (!fitsOn(car, it)) return false; const to = settle(car, it, this.places(this.nodeAt[k], this.nodeAt[k + 1]), aside, this.surface);
+    this.p.HEAPF32.set(it.harm, this.p._sim_kept(k) >> 2); this.p.HEAPF32.set(to, this.p._sim_spot(k) >> 2); this.p._sim_place_kept(k, 0); return true;
+  }
   /** `steer`: the angle of the front wheels, rad. */
   drive(slot: number, c: Controls) { if (this.left.has(this.carCount + slot)) return; this.feet[this.carCount + slot] = c; this.p._sim_controls(this.carCount + slot, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(this.carCount + slot, +!!c.boost); }
   where(slot: number) { return this.of(this.carCount + slot); }

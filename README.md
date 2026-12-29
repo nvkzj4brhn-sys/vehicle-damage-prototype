@@ -479,6 +479,31 @@ A click or tap on the large map sets a waypoint, and the way there is shown.
 
 `web/src/waypoint.ts` finds the way, `web/src/signpost.ts` holds the box and the line on the maps, `web/src/wayview.ts` draws the arrows; `physics/tests/waypoint.test.ts` tries 150 random trips on each of the four maps and follows some of them.
 
+## The career
+
+**Start a career** is on the first page of the menu. It is played on the whole region, with the same cars, damage, traffic, police, jobs, races and trails as everywhere else. Free drive and all other maps stay as they are: what you have chosen there is put aside while the career goes on and comes back afterwards.
+
+You begin with $2,500, a rusty hatchback with 187,400 km on it and no reputation. The box at the top shows your balance, your level and the time; a click on it, or **N**, opens the career window.
+
+| Page | What it is for |
+|---|---|
+| Overview | What you are working on, reputation, the car you drive |
+| Contracts | About 25 offers a day; the ones you cannot take yet say why |
+| My cars | Repair, tires, service, brake pads, parts, insurance, history, changing cars (only at Speedline Garage) |
+| Dealers | Used and new cars, and selling yours (only at Eastside Used Cars and Prestige Motors) |
+| Money | What a day costs, your credit, the account |
+
+- **Contracts.** Taxi rides, deliveries, parcels, car tests, recovery with the tow cable, time trials, off-road trails, vehicle transfers, races, bus shifts, fire calls and risky parcels with the police behind you. Hard ones need a better reputation (ten levels). What is far and hard pays more; four stars bring the agreed pay, five a tip, fewer cost something, and so does arriving with a battered car. A borrowed vehicle has to come back in one piece: its damage is taken from your pay.
+- **Damage stays.** The bent shape of the car, torn off parts and every fault are stored and put back the next time you get in. Only the garage repairs them. **R** asks what to do when you are stuck: back onto the road, a tow to the garage, a can of fuel, or giving the contract up.
+- **Used cars.** Those that were hit have really been crashed: the game does it in the background, and you buy the car as it came out.
+- **Upkeep.** Tires, oil and brake pads wear with distance and with how hard you drive, and worn ones hold, pull and brake less. Gas, fines, insurance ($18 and more a day) and a second place in the garage cost money. A day lasts 20 minutes at the wheel.
+- **Parts.** The garage and the engine workshop show a bill: buy what you have chosen, or undo it.
+- **The maps** show the garage (house), the dealers ($) and everybody who has work for you.
+
+Everything is stored in the browser, on this computer only. A contract that is not finished when you close the page is simply gone, without a penalty. The career is for one player.
+
+It is made of `web/src/career.ts` (money, cars, wear), `web/src/contracts.ts` (who offers what, and the bill), `web/src/errand.ts` (contracts outside the streets), `web/src/kept.ts` with `physics/src/kept.cpp` (keeping the damage of a car) and `web/src/careerview.ts` (window and flow).
+
 ## The whole region
 
 City, nature park and canyon in one map of about 8 by 8 km, with no loading on the way. In the menu under **Whole region**. The three single maps are still there, exactly as they were.
@@ -828,6 +853,8 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 | `web/src/cityview.ts`, `web/src/citymesh.ts`, `web/src/citypaint.ts`, `web/src/cityshapes.ts`, `web/src/parkedview.ts`, `web/src/trainview.ts` | How the city is drawn |
 | `web/src/cityways.ts`, `web/src/rail.ts` | Rules of the road in the city, and its trains and level crossings |
 | `web/src/jobs.ts`, `web/src/route.ts`, `web/src/jobview.ts`, `web/src/jobpanel.ts` | The jobs in the city, the way through the streets, and how both are shown |
+| `web/src/career.ts`, `web/src/contracts.ts`, `web/src/errand.ts`, `web/src/careerview.ts`, `web/src/career.css` | The career: money and cars, contracts, driving them, and its window |
+| `web/src/kept.ts`, `physics/src/kept.cpp` | Keeps the damage of a car and puts it back |
 | `web/src/payload.ts` | What goods and passengers weigh, and which points of a vehicle carry it |
 | `web/src/others.ts` | The engines of other cars: which are heard, how loud, from where and at what pitch |
 | `web/src/face.ts`, `web/src/face.css`, `web/src/pictures` | The new look: what it moves where, its colours and sizes, and the pictures in its menu |

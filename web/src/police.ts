@@ -280,6 +280,10 @@ export class Police {
     this.stop('chase'); this.known = this.trail.length; this.level = 1; this.watched[this.who].fast = 0; this.call = 3; this.wait = 6; this.say(why); this.seen = { ...this.me };
     this.flow(this.me.node); this.build(); this.enlist(c);
   }
+  /** Somebody has called them: the nearest one comes after player `k`, without having seen anything. False if there is none. */
+  hunt(why: string, k = 0): boolean {
+    const m = this.watch(k).me, c = this.cops().filter(q => !q.wreck).sort((a, b) => Math.hypot(a.px - m.x, a.py - m.y) - Math.hypot(b.px - m.x, b.py - m.y))[0]; if (!c || this.chasing) return this.chasing; this.start(c, why); return true;
+  }
   private enlist(c: Driver) {
     this.traffic.leave(c); const old = c.cop!; Object.assign(old, newCop(), { job: 'chase', side: this.dice() < 0.5 ? 1 : -1 });
     c.gives = []; c.stops = []; c.goal = 0; c.passing = undefined; c.blocked = undefined; c.hurt = false; c.fixed = false;

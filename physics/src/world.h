@@ -446,8 +446,10 @@ class World {
   void setTumble(int car, Vec3 spin);  // also turning, rad/s; contact with the ground then counts as an impact
   void start();  // call once everything is added
   // For traffic: puts a car somewhere as good as new, `at` = xyz per node, moving at v and turning at `yaw` rad/s; or takes it out of the world.
-  void place(int car, const float* at, Vec3 v, double yaw);
+  void place(int car, const float* at, Vec3 v, double yaw, const float* kept = nullptr);
   void putAway(int car);
+  // The lasting harm on a car as plain numbers, and back onto a new one: see kept.cpp.
+  int keptSize(int k) const; void keep(int k, float* out) const; void harm(int k, const float* kept);
   void step(double dt);
   Energy energy();
   const Energy& spent() const { return e_; }  // only what has been put in and used up so far

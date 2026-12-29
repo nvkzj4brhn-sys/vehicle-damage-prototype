@@ -268,7 +268,7 @@ void World::start() {
   newCars_ = cars; newBeams_ = beams; newQuads_ = quads_;
 }
 
-void World::place(int k, const float* at, Vec3 v, double yaw) {
+void World::place(int k, const float* at, Vec3 v, double yaw, const float* kept) {
   auto held = [&] { Energy e = energy(); return e.kinetic + e.elastic + e.gravity; };
   Car& c = cars[k];
   for (Rope& r : ropes) for (auto& e : r.end) if (e.kind == 1 && e.index == k) r.held = false;
@@ -278,6 +278,7 @@ void World::place(int k, const float* at, Vec3 v, double yaw) {
   for (int i = c.firstBeam; i < c.endBeam; i++) beams[i] = newBeams_[i];
   for (int i = c.firstNode; i < c.endNode; i++) nodes[i].buckled = false;
   std::copy(newQuads_.begin() + c.firstQuad, newQuads_.begin() + c.endQuad, quads_.begin() + c.firstQuad);
+  if (kept) harm(k, kept);
   for (int p : metPosts_[k]) { auto& all = sides_[size_t(p) * cars.size() + k]; for (const Side& s : all) e_.damping += s.energy; all.clear(); }
   metPosts_[k].clear();
   for (size_t p = 0; p < parts.size(); p++) {
@@ -308,6 +309,7 @@ void World::place(int k, const float* at, Vec3 v, double yaw) {
   for (Part& p : parts) if (p.car == k && !p.whole.empty()) { p.surface = p.whole; p.whole.clear(); }
   c.blasted = false;
   partTick_ = 0;  // look for contacts at once
+  if (kept) updateParts();
 }
 
 void World::putAway(int k) {
