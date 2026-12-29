@@ -81,7 +81,8 @@ void World::jointForces(double dt) {
     const Vec3 pa = a ? a->at + turned(*a, j.onA) : j.onA, pb = b.at + turned(b, j.onB), d = pa - pb, v = (a ? speedAt(*a, pa) : Vec3{}) - speedAt(b, pb);
     Vec3 f = d * j.k + v * j.c;
     if (a && j.kAlong > 0) {  // bolted splices slip: most of what stretched a rail does not come back
-      const Vec3 u = turned(*a, j.along); const double x = dot(d, u), back = std::clamp(0.5 + dot(v, u) * (x > 0 ? 2.5 : -2.5), 0.0, 1.0);
+      const Vec3 u = turned(*a, j.along); const double x = dot(d, u), quick = std::min(2.5, 0.2 * std::min(a->mass, b.mass) / (dt * j.kAlong * std::max(std::fabs(x), 1e-9)));  // more than that within one step overshoots, and a rail under load would rattle for ever
+      const double back = std::clamp(0.5 + dot(v, u) * (x > 0 ? quick : -quick), 0.0, 1.0);
       f = f + u * ((j.kAlong * (0.1 + 0.9 * back) - j.k) * x);
     }
     if (j.ribs > 0) {  // the breastbone against the spine

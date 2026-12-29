@@ -605,7 +605,8 @@ void World::sleepOrWake() {
     const bool idle = c.controls.gas == 0 && !(c.manned && (c.controls.brake > 0 || c.controls.steer != 0));
     if (idle && !c.manned && (k || each) && kinetic < kStillEnergy * c.heft * c.heft) for (Wheel& w : c.wheels) { const double was = w.spin; w.spin *= 0.98; e_.damping += 0.5 * w.inertia * (was * was - w.spin * w.spin); }  // one that hangs in the air or has come off would turn for ever
     for (const Wheel& w : c.wheels) kinetic += 0.5 * w.inertia * w.spin * w.spin;
-    moves[k] = !(kinetic < kStillEnergy * c.heft * c.heft && idle);
+    c.nearly = idle && kinetic < (c.broken > 20 ? 100 : 8) * kStillEnergy * c.heft * c.heft ? c.nearly + kPairSteps * stepDt_ : 0;  // in a heap one can tremble a little for ever, and what dangles from a torn one swings on and on
+    moves[k] = !(kinetic < kStillEnergy * c.heft * c.heft && idle) && c.nearly < 3;
     c.stillFor = moves[k] ? 0 : c.stillFor + kPairSteps * stepDt_;
   }
   for (size_t k = each ? 0 : 1; k < cars.size(); k++) {  // the player's car stays awake

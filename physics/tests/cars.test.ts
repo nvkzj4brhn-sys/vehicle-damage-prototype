@@ -167,3 +167,11 @@ test('wrecks that lean on each other come to rest, and wake when something moves
   run(1, 1.6); assert.ok(resting().some(z => !z), 'it hits them'); run(0, 14); assert.deepEqual(resting(), [true, true, true, true]); assert.ok(all.reduce((n, i) => n + s.of(s.carCount + i).broken, 0) > broken + 5, 'they are wrecks');
   run(1, 0.6); assert.ok(resting().some(z => !z), 'the tank drives on'); assert.ok(s.positions().every(Number.isFinite));
 });
+
+test('a pile-up at a guardrail comes to rest, and nothing rattles for ever', { skip: KIND !== 'sedan' && 'one car is enough' }, async () => {
+  const s = await Sim.create(carOf('sedan', 'fine'), PRESETS.find(p => p.id === 'park')!, 0, DT, false, undefined, slotCars(), { vehicle: 'sedan', aids: 'all', manual: false }); s.step(400); const land = parkLand(0)!;
+  const o = s.of(0), l = Math.hypot(o.hx, o.hy), u = o.hx / l, v = o.hy / l, h = Math.atan2(v, u) + Math.PI, all = [0, 1, 2, 3, 4, 5, 6, 7];
+  for (const i of all) { const f = s.fileOf(s.carCount + i), pos = new Float32Array(f.nodes.length * 3), d = 14 + (i >> 1) * 8, e = (i % 2 ? 1 : -1) * 1.3, x = o.x + u * d - v * e, y = o.y + v * d + u * e, z = groundAt(land.height, x, y)[0] + 0.03, fast = i % 4 < 2 ? 7.5 : 25; f.nodes.forEach(({ pos: [a, b, c] }, k) => pos.set([x + Math.cos(h) * a - Math.sin(h) * b, y + Math.sin(h) * a + Math.cos(h) * b, c + z], k * 3)); s.put(i, pos, [-fast * u, -fast * v, 0], 0); }
+  for (let t = 0; t < 1000; t++) { s.controls({ ...NO_INPUT, gas: t < 100 ? 1 : 0, handbrake: t < 100 ? 0 : 1 }); s.step(40); }
+  assert.deepEqual(all.map(i => s.asleep(s.carCount + i)), all.map(() => true)); const e = s.stats().error; s.step(4000); assert.ok(Math.abs(s.stats().error - e) < 50, 'no energy comes from nowhere');
+});

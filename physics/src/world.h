@@ -326,7 +326,7 @@ struct Car {
   bool tracked = false, dead = false;      // a tank; and its engine has been shot
   Track tracks[2]; std::vector<Motor> motors; Gun gun;  // left and right; the turret, then the gun
   bool asleep = false;     // standing still with nothing near: skipped until something comes close
-  double stillFor = 0; bool manned = false;  // by the second player: every pedal and the steering wheel wake it
+  double stillFor = 0, nearly = 0; bool manned = false;  // by the second player: every pedal and the steering wheel wake it
   bool blasted = false; double blastedAt = 0;  // by a shell
   int firstTriangle = 0, splinters = 0; double pierced = 0;  // holes from the last burst; J of splinters that went into its engine
   struct Post { int post, beam; }; std::vector<Post> nearPosts;  // the beams that could touch a pole before the next search
@@ -343,7 +343,7 @@ struct Probe {
 };
 struct Piece {
   Vec3 at, start, half, speed, spin, inertia, force, moment, axis[3];  // half = half its size; round ones stand along their z
-  double turn[4] = {0, 0, 0, 1}, mass = 1, share = 1, stillFor = 0, pace = 0;
+  double turn[4] = {0, 0, 0, 1}, mass = 1, share = 1, stillFor = 0, nearly = 0, pace = 0;
   bool round = false, asleep = true;         // at rest until something touches it
   int firstProbe = 0, endProbe = 0, firstNode = 0, endNode = 0, firstFace = 0, endFace = 0;
   double skin = 0;                           // how far its points reach beyond that size

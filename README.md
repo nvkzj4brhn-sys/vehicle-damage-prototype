@@ -841,7 +841,7 @@ F2 (or the button under Settings, Speed check) shows on the screen how many core
 
 Measured with two cores, as a share of real time: four fine cars around the player 62% on one and 40% on two, eight 148% and 113%. The player alone gains nothing. A tank that drives through eight fine cars takes a quarter less time on two cores than when contacts were worked out on one; about 16% of that work still is.
 
-Cars that stand still rest and cost nothing, also in a heap of wrecks: one that rests is like a wall for the others, and whatever moves close to it wakes it. After a tank has driven through eight cars the physics takes 270% of real time on one core, and 58% once they have come to rest, burnt out or not. A tire that bursts in a fire wakes its car for a moment.
+Cars that stand still rest and cost nothing, also in a heap of wrecks: one that rests is like a wall for the others, and whatever moves close to it wakes it. After a tank has driven through eight cars the physics takes 270% of real time on one core, and 58% once they have come to rest, burnt out or not. A tire that bursts in a fire wakes its car for a moment. The same goes for loose pieces and guardrails; what only trembles, wedged in or dangling, is put to rest after three seconds. Parked cars that have been hit count towards the limit of real cars for as long as they are awake.
 
 ## Test it
 

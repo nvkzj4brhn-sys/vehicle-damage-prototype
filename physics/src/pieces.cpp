@@ -255,8 +255,9 @@ void World::findPieces() {
     }
     if (p.asleep || p.inside >= 0) continue;
     // Slow and undisturbed: rest.
-    p.stillFor = fast < kStillSpeed ? p.stillFor + kEvery * stepDt_ : 0;
-    if (p.stillFor > kStillFor) {
+    p.stillFor = fast < kStillSpeed ? p.stillFor + kEvery * stepDt_ : 0; p.nearly = fast < 6 * kStillSpeed && p.dummy < 0 ? p.nearly + kEvery * stepDt_ : 0;  // one that is wedged in can tremble for ever
+    if (p.stillFor > kStillFor || p.nearly > 3) {
+      p.nearly = 0;
       e_.damping += 0.5 * p.mass * dot(p.speed, p.speed);
       Vec3 w = local(p, p.spin); e_.damping += 0.5 * (w.x * w.x * p.inertia.x + w.y * w.y * p.inertia.y + w.z * w.z * p.inertia.z);
       p.asleep = true; p.speed = p.spin = {};
@@ -287,7 +288,7 @@ void World::findPieces() {
 }
 
 bool World::pieceNear(const Box& b, double margin) const {
-  for (const Run r : livePieces_) for (int i = r.from; i < r.to; i++) if (const Piece& p = pieces[i]; !p.asleep && p.inside < 0 && isNear(p.box, b, margin)) return true;
+  for (const Run r : livePieces_) for (int i = r.from; i < r.to; i++) if (const Piece& p = pieces[i]; !p.asleep && p.inside < 0 && length(p.speed) + length(p.spin) * length(p.half) > kStillSpeed && isNear(p.box, b, margin)) return true;  // one that only lies there wakes nobody
   return false;
 }
 
@@ -323,8 +324,8 @@ void World::piecesAndCars(double dt) {
   for (const Run r : livePieces_) for (int i = r.from; i < r.to; i++) {
     Piece& p = pieces[i];
     if (p.firstNode == p.endNode && p.firstFace == p.endFace) continue;
-    auto meet = [&](Vec3 at, Vec3 f, Vec3 v) {  // on the piece; one at rest gives way only to a real push
-      if (p.asleep && (length(f) > 0.5 * p.mass * kGravity || dot(v, v) > 0.02)) rouse(p);
+    auto meet = [&](int node, Vec3 at, Vec3 f, Vec3 v) {  // on the piece; one at rest gives way only to a real push, and never to the weight of a car that rests on it
+      if (p.asleep && !cars[carOf_[node]].asleep && (length(f) > 0.5 * p.mass * kGravity || dot(v, v) > 0.02)) rouse(p);
       pushPiece(p, at, f);
     };
     for (int i = p.firstNode; i < p.endNode; i++) {  // the car's nodes
@@ -343,7 +344,7 @@ void World::piecesAndCars(double dt) {
       double normal = press(o.held, depth, o.k, dot(v, n), dt);
       if (normal <= 0) continue;
       Vec3 f = rub(n, v, normal, std::min(60.0, 130 * light), light, 0.06, dt, p.form == 1 ? kSteelRub : kRub);
-      push(o.node, f); meet(at, f * -1, v);
+      push(o.node, f); meet(o.node, at, f * -1, v);
       feel(cars[carOf_[o.node]], f, at);
     }
     if (p.firstFace == p.endFace) continue;
@@ -383,7 +384,7 @@ void World::piecesAndCars(double dt) {
       double normal = press(o.depth, depth, o.k, dot(v, n), dt);
       if (normal <= 0) continue;
       Vec3 f = rub(n, v, normal, std::min(60.0, 130 * light), light, 0.06, dt, p.form == 1 ? kSteelRub : kRub);
-      meet(at, f, v);
+      meet(id[0], at, f, v);
       for (int j = 0; j < 3; j++) push(id[j], f * -part[j]);
       feel(cars[carOf_[id[0]]], f * -1, at);
     }
@@ -496,6 +497,7 @@ void World::movePieces(double dt) {
       const auto turning = [&] { return 0.5 * (w.x * w.x * i.x + w.y * w.y * i.y + w.z * w.z * i.z); };
       const double before = turning(), rate = length(w), fast = length(p.speed);
       double keep = 1 - dt * (p.box.lo.z - p.ground < 0.03 ? kRollLoss : kSpinLoss);
+      if (fast < 0.5 && p.dummy < 0 && p.inside < 0) keep -= 2 * dt;  // it turns on the spot, on an edge or a last bolt: there it rubs
       if (rate * keep > kFastSpin) keep = kFastSpin / rate;
       w = w * keep;
       e_.drag += before - turning();

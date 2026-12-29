@@ -16,6 +16,7 @@ import type { CarFile, Sim } from './sim.ts';
 
 /** How many traffic cars can be real at once. */
 export const REAL = 8;
+const RESTING = 6;  // so many more may stand there if they rest
 const REAL_TWO = 12; // with two players, who may be far apart
 export const MOST = 150;
 /** Numbers per car in `pack`: place, way ahead, way up, wheel turn, steering, slot or -1, how often the car was replaced, how often it became real, paint, 0 for ordinary cars, 1 for police on patrol, 2 with its lights on, the kind of car, see KINDS, its indicators and brake lights, see `Lamps`, and since when it blinks, s. */
@@ -680,7 +681,9 @@ export class Traffic {
   makeReal(c: Driver, sim: Sim, first = false) {
     let slot = this.taken.findIndex((o, k) => !o && SLOT_KINDS[k] === c.kind);
     const same = slot < 0;
-    if (same || this.taken.reduce((n, o) => n + +(!!o && !(o.stall >= 0 && o.calm > 1)), 0) >= (this.players > 1 ? REAL_TWO : this.most)) { // one that matters less has to glide: any, or one of this kind if all of those are in use
+    const limit = this.players > 1 ? REAL_TWO : this.most, used = this.taken.filter(o => o).length, awake = this.taken.reduce((n, o, k) => n + +(!!o && !(o.stall >= 0 && o.calm > 1 && sim.asleep(sim.carCount + k))), 0);
+    // Parked cars that have been hit and rest again cost nothing, but they do as soon as something moves them, so there is an end to them too. One that is being hit comes before the rest: else it would be driven through.
+    if (same || awake >= limit + (c.stall >= 0 ? 4 : 0) || used >= limit + RESTING * (c.stall >= 0 ? 2 : 1)) { // one that matters less has to glide: any, or one of this kind if all of those are in use
       const mine = this.reach(c); let far = 0, worst = -1;
       this.taken.forEach((o, k) => {
         if (!o || this.strays.includes(o) || (same && SLOT_KINDS[k] !== c.kind) || o.cop?.job === 'chase' || o.cop?.job === 'block') return;
