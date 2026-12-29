@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CHASSIS, CHOICES, cleanDesign, COUNTS, IDEAS, MEASURES, optionsOf, OWN, possible, type EngineDesign } from '../../web/src/engine/design.ts';
 import { coolOf, engineFor, fits } from '../../web/src/engine/fit.ts';
+import { apply, GROUPS, has, strengthened, suits, taken } from '../../web/src/engine/packages.ts';
 import { analyse, voiceOf } from '../../web/src/engine/model.ts';
 import { PRESETS, type Preset } from '../../web/src/presets.ts';
 import { DT, NO_INPUT, Sim } from '../../web/src/sim.ts';
@@ -22,7 +23,7 @@ test('engines known from the road: power and torque', once, t => {
     ['turbo four, 2.0', { bore: 82.5, stroke: 93, squeeze: 9.6, blower: 'turbo', boost: 1.2, turboSize: 80, injection: 'direct', timing: 'both', duration: 226, pipe: 70, throttle: 60, runner: 380, fuel: 'p98' }, 245, 370],
     ['two turbos, inline six, 3.0', { cylinders: '6', block: 'iron', bore: 86, stroke: 86, squeeze: 8.5, blower: 'twin', boost: 0.75, limit: 7000, duration: 236, timing: 'fixed', pipe: 76, throttle: 75, fuel: 'p98', runner: 400 }, 320, 440],
     ['small four, 1.8', { bore: 81, stroke: 87.3, squeeze: 10.6, duration: 232, limit: 6700, pipe: 52, throttle: 55 }, 140, 174],
-    ['diesel six, 3.0', { ...IDEAS[11][2], blower: 'vgt', boost: 1.7 }, 258, 560], ['truck diesel, 12.7', { ...OWN[KIND] }, 510, 2550],
+    ['diesel six, 3.0', { ...IDEAS[11][2], blower: 'vgt', boost: 1.7 }, 258, 560], ['truck diesel, 12.7', { ...OWN.truck }, 510, 2550],
   ];
   for (const [name, d, hp, torque] of real) { const r = make(d); t.diagnostic(`${name}: ${r.hp.toFixed(0)} hp (real ${hp}), ${r.torque.toFixed(0)} N m (real ${torque})`); assert.ok(Math.abs(r.hp / hp - 1) < 0.16 && Math.abs(r.torque / torque - 1) < 0.16, name); }
   for (const id of CHASSIS) { const r = engineFor(id, OWN[id]), v = vehicleOf(id), curve = v.engine.torque, most = Math.max(...curve); t.diagnostic(`${id}: ${r.hp.toFixed(0)} hp, ${r.torque.toFixed(0)} N m (the car has ${most}), ${r.mass.toFixed(0)} kg, ${r.size.join(' x ')} mm`); assert.ok(fits(id, OWN[id]) && r.worst < 1 && r.frail === 0 && Math.abs(r.torque / most - 1) < (id === 'proto' ? 0.25 : 0.2), id); }
@@ -54,6 +55,21 @@ test('less piston wear and better cooling: every such part helps, and none chang
   const best = { skirts: 'carbon', rings: 'nitride', liners: 'plasma', oil: 'race', jets: 'two' }, worn = make({ limit: 7600 }), saved = make({ limit: 7600, ...best }); assert.ok(share(worn, 'wear') > 1.02 && worn.frail > 0 && share(saved, 'wear') < 0.95, 'an engine that wears out lasts with them');
   assert.ok(make({ ...turbo, jets: 'two', mist: 'yes', squeeze: 12 }).hp > make({ ...turbo, squeeze: 12 }).hp * 1.02, 'cooler pistons and air: it knocks later'); assert.equal(make({ mist: 'yes' }).price, make({}).price, 'no water injection without boost');
   const old: Record<string, unknown> = { ...OWN.sedan }; for (const k of ['crowns', 'skirts', 'rings', 'liners', 'jets', 'mist', 'oil', 'fan', 'coolant', 'cap']) delete old[k]; assert.deepEqual(cleanDesign(old), OWN.sedan, 'engines saved before these parts are as they were');
+});
+
+test('quick tuning: every package fits every car, holds, and does what it says; what the garage has fitted is taken over', once, t => {
+  const find = (g: string, p: string) => GROUPS.find(q => q.id === g)!.packs.find(q => q.id === p)!;
+  for (const c of CHASSIS) {
+    const own = OWN[c], base = engineFor(c, own);
+    for (const g of GROUPS) if (suits(own, g)) for (const p of g.packs) { if (p.not?.(own)) continue; const d = apply(c, own, p), r = engineFor(c, d); assert.ok(fits(c, d) && r.frail === 0 && r.worst <= 1.02, `${c} ${g.id} ${p.id}: ${r.worst.toFixed(2)}`); assert.ok(has(c, d, p), `${c} ${g.id} ${p.id}`); if (p.id === 'own') assert.ok(has(c, own, p) && Math.abs(r.hp / base.hp - 1) < 0.01); }
+    const all: Upgrades = { engine: 'turbo', intake: 'race', pipes: 'race', camshaft: 'race', revs: 'race', flywheel: 'race', nitro: 'large', idle: 1500 }, d = taken(c, all), r = engineFor(c, d); t.diagnostic(`${c}: ${base.hp.toFixed(0)} hp, with everything from the garage ${r.hp.toFixed(0)} hp up to ${r.redline} rpm, idles at ${r.idle}`);
+    assert.ok(fits(c, d) && r.worst <= 1.05 && r.hp > base.hp * 1.3 && r.redline > base.redline && r.idle > base.idle * 1.5 && r.flywheel < base.flywheel * 1.6); assert.equal(taken(c, {}), own);
+    const again = taken(c, { own: d, idle: 200 }); assert.deepEqual({ ...again, idle: 0 }, { ...d, idle: 0 }); assert.ok(again.idle >= d.idle);
+  }
+  const hp = (g: string, p: string) => engineFor('sedan', apply('sedan', OWN.sedan, find(g, p))).hp, own = engineFor('sedan', OWN.sedan).hp; for (const [g, p] of [['charge', 'blower'], ['charge', 'large'], ['map', 'race'], ['intake', 'cold'], ['intake', 'race'], ['exhaust', 'race'], ['cam', 'race']]) assert.ok(hp(g, p) > own * 1.02, p);
+  const weak = cleanDesign({ ...OWN.sedan, blower: 'turbo', boost: 2, squeeze: 9.5, limit: 8200 }), firm = strengthened('sedan', weak); assert.ok(engineFor('sedan', weak).worst > 1.2 && engineFor('sedan', firm).worst <= 1.02 && engineFor('sedan', firm).frail === 0); assert.equal(firm.boost, 2);
+  const gas = make({ nitrous: 'wet', bottle: 'large' }); assert.ok(gas.nitro > 0.3 && gas.nitroFor === 14 && gas.loads[0].share > make({}).loads[0].share && make({}).nitro === 0 && make({ nitrous: 'wet', fuel: 'diesel', squeeze: 17 }).nitro === 0);
+  const tune = tuneOf(vehicleOf('sedan'), { aids: 'all', manual: false, more: { own: cleanDesign({ ...OWN.sedan, nitrous: 'wet', bottle: 'large', idle: 2400 }) } }); assert.ok(tune.nitro > 0.3 && tune.nitroFor === 14 && tune.idle === 2400);
 });
 
 test('any engine there can be: finite, never negative, and the eight points match the curve', once, t => {

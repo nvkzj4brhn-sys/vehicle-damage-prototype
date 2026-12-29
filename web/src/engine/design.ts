@@ -4,7 +4,7 @@
 export type Option = readonly [string, string, string, number, ('each')?];
 export interface Choice { name: string; tab: Tab; of: readonly Option[] }
 export interface Measure { name: string; tab: Tab; from: number; to: number; step: number; unit: string; about: string }
-export const TABS = [['chassis', 'Chassis'], ['block', 'Block'], ['inside', 'Crank and pistons'], ['wear', 'Pistons and walls'], ['head', 'Head and valves'], ['air', 'Intake'], ['boost', 'Boost'], ['fuel', 'Fuel and spark'], ['exhaust', 'Exhaust'], ['cooling', 'Oil and cooling'], ['looks', 'Looks']] as const;
+export const TABS = [['chassis', 'Chassis'], ['quick', 'Quick tuning'], ['block', 'Block'], ['inside', 'Crank and pistons'], ['wear', 'Pistons and walls'], ['head', 'Head and valves'], ['air', 'Intake'], ['boost', 'Boost'], ['nitrous', 'Nitrous'], ['fuel', 'Fuel and spark'], ['exhaust', 'Exhaust'], ['cooling', 'Oil and cooling'], ['looks', 'Looks']] as const;
 export type Tab = (typeof TABS)[number][0];
 
 export const CHOICES = {
@@ -13,8 +13,12 @@ export const CHOICES = {
   block: { name: 'Block', tab: 'block', of: [['iron', 'Cast iron', 'Heavy, cheap and strong', 0], ['cgi', 'Compacted iron', 'Half as strong again, for high pressure', 900], ['alu', 'Aluminium', 'Half the weight, gives way sooner', 700], ['billet', 'Milled aluminium', 'Cut from one piece: light and very strong', 9500], ['mag', 'Magnesium', 'The lightest and the weakest', 7000]] },
   deck: { name: 'Top of the block', tab: 'block', of: [['open', 'Open deck', 'Water all around the cylinders', 0], ['closed', 'Closed deck', 'A quarter stronger under boost', 650]] },
   gasket: { name: 'Head gasket', tab: 'block', of: [['fibre', 'Fibre', 'Up to about 95 bar', 0], ['steel', 'Layered steel', 'Up to about 160 bar', 220], ['rings', 'Copper and rings', 'Holds almost anything', 1400]] },
+  studs: { name: 'What holds the head down', tab: 'block', of: [['bolts', 'Bolts', 'As built', 0], ['studs', 'Steel studs', 'The gasket holds 15% more', 190], ['race', 'Racing studs', 'The gasket holds 30% more', 560]] },
+  mains: { name: 'What holds the crankshaft', tab: 'block', of: [['two', 'Two bolts each', 'As built', 0], ['four', 'Four bolts each', 'The block bears 12% more', 420], ['girdle', 'One frame for all', 'The block bears 25% more', 1500]] },
   crank: { name: 'Crankshaft', tab: 'inside', of: [['cast', 'Cast', 'For everyday engines', 0], ['forged', 'Forged', 'For high torque and revs', 900], ['billet', 'Milled from steel', 'For racing', 3800]] },
   plane: { name: 'Crank throws', tab: 'inside', of: [['cross', 'Even and smooth', 'A V8 burbles with it', 0], ['flat', 'Flat plane', 'Light, revs freely and screams; shakes more', 700]] },
+  damper: { name: 'Vibration damper', tab: 'inside', of: [['rubber', 'Rubber', 'As built', 0], ['fluid', 'Filled with oil', 'The crankshaft bears 6% more, and it shakes less', 340], ['race', 'Racing', 'The crankshaft bears 12% more', 860]] },
+  pulleys: { name: 'Belt pulleys', tab: 'inside', of: [['stock', 'Standard', 'As built', 0], ['light', 'Aluminium', 'Rubs a little less, revs up sooner', 170], ['small', 'Slower running', 'Less still, but the water pump turns slower too', 260]] },
   rods: { name: 'Connecting rods', tab: 'inside', of: [['cast', 'Powder metal', 'As in most cars', 0], ['forged', 'Forged', 'Half as strong again', 60, 'each'], ['hbeam', 'H-beam', 'For racing and high boost', 160, 'each'], ['titan', 'Titanium', 'A third lighter: for very high revs', 620, 'each']] },
   pistons: { name: 'Pistons', tab: 'inside', of: [['cast', 'Cast', 'Quiet and cheap', 0], ['hyper', 'High silicon', 'Harder, a little more heat', 25, 'each'], ['forged', 'Forged', 'Tough under boost and revs', 95, 'each'], ['coated', 'Forged and coated', 'Less friction, takes more heat', 190, 'each'], ['steel', 'Steel', 'Heavy: for diesels and extreme pressure', 240, 'each']] },
   crowns: { name: 'Piston crowns', tab: 'wear', of: [['bare', 'Bare', 'As the piston was made', 0], ['ceramic', 'Ceramic coating', 'Keeps the heat in the gas: bears 8% more pressure, less heat into the water', 55, 'each']] },
@@ -30,18 +34,28 @@ export const CHOICES = {
   springs: { name: 'Valve springs', tab: 'head', of: [['single', 'Single', 'Enough for 6,500 rpm or so', 0], ['double', 'Double', 'A third more revs', 14, 'each'], ['air', 'Air springs', 'Never float, as in Formula 1', 900, 'each']] },
   valveMetal: { name: 'Valves', tab: 'head', of: [['steel', 'Steel', 'As built', 0], ['sodium', 'Filled with sodium', 'Stay cooler: less knock', 60, 'each'], ['titan', 'Titanium', 'Lighter: higher revs', 260, 'each']] },
   camDrive: { name: 'Cam drive', tab: 'head', of: [['belt', 'Belt', 'Quiet, up to 7,500 rpm', 0], ['chain', 'Chain', 'Lasts, up to 9,500 rpm', 150], ['gears', 'Gears', 'Exact at any speed, and they sing', 2400]] },
+  lobes: { name: 'Shape of the cams', tab: 'head', of: [['plain', 'Standard', 'As built', 0], ['soft', 'Gentle', 'Easy on the springs: more revs, a little less air', 180], ['sharp', 'Steep', 'Opens the valves faster: more air, but they float sooner', 520], ['roller', 'Steep, with rollers', 'More air and less friction', 1250]] },
   manifold: { name: 'Intake manifold', tab: 'air', of: [['plain', 'Fixed pipes', 'Fill the cylinders best at one speed', 0], ['two', 'Two lengths', 'Long at low revs, short at high', 480], ['endless', 'Any length', 'The right length at every speed', 2600]] },
   throttles: { name: 'Throttles', tab: 'air', of: [['one', 'One', 'Simple', 0], ['two', 'Two', 'More air for large engines', 280], ['each', 'One per cylinder', 'Open trumpets: instant answer', 210, 'each']] },
   filter: { name: 'Air filter', tab: 'air', of: [['box', 'Closed box', 'Quiet', 0], ['open', 'Open filter', 'A little freer', 120], ['ram', 'Ram air duct', 'The freest, best at speed', 650]] },
+  duct: { name: 'Where the air comes from', tab: 'air', of: [['bay', 'Under the hood', 'Warm air, as built', 0], ['cold', 'Cold air pipe', 'Cooler air: 2% more', 210], ['ice', 'Cooled with dry ice', 'Very cold air: 4% more, and it knocks later', 890]] },
+  plenum: { name: 'Air chamber', tab: 'air', of: [['plain', 'Standard', 'As built', 0], ['small', 'Small', 'A little more at low revs, less at the top', 240], ['large', 'Large', 'More at the top, a little less at low revs', 460]] },
   blower: { name: 'Charging', tab: 'boost', of: [['none', 'None', 'Breathes by itself', 0], ['roots', 'Roots blower', 'Boost at once, but heats the air', 2400], ['screw', 'Screw compressor', 'Boost at once, cooler', 3900], ['centri', 'Centrifugal blower', 'Boost grows with the revs', 3100], ['turbo', 'One turbo', 'Free power from the exhaust, with a delay', 1700], ['twin', 'Two turbos', 'Small ones that wake up sooner', 3300], ['stage', 'Small and large turbo', 'Early boost and high boost', 5600], ['vgt', 'Turbo, moving vanes', 'Wakes up very early', 3800], ['electric', 'Turbo, electric motor', 'No delay at all', 11500]] },
   cooler: { name: 'Charge cooler', tab: 'boost', of: [['none', 'None', 'Hot air: less power, early knock', 0], ['air', 'Air cooler', 'As in most turbo cars', 420], ['large', 'Large air cooler', 'Colder air than the small one', 950], ['water', 'Water cooler', 'The coolest air and short pipes', 2100]] },
   mist: { name: 'Water injection', tab: 'boost', of: [['none', 'None', '', 0], ['yes', 'Fitted', 'A fine spray cools the charge: knocks much later, cooler pistons', 750]] },
   bearing: { name: 'Turbo bearings', tab: 'boost', of: [['plain', 'Plain', 'Swim in oil', 0], ['ball', 'Ball bearings', 'Spin up a quarter sooner', 900]] },
   antilag: { name: 'Anti-lag', tab: 'boost', of: [['off', 'Off', 'Kind to the turbo', 0], ['on', 'On', 'Fuel burns in the exhaust and keeps the turbo spinning; wears it out', 1300]] },
+  gate: { name: 'Wastegate', tab: 'boost', of: [['inner', 'Inside the turbo', 'As built', 0], ['outer', 'Separate', 'Holds the boost longer at high revs', 520], ['two', 'Two separate ones', 'Holds it longer still', 1150]] },
+  wheel: { name: 'Compressor wheel', tab: 'boost', of: [['cast', 'Cast', 'As built', 0], ['milled', 'Milled', 'Lighter and thinner: awake sooner, cooler air', 780], ['titan', 'Titanium', 'The quickest', 2900]] },
   fuel: { name: 'Fuel', tab: 'fuel', of: [['e5', 'Petrol 95', 'From any pump', 0], ['p98', 'Petrol 98', 'Knocks a little later', 0], ['race', 'Race petrol 105', 'Knocks late, very expensive to run', 0], ['e85', 'Ethanol E85', 'Cools and knocks late; needs a third more', 380], ['meth', 'Methanol', 'Cools the most, needs twice as much', 900], ['diesel', 'Diesel', 'Lights itself: high compression, low revs, much torque', 2600]] },
   injection: { name: 'Fuel system', tab: 'fuel', of: [['carb', 'Carburettor', 'Simple and imprecise', 0], ['port', 'Into the ports', 'As in most petrol engines', 450], ['direct', 'Into the cylinders', 'Cools the charge: later knock', 1600], ['dual', 'Both', 'The best of both', 2500]] },
   ignition: { name: 'Ignition', tab: 'fuel', of: [['dist', 'Distributor', 'Weak at high revs and boost', 0], ['coils', 'A coil per cylinder', 'Strong and exact', 55, 'each'], ['twin', 'Two plugs per cylinder', 'Burns faster: good for wide bores', 130, 'each']] },
+  map: { name: 'Engine control', tab: 'fuel', of: [['plain', 'Standard', 'As built', 0], ['save', 'Economy', '4% less power, a tenth less fuel', 150], ['sport', 'Sport', '2% more power, a little more fuel', 390], ['race', 'Racing', '4% more power at the very edge: it knocks sooner', 1200]] },
+  nitrous: { name: 'Nitrous oxide', tab: 'nitrous', of: [['none', 'None', '', 0], ['dry', 'One nozzle, small', 'A fifth more while it lasts', 650], ['wet', 'One nozzle, with extra fuel', 'A third more', 1300], ['port', 'A nozzle for every cylinder', 'Half as much again: hard on every part', 380, 'each']] },
+  bottle: { name: 'Bottles', tab: 'nitrous', of: [['small', 'One small', 'About 8 seconds', 0], ['large', 'One large', 'About 14 seconds', 260], ['two', 'Two large', 'About 25 seconds', 690]] },
   headers: { name: 'Exhaust manifold', tab: 'exhaust', of: [['cast', 'Cast iron', 'Cheap and restrictive', 0], ['short', 'Short pipes', 'Freer', 450], ['step', '4 into 2 into 1', 'More in the middle', 1300], ['long', '4 into 1', 'More at the top', 1300], ['inconel', 'Racing alloy, 4 into 1', 'Half the weight, never cracks', 6800]] },
+  coat: { name: 'Around the manifold', tab: 'exhaust', of: [['bare', 'Nothing', 'As built', 0], ['wrap', 'Heat wrap', 'Keeps the heat in the gas: a turbo wakes up sooner', 110], ['ceramic', 'Ceramic coating', 'The same, and better', 620]] },
+  cross: { name: 'Between the two pipes', tab: 'exhaust', of: [['apart', 'Nothing', 'Each side by itself', 0], ['h', 'A pipe across', 'A little more in the middle', 230], ['x', 'Crossed', 'A little more everywhere, mostly at the top', 480]] },
   silencer: { name: 'Silencer', tab: 'exhaust', of: [['quiet', 'Standard', 'Quiet', 0], ['sport', 'Sport', 'Freer and louder', 700], ['open', 'Open pipe', 'No silencer at all', 250]] },
   cat: { name: 'Catalytic converter', tab: 'exhaust', of: [['cat', 'Standard', 'Clean, holds back the most', 0], ['sport', 'Racing', 'Cleans a little, flows better', 900], ['none', 'None', 'Not allowed on the road', 0]] },
   sump: { name: 'Oil', tab: 'cooling', of: [['wet', 'Oil pan', 'Foams at high revs and in fast bends', 0], ['baffled', 'Oil pan with baffles', 'Good up to 8,500 rpm', 260], ['dry', 'Dry sump', 'Separate tank: sits lower, less drag', 4600]] },
@@ -51,6 +65,7 @@ export const CHOICES = {
   fan: { name: 'Fan', tab: 'cooling', of: [['belt', 'As in the car', '', 0], ['electric', 'Electric', 'A tenth more air when it is needed', 260], ['twin', 'Two electric with a shroud', 'A fifth more', 620]] },
   coolant: { name: 'Coolant', tab: 'cooling', of: [['mix', 'Water and antifreeze', '', 0], ['race', 'Water with a wetting agent', 'Takes 6% more heat out of the metal', 40], ['dry', 'Without water', 'Boils only at 190 °C: 10% more in reserve', 210]] },
   cap: { name: 'Pressure in the cooling system', tab: 'cooling', of: [['low', '1.1 bar', 'As in most cars', 0], ['high', '1.8 bar', 'Boils later: 8% more in reserve', 130]] },
+  thermostat: { name: 'Thermostat', tab: 'cooling', of: [['plain', 'Standard', 'Opens at 88 °C', 0], ['cool', 'Opens early', 'At 71 °C: knocks a little later', 60]] },
   pump: { name: 'Water pump', tab: 'cooling', of: [['belt', 'Driven by a belt', '', 0], ['electric', 'Electric', 'Costs less power, cools more evenly', 520], ['high', 'Electric, high flow', 'Moves twice the water: 14% more', 980]] },
   covers: { name: 'Valve covers', tab: 'looks', of: [['smooth', 'Smooth', '', 0], ['ribbed', 'Ribbed', '', 120], ['crackle', 'Crackle paint', '', 90], ['carbon', 'Carbon', '', 900]] },
   pipes: { name: 'Intake', tab: 'looks', of: [['metal', 'Bare metal', '', 0], ['black', 'Black', '', 60], ['polished', 'Polished', '', 350], ['carbon', 'Carbon', '', 1400]] },
@@ -68,14 +83,16 @@ export const MEASURES = {
   valveSize: { name: 'Valve size', tab: 'head', from: 80, to: 108, step: 1, unit: '%', about: 'Of the largest that fits well. Above 100% they nearly touch.' },
   duration: { name: 'Cam duration', tab: 'head', from: 200, to: 320, step: 2, unit: '°', about: 'How long the valves stay open. Long moves the power to high revs and idles roughly.' },
   lift: { name: 'Valve lift', tab: 'head', from: 6, to: 16, step: 0.2, unit: ' mm', about: 'How far they open. More air, more work for the springs.' },
+  lobe: { name: 'Angle between the cams', tab: 'head', from: 98, to: 120, step: 1, unit: '°', about: 'Narrow keeps intake and exhaust open together for longer: more in the middle, less at low revs, a rougher idle. Wide runs smoothly and suits a turbo.' },
   runner: { name: 'Length of the intake pipes', tab: 'air', from: 120, to: 800, step: 10, unit: ' mm', about: 'Waves in the pipes push more air in at one engine speed: long at low, short at high revs.' },
   throttle: { name: 'Throttle opening', tab: 'air', from: 35, to: 120, step: 1, unit: ' mm', about: 'Too small chokes it at high revs.' },
   boost: { name: 'Boost pressure', tab: 'boost', from: 0.2, to: 3.5, step: 0.05, unit: ' bar', about: 'How much more air than the engine would take by itself. Needs strong parts, cool air and less compression.' },
   turboSize: { name: 'Turbo size', tab: 'boost', from: 60, to: 160, step: 5, unit: '%', about: 'Small wakes up early and runs out of breath; large is late and strong at the top.' },
+  housing: { name: 'Turbine housing', tab: 'boost', from: 0.5, to: 1.3, step: 0.05, unit: ' A/R', about: 'How narrow the way into the turbine is. Small wakes it up sooner, large breathes better at the top.' },
   spark: { name: 'Ignition timing', tab: 'fuel', from: -10, to: 8, step: 1, unit: '°', about: 'Against the best for power. Later (minus) avoids knock and costs power, earlier knocks.' },
   mix: { name: 'Mixture', tab: 'fuel', from: 0.78, to: 1.6, step: 0.01, unit: ' λ', about: 'Below 1 is rich: cool and strong. Above is lean: saves fuel. Diesels need at least 1.2, or they smoke.' },
   limit: { name: 'Rev limit', tab: 'fuel', from: 1800, to: 13000, step: 100, unit: ' rpm', about: 'Where the engine is cut off. High asks a lot of every moving part.' },
-  idle: { name: 'Idle speed', tab: 'fuel', from: 500, to: 1600, step: 50, unit: ' rpm', about: 'Wild cams need more to keep running.' },
+  idle: { name: 'Idle speed', tab: 'fuel', from: 500, to: 3500, step: 50, unit: ' rpm', about: 'Wild cams need more to keep running. High gets away harder. It cannot be more than 45% of the rev limit.' },
   header: { name: 'Length of the exhaust pipes', tab: 'exhaust', from: 250, to: 1200, step: 10, unit: ' mm', about: 'Up to where they join. Long helps at low revs, short at high.' },
   pipe: { name: 'Exhaust width', tab: 'exhaust', from: 38, to: 130, step: 1, unit: ' mm', about: 'Too narrow holds the engine back at high revs.' },
 } as const satisfies Record<string, Measure>;
@@ -90,17 +107,18 @@ export const COUNTS: Record<string, string[]> = { inline: ['2', '3', '4', '5', '
 export const charged = (d: EngineDesign) => d.blower !== 'none', turbine = (d: EngineDesign) => ['turbo', 'twin', 'stage', 'vgt', 'electric'].includes(d.blower);
 /** What can be chosen as things stand; the rest is hidden. */
 export function possible(d: EngineDesign, k: ChoiceKey | MeasureKey | ColorKey): boolean {
-  if (k === 'angle') return d.layout === 'v'; if (k === 'plane') return d.layout === 'v' && d.cylinders === '8';
-  if (k === 'boost' || k === 'cooler' || k === 'mist') return charged(d); if (k === 'turboSize' || k === 'bearing' || k === 'antilag') return turbine(d);
-  if (k === 'spark' || k === 'ignition' || k === 'injection') return d.fuel !== 'diesel';
-  if (k === 'camDrive') return d.timing !== 'free' && d.valves !== 'ohv2'; if (k === 'springs' || k === 'duration') return d.timing !== 'free';
+  if (k === 'angle') return d.layout === 'v'; if (k === 'cross') return d.layout !== 'inline'; if (k === 'bottle') return d.nitrous !== 'none' && d.fuel !== 'diesel'; if (k === 'plane') return d.layout === 'v' && d.cylinders === '8';
+  if (k === 'boost' || k === 'cooler' || k === 'mist') return charged(d); if (k === 'turboSize' || k === 'bearing' || k === 'antilag' || k === 'gate' || k === 'wheel' || k === 'housing') return turbine(d);
+  if (k === 'nitrous') return d.fuel !== 'diesel'; if (k === 'spark' || k === 'ignition' || k === 'injection') return d.fuel !== 'diesel';
+  if (k === 'camDrive') return d.timing !== 'free' && d.valves !== 'ohv2'; if (k === 'springs' || k === 'duration' || k === 'lobes' || k === 'lobe') return d.timing !== 'free';
   return true;
 }
 /** The options of a choice that fit the rest of the engine. */
 export const optionsOf = (d: EngineDesign, k: ChoiceKey): readonly Option[] => (CHOICES[k].of as readonly Option[]).filter(o => (k === 'cylinders' ? COUNTS[d.layout].includes(o[0]) : k === 'timing' && d.valves === 'ohv2' ? ['fixed', 'intake'].includes(o[0]) : k === 'throttles' && charged(d) ? o[0] !== 'each' : true));
 
 const BASE: EngineDesign = {
-  name: 'New engine', layout: 'inline', cylinders: '4', angle: 90, block: 'alu', deck: 'open', gasket: 'steel', bore: 86, stroke: 86, crank: 'cast', plane: 'cross', rods: 'cast', pistons: 'cast', crowns: 'bare', skirts: 'bare', rings: 'iron', liners: 'honed', jets: 'none', balance: 'none', rod: 1.65, squeeze: 10.5, flywheel: 100,
+  name: 'New engine', studs: 'bolts', mains: 'two', damper: 'rubber', pulleys: 'stock', lobes: 'plain', lobe: 110, duct: 'bay', plenum: 'plain', gate: 'inner', wheel: 'cast', housing: 0.85, map: 'plain', nitrous: 'none', bottle: 'small', coat: 'bare', cross: 'apart', thermostat: 'plain',
+  layout: 'inline', cylinders: '4', angle: 90, block: 'alu', deck: 'open', gasket: 'steel', bore: 86, stroke: 86, crank: 'cast', plane: 'cross', rods: 'cast', pistons: 'cast', crowns: 'bare', skirts: 'bare', rings: 'iron', liners: 'honed', jets: 'none', balance: 'none', rod: 1.65, squeeze: 10.5, flywheel: 100,
   valves: 'dohc4', headMetal: 'alu', ports: 'cast', timing: 'intake', springs: 'single', valveMetal: 'steel', camDrive: 'chain', valveSize: 100, duration: 240, lift: 9.6, manifold: 'plain', throttles: 'one', filter: 'box', runner: 420, throttle: 64,
   blower: 'none', cooler: 'air', mist: 'none', bearing: 'plain', antilag: 'off', boost: 0.8, turboSize: 100, fuel: 'e5', injection: 'port', ignition: 'coils', spark: 0, mix: 0.9, limit: 6500, idle: 800,
   headers: 'cast', silencer: 'quiet', cat: 'cat', header: 500, pipe: 58, sump: 'wet', oil: 'plain', oilCooler: 'none', radiator: 'small', fan: 'belt', coolant: 'mix', cap: 'low', pump: 'belt', covers: 'smooth', pipes: 'black', finish: 'raw', coverColor: COLORS.coverColor.own, blockColor: COLORS.blockColor.own, hoseColor: COLORS.hoseColor.own,

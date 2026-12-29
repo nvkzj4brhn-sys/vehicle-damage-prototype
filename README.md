@@ -327,15 +327,19 @@ A window of its own, from the menu or from Engine in the garage. Choose one of s
 
 | Step | What there is to decide |
 | --- | --- |
-| Block | Inline, V, boxer or W, 2 to 16 cylinders, angle, bore, stroke, five metals, open or closed deck, gasket |
-| Crank and pistons | Crankshaft, flat or cross plane, rods, pistons, balance shafts, rod length, compression, flywheel |
+| Quick tuning | Whole packages for boost, engine map, intake, exhaust, camshaft, revs, flywheel, nitrous, cooling and life, with boost pressure, rev limit and idle speed beside them. *Strengthen what is overloaded* finds the cheapest parts that hold |
+| Block | Inline, V, boxer or W, 2 to 16 cylinders, angle, bore, stroke, five metals, open or closed deck, gasket, head studs, main bearing caps |
+| Crank and pistons | Crankshaft, flat or cross plane, rods, pistons, balance shafts, rod length, compression, flywheel, vibration damper, belt pulleys |
 | Pistons and walls | Ceramic crowns, coated skirts, rings, cylinder walls, oil jets under the pistons: less wear, more pressure |
-| Head and valves | Pushrods to five valves, ports, variable timing, springs, valve metal and size, cam drive, duration, lift |
-| Intake | Pipe length, manifold, throttles, filter |
-| Boost | Three blowers, five kinds of turbo, pressure, size, charge cooler, water injection, bearings, anti-lag |
-| Fuel and spark | Six fuels with diesel and methanol, fuel system, ignition, timing, mixture, rev limit |
-| Exhaust | Manifold, pipe length and width, silencer, catalytic converter |
-| Oil and cooling | Sump, oil grade, oil coolers, radiators, fans, coolant, pressure in the system, water pump |
+| Head and valves | Pushrods to five valves, ports, variable timing, springs, valve metal and size, cam drive, duration, lift, cam profile, angle between the cams |
+| Intake | Pipe length, manifold, throttles, filter, air duct, size of the collector |
+| Boost | Three blowers, five kinds of turbo, pressure, size, charge cooler, water injection, bearings, anti-lag, wastegate, compressor wheel, turbine housing |
+| Nitrous | Dry, wet or straight into each cylinder, and the bottles |
+| Fuel and spark | Six fuels with diesel and methanol, fuel system, ignition, timing, mixture, engine map, rev limit, idle speed up to 3,500 rpm |
+| Exhaust | Manifold, pipe length and width, silencer, catalytic converter, heat coating, connection between the banks |
+| Oil and cooling | Sump, oil grade, oil coolers, radiators, fans, coolant, pressure in the system, water pump, thermostat |
+
+**From the garage.** The window opens with the engine the car has now: turbo stage, intake, exhaust, camshaft, rev limit, flywheel, idle speed and nitrous from the garage come along as parts of it, stronger inside where that is needed, and can be changed further. Once the engine is put in, it takes the place of those garage parts. A diesel cannot have nitrous here, but keeps a bottle from the garage. Damper, studs, thermostat, coatings and the other small parts are worked out, but not all are drawn.
 
 The engine is drawn from these measures and can be looked into, taken apart or seen in the car. Beside it stand power and torque over the revs against the car's own engine, whether it fits, how much of its strength each part uses, the price, and what the car would do with it. *Test at full power* runs it up on the bench, and if something is overloaded, that part breaks. *Start the engine* lets you play with the gas. Designs can be saved.
 
@@ -345,7 +349,7 @@ The engine is drawn from these measures and can be looked into, taken apart or s
 
 **How true it is.** `web/src/engine/model.ts` works out the average over each turn, not the waves in the pipes. For nine engines of the kinds found in real cars, from a 1.8 to a 12.7 litre truck diesel, power and torque come out within 11% of the usual figures; far from those it is an educated guess. Strength limits, life, fuel use and prices are rough. Money is only shown, there is no budget. The electric limousine and the tank take no engine, and under the hood in the game the engine still looks like the standard one. The times to 100 km/h in the window are estimates.
 
-`web/src/engine/design.ts` has the parts and prices, `shape.ts` the picture, `view.ts` the window, `fit.ts` the room in each car; `physics/tests/engine.test.ts` checks it.
+`web/src/engine/design.ts` has the parts and prices, `packages.ts` quick tuning and what comes from the garage, `shape.ts` the picture, `view.ts` the window, `fit.ts` the room in each car; `physics/tests/engine.test.ts` checks it.
 
 ## The race track
 

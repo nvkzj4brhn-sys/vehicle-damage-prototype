@@ -6,7 +6,7 @@ import { ASPHALT, HALF, HIGHWAY, SIDE, SIZE, WATER, type Land } from './land.ts'
 import { COLORS } from './center.ts';
 import { airOf, styled, type Style } from './garage/extras.ts';
 import { GarageView } from './garageview.ts';
-import { anew, cleaned, electric, loudness, redlineOf } from './upgrades.ts';
+import { anew, cleaned, bottled, electric, loudness, redlineOf } from './upgrades.ts';
 import { blendAngle, mixed } from './crowd.ts';
 import { hasCannon, TANKFUL, FLOW } from './water.ts';
 import { LOCKED } from './doors.ts';
@@ -468,7 +468,7 @@ function start() {
   $('tuneReal').onclick = () => pick('handling', 'realistic');
   workshop = new Workshop({ button, sound, own: id => tuned[id]?.more?.own, more: id => tuned[id]?.more ?? {}, closed: () => { heard = undefined; tell(); sync(); }, install: (id, d) => {
     if (working() && id !== picks.vehicle) return note('That engine is for another car. Build one for the car you are in.');
-    const { engine: _, ...rest } = tuned[id]?.more ?? {}; tuned[id] = { ...tuned[id], more: cleaned(vehicleOf(id), { ...rest, own: d }) }; try { localStorage.setItem('tuning', JSON.stringify(tuned)); } catch { /* private window */ }
+    const { engine: _, idle: _i, nitro, ...left } = tuned[id]?.more ?? {}, rest = nitro && d.fuel === 'diesel' ? { ...left, nitro } : left; /* The workshop took idle and nitrous over; a diesel keeps the bottle from the garage. */ tuned[id] = { ...tuned[id], more: cleaned(vehicleOf(id), { ...rest, own: d }) }; try { localStorage.setItem('tuning', JSON.stringify(tuned)); } catch { /* private window */ }
     const other = picks.vehicle !== id; if (picks.handling !== 'realistic') pick('handling', 'realistic'); if (other) pick('vehicle', id); if (!preset.drive || race) choose(PRESETS.findIndex(p => p.drive)); else if (!other) crash(); sendTuning(); showTuning();
   } });
   /** In the career that is done in the garage, and one drives there. */
@@ -785,7 +785,7 @@ function start() {
     if (text !== gunSent) { gunSent = text; send({ type: 'gun', ...g }); }
   };
   /** What the boost key works on: nitrous, or a hybrid's motor. */
-  const extraPower = () => { const v = vehicleOf(vehicles[0]), on = !!preset.drive && real(), more = moreNow(); return { nitro: on && !!more?.nitro, motor: on && !!v.hybrid && more?.hybrid !== 'off' }; }, boosts = () => { const p = extraPower(); return p.nitro || p.motor; };
+  const extraPower = () => { const v = vehicleOf(vehicles[0]), on = !!preset.drive && real(), more = moreNow(); return { nitro: on && !!more && bottled(v, more), motor: on && !!v.hybrid && more?.hybrid !== 'off' }; }, boosts = () => { const p = extraPower(); return p.nitro || p.motor; };
   // The fire truck: the boost key opens the water, O goes from the siren to the blue lights alone and to none.
   let blue = 0; const LIGHTS = ['Siren (O)', 'Blue lights on (O)', 'Siren on (O)'], hosing = () => !!preset.drive && hasCannon(vehicles[0]);
   const flash = () => { blue = blue ? blue - 1 : 2; $('lights').blur(); steerCar(); }; $('lights').onclick = flash;

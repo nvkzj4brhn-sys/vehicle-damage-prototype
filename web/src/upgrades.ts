@@ -92,6 +92,8 @@ export function engineWith(v: Vehicle, u: Upgrades): { torque: number[]; redline
 export const redlineOf = (v: Vehicle, u: Upgrades) => (u.own ? engineFor(v.id, u.own).redline : Math.round(v.engine.redline * (REVS[u.revs ?? ''] ?? 1)));
 /** How fast it turns when nobody touches the gas. */
 export const idleOf = (v: Vehicle, u: Upgrades) => { const e = u.own ? engineFor(v.id, u.own) : engineWith(v, u); return Math.round(Math.max(e.idle, Math.min(e.idle + (u.idle ?? 0), e.redline * 0.45))); };
+/** Whether it has nitrous oxide, from the garage or in its own engine. */
+export const bottled = (v: Vehicle, u: Upgrades) => (!!u.nitro && u.nitro !== 'stock') || (!!u.own && engineFor(v.id, u.own).nitro > 0);
 /** How much louder the exhaust is, times. */
 export const loudness = (u: Upgrades) => (u.own ? 1 : u.pipes === 'race' ? 1.5 : u.pipes === 'sport' ? 1.22 : 1);
 const engineOf = (v: Vehicle, u: Upgrades) => (u.own ? undefined : (electric(v) ? DRIVES : ENGINES)[u.engine ?? '']);
@@ -167,7 +169,8 @@ export function upgrade(v: Vehicle, t: Record<string, number>, u: Upgrades, air?
     t.redline = e.redline; t.idle = e.idle; t.clutch *= Math.max(1, Math.max(...e.torque) / was); t.flywheel *= FLYWHEELS[u.flywheel ?? ''] ?? 1;
   }
   if (u.idle) t.idle = idleOf(v, u);
-  if (u.nitro && u.nitro !== 'stock') { const large = u.nitro === 'large'; t.nitro = large ? 0.45 : 0.25; t.nitroFor = large ? 10 : 8; t.clutch *= 1 + t.nitro; }
+  if (u.own) { const e = engineFor(v.id, u.own); if (e.nitro) { t.nitro = e.nitro; t.nitroFor = e.nitroFor; t.clutch *= 1 + t.nitro; } }
+  if (u.nitro && u.nitro !== 'stock' && !t.nitro) { const large = u.nitro === 'large'; t.nitro = large ? 0.45 : 0.25; t.nitroFor = large ? 10 : 8; t.clutch *= 1 + t.nitro; }
   if (u.hybrid === 'off') t.eMotor = t.eRegen = 0; else if (u.hybrid) t.eShare = u.hybrid === 'attack' || u.hybrid === 'endless' ? 1 : u.hybrid === 'save' ? 1 / 3 : 0;
   if (u.hybrid === 'endless') t.eStore *= 1e6; // so much in the battery that nobody ever gets to the end of it
   times(u.gearbox === 'quick' ? 0.5 : u.gearbox === 'race' ? 0.25 : undefined, 'shiftTime');

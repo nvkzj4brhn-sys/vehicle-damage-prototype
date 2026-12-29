@@ -10,6 +10,7 @@ import type { Upgrades } from '../upgrades.ts';
 import { vehicleOf } from '../vehicles.ts';
 import { alike, CHASSIS, CHOICES, cleanDesign, COLORS, IDEAS, isDesign, MEASURES, optionsOf, OWN, possible, ROOM, TABS, type ChoiceKey, type ColorKey, type EngineDesign, type MeasureKey, type Option, type Tab } from './design.ts';
 import { estimate } from './estimate.ts';
+import { apply, GROUPS, has, strengthened, suits, taken } from './packages.ts';
 import { engineFor, fits, tooLarge } from './fit.ts';
 import { voiceOf, type Result } from './model.ts';
 import { buildEngine, type Engine } from './shape.ts';
@@ -47,7 +48,7 @@ export class Workshop {
   /** Opens with the engine that is in this car, or with one like the car's own. */
   enter(chassis: string) {
     if (!CHASSIS.includes(chassis)) chassis = this.chassis; if (this.dialog.open) return; const own = this.hooks.own(chassis);
-    if (chassis !== this.chassis || !this.past.length) { this.chassis = chassis; this.d = own ?? OWN[chassis]; this.past = []; this.lastKey = ''; } this.dialog.showModal(); this.stage = new Stage($<HTMLCanvasElement>('worksView')); this.drawnTab = ''; this.run = undefined; this.running = false; this.rpm = 0; this.changed(); this.stage.look(this.view, this.chassis);
+    if (chassis !== this.chassis || !this.past.length) { this.chassis = chassis; this.d = taken(chassis, this.hooks.more(chassis)); this.past = []; this.lastKey = ''; } this.dialog.showModal(); this.stage = new Stage($<HTMLCanvasElement>('worksView')); this.drawnTab = ''; this.run = undefined; this.running = false; this.rpm = 0; this.changed(); this.stage.look(this.view, this.chassis);
     this.last = performance.now(); const go = (now: number) => { if (!this.dialog.open) return; this.frame = requestAnimationFrame(go); this.tick(now); }; this.frame = requestAnimationFrame(go);
   }
   private shut() { cancelAnimationFrame(this.frame); this.stage?.dispose(); this.stage = undefined; this.running = false; this.run = undefined; this.gas = false; this.hooks.sound.hush(); this.hooks.closed(); }
@@ -93,12 +94,18 @@ export class Workshop {
     this.panel(); this.numbers(ok, much); this.chart(); this.says();
   }
   private panel() {
-    const box = $('worksPanel'), { d } = this, parts = (Object.keys(CHOICES) as ChoiceKey[]).filter(k => CHOICES[k].tab === this.tab && possible(d, k)), sizes = (Object.keys(MEASURES) as MeasureKey[]).filter(k => MEASURES[k].tab === this.tab && possible(d, k)), key = [this.tab, ...parts.map(k => k + optionsOf(d, k).length), ...sizes, this.tab === 'chassis' ? this.chassis + this.kept.map(k => k.name).join() : '', d.cylinders].join('|');
-    if (key !== this.drawnTab) { this.drawnTab = key; box.replaceChildren(...(this.tab === 'chassis' ? this.garage() : [...parts.flatMap(k => this.choice(k)), ...sizes.flatMap(k => this.measure(k)), ...(this.tab === 'looks' ? (Object.keys(COLORS) as ColorKey[]).flatMap(k => this.color(k)) : [])])); if (this.tab === 'block') box.append(...box.querySelectorAll('.o-angle')); }
+    const box = $('worksPanel'), { d } = this, parts = (Object.keys(CHOICES) as ChoiceKey[]).filter(k => CHOICES[k].tab === this.tab && possible(d, k)), sizes = (Object.keys(MEASURES) as MeasureKey[]).filter(k => (this.tab === 'quick' ? ['idle', 'limit', 'boost'].includes(k) : MEASURES[k].tab === this.tab) && possible(d, k)), key = [this.tab, ...parts.map(k => k + optionsOf(d, k).length), ...sizes, this.tab === 'quick' ? this.chassis + d.fuel : '', this.tab === 'chassis' ? this.chassis + this.kept.map(k => k.name).join() : '', d.cylinders].join('|');
+    if (key !== this.drawnTab) { this.drawnTab = key; box.replaceChildren(...(this.tab === 'chassis' ? this.garage() : [...parts.flatMap(k => this.choice(k)), ...(this.tab === 'quick' ? this.quick() : []), ...sizes.flatMap(k => this.measure(k)), ...(this.tab === 'looks' ? (Object.keys(COLORS) as ColorKey[]).flatMap(k => this.color(k)) : [])])); if (this.tab === 'block') box.append(...box.querySelectorAll('.o-angle')); }
     for (const k of parts) { const now = (CHOICES[k].of as readonly Option[]).find(o => o[0] === d[k])!; for (const b of $('w-' + k).children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === d[k])); const p = $('w-' + k).nextElementSibling as HTMLElement; p.textContent = now[2]; p.hidden = !now[2]; }
     for (const k of sizes) { const i = $<HTMLInputElement>('w-' + k), m = MEASURES[k]; i.value = String(d[k]); i.previousElementSibling!.querySelector('output')!.textContent = `${k === 'spark' && d[k] > 0 ? '+' : ''}${d[k] >= 1000 ? num(d[k]) : d[k]}${m.unit}`; }
+    if (this.tab === 'quick') { for (const g of GROUPS) for (const p of g.packs) document.querySelector(`#q-${g.id} [data-v="${p.id}"]`)?.setAttribute('aria-pressed', String(has(this.chassis, d, p))); $<HTMLButtonElement>('q-strong').disabled = this.r.loads.every(l => l.share <= 1); }
     if (this.tab === 'looks') for (const k of Object.keys(COLORS) as ColorKey[]) { for (const b of $('w-' + k).querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === d[k])); $('w-' + k).querySelector('input')!.value = d[k]; }
     if (this.tab === 'chassis') for (const b of $('w-chassis').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === this.chassis));
+  }
+  /** Whole packages instead of single parts. */
+  private quick() {
+    const strong = this.hooks.button('Strengthen what is overloaded', () => { const d = strengthened(this.chassis, this.d); if (!alike(d, this.d)) this.put(d); }, 'strong', 'Finds the cheapest parts that hold'); strong.id = 'q-strong';
+    return [this.para('Whole packages, starting from the engine the car comes with. Fine-tune every part of them on the other pages.'), this.set_('', [strong], 'set one'), ...GROUPS.filter(g => suits(this.d, g)).flatMap(g => [this.title(g.name), this.set_('q-' + g.id, g.packs.filter(p => !p.not?.(this.d)).map(p => this.hooks.button(p.name, () => { const d = apply(this.chassis, this.d, p); if (!alike(d, this.d)) this.put(d); }, p.id, p.about)))])];
   }
   private title(t: string) { const h = document.createElement('h2'); h.textContent = t; return h; }
   private para(t: string, c = 'about') { const p = document.createElement('p'); p.className = c; p.textContent = t; return p; }
@@ -113,7 +120,7 @@ export class Workshop {
   private color(k: ColorKey) { const i = document.createElement('input'), row = this.set_('w-' + k, SWATCHES.map(c => { const b = this.hooks.button('', () => this.set(k, c), c); b.style.background = c; b.setAttribute('aria-label', `${COLORS[k].name} ${c}`); return b; }), 'swatches'); i.type = 'color'; i.setAttribute('aria-label', `${COLORS[k].name}: any color`); i.onchange = () => this.set(k, i.value); row.append(i); return [this.title(COLORS[k].name), row]; }
   private garage() {
     const { button } = this.hooks, load = (e: EngineDesign) => () => { this.put(e); }, sum = (e: EngineDesign) => { const r = engineFor(this.chassis, e); return `${r.litres.toFixed(1)} l, ${num(r.hp)} hp, ${euro(r.price)}${fits(this.chassis, e) ? '' : '. Too large here'}`; };
-    return [this.title('Which car is it for?'), this.set_('w-chassis', CHASSIS.map(id => { const q = ROOM[id]; return button(vehicleOf(id).name, () => { const fresh = alike(this.d, OWN[this.chassis]) || (!!this.hooks.own(this.chassis) && alike(this.d, this.hooks.own(this.chassis)!)); this.chassis = id; if (fresh) this.d = this.hooks.own(id) ?? OWN[id]; this.lastKey = ''; this.changed(); this.stage?.look(this.view, id); }, id, `Room: ${q.map(n => (n / 10).toFixed(0)).join(' × ')} cm`); })),
+    return [this.title('Which car is it for?'), this.set_('w-chassis', CHASSIS.map(id => { const q = ROOM[id]; return button(vehicleOf(id).name, () => { const fresh = alike(this.d, OWN[this.chassis]) || (!!this.hooks.own(this.chassis) && alike(this.d, this.hooks.own(this.chassis)!)); this.chassis = id; if (fresh) this.d = taken(id, this.hooks.more(id)); this.lastKey = ''; this.changed(); this.stage?.look(this.view, id); }, id, `Room: ${q.map(n => (n / 10).toFixed(0)).join(' × ')} cm`); })),
       this.para('The electric limousine and the tank take no engine from here.'),
       ...(this.kept.length ? [this.title('Your engines'), ...this.kept.map(e => { const row = this.set_('', [button(e.name, load(e), e.name, sum(e)), button('Delete', () => { this.kept = this.kept.filter(k => k !== e); this.store(); this.show(); }, 'del')], 'mine'); row.lastElementChild!.setAttribute('aria-label', `Delete ${e.name}`); return row; })] : []),
       this.title('Start from'), this.set_('w-ideas', [button('The car’s own', load(OWN[this.chassis]), 'own', sum(OWN[this.chassis])), ...IDEAS.map(([name, about, e]) => button(name, load(e), name, `${about}. ${sum(e).split(', ').slice(1).join(', ')}`))], 'set one')];
