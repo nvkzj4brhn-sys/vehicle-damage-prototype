@@ -1,6 +1,7 @@
 // Node-beam world: point masses joined by springs that bend permanently and break.
 // No graphics, no I/O. Units are SI; z is up; the car faces +x.
 #pragma once
+#include <atomic>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -135,6 +136,7 @@ struct Soft {
   Kind at(double x, double y) const;
   short cellAt(int i, int j) const;
   double press(double x, double y) const;
+  bool around(double x, double y, double r) const;  // whether any of it may lie there, or has been pressed
   bool near(double x, double y, double r) const;  // whether anything was pressed around there
   void stamp(double x, double y, Vec3 way, double half, double depth);
 };
@@ -144,6 +146,7 @@ struct Energy {  // joules
   double start = 0, work = 0,  // work = energy added by the engine and steering
          kinetic = 0, elastic = 0, contact = 0, gravity = 0;
   double plastic = 0, damping = 0, fracture = 0, friction = 0, tires = 0, brakes = 0, drag = 0;
+  void add(const Energy& o) { work += o.work; kinetic += o.kinetic; elastic += o.elastic; contact += o.contact; gravity += o.gravity; plastic += o.plastic; damping += o.damping; fracture += o.fracture; friction += o.friction; tires += o.tires; brakes += o.brakes; drag += o.drag; }
   double error() const {
     return start + work - (kinetic + elastic + contact + gravity + plastic + damping + fracture + friction +
                            tires + brakes + drag);
@@ -409,6 +412,7 @@ struct Pane { int car = 0; bool wind = false, open = false; double crushed = 0; 
 
 class World {
  public:
+  World() { account_ = &all_; }
   void taped(Dummy& d, double dt);
   int addBody(Vec3 at, const double* turn, Vec3 half, double mass, int form);
   void addBall(int piece, Vec3 at, double radius, double flesh);
@@ -452,7 +456,7 @@ class World {
   int keptSize(int k) const; void keep(int k, float* out) const; void harm(int k, const float* kept);
   void step(double dt);
   Energy energy();
-  const Energy& spent() const { return e_; }  // only what has been put in and used up so far
+  const Energy& spent() const { return all_; }  // only what has been put in and used up so far
   double tornTank(const Car& c, double tough) const;  // m2 of the hole that the bends in the metal around it make
   void tankBeam(int car, int beam) { cars[car].tankBeams.push_back(beam); if (size_t(car) < newCars_.size()) newCars_[car].tankBeams.push_back(beam); }
   double strainOf(int beam) const { int l = lane_[beam]; return l < 0 ? beams[beam].strain : quads_[l / 4].strain[l % 4]; }
@@ -491,7 +495,7 @@ class World {
   double swayHold = 0.2, swayMean = 1;  // see unsway
   double time = 0, firmness = 3;  // firmness: see Car::firm
   double impactTime = -1;  // first contact with an obstacle or another car, or -1
-  int brokenBeams = 0;
+  std::atomic<int> brokenBeams{0};
 
   void tossEngine(int car, Vec3 by, Vec3 v);  // for tests: tears it out and throws it
  private:
@@ -578,7 +582,8 @@ class World {
   double heftOf(int node) const { return cars[carOf_[node]].heft; }
   PoleHit poleHit(const Pole& o, const Beam& b, Side& side) const;
   void surfaceForces(double dt);
-  void partForces(double dt);
+  struct Pair { int a, b; double reach; bool cars; double held = 0; bool firm = false; };  // held: for two tires, how far they are pressed together
+  void partForces(std::vector<Pair>& pairs, double dt);
   void findBlocks();
   void settle(double& held, double k, double dt);
   void blockForces(double dt);
@@ -666,8 +671,7 @@ class World {
   std::vector<Vec3> blockHalf_;      // by part: half its size
   std::vector<int> axleSlot_; int axles_ = 0;  // numbers of the nodes at the ends of axles
   std::vector<double> tireHeld_;  // solid x such a node: how far a tire is pressed into it
-  struct Pair { int a, b; double reach; bool cars; double held = 0; bool firm = false; };  // held: for two tires, how far they are pressed together
-  std::vector<Pair> pairs_;       // nodes of different parts that are close enough to touch soon
+  std::vector<Pair> pairs_; std::vector<std::vector<Pair>> own_;  // nodes of different parts that are close enough to touch soon: tires of two cars, and by car those of its own
   std::vector<int> partOf_, carOf_, slot_;  // slot_ = where the row of a part's node starts in reach_, or -1 for body nodes
   std::vector<float> reach_;      // contact distance within one car, for every part node x node of its car; 0 = never touch
   unsigned partTick_ = 0;
@@ -677,6 +681,11 @@ class World {
   struct Light { f4 at, speed, force; };  // per node, for the quads: place relative to the car
   std::vector<Light> light_;
   std::vector<Car> newCars_; std::vector<Beam> newBeams_; std::vector<Quad> newQuads_;  // as they were at the start, for place()
-  Energy e_;
+  // Each car keeps its own account while several are worked out at the same time, see `step`; the one of the whole world is the usual one.
+  Energy all_; std::vector<Energy> accounts_; static thread_local Energy* account_;
+  std::vector<std::vector<int>> gangs_; std::vector<int> alone_; std::vector<char> awake_;  // cars that have to be worked out one after the other because they hang together; and those that wait until the others are done
+  void share(); void forcesOn(Car& c, double dt); void moveCar(Car& c, double dt, double blend);
   double stepDt_ = 0;
 };
+
+#define e_ (*account_)  // what goes on in the car that is being worked out, in joules

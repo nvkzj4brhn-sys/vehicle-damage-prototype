@@ -29,7 +29,8 @@ import { buildsOf, clearRoad, clearSpot, heightOf, spaces, Taken, takenBy, taken
 import { Placed } from './placed.ts';
 import { begin, foresee, STEADY, type Foreseen } from './foresee.ts';
 import { atOnce } from './forecast.ts';
-import { DT, NO_INPUT, parkLand, Sim, trafficSetup, type CarReport, type Place, type CarFile, type Controls, type Forces, type Stats } from './sim.ts';
+import { Crew, helpersFor } from './cores.ts';
+import { cores, DT, NO_INPUT, parkLand, Sim, trafficSetup, type CarReport, type Place, type CarFile, type Controls, type Forces, type Stats } from './sim.ts';
 import { Drag, type DragSetup, type DragState } from './drag.ts';
 import { Job, type Plan, type JobKind, type JobState, type Stray } from './jobs.ts';
 import { Streets } from './route.ts';
@@ -79,7 +80,7 @@ export interface SlotState { slot: number; use: string; paint: number; pos: Floa
 export type Detail = 'auto' | 'fine' | 'basic';
 export interface Snapshot {
   type: 'snapshot'; run: number; at: number; // wall-clock ms the positions belong to
-  pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[][]; asleep: boolean[]; spin: number[]; skids?: Float32Array; /** What sticks to the tires, four per car: up to 1 mud, down to -1 sand. */ soil?: Float32Array; ruts?: Uint16Array; whole?: boolean; cars?: CarReport[]; pieces?: Float32Array; stirred?: Float32Array; rate: number; load: number; behind: boolean; build: Build; builds?: Build[]; vehicles: string[]; // what the cars are; builds: of each, if they differ
+  pos: Float32Array; strain: Float32Array; stats: Stats; parts: number[][]; asleep: boolean[]; spin: number[]; skids?: Float32Array; /** What sticks to the tires, four per car: up to 1 mud, down to -1 sand. */ soil?: Float32Array; ruts?: Uint16Array; whole?: boolean; cars?: CarReport[]; pieces?: Float32Array; stirred?: Float32Array; rate: number; load: number; /** How many cores work on it. */ cores?: number; behind: boolean; build: Build; builds?: Build[]; vehicles: string[]; // what the cars are; builds: of each, if they differ
  
   dummies?: Float32Array; aboard?: number[]; panes?: Window[]; // see dummies.ts: all their numbers, how many sit in each car, and the windows they broke
   cables?: (Cable | undefined)[]; // of the first and the second driver
@@ -108,6 +109,8 @@ const TICK = 8; // ms: pause between rounds
 const SLOW = 0.1, SLOW_FOR = 0.18;   // speed and length (simulated s) of automatic slow motion
 const FINE_LOAD: Record<number, number> = { 1: 0.4, 2: 0.25 };  // most of real time one fine car may take while it only rolls, by the number of cars: crashes take several times more
 const BEHIND = 12;                   // rounds in one run that came too late before the basic car is used next time
+/** How many cores help with the physics; every world has the same program. */
+let crew: Crew | undefined, helping = -1;
 const wall = () => performance.timeOrigin + performance.now();
 
 let vehicles = ['sedan'];
@@ -222,7 +225,7 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
   if (theirs) for (let i = 0; i < townSize(); i++) real(i, traffic!.slotOf(i), ''); if (field) for (let i = 0; i < race!.racers.length; i++) real(theirs ? townSize() + i : i, race!.slotOf(i), 'race');
   const other = duo ? sim!.stats(pos, strain, false, 1) : undefined, stirred = sim!.stirred(), ruts = sim!.pressed(), fuels = thirsty() ? [fuelOf(0, pos, stats, stirred), other && fuelOf(1, pos, other, stirred)] : [];
   if (ruts) moving.push(ruts.buffer);
-  const msg: Snapshot = { ...tanks(at), vehicles, ruts, soil: sim!.soiled(), fuel: fuels.some(Boolean) ? fuels : undefined, flames: burns() ? fire.pack() : undefined, leaks: burns() ? fire.leaks() : undefined, job: job && { ...job.state, figures: job.state.figures.map(f => ({ ...f })) }, visits: theirs && traffic!.visits(sim!.cars.slice(0, duo ? 2 : 1).map((_, k) => sim!.of(k)), stats.time), seats: job?.seats, buses: theirs && traffic!.loads(sim!.cars.slice(0, duo ? 2 : 1).map((_, k) => sim!.of(k))), signals: signals(stats.time), doors: doors(stats.time), brakes: preset?.drive ? sim!.cars.map((_, k) => sim!.braking(k, k ? (k === 1 ? other?.gear : undefined) : stats.gear)) : undefined, water: cannons.some(Boolean) ? cannons.map(c => c && { ...c.state }) : undefined, brigade: theirs && traffic!.brigade?.state, mate: other ? { stats: other, forces: sim!.forces(1), race: race?.mate && race.stateOf(1), police: cars && police && !race ? traffic!.police.reportOf(1) : undefined, posted: posted(1) } : undefined, posted: posted(0), race: race?.state, drag: drag?.state, derby: derby?.state, cables: cables && [cables.state(0), duo ? cables.state(1) : undefined], police: theirs && police ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred, dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, ...(preset?.city && rail && traffic?.ways && { rail: rail.state, time: traffic.ways.time, empty: [...traffic.ways.parking.moved] }), type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), skids: sim!.skids(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build, builds: mixed };
+  const msg: Snapshot = { cores: crew ? crew.now + 1 : cores.working, ...tanks(at), vehicles, ruts, soil: sim!.soiled(), fuel: fuels.some(Boolean) ? fuels : undefined, flames: burns() ? fire.pack() : undefined, leaks: burns() ? fire.leaks() : undefined, job: job && { ...job.state, figures: job.state.figures.map(f => ({ ...f })) }, visits: theirs && traffic!.visits(sim!.cars.slice(0, duo ? 2 : 1).map((_, k) => sim!.of(k)), stats.time), seats: job?.seats, buses: theirs && traffic!.loads(sim!.cars.slice(0, duo ? 2 : 1).map((_, k) => sim!.of(k))), signals: signals(stats.time), doors: doors(stats.time), brakes: preset?.drive ? sim!.cars.map((_, k) => sim!.braking(k, k ? (k === 1 ? other?.gear : undefined) : stats.gear)) : undefined, water: cannons.some(Boolean) ? cannons.map(c => c && { ...c.state }) : undefined, brigade: theirs && traffic!.brigade?.state, mate: other ? { stats: other, forces: sim!.forces(1), race: race?.mate && race.stateOf(1), police: cars && police && !race ? traffic!.police.reportOf(1) : undefined, posted: posted(1) } : undefined, posted: posted(0), race: race?.state, drag: drag?.state, derby: derby?.state, cables: cables && [cables.state(0), duo ? cables.state(1) : undefined], police: theirs && police ? traffic!.police.report : undefined, hitched: preset?.tows?.length ? sim!.hitched() : undefined, stirred, dummies: sim!.dummies(), aboard: sim!.aboard, panes: sim!.panes(), impacts: sim!.impacts(), forces: preset?.drive ? sim!.forces() : undefined, traffic: cars, slots, ...(preset?.city && rail && traffic?.ways && { rail: rail.state, time: traffic.ways.time, empty: [...traffic.ways.parking.moved] }), type: 'snapshot', run, at, pos, strain, stats, cars: reports, pieces: sim!.pieceCount ? sim!.pieces() : undefined, spin: sim!.spins(), skids: sim!.skids(), parts: Array.from({ length: sim!.carCount }, (_, c) => sim!.parts(c)), asleep: Array.from({ length: sim!.carCount }, (_, c) => sim!.asleep(c)), rate: currentRate, load, behind, build, builds: mixed };
   self.postMessage(msg, { transfer: [pos.buffer, strain.buffer, ...moving] as Transferable[] });
 }
 
@@ -231,6 +234,7 @@ let hotUntil = -1, lost = [0, 0]; // time and energy at the last snapshot
 
 let brakes = 1, breakdowns = true, building = Promise.resolve();
 self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
+  if (data.type !== 'forge') cores.helpers = helpersFor(navigator.hardwareConcurrency || 1);
   if (data.type === 'rate') rate = data.rate;
   else if (data.type === 'autoSlow') autoSlow = data.on;
   else if (data.type === 'smooth') { smooth = data.how; sim?.smooth(smooth); } // remembered for a car that is still being built
@@ -390,7 +394,8 @@ setInterval(() => {
       if (race && !race.open) { race.step(some * DT, sim); steer(); } else if (drag) { const was = drag.state.phase; drag.step(some * DT, sim); if (was !== drag.state.phase) steer(); } else if (derby) { const was = derby.state.phase, n = derby.state.cars.filter(c => c.out).length; derby.step(some * DT, sim); if (was !== derby.state.phase || n !== derby.state.cars.filter(c => c.out).length) steer(); } else if (traffic && busy()) { if (controls.limit || (duo && mateWish.controls.limit)) { since = some * DT; steer(); since = 0; } const t = traffic; if (race) { t.guests = race.things; t.racing = race.time > 0; t.most = Math.max(3, REAL + 1 - race.reals); } if (t.ways) t.ways.time += some * DT; t.step(some * DT, sim); if (preset?.city && rail) { rail.step(some * DT, (y, a, b) => t.onTrack(y, a, b, sim)); sim.railway(rail); } if (race) { race.around = t.things.filter(o => o.car); race.step(some * DT, sim); hunt(race, t.police); steer(); } }
     }
     if (trigger || mateTrigger) { trigger = mateTrigger = false; aim(); }
-    pace.took(n, performance.now() - t - posting);
+    const took = performance.now() - t - posting; pace.took(n, took);
+    if (cores.working > 1) { crew ??= new Crew(cores.working - 1); const by = crew.next(n, took); if (by !== helping) sim.helped(helping = by); }
   }
   if (traffic && now - eased > 1000) { eased = now; const load = pace.stepMs / (DT * 1000); if (pace.behind) { calm = 0; traffic.most = Math.max(2, traffic.most - 2); } else if (load > 0.55) calm = 0; else if (++calm > 8 && traffic.most < REAL) { calm = 4; traffic.most++; } } // too much for one core of the processor: fewer of the others are real cars, the rest glide along
   if (race) race.tired = pace.behind || pace.stepMs / (DT * 1000) > 0.8;

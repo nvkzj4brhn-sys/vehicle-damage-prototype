@@ -1,13 +1,12 @@
 // Crash test dummies: the dummy itself against the checks a real Hybrid III has to pass, how it sits in every car, and what belts and airbags do for it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import createPhysics from '../../web/src/generated/physics.mjs';
 import { bench, between, EACH, HEADBALLS, KNEE, R, READ, seatsOf, SIDE, SIDES, type Riders } from '../../web/src/dummies.ts';
 import { roomOf } from '../../web/src/garage/cabin.ts';
 import { carOf } from '../../web/src/garage/index.ts';
 import { PRESETS } from '../../web/src/presets.ts';
 import { make, toPreset } from '../../web/src/center.ts';
-import { Sim } from '../../web/src/sim.ts';
+import { createPhysics, Sim } from '../../web/src/sim.ts';
 
 const CAR = process.env.CAR ?? 'sedan', id = CAR.split('-')[0], only = { skip: CAR !== 'sedan' && 'the dummy is the same in every car' }, DT = 0.0005;
 const within = (v: number, lo: number, hi: number, what: string) => assert.ok(v >= lo && v <= hi, `${what}: ${v.toFixed(1)}, should be ${lo} to ${hi}`);

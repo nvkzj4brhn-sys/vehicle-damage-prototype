@@ -1,4 +1,5 @@
 #include "world.h"
+#include "cores.h"
 #include <algorithm>
 
 // Written out, these become one instruction each. The ready-made ones take several, to handle NaN.
@@ -305,7 +306,7 @@ void World::place(int k, const float* at, Vec3 v, double yaw, const float* kept)
   for (Wheel& w : c.wheels) w.spin = c.forwardSpeed / w.radius;
   matchGear(c);
   e_.work += held() - before;
-  near_.clear(); pairs_.clear();
+  near_.clear(); pairs_.clear(); if (size_t(k) < own_.size()) own_[k].clear();
   for (Part& p : parts) if (p.car == k && !p.whole.empty()) { p.surface = p.whole; p.whole.clear(); }
   c.blasted = false;
   partTick_ = 0;  // look for contacts at once
@@ -455,10 +456,8 @@ void World::dropScraps(Part& p) {
 
 // Lists the nodes of different parts or cars that could touch before the next update.
 void World::findPairs() {
-  for (Car& c : cars) if (!c.asleep) c.bounds = kNowhere;
-  for (Part& p : parts) {
-    Car& c = cars[p.car];
-    if (c.asleep) continue;
+  cores::each(int(cars.size()), [&](int k) { Car& c = cars[k]; if (c.asleep) return; c.bounds = kNowhere; for (int q = c.body; q < c.endPart; q++) {
+    Part& p = parts[q];
     p.bounds = kNowhere;
     p.speed = {}; p.spread = 0;
     for (int i : p.nodes) { grow(p.bounds, pos[i]); p.speed = p.speed + vel[i]; }
@@ -471,7 +470,7 @@ void World::findPairs() {
     if (yard) p.groundTop = all.hi.x > yard->left && all.lo.x < yard->left + yard->side * yard->cell && all.hi.y > yard->low && all.lo.y < yard->low + yard->rows * yard->cell
         ? yard->highest(all.lo.x - 0.5, all.lo.y - 0.5, all.hi.x + 0.5, all.hi.y + 0.5) : 0;
     if (terrain) p.groundTop = terrain->top(all.lo.x - 0.5, all.lo.y - 0.5, all.hi.x + 0.5, all.hi.y + 0.5);
-  }
+  } });
   if (terrain) findTrees();
   sleepOrWake();
   for (Car& c : cars) if (!c.asleep) { findPosts(c); if (c.blasted) slowScraps(c); }
@@ -539,20 +538,19 @@ void World::findPairs() {
   static thread_local std::vector<int> near;
   struct Four { f4 x, y, z; };
   static thread_local std::vector<Four> places;  // of `near`, four at a time
-  for (size_t q = 1; q < parts.size(); q++) if (!cars[parts[q].car].asleep) for (size_t p = 0; p < q; p++) {
-    const Part &a = parts[p], &b = parts[q];
+  // Within a car every pair of parts, on as many cores as there are; between two cars only wheels against wheels.
+  auto search = [&](const Part& a, const Part& b, std::vector<Pair>& pairs, std::vector<Pair>& tires) {
     bool two = a.car != b.car;
-    if (cars[a.car].asleep) continue;
-    if (two && !(a.isWheel && b.isWheel)) continue;  // see surfaceForces
-    if (!two && (((a.isWheel || a.fitted) && a.state != PartState::off) || ((b.isWheel || b.fitted) && b.state != PartState::off))) continue;
+    if (two && !(a.isWheel && b.isWheel)) return;  // see surfaceForces
+    if (!two && (((a.isWheel || a.fitted) && a.state != PartState::off) || ((b.isWheel || b.fitted) && b.state != PartState::off))) return;
     double most = two && (a.isWheel || b.isWheel) ? 0.5 * (a.wheelReach + b.wheelReach) : kPartReach, far = most + std::min(kPairMargin, reachBefore(a, b));
-    if (!isNear(a.bounds, b.bounds, far)) continue;
+    if (!isNear(a.bounds, b.bounds, far)) return;
     auto inside = [&](Vec3 v, const Box& o) {
       return v.x > o.lo.x - far && v.x < o.hi.x + far && v.y > o.lo.y - far && v.y < o.hi.y + far && v.z > o.lo.z - far && v.z < o.hi.z + far;
     };
     near.clear();
     for (int j : a.nodes) if (inside(pos[j], b.bounds)) near.push_back(j);
-    if (near.empty()) continue;
+    if (near.empty()) return;
     places.assign((near.size() + 3) / 4, {f4{} + 1e9f, f4{} + 1e9f, f4{} + 1e9f});
     for (size_t k = 0; k < near.size(); k++) { Vec3 v = pos[near[k]]; Four& o = places[k / 4]; o.x[k % 4] = float(v.x); o.y[k % 4] = float(v.y); o.z[k % 4] = float(v.z); }
     for (int i : b.nodes) {
@@ -566,12 +564,20 @@ void World::findPairs() {
         if (__builtin_reduce_or(close)) for (int n = 0; n < 4; n++) if (close[n]) {
           int j = near[k + n];
           double reach = two ? most : fitReach(i, j);
-          if (reach > 0) pairs_.push_back({i, j, reach, two, 0, a.isBlock || b.isBlock});
-          if (two || pairs_.back().firm) for (Pair& c : tires) if (c.a == i && c.b == j) { pairs_.back().held = c.held; c.held = 0; }
+          if (reach > 0) pairs.push_back({i, j, reach, two, 0, a.isBlock || b.isBlock});
+          if (two || pairs.back().firm) for (Pair& c : tires) if (c.a == i && c.b == j) { pairs.back().held = c.held; c.held = 0; }
         }
       }
     }
-  }
+  };
+  for (size_t q = 1; q < parts.size(); q++) if (parts[q].isWheel && !cars[parts[q].car].asleep) for (size_t p = 0; p < q; p++) if (parts[p].isWheel && parts[p].car != parts[q].car && !cars[parts[p].car].asleep) search(parts[p], parts[q], pairs_, tires);
+  own_.resize(cars.size()); accounts_.resize(cars.size());
+  cores::each(int(cars.size()), [&](int k) {
+    static thread_local std::vector<Pair> held; const Car& c = cars[k]; std::vector<Pair>& mine = own_[k]; held.clear(); for (const Pair& q : mine) if (q.held > 0) held.push_back(q); mine.clear(); if (c.asleep && held.empty()) return;
+    if (!c.asleep) for (int q = c.body + 1; q < c.endPart; q++) for (int p = c.body; p < q; p++) search(parts[p], parts[q], mine, held);
+    double lost = 0; for (const Pair& q : held) if (q.held > 0) lost += 0.5 * partStiffness(std::min(nodes[q.a].mass, nodes[q.b].mass)) * kBlockFirmness * q.held * q.held; accounts_[k].damping = lost;
+  });
+  for (size_t k = 0; k < cars.size(); k++) { e_.damping += accounts_[k].damping; accounts_[k].damping = 0; }
   for (const Pair& c : tires) if (c.held > 0) { double light = std::min(nodes[c.a].mass, nodes[c.b].mass), k = c.cars ? carStiffness(light) : partStiffness(light) * kBlockFirmness; e_.damping += 0.5 * k * c.held * c.held; }
 }
 
@@ -605,8 +611,8 @@ void World::sleepOrWake() {
   }
 }
 
-void World::partForces(double dt) {
-  for (Pair& c : pairs_) {
+void World::partForces(std::vector<Pair>& pairs, double dt) {
+  for (Pair& c : pairs) {
     Vec3 d = pos[c.a] - pos[c.b];
     double r2 = dot(d, d);
     if ((r2 >= c.reach * c.reach && c.held <= 0) || r2 < 1e-10) continue;
@@ -1267,25 +1273,65 @@ void World::impactStep(Car& c, double dt, double blend) {
   m.sum = m.where = {}; m.weight = 0;
 }
 
+thread_local Energy* World::account_ = nullptr;
+void World::forcesOn(Car& c, double dt) {
+  vehicleForces(c, dt);
+  beamForces(c, dt);
+  specialForces(c, dt);
+  if (!c.motors.empty()) motorForces(c, dt);
+  groundForces(c, dt);
+  solidForces(c, dt);
+  poleForces(c, dt);
+  if (const size_t k = &c - cars.data(); k < own_.size()) partForces(own_[k], dt);
+}
+void World::moveCar(Car& c, double dt, double blend) {
+  c.filtered.x += (c.hit.x - c.filtered.x) * blend;
+  c.filtered.y += (c.hit.y - c.filtered.y) * blend;
+  c.peakG = std::max(c.peakG, length(c.filtered) / (c.mass * kGravity));
+  brace(c); impactStep(c, dt, blend);
+  if (dot(c.hit, c.hit) > 1) {
+    if (!c.touched) { c.touchedAt = time; c.before = velocityOf(c); }
+    c.touched = true;
+  }
+  if (each && c.touched) {
+    c.pushed = c.pushed + c.hit * (dt / c.mass);
+    if (partTick_ % kPairSteps == 0) {
+      Vec3& oldest = c.earlier[c.earlierAt++ % std::size(c.earlier)];
+      c.change = std::max(c.change, length(c.pushed - oldest));
+      oldest = c.pushed;
+    }
+  }
+  for (int i = c.firstNode; i < c.endNode; i++) {
+    double h = dt / nodes[i].mass;
+    Vec3 &v = vel[i], &p = pos[i];
+    const f4 f = light_[i].force;
+    v.x += (force[i].x + f[0]) * h; v.y += (force[i].y + f[1]) * h; v.z += (force[i].z + f[2]) * h;
+    p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
+  }
+}
+// Which cars go together. A trailer comes right after what pulls it, as it looks at that one's pedals. Tanks fire into the world, and mud is pressed by whoever comes: they take turns.
+void World::share() {
+  bool same = partTick_ % kPairSteps != 1 && awake_.size() == cars.size(); for (size_t k = 0; k < cars.size() && same; k++) same = awake_[k] == !cars[k].asleep;
+  if (same) return; gangs_.clear(); alone_.clear(); awake_.resize(cars.size()); for (size_t k = 0; k < cars.size(); k++) awake_[k] = !cars[k].asleep;
+  for (size_t k = 0; k < cars.size(); k++) {
+    const Car& c = cars[k]; if (c.asleep || c.towedBy >= 0) continue; const double r = 0.5 * std::max(c.bounds.hi.x - c.bounds.lo.x, c.bounds.hi.y - c.bounds.lo.y) + 1;
+    const bool turns = c.tracked || (soft && (r > 12 || soft->around((c.bounds.lo.x + c.bounds.hi.x) / 2, (c.bounds.lo.y + c.bounds.hi.y) / 2, r + (c.tows >= 0 ? 14 : 0))));
+    std::vector<int> gang{int(k)}; if (c.tows >= 0) gang.push_back(c.tows); if (turns) alone_.insert(alone_.end(), gang.begin(), gang.end()); else gangs_.push_back(gang);
+  }
+  for (size_t k = 0; k < cars.size(); k++) if (const Car& c = cars[k]; c.towedBy >= 0 && !c.asleep && cars[c.towedBy].asleep) alone_.push_back(int(k));
+}
+
 void World::step(double dt) {
   stepDt_ = dt;
   if (partTick_++ % kPairSteps == 0) { updateParts(); findPairs(); }
   for (const Car& c : cars) if (!c.asleep) std::fill(force.begin() + c.firstNode, force.begin() + c.endNode, Vec3{});
   e_.contact = 0;
-  for (Car& c : cars) {
-    c.hit = {};
-    if (c.asleep) { e_.contact += c.contact; continue; }
-    double before = e_.contact;
-    vehicleForces(c, dt);
-    beamForces(c, dt);
-    specialForces(c, dt);
-    if (!c.motors.empty()) motorForces(c, dt);
-    groundForces(c, dt);
-    solidForces(c, dt);
-    poleForces(c, dt);
-    c.contact = e_.contact - before;
-  }
-  partForces(dt);
+  // The cars do not touch each other here, so each can be worked out on another core. What they do to each other comes afterwards.
+  share(); accounts_.resize(cars.size());
+  auto work = [&](int k) { Car& c = cars[k]; c.hit = {}; if (c.asleep) return; account_ = &accounts_[k]; *account_ = {}; forcesOn(c, dt); c.contact = e_.contact; };
+  cores::each(int(gangs_.size()), [&](int g) { for (int k : gangs_[g]) work(k); }); for (int k : alone_) work(k);
+  account_ = &all_; for (size_t k = 0; k < cars.size(); k++) if (cars[k].asleep) e_.contact += cars[k].contact; else e_.add(accounts_[k]);
+  partForces(pairs_, dt);  // tires of two cars
   blockForces(dt);
   surfaceForces(dt);
   if (!hitches.empty()) hitchForces(dt);
@@ -1295,32 +1341,8 @@ void World::step(double dt) {
   if (!blasts.empty()) stepBlasts(dt);
   if (partTick_ % kSettleSteps == 0) settleParts(dt * kSettleSteps);
   double blend = std::min(1.0, dt * 2 * M_PI * kFilterHz);
-  for (Car& c : cars) {
-    if (c.asleep) continue;
-    c.filtered.x += (c.hit.x - c.filtered.x) * blend;
-    c.filtered.y += (c.hit.y - c.filtered.y) * blend;
-    c.peakG = std::max(c.peakG, length(c.filtered) / (c.mass * kGravity));
-    brace(c); impactStep(c, dt, blend);
-    if (dot(c.hit, c.hit) > 1) {
-      if (!c.touched) { c.touchedAt = time; c.before = velocityOf(c); }
-      c.touched = true; if (impactTime < 0) impactTime = time;
-    }
-    if (each && c.touched) {
-      c.pushed = c.pushed + c.hit * (dt / c.mass);
-      if (partTick_ % kPairSteps == 0) {
-        Vec3& oldest = c.earlier[c.earlierAt++ % std::size(c.earlier)];
-        c.change = std::max(c.change, length(c.pushed - oldest));
-        oldest = c.pushed;
-      }
-    }
-    for (int i = c.firstNode; i < c.endNode; i++) {
-      double h = dt / nodes[i].mass;
-      Vec3 &v = vel[i], &p = pos[i];
-      const f4 f = light_[i].force;
-      v.x += (force[i].x + f[0]) * h; v.y += (force[i].y + f[1]) * h; v.z += (force[i].z + f[2]) * h;
-      p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
-    }
-  }
+  cores::each(int(gangs_.size()), [&](int g) { for (int k : gangs_[g]) if (!cars[k].asleep) { account_ = &accounts_[k]; *account_ = {}; moveCar(cars[k], dt, blend); } }); for (int k : alone_) if (!cars[k].asleep) { account_ = &accounts_[k]; *account_ = {}; moveCar(cars[k], dt, blend); }
+  account_ = &all_; for (const Car& c : cars) if (!c.asleep) { e_.add(accounts_[&c - cars.data()]); if (c.touched && impactTime < 0) impactTime = time; }
   if (!arms.empty()) holdArms();
   movePieces(dt);
   if (!movers.empty()) moveMovers(dt);

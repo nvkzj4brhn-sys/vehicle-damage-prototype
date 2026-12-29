@@ -822,6 +822,16 @@ Bus and fire truck share one small sheet for lettering, stripes and equipment, d
 
 Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 
+## Several cores
+
+The physics runs in a worker of its own, and shares each step's work on the cars with up to four helpers (`physics/src/cores.cpp`, `web/src/cores.ts`): the forces and movement of every car, and its search for contacts. A car and its trailer stay together; contacts between cars, tanks and mud are worked out on one core. The result is the same to the last digit however many help, which `cores.test.ts` checks. Now and then it tries one helper more or less, and keeps what is faster, as a core that is busy with something else would hold up the others.
+
+Browsers allow this only on a page that is closed off from others by two headers. GitHub Pages cannot send them, so `web/public/isolate.js`, a service worker, adds them; the page reloads once on the first visit. Where that is not possible, for example when `index.html` is used by itself, everything runs on one core.
+
+`npm run build:physics` makes three programs: `cores` (several cores), `fast` (one core) and `plain` (one core, for browsers without SIMD).
+
+Measured with two cores, as a share of real time: four fine cars around the player 62% on one and 40% on two, eight 148% and 113%. The player alone gains nothing.
+
 ## Test it
 
 - `npm test`: runs everything for each vehicle and for every build of the sedan. That takes a long time; `CAR=truck node --test physics/tests/*.test.ts` runs one, `CAR=sedan-basic` one build. Some limits differ by vehicle, and the tests say where. It checks that nothing passes through a pole, that cars come apart again after a crash, and that the roof and cabin give way when they should; crash checks (energy balance, repeatability, time-step accuracy) and driving checks (parking, acceleration, braking, steering, ramp, damaged steering), and that the body follows every crash without holes or spikes. Parts checks: each kind comes off in a crash and stays on in hard driving. Park checks: road slopes, standing on hills, driving each sort of road, hitting trees and rocks at up to 160 km/h, the lake and the edges

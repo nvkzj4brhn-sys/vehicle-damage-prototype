@@ -34,6 +34,11 @@ bool Soft::near(double x, double y, double r) const {
   for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) if (map[size_t(j) * kMany + i] >= 0) return true;
   return false;
 }
+bool Soft::around(double x, double y, double r) const {
+  if (near(x, y, r)) return true; if (!side) return false; const double b = cell * block; const int i0 = std::max(0, int(std::floor((x - r - left) / b))), i1 = std::min(many - 1, int(std::floor((x + r - left) / b))), j0 = std::max(0, int(std::floor((y - r - low) / b))), j1 = std::min(int(blocks.size()) / many - 1, int(std::floor((y + r - low) / b)));
+  for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) if (blocks[size_t(j) * many + i] >= 0) return true;
+  return false;
+}
 Soft::Kind Soft::at(double x, double y) const {
   const int i = int((x - left) / cell + 0.5), j = int((y - low) / cell + 0.5); if (side == 0 || x < left || y < low || i >= side || j >= side) return {};
   const int b = blocks[size_t(j / block) * many + i / block]; if (b < 0) return {};

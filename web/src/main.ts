@@ -67,6 +67,7 @@ import { CHASSIS, type EngineDesign } from './engine/design.ts';
 import { engineFor } from './engine/fit.ts';
 import { voiceOf } from './engine/model.ts';
 import { CareerView, type Work } from './careerview.ts';
+import { isolate } from './isolate.ts';
 import PhysicsWorker from './worker.ts?worker&inline';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -1249,8 +1250,8 @@ function start() {
     }
     slowFrom = s.behind && !paused ? slowFrom || performance.now() : 0; const late = slowFrom > 0 && performance.now() - slowFrom > 2500; // a short hitch is nothing to talk about
     say('status', paused ? 'Paused'
-      : late ? 'A lot is happening: time runs a little slower. The physics works on one processor core, and that one is busy'
-      : `${s.rate === 1 ? 'Real time' : `Slow motion, 1/${Math.round(1 / s.rate)}`}. Physics uses ${(s.load * 100).toFixed(0)}% of real time`); $('status').classList.toggle('usual', $('status').textContent!.startsWith('Real time'));
+      : late ? `A lot is happening: time runs a little slower. The physics works on ${(s.cores ?? 1) > 1 ? `${s.cores} processor cores, and they are` : 'one processor core, and that one is'} busy`
+      : `${s.rate === 1 ? 'Real time' : `Slow motion, 1/${Math.round(1 / s.rate)}`}. Physics uses ${(s.load * 100).toFixed(0)}% of real time on ${(s.cores ?? 1) > 1 ? `${s.cores} cores` : 'one core'}`); document.body.dataset.cores = String(s.cores ?? 1); $('status').classList.toggle('usual', $('status').textContent!.startsWith('Real time'));
     let civil = 0, sorts = 0; if (s.traffic) for (let o = 15; o < s.traffic.length; o += PACK) if (!s.traffic[o]) { civil++; sorts |= 1 << s.traffic[o + 1]; }
     document.body.dataset.traffic = String(civil); document.body.dataset.kinds = KINDS.filter((_, k) => sorts >> k & 1).join(); document.body.dataset.waiting = String(scene.waiting); document.body.dataset.seats = scene.seatsShown; showChase(s);
     $<HTMLButtonElement>('replay').disabled = !replay && !tape.ready;
@@ -1346,4 +1347,4 @@ function button(label: string, act: () => void, v: string, about = '') {
 }
 function fail(message: string) { $('fail').textContent = message; $('fail').hidden = false; }
 
-start();
+void isolate().then(start);

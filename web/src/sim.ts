@@ -1,8 +1,10 @@
 // Typed wrapper around the C++ physics: loads a car file, builds a crash test, steps it.
 import { behind, couple, type Tow } from './hitch.ts';
 import type { Cable, Hit } from './cable.ts';
-import createFast from './generated/physics.mjs';
-import createPlain from './generated/physics-plain.mjs';
+import { canShare, onOne, onSeveral, type Spawn } from './cores.ts';
+import CORES from './generated/physics-cores.ts';
+import ALONE from './generated/physics-fast.ts';
+import PLAIN from './generated/physics-plain.ts';
 import { FAST } from './generated/skin.ts';
 import { buildYard } from './yard.ts';
 import { SOFT } from './offroad.ts';
@@ -23,7 +25,12 @@ import { heightOf, lay, type Height } from './site.ts';
 import { adapt, stopOf, tuneOf, VEHICLES, vehicleOf, type Setup } from './vehicles.ts';
 
 /** Whether this browser knows vector instructions (all since 2023 do). The skin's small module is a ready example. */
-const createPhysics = WebAssembly.validate(Uint8Array.from(atob(FAST), c => c.charCodeAt(0))) ? createFast : createPlain;
+const bytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+/** How many cores besides the one that asks are to work on the physics, where the browser allows it; to be set before the first world is made. `spawn`: how to start them, outside a browser. */
+export const cores: { helpers: number; working: number; spawn?: Spawn } = { helpers: 0, working: 1 };
+export async function createPhysics() {
+  if (!WebAssembly.validate(bytes(FAST))) return onOne(bytes(PLAIN)); if (cores.helpers > 0 && (cores.spawn || canShare())) try { const p = await onSeveral(bytes(CORES), cores.helpers, cores.spawn); cores.working = cores.helpers + 1; return p; } catch { /* then on one */ } return onOne(bytes(ALONE));
+}
 
 export const DT = 1 / 2000;
 
@@ -366,6 +373,8 @@ export class Sim {
   get armed() { return this.cars.some(c => c.tank); }
   /** A shell out of nowhere. For tests. */
   shoot(kind: number, at: number[], v: number[]) { this.p._sim_shoot(kind, ...at, ...v); }
+  /** How many helpers of the physics work from now on, if it has any. */
+  helped(by: number) { const use = this.p._cores_use as ((n: number) => void) | undefined; if (use) use(by); }
   step(n: number, dt = DT) { if (this.lading.size) this.fillUp(n * dt); this.p._sim_step(dt, n); }
   private lading = new Map<number, { told: string; now: Float64Array; to: Float64Array; left: number }>();
   /** What this car (not one of the traffic) has on board from now on, see payload.ts; it takes most of a second. `empty`: without the goods that a trailer has from the start. Nothing at all: as it was made. */
