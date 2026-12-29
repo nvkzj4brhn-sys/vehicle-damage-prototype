@@ -827,7 +827,7 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 
 ## Several cores
 
-The physics runs in a worker of its own, and shares each step's work on the cars with up to four helpers (`physics/src/cores.cpp`, `web/src/cores.ts`): the forces and movement of every car, and its search for contacts. A car and its trailer stay together; contacts between cars, tanks and mud are worked out on one core. The result is the same to the last digit however many help, which `cores.test.ts` checks. Now and then it tries one helper more or less, and keeps what is faster, as a core that is busy with something else would hold up the others.
+The physics runs in a worker of its own, and shares each step's work on the cars with up to six helpers (`physics/src/cores.cpp`, `web/src/cores.ts`): the forces and movement of every car, and its search for contacts. A car and its trailer stay together; the search for contacts between cars and what they come to is shared out as well, and only applied on one core. Tanks and cars in mud take turns with each other, beside all the rest. The result is the same to the last digit however many help, which `cores.test.ts` checks. Now and then it tries one helper more or less, and keeps what is faster, as a core that is busy with something else would hold up the others. When it suddenly gets busy, all of them come at once.
 
 Browsers allow this only on a page that is closed off from others by two headers. GitHub Pages cannot send them, so `web/public/isolate.js`, a service worker, adds them; the page reloads once on the first visit. Where that is not possible, for example when `index.html` is used by itself, everything runs on one core.
 
@@ -835,7 +835,7 @@ Browsers allow this only on a page that is closed off from others by two headers
 
 F2 (or the button under Settings, Speed check) shows on the screen how many cores the physics uses, how hard it works and how many pictures a second there are.
 
-Measured with two cores, as a share of real time: four fine cars around the player 62% on one and 40% on two, eight 148% and 113%. The player alone gains nothing.
+Measured with two cores, as a share of real time: four fine cars around the player 62% on one and 40% on two, eight 148% and 113%. The player alone gains nothing. A tank that drives through eight fine cars takes a quarter less time on two cores than when contacts were worked out on one; about 16% of that work still is.
 
 ## Test it
 

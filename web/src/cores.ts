@@ -28,20 +28,21 @@ const inBrowser: Spawn = (code, seat) => { const at = URL.createObjectURL(new Bl
 
 /** Whether this page may share memory between workers at all. */
 export const canShare = () => typeof SharedArrayBuffer !== 'undefined' && (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true;
-/** How many helpers there should be: one core stays free for the picture, one for everything else, and more than four hardly help. */
-export const helpersFor = (cores: number) => Math.max(0, Math.min(4, cores - 2));
+/** How many helpers there should be at most: one core stays free for the picture, one for everything else. A processor says twice as many as it has if each works on two things at once, so beyond four only half of them count. How many of these are worth it, `Crew` finds out. */
+export const helpersFor = (cores: number) => Math.max(0, Math.min(6, cores > 2 ? Math.max(Math.min(4, cores - 2), Math.floor(cores / 2)) : 0));
 
-/** Finds out how many helpers are worth it, while they work: a core that is busy with something else makes all the others wait. Now and then it tries one more or one less for a moment, in turn with what there is, and keeps what was faster. */
+/** Finds out how many helpers are worth it, while they work: a core that is busy with something else makes all the others wait. Now and then it tries one more or one less for a moment, in turn with what there is, and keeps what was faster. When much is happening all of a sudden, all of them come at once. */
 export class Crew {
-  now: number; private up = false; private at = 0; private trial = -1; private spent = [0, 0]; private steps = [0, 0]; private readonly most: number; private readonly every: number;
+  now: number; private up = false; private at = 0; private trial = -1; private spent = [0, 0]; private steps = [0, 0]; private readonly most: number; private readonly every: number; private busy = 0; private calm = 0;
   constructor(most: number, every = 150) { this.most = this.now = most; this.every = every; }
   /** After `steps` steps that took `ms`; gives back how many helpers the next ones should have. */
   next(steps: number, ms: number): number {
-    if (!this.most || steps <= 0) return this.now;
-    if (this.trial < 0) { if (++this.at < this.every) return this.now; this.at = 0; this.up = this.now === 0 || (this.now < this.most && !this.up); this.trial = this.now + (this.up ? 1 : -1); this.spent = [0, 0]; this.steps = [0, 0]; return this.trial; }
+    if (!this.most || steps <= 0) return this.now; this.busy += (ms / (steps * 0.5) - this.busy) * 0.2; if (this.calm > 0) this.calm--;
+    if (this.busy > 0.5 && this.now < this.most && !this.calm) { this.calm = this.every * 25; this.trial = -1; this.at = 0; return (this.now = this.most); } // a step is half a millisecond
+    if (this.trial < 0) { if (++this.at < (this.busy > 0.5 ? this.every / 3 : this.every)) return this.now; this.at = 0; this.up = this.now === 0 || (this.now < this.most && !this.up); this.trial = this.now + (this.up ? 1 : -1); this.spent = [0, 0]; this.steps = [0, 0]; return this.trial; }
     const other = this.at++ % 2 === 0; this.spent[+other] += ms; this.steps[+other] += steps;
     if (this.at < 40) return other ? this.now : this.trial;
-    if (this.steps[0] && this.steps[1] && this.spent[1] / this.steps[1] < this.spent[0] / this.steps[0] * 0.96) this.now = this.trial;
+    if (this.steps[0] && this.steps[1] && this.spent[1] / this.steps[1] < this.spent[0] / this.steps[0] * 0.96) { if (this.busy > 0.5 && this.trial < this.now) this.calm = this.every * 200; this.now = this.trial; } // fewer are better even when much is happening: something else needs those cores
     this.trial = -1; this.at = 0; return this.now;
   }
 }

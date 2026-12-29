@@ -483,12 +483,20 @@ void World::findPairs() {
   static thread_local std::vector<Near> before;
   before.swap(near_);
   near_.clear(); nearTriangles_.clear();
-  std::vector<bool> ready(parts.size());  // whose triangles are up to date
+  wanted_.clear(); fresh_.assign(parts.size(), 0); std::vector<int>& stale = stale_; stale.clear();  // whose triangles have to be brought up to date
   auto place = [](Vec3 v) { return f4{float(v.x), float(v.y), float(v.z), 0}; };
   for (const Part& p : parts) if (!cars[p.car].asleep) for (const Part& q : parts) {  // nodes of p against the surface of q
     if (p.car == q.car || q.surface.empty() || cars[q.car].asleep) continue;
     double margin = reachBefore(p, q), far = margin + coverOf(q) + (p.isWheel ? p.wheelReach : coverOf(p));
     if (!isNear(p.bounds, q.bounds, far)) continue;
+    if (const int k = int(&q - parts.data()); !fresh_[k]) { fresh_[k] = 1; stale.push_back(k); }
+    wanted_.push_back({int(&p - parts.data()), int(&q - parts.data()), margin, far});
+  }
+  cores::each(int(stale.size()), [&](int k) { refreshSurface(parts[stale[k]]); });
+  if (listed_.size() < wanted_.size()) listed_.resize(wanted_.size());
+  cores::each(int(wanted_.size()), [&](int want) {
+    const Part &p = parts[wanted_[want].p], &q = parts[wanted_[want].q]; const double margin = wanted_[want].margin, far = wanted_[want].far;
+    std::vector<Near>& found = listed_[want].near; std::vector<int>& around_ = listed_[want].triangles; found.clear(); around_.clear();
     // Only surface that faces the other car counts. Metal folded back on itself would otherwise pull the cars into each other.
     auto middle = [&](const Part& o) { const Box& b = o.state == PartState::off || o.isHull ? o.bounds : parts[cars[o.car].body].bounds; return (b.lo + b.hi) * 0.5; };
     Vec3 from = middle(p), at0 = middle(q);
@@ -515,23 +523,24 @@ void World::findPairs() {
     for (int i : close) {
       Vec3 v = pos[i];
       if (first) {
-        if (!ready[&q - parts.data()]) refreshSurface(q);
-        ready[&q - parts.data()] = true;
         for (int t : q.surface) if (dot(triangles[t].facing, toward) >= kFacing && __builtin_reduce_and((triangles[t].hi > low) & (triangles[t].lo < high))) facing.push_back(t);
       }
       first = false;
       // Inside the car the nearest surface can be up to the deepest contact away.
       double reach = std::max(q.solid() || q.fitted ? kCarDeepest : kSheetDeepest, nodes[i].cover + coverOf(q)) + margin;
-      int from = int(nearTriangles_.size());
+      int from = int(around_.size());
       const f4 at = place(v), wide = f4{1, 1, 1, 1} * float(reach);
       for (int t : facing) {
         const Triangle& o = triangles[t];
-        if (__builtin_reduce_and((at > o.lo - wide) & (at < o.hi + wide))) nearTriangles_.push_back(t);
+        if (__builtin_reduce_and((at > o.lo - wide) & (at < o.hi + wide))) around_.push_back(t);
       }
-      if (int(nearTriangles_.size()) > from) near_.push_back({i, int(&q - parts.data()), from, int(nearTriangles_.size()) - from,
+      if (int(around_.size()) > from) found.push_back({i, int(&q - parts.data()), from, int(around_.size()) - from,
           0.004 + 1.3 * stepDt_ * (length(vel[i] - q.speed) + q.spread), 0, toward});
     }
-  }
+  });
+  // `unready_`: the step, counted from this search, before which a triangle need not be looked at again.
+  for (size_t k = 0; k < wanted_.size(); k++) { const int from = int(nearTriangles_.size()); nearTriangles_.insert(nearTriangles_.end(), listed_[k].triangles.begin(), listed_[k].triangles.end()); for (Near n : listed_[k].near) { n.first += from; near_.push_back(n); } }
+  unready_.assign(nearTriangles_.size(), 0);
   listTick_++;
   for (const Near& c : near_) pressed(c).seen = listTick_;
   for (const Near& c : before) if (Pressed& o = pressed(c); o.seen != listTick_) { e_.damping += o.energy; o = {}; }
@@ -740,43 +749,62 @@ World::Pressed& World::pressed(const Near& c) {  // most pairs of cars never mee
 }
 
 // Pushes a node of one car out through the nearest point of the other car's surface.
+// Each contact is worked out by itself, on as many cores as there are: that only looks at the cars. What comes of it is then applied in turn.
 void World::surfaceForces(double dt) {
-  for (Near& c : near_) {
-    if (c.wait > 0) { c.wait--; continue; }  // too far away to have arrived yet
+  constexpr int kBunch = 24; const int many = int(near_.size()); met_.resize(near_.size());
+  cores::each((many + kBunch - 1) / kBunch, [&](int bunch) { for (int i = bunch * kBunch, end = std::min(many, i + kBunch); i < end; i++) { Touch& o = met_[i]; o.on = nullptr; o.damping = o.contact = o.friction = 0; meetSurface(near_[i], o, dt); } });
+  for (int i = 0; i < many; i++) {
+    const Near& c = near_[i]; const Touch& o = met_[i]; e_.damping += o.damping; if (!o.on) continue;
+    e_.contact += o.contact; e_.friction += o.friction; const int id[3] = {o.on->a, o.on->b, o.on->c}; const double normal = o.normal, *w = o.w; const Vec3 f = o.f;
+    const int tracked = o.tracked;
+    if (dot(o.belt, o.belt) > 0) { const Vec3 g = tracked == c.node ? f : f * -1; dragBelt(tracked, o.belt, g); }
+    if (tracked >= 0) { // what a tank presses on
+      if (tracked != c.node) { if (normal > kBuckles * heftOf(c.node) && !nodes[c.node].buckled) buckle(c.node); }
+      else for (int i = 0; i < 3; i++) if (normal * w[i] > kBuckles * heftOf(id[i]) && !nodes[id[i]].buckled) buckle(id[i]);
+    }
+    push(c.node, f);
+    for (int i = 0; i < 3; i++) push(id[i], f * -w[i]);
+    feel(cars[carOf_[c.node]], f, pos[c.node]); feel(cars[carOf_[id[0]]], f * -1, pos[c.node]);
+  }
+}
+void World::meetSurface(Near& c, Touch& o, double dt) {
+  {
+    if (c.wait > 0) { c.wait--; return; }  // too far away to have arrived yet
     Vec3 p = pos[c.node], n{};
     double best = 1e9; Closest at{}; const Triangle* on = nullptr;
     bool behind = false;
     Pressed& was = pressed(c);
-    double close = 1e9;
+    double close = 1e9; const unsigned now = (partTick_ - 1) % kPairSteps;
     // Last step's nearest triangle goes first: then most others are clearly farther away and need no exact look.
     int start = 0;
     while (start < c.count && nearTriangles_[c.first + start] != was.last) start++;
     for (int i = -1; i < c.count; i++) {
       if (i < 0 ? start == c.count : i == start) continue;
-      const Triangle& t = triangles[nearTriangles_[c.first + (i < 0 ? start : i)]];
+      const int which = c.first + (i < 0 ? start : i); if (i >= 0 && start < c.count && now < unready_[which]) continue;
+      const Triangle& t = triangles[nearTriangles_[which]];
       Vec3 a = pos[t.a], b = pos[t.b], d = pos[t.c], off = p - (a + b + d) * (1 / 3.0);
       double far = close + t.size;
-      if (dot(off, off) > far * far) continue;
+      if (const double apart = dot(off, off); apart > far * far) { unready_[which] = static_cast<unsigned char>(now + std::min(double(kPairSteps), 1 + (std::sqrt(apart) - far) / (2 * c.step))); continue; }  // both can have come closer by one step's way: until then it cannot be the nearest
       Closest q = closest(p, a, b, d);
       Vec3 away = p - (a * q.u + b * q.v + d * q.w);
       double r2 = dot(away, away);
-      if (r2 > best + 1e-9) continue;
+      if (r2 > best + 1e-9) { unready_[which] = static_cast<unsigned char>(now + std::min(double(kPairSteps), 1 + std::max(0.0, std::sqrt(r2) - close - 1e-6) / (2 * c.step))); continue; }
       // On a shared edge or corner the triangles can disagree; it is outside if any of them says so.
       bool back = dot(away, cross(b - a, d - a)) < 0;
       behind = r2 < best - 1e-9 ? back : behind && back;
       if (r2 < best) { best = r2; close = std::sqrt(r2); at = q; on = &t; n = away; }
     }
     was.last = on ? int(on - triangles.data()) : -1;
-    auto letGo = [&] { e_.damping += was.energy; was.depth = was.energy = was.damp = was.rub = 0; };
-    if (!on || best < 1e-14) { letGo(); continue; }
+    auto letGo = [&] { o.damping += was.energy; was.depth = was.energy = was.damp = was.rub = 0; };
+    if (!on || best < 1e-14) { letGo(); return; }
     double r = std::sqrt(best);
     bool sheet = !parts[partOf_[on->a]].solid() && !parts[partOf_[on->a]].fitted;
-    if (behind && sheet && !at.inside) { letGo(); continue; }  // beside a door or lid, not under it
-    if (double deepest = sheet ? kSheetDeepest : kCarDeepest; behind && r > deepest) { letGo(); c.wait = int((r - deepest) / c.step); continue; }
+    if (behind && sheet && !at.inside) { letGo(); return; }  // beside a door or lid, not under it
+    if (double deepest = sheet ? kSheetDeepest : kCarDeepest; behind && r > deepest) { letGo(); c.wait = int((r - deepest) / c.step); return; }
     n = n * ((behind ? -1 : 1) / r);
-    if (dot(n, c.toward) < 0) { letGo(); continue; }  // past an edge: pushing the cars together would hook them into each other
+    if (dot(n, c.toward) < 0) { letGo(); return; }  // past an edge: pushing the cars together would hook them into each other
     double depth = tireReach(c.node, n, nodes[c.node].cover) + at.u * nodes[on->a].cover + at.v * nodes[on->b].cover + at.w * nodes[on->c].cover - (behind ? -r : r);  // blended, so it never jumps from one triangle to the next
-    if (depth <= 0 && was.depth <= 0) { c.wait = int(-depth / c.step); continue; }
+    if (depth <= 0 && was.depth <= 0) { c.wait = int(-depth / c.step); return; }
     double w[3] = {at.u, at.v, at.w}; int id[3] = {on->a, on->b, on->c};
     double heavy = 0; Vec3 v = vel[c.node];
     for (int i = 0; i < 3; i++) { heavy += w[i] * nodes[id[i]].mass; v = v - vel[id[i]] * w[i]; }
@@ -789,26 +817,19 @@ void World::surfaceForces(double dt) {
     // fast as the two are really closing in, or that jump would create energy. What it suddenly lets go of is lost.
     double k = was.k, expected = std::max(0.0, was.depth - vn * dt);
     depth = std::clamp(depth, 0.0, expected);
-    e_.damping += 0.5 * k * (expected * expected - depth * depth);
+    o.damping += 0.5 * k * (expected * expected - depth * depth);
     double normal = k * depth, energy = 0.5 * k * depth * depth;
     was.depth = depth; was.energy = energy;
-    if (depth <= 0) { was.damp = was.rub = 0; continue; }
-    e_.contact += energy - normal * vn * dt;
+    if (depth <= 0) { was.damp = was.rub = 0; return; }
+    o.contact += energy - normal * vn * dt;
     double damp = vn < 0 ? -partDamping(light) * vn : 0;
-    e_.damping -= 0.5 * (damp + was.damp) * vn * dt;  // as with beams: half of the work is done at the speed after the step
+    o.damping -= 0.5 * (damp + was.damp) * vn * dt;  // as with beams: half of the work is done at the speed after the step
     Vec3 t = v - n * vn;
     double speed = length(t), fr = std::min((tracked >= 0 && sideOf(tracked) >= 0 ? kTrackFriction : kPartFriction) * normal, 0.06 * light * speed / dt);
-    e_.friction += 0.5 * (fr + was.rub) * speed * dt;
+    o.friction += 0.5 * (fr + was.rub) * speed * dt;
     was.damp = damp; was.rub = fr;
     Vec3 f = n * (normal + damp) - t * (speed > 1e-9 ? fr / speed : 0);
-    if (dot(belt, belt) > 0) { const Vec3 g = tracked == c.node ? f : f * -1; dragBelt(tracked, belt, g); }
-    if (tracked >= 0) { // what a tank presses on
-      if (tracked != c.node) { if (normal > kBuckles * heftOf(c.node) && !nodes[c.node].buckled) buckle(c.node); }
-      else for (int i = 0; i < 3; i++) if (normal * w[i] > kBuckles * heftOf(id[i]) && !nodes[id[i]].buckled) buckle(id[i]);
-    }
-    push(c.node, f);
-    for (int i = 0; i < 3; i++) push(id[i], f * -w[i]);
-    feel(cars[carOf_[c.node]], f, pos[c.node]); feel(cars[carOf_[id[0]]], f * -1, pos[c.node]);
+    o.on = on; o.f = f; o.belt = belt; o.tracked = tracked; o.normal = normal; for (int i = 0; i < 3; i++) o.w[i] = w[i];
   }
 }
 
@@ -843,13 +864,14 @@ static Motion motionOf(const std::vector<int>& list, const std::vector<Node>& no
 // Sheet metal does not ring on after a hit. Beam dampers hardly slow the lazy, large wobbles that catch the eye, so panels
 // also lose speed relative to their own overall motion, and to the body they hang on. The body takes the opposite push.
 void World::settleParts(double dt) {
-  for (const Car& c : cars) {
-    if (c.asleep) continue;
+  accounts_.resize(cars.size());
+  cores::each(int(cars.size()), [&](int number) {
+    const Car& c = cars[number]; accounts_[number].damping = 0; if (c.asleep) return;
     Motion body = motionOf(parts[c.body].nodes, nodes, pos, vel);
     Vec3 push, twist;
     double lost = 0;
-    for (const Part& p : parts) {
-      if (&cars[p.car] != &c || p.solid() || p.isWheel || p.fitted) continue;
+    for (int k = c.body; k < c.endPart; k++) {
+      const Part& p = parts[k]; if (p.solid() || p.isWheel || p.fitted) continue;
       Motion own = motionOf(p.nodes, nodes, pos, vel);
       double hang = p.state == PartState::fixed ? kPanelSettle : p.state == PartState::loose ? kHingeSettle : 0;
       for (int i : p.nodes) {
@@ -867,8 +889,9 @@ void World::settleParts(double dt) {
       vel[i] = v + speed + cross(spin, pos[i] - body.middle);
       lost += 0.5 * nodes[i].mass * (dot(v, v) - dot(vel[i], vel[i]));
     }
-    e_.damping += lost;
-  }
+    accounts_[number].damping = lost;
+  });
+  for (Energy& a : accounts_) { e_.damping += a.damping; a.damping = 0; }
 }
 
 // Sheet metal and tubes that are dented by a heavy load on one spot carry much less from then on: they fold. A beam between two
@@ -1309,7 +1332,7 @@ void World::moveCar(Car& c, double dt, double blend) {
     p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
   }
 }
-// Which cars go together. A trailer comes right after what pulls it, as it looks at that one's pedals. Tanks fire into the world, and mud is pressed by whoever comes: they take turns.
+// Which cars go together. A trailer comes right after what pulls it, as it looks at that one's pedals. Tanks fire into the world, and mud is pressed by whoever comes: they take turns, beside the others, who touch neither.
 void World::share() {
   bool same = partTick_ % kPairSteps != 1 && awake_.size() == cars.size(); for (size_t k = 0; k < cars.size() && same; k++) same = awake_[k] == !cars[k].asleep;
   if (same) return; gangs_.clear(); alone_.clear(); awake_.resize(cars.size()); for (size_t k = 0; k < cars.size(); k++) awake_[k] = !cars[k].asleep;
@@ -1319,17 +1342,17 @@ void World::share() {
     std::vector<int> gang{int(k)}; if (c.tows >= 0) gang.push_back(c.tows); if (turns) alone_.insert(alone_.end(), gang.begin(), gang.end()); else gangs_.push_back(gang);
   }
   for (size_t k = 0; k < cars.size(); k++) if (const Car& c = cars[k]; c.towedBy >= 0 && !c.asleep && cars[c.towedBy].asleep) alone_.push_back(int(k));
+  if (!alone_.empty()) gangs_.insert(gangs_.begin(), alone_);  // first, as there is most to do
 }
 
 void World::step(double dt) {
   stepDt_ = dt;
   if (partTick_++ % kPairSteps == 0) { updateParts(); findPairs(); }
-  for (const Car& c : cars) if (!c.asleep) std::fill(force.begin() + c.firstNode, force.begin() + c.endNode, Vec3{});
   e_.contact = 0;
   // The cars do not touch each other here, so each can be worked out on another core. What they do to each other comes afterwards.
   share(); accounts_.resize(cars.size());
-  auto work = [&](int k) { Car& c = cars[k]; c.hit = {}; if (c.asleep) return; account_ = &accounts_[k]; *account_ = {}; forcesOn(c, dt); c.contact = e_.contact; };
-  cores::each(int(gangs_.size()), [&](int g) { for (int k : gangs_[g]) work(k); }); for (int k : alone_) work(k);
+  auto work = [&](int k) { Car& c = cars[k]; c.hit = {}; if (c.asleep) return; std::fill(force.begin() + c.firstNode, force.begin() + c.endNode, Vec3{}); Energy own; account_ = &own; forcesOn(c, dt); c.contact = own.contact; accounts_[k] = own; };  // counted on this core's own stack: side by side in one list, the cores would keep taking it from each other
+  cores::each(int(gangs_.size()), [&](int g) { for (int k : gangs_[g]) work(k); });
   account_ = &all_; for (size_t k = 0; k < cars.size(); k++) if (cars[k].asleep) e_.contact += cars[k].contact; else e_.add(accounts_[k]);
   partForces(pairs_, dt);  // tires of two cars
   blockForces(dt);
@@ -1341,7 +1364,7 @@ void World::step(double dt) {
   if (!blasts.empty()) stepBlasts(dt);
   if (partTick_ % kSettleSteps == 0) settleParts(dt * kSettleSteps);
   double blend = std::min(1.0, dt * 2 * M_PI * kFilterHz);
-  cores::each(int(gangs_.size()), [&](int g) { for (int k : gangs_[g]) if (!cars[k].asleep) { account_ = &accounts_[k]; *account_ = {}; moveCar(cars[k], dt, blend); } }); for (int k : alone_) if (!cars[k].asleep) { account_ = &accounts_[k]; *account_ = {}; moveCar(cars[k], dt, blend); }
+  cores::each(int(gangs_.size()), [&](int g) { for (int k : gangs_[g]) if (!cars[k].asleep) { Energy own; account_ = &own; moveCar(cars[k], dt, blend); accounts_[k] = own; } });
   account_ = &all_; for (const Car& c : cars) if (!c.asleep) { e_.add(accounts_[&c - cars.data()]); if (c.touched && impactTime < 0) impactTime = time; }
   if (!arms.empty()) holdArms();
   movePieces(dt);

@@ -659,11 +659,15 @@ class World {
   std::vector<int> nearTrees_;    // the tree square in each place, or -1
   struct Near { int node, part, first, count; double step; int wait = 0; Vec3 toward{}; };  // a node and the triangles of one part of the other car it could touch soon
   std::vector<Near> near_;
+  struct Touch { const Triangle* on = nullptr; double damping = 0, contact = 0, friction = 0, normal = 0, w[3] = {}; Vec3 f{}, belt{}; int tracked = -1; };  // what has come of one of them in this step
+  std::vector<Touch> met_; void meetSurface(Near& c, Touch& o, double dt);
+  struct Want { int p, q; double margin, far; }; struct Listed { std::vector<Near> near; std::vector<int> triangles; };  // parts that could meet, and what was found for each two of them
+  std::vector<Want> wanted_; std::vector<Listed> listed_; std::vector<char> fresh_; std::vector<int> stale_;
   struct Pressed { double depth = 0, energy = 0, damp = 0, rub = 0, k = 0; unsigned seen = 0; int last = -1; };  // how far a node is pressed into a part, and what that contact stores
   std::vector<std::vector<Pressed>> pressed_;  // by pair of cars: node of the one x part of the other
   Pressed& pressed(const Near& c);
   unsigned listTick_ = 0;
-  std::vector<int> nearTriangles_;
+  std::vector<int> nearTriangles_; std::vector<unsigned char> unready_;
   // The engine's front and back faces against the body around it.
   struct Behind { double held = 0, k = 0; int side = 0; };  // side: 1 in front of the block, -1 behind it, 2 came in from the side and does not count
   std::vector<Behind> behind_;       // by node
