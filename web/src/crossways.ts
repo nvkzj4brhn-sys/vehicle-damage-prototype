@@ -48,7 +48,7 @@ export function joinRoads(roads: Road[], meetings: Meeting[][], passes: number[]
 export const useful = (roads: Road[], road: number, m: { other: number }) => roads[m.other].kind !== TRACK || roads[road].kind === TRACK;
 /** All places where roads meet, trails included, four numbers each: a road, its point there, another road, and that one's point. For showing the player the way: they may drive anywhere. */
 export function jointsOf(land: { roads: Road[]; city?: { meetings: Meeting[][] }; areas?: { road: number }[] }): Int32Array {
-  const { roads, city, areas } = land, out: number[] = [], known = city?.meetings ?? [], from = city ? (areas ? areas[0].road - areas.length : roads.length) : 0, rest = roads.slice(from);
+  const { roads, city, areas } = land, out: number[] = [], known = city?.meetings ?? [], from = city ? (areas ? areas[0].road - 2 : roads.length) : 0, rest = roads.slice(from);
   known.forEach((l, r) => { for (const m of l) out.push(r, m.i, m.other, m.j); });
   if (rest.length) findJunctions({ roads: rest }, rest.map((_, k) => k)).forEach((l, k) => { const r = from + k; for (const m of l) if (!known[r]?.some(q => q.other === from + m.other && Math.abs(q.i - m.i) < 6)) out.push(r, m.i, from + m.other, m.j); });
   return Int32Array.from(out);

@@ -57,7 +57,7 @@ export class RaceView {
   }
   /** A race is about to begin, or none any more. */
   begin(setup?: RaceSetup) {
-    this.setup = setup; this.course = COURSES.find(c => c.id === setup?.course); this.told = false; this.goUntil = 0; $('raceEnd').hidden = true; $('count').textContent = ''; document.body.classList.toggle('racing', !!setup); document.body.classList.toggle('open', !!this.course?.city); document.body.dataset.race = setup ? 'grid' : '';
+    this.setup = setup; this.course = COURSES.find(c => c.id === setup?.course); this.told = false; this.goUntil = 0; $('raceEnd').hidden = true; $('count').textContent = ''; document.body.classList.toggle('racing', !!setup); document.body.classList.toggle('quarter', setup?.course === 'strip'); document.body.classList.toggle('open', !!this.course?.city); document.body.dataset.race = setup ? 'grid' : '';
     const list = $('standings'); this.rows = []; list.replaceChildren(); if (!setup) return; $('raceAgain').textContent = 'Race again'; $('raceOther').textContent = 'Change the race';
     for (let k = 0; k <= setup.rivals.length; k++) { const row = document.createElement('li'), [place, dot, name, gap] = ['b', 'i', 'span', 'em'].map(t => row.appendChild(document.createElement(t))); this.rows.push({ row, place, dot, name, gap }); list.append(row); }
   }

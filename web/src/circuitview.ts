@@ -74,7 +74,7 @@ export function drawCircuit(land: Land, order: number): THREE.Group {
 
   // ---- the pits and the stand
   for (const w of land.walls) {
-    if (w.kind === 'block') continue;
+    if (w.kind === 'block' || w.kind === 'strip') continue; // stripview.ts draws those
     const g = new THREE.Group(); g.position.set(w.x, w.y, w.base); g.rotation.z = w.yaw; group.add(g);
     const part = (geo: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(geo, material); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; o.renderOrder = order; g.add(o); }, X = w.halfX, Y = w.halfY, H = w.height, pale = new THREE.MeshLambertMaterial({ color: '#d9d7d0' }), glass = new THREE.MeshStandardMaterial({ color: '#2c3d47', roughness: 0.15, metalness: 0.4 });
     if (w.kind === 'pits') { // doors below, windows above, towards the track

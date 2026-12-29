@@ -4,7 +4,7 @@ import park from '../../maps/park.json' with { type: 'json' };
 import { CLEAR, circuitPlan, wallsOf, type Wall } from './circuit.ts';
 import { buildCity, type City } from './city.ts';
 import { boardWalls, carve, sandy, lay as layFine, canyon, softOf, OFFROADS, type Patch, type SoftGround } from './offroad.ts';
-import { buildRegion, type Area, type Join } from './region.ts';
+import { buildRegion, STRIP_AT, stripWalls, type Area, type Join } from './region.ts';
 import { layVenues, type Pass, type Venue } from './venues.ts';
 import { ASPHALT, DIRT, HALF_WIDTH, HIGHWAY, TRACK } from './roads.ts';
 export * from './roads.ts';
@@ -38,6 +38,7 @@ export interface Land {
   walls: Wall[];              // of the race track
   race: boolean;
   map: number;                // 0 the nature park, 1 the race track, 2 the city, 3 the off-road map, 4 all but the race track, side by side
+  extra?: Road[];             // of the region: the race track and the drag strip, where no traffic drives
   areas?: Area[];             // of that last one: what lies beyond the city, see region.ts. `roads` has those of all of them
   soft?: SoftGround;         // where it gives way under the wheels, see SOFT in offroad.ts
   patches?: Patch[];          // finer ground in some places of that one, see offroad.ts
@@ -101,7 +102,7 @@ export function placeIn(land: Land, x: number, y: number): { land: Land; x: numb
 /** The nearest place that is not beyond the border: `most` from the middle, or in the region as far from the outer borders of all three maps. */
 export function keepIn(region: boolean, most: number, x: number, y: number): [number, number] {
   const c = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v); if (!region) return [c(x, -most, most), c(y, -most, most)];
-  const p: [number, number] = [c(x, -most, SIZE + most), c(y, -most, most)], q: [number, number] = [c(x, -most, most), c(y, -SIZE - most, most)]; return Math.hypot(p[0] - x, p[1] - y) <= Math.hypot(q[0] - x, q[1] - y) ? p : q;
+  return [c(x, -most, SIZE + most), c(y, -SIZE - most, most)];
 }
 /** Height and rise along x and y in a grid of its own, on the flat triangles that are drawn. */
 export function gridAt(l: { along: number; across: number; cell: number; left: number; low: number; height: Float32Array }, x: number, y: number, out = [0, 0, 0]): number[] {
@@ -195,7 +196,7 @@ export interface Made { line: number[][]; up: number[]; wide: (along: number) =>
 export function layer({ height, firm, hard, clear, tiles, roads }: Bed, race = false) {
   const sumW = new Float32Array(SIDE * SIDE), sumH = new Float32Array(SIDE * SIDE), near = new Int32Array(SIDE * SIDE), nearD = new Float32Array(SIDE * SIDE).fill(1e9);
   const lay = (r: RoadPlan, width = r.wide ?? 1, level = false, made?: Made) => {
-    const line = made?.line ?? curve(r.points, r.closed), n = line.length, kind = r.kind, usual = HALF_WIDTH[kind] * width, edge = SHOULDER[kind] + (race && r.closed ? 13 : 0), reach = REACH[kind] + usual * (made?.most ?? 1) - HALF_WIDTH[kind] + edge - SHOULDER[kind]; // beside a race track the ground stays level for a while
+    const line = made?.line ?? curve(r.points, r.closed), n = line.length, kind = r.kind, usual = HALF_WIDTH[kind] * width, edge = SHOULDER[kind] + (race && r.closed && !made ? 13 : 0), reach = REACH[kind] + usual * (made?.most ?? 1) - HALF_WIDTH[kind] + edge - SHOULDER[kind]; // beside a race track the ground stays level for a while
     const onOther = made ? [] : line.map(([x, y]) => { const o = Math.round((y + HALF) / CELL) * SIDE + Math.round((x + HALF) / CELL); return hard[o] > 0.98 ? groundAt(height, x, y)[0] : NaN; });
     let up = made?.up ?? profile(line.map(([x, y]) => groundAt(height, x, y)[0]), onOther, kind, !!r.closed, r.even, r.grade);
     if (level) { const known = onOther.filter(v => !Number.isNaN(v)), m = known.length ? known[0] : up.reduce((s, v) => s + v / n, 0); up = up.map(() => m); }
@@ -285,12 +286,12 @@ export function buildLand(map = 0, join?: Join): Land {
   const [sx, sy] = beside(-1.7, -24), [px, py] = beside(21, 7);
   start = nearestRoad({ roads, start: { x: 0, y: 0, heading: 0 } } as unknown as Land, sx, sy, way); parked = { x: px, y: py, heading: way + Math.PI / 2 };
   } else { // behind the start line, in the first place of the grid
-    const p = roads[0].points, n = p.length / 3 - 1, i = (n - 8) * 3, way = Math.atan2(p[i + 4] - p[i + 1], p[i + 3] - p[i]);
+    const p = roads.find(r => r.name === 'Circuit')!.points, n = p.length / 3 - 1, i = (n - 8) * 3, way = Math.atan2(p[i + 4] - p[i + 1], p[i + 3] - p[i]);
     start = parked = { x: p[i] - 2.6 * Math.sin(way), y: p[i + 1] + 2.6 * Math.cos(way), heading: way };
   }
   for (const kind of [DIRT, TRACK]) for (const r of all) if (r.kind === kind) lay(r);
-  if (race) roads.length = 1; // the gravel beside it is no road
-  const sites = race ? undefined : layVenues(map, bed, passing); if (sites) buildings.push(...sites.buildings);
+  if (race) roads.splice(0, roads.length, ...['Circuit', 'Drag strip'].flatMap(name => roads.filter(r => r.name === name))); // the gravel beside it is no road
+  const sites = race && !join ? undefined : layVenues(map, bed, passing); if (sites) buildings.push(...sites.buildings);
 
   // Small unevenness: rough in the wild, a little on unpaved roads, none on asphalt.
   for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) {
@@ -300,8 +301,8 @@ export function buildLand(map = 0, join?: Join): Land {
   }
 
   const trees = new Float32Array(TREE_SIDE * TREE_SIDE * 3), treeKind = new Uint8Array(TREE_SIDE * TREE_SIDE), treeHeight = new Float32Array(TREE_SIDE * TREE_SIDE);
-  plant({ height, woods, trees, treeKind, treeHeight }, clear, race, rough);
-  const walls: Wall[] = race ? wallsOf(roads[0], (x, y) => groundAt(height, x, y)[0]) : [];
+  plant({ height, woods, trees, treeKind, treeHeight }, clear, race, rough, race && !!join);
+  const walls: Wall[] = race ? wallsOf(roads[0], (x, y) => groundAt(height, x, y)[0]) : []; if (race && roads[1]) walls.push(...stripWalls(groundAt(height, STRIP_AT.x, STRIP_AT.y)[0]));
   const land: Land = { height, firm, woods, trees, treeKind, treeHeight, tiles, roads, buildings, walls, race, map, start, parked, venues: sites?.venues };
   if (rough) { // the picture of the wide ground lies lower wherever finer ground covers it
     land.patches = layFine(height); const drawn = land.drawn = height.slice();
@@ -317,8 +318,8 @@ export function crownAt(kind: number, h: number): number {
   if (kind === SPRUCE) return 0.24 * (1 - (h - from) / (1 - from)) ** 0.85;
   const u = (h - (from + 1) / 2) / ((1 - from) / 2 + 0.06); return Math.abs(u) < 1 ? [0, 0.28, 0.27, 0.46][kind] * Math.sqrt(1 - u * u) : 0;
 }
-/** Woods, single trees and rocks, wherever `clear`, the distance to the nearest road, leaves room. */
-export function plant({ height, woods, trees, treeKind, treeHeight }: Pick<Land, 'height' | 'woods' | 'trees' | 'treeKind' | 'treeHeight'>, clear: Float32Array, race: boolean, dry = false) {
+/** Woods, single trees and rocks, wherever `clear`, the distance to the nearest road, leaves room. `thin`: only three trees in ten, at the edge of the desert. */
+export function plant({ height, woods, trees, treeKind, treeHeight }: Pick<Land, 'height' | 'woods' | 'trees' | 'treeKind' | 'treeHeight'>, clear: Float32Array, race: boolean, dry = false, thin = false) {
   const forest = (x: number, y: number) => 0.62 + 1.5 * noise(x / 330 + 50, y / 330) + 0.7 * noise(x / 95, y / 95 + 70); // over 0.5: woods
   const g = [0, 0, 0];
   for (let j = 0; j < TREE_SIDE; j++) for (let i = 0; i < TREE_SIDE; i++) {
@@ -331,7 +332,7 @@ export function plant({ height, woods, trees, treeKind, treeHeight }: Pick<Land,
     if (clear[o] > 4 && dice(i, j, 6) < 0.004 + 0.06 * clamp((steep - 0.45) * 2) + 0.012 * high) { // rocks, taller than a hood
       const r = 0.6 + 0.6 * luck; trees.set([x, y, r], q * 3); treeKind[q] = ROCK; treeHeight[q] = 1.3 + r * 0.9; continue;
     }
-    const chance = dry ? 0.012 + 0.07 * clamp((dense - 0.5) * 3) : dense > 0.5 ? clamp(0.38 + (dense - 0.5) * 1.1, 0, 0.82) : 0.012;
+    if (thin && dice(i, j, 12) > 0.3) continue; const chance = dry ? 0.012 + 0.07 * clamp((dense - 0.5) * 3) : dense > 0.5 ? clamp(0.38 + (dense - 0.5) * 1.1, 0, 0.82) : 0.012;
     if (luck > chance * (1 - 0.75 * high) || steep > 1.15 || clear[o] < 2.6 + 1.6 * dice(i, j, 4)) continue;
     const mix = noise(x / 240 + 20, y / 240 + 90) + (dice(i, j, 5) - 0.5) * 0.55 + (g[0] - 95) / 260; // leafy trees low down, conifers higher up
     const kind = dry ? PINE : mix > 0.12 ? SPRUCE : mix > -0.05 ? PINE : mix > -0.2 ? BIRCH : OAK;

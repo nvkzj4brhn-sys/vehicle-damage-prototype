@@ -14,7 +14,7 @@ const press = (what: string, text: string, act: () => void) => { const b = make(
 
 /** The pages of the new menu: name, heading, what stands below it. A text in the list is a heading, `#id` or `.class` something that moves there from the classic page. */
 const PAGES: { id: string; name: string; title: string; about: string; holds: string[] }[] = [
-  { id: 'drive', name: 'Drive', title: 'Where to?', about: 'Every place is open. Your vehicle comes along.', holds: ['.careerOpen', '#go', 'Work in the city', '#jobsMenu'] },
+  { id: 'drive', name: 'Drive', title: 'Where to?', about: 'Every place is open. Your vehicle comes along.', holds: ['.careerOpen', '.careerJobs', '#go', 'Work in the city', '#jobsMenu'] },
   { id: 'build', name: 'Build', title: 'Build your own', about: 'Put cars, walls, ramps, barriers and dummies wherever you like, then drive there. What you placed stays until you clear it.', holds: ['#buildMenu'] },
   { id: 'compete', name: 'Compete', title: 'Race and wreck', about: 'Against the computer, or against your friend while you play together.', holds: ['.raceOpen', '.derbyOpen', '.dragOpen'] },
   { id: 'multi', name: 'Multiplayer', title: 'Play with a friend', about: 'Two players, each on their own computer. One hosts, the other joins with a code.', holds: ['#multi'] },

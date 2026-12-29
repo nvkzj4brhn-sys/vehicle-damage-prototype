@@ -3,18 +3,18 @@
 import './career.css';
 import * as K from './career.ts';
 import { money, type Career, type Offer, type Owned } from './career.ts';
-import { barred, board, GARAGE, kindOf, KINDS, NEW_CARS, placesOf, raceOf, settle, USED_CARS, type Contract, type Place as Named } from './contracts.ts';
+import { areaOf, barred, board, dealRace, GARAGE, kindOf, KINDS, lower, NEW_CARS, placesOf, raceOf, settle, USED_CARS, type Contract, type Kind, type Place as Named } from './contracts.ts';
 import { isErrand, type Task } from './errand.ts';
 import type { JobKind, JobState, Plan } from './jobs.ts';
 import { faultsOf, formOf, pack, unpack, type Kept } from './kept.ts';
 import type { Land } from './land.ts';
-import type { RaceSetup, RaceState } from './race.ts';
+import { COATS, type RaceSetup, type RaceState } from './race.ts';
 import type { Place } from './sim.ts';
 import { carOf } from './structures.ts';
 import { vehicleOf, type Tuning } from './vehicles.ts';
 import { COLORS } from './center.ts';
 import { tankOf } from './fuel.ts';
-import type { Style } from './garage/extras.ts';
+import { styled, type Style } from './garage/extras.ts';
 import type { Kept1, Snapshot } from './worker.ts';
 
 /** A drive that is to begin: with this car, there, and with that to do. */
@@ -38,7 +38,10 @@ const el = (what: string, ...inside: Bit[]) => { const [tag, ...classes] = what.
 const SIGHT = (vehicle: string, color?: string) => { const f = el('figure'), i = el('img') as HTMLImageElement; i.src = PICTURES[`./pictures/car-${vehicle}.webp`]; i.alt = ''; f.append(i); if (color) { const d = el('i'); d.style.background = color; d.title = 'Its color'; f.append(d); } return f; };
 const say = (id: string, t: string) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
 const far = (m: number) => (m > 950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`), kms = (n: number) => `${Math.round(n).toLocaleString('en')} km`, stars = (n: number) => '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(n);
-const TABS: [string, string][] = [['home', 'Overview'], ['work', 'Contracts'], ['cars', 'My cars'], ['shop', 'Dealers'], ['bank', 'Money']];
+const TABS: [string, string][] = [['home', 'Overview'], ['work', 'Jobs and contracts'], ['cars', 'My cars'], ['shop', 'Dealers'], ['bank', 'Money']];
+/** What the list of work can be cut down to: by what it is, and by where it begins. */
+const SORTS: [string, string, Kind[]?][] = [['all', 'All work'], ['race', 'Racing', ['race', 'team']], ['drag', 'Drag strip', ['drag']], ['carry', 'Deliveries', ['cargo', 'courier', 'supply', 'transfer', 'escape']], ['people', 'Passengers', ['taxi', 'bus', 'shuttle']], ['clock', 'Against the clock', ['trial', 'rally', 'patrol', 'trail', 'test']], ['help', 'Rescue', ['tow', 'fire', 'rescue']]];
+const AREAS: [string, string][] = [['all', 'Whole map'], ...['City', 'Nature park', 'Canyon', 'Motor park'].map((a): [string, string] => [a, a])];
 export const REACH = 85, TOW = { fee: 120, km: 45 }, LIFT = 60, CAN = 50;
 
 export class CareerView {
@@ -49,11 +52,14 @@ export class CareerView {
   constructor(h: CareerHooks) {
     this.h = h; this.c = K.load(); const close = () => this.dialog.close();
     $('careerClose').onclick = close; this.dialog.onclick = e => { if (e.target === this.dialog) close(); }; this.dialog.addEventListener('close', () => h.closed()); this.bill.addEventListener('close', () => { const f = this.after; this.after = undefined; f?.(); h.closed(); }); $('billClose').onclick = () => this.bill.close();
-    $('purse').onclick = () => { $('purse').blur(); this.open(); }; $('visitGo').onclick = () => { $('visitGo').blur(); this.visit(); };
+    $('purse').onclick = () => { $('purse').blur(); this.open(); }; $('workOpen').onclick = () => { $('workOpen').blur(); this.open('work'); };
+    for (const b of document.querySelectorAll<HTMLElement>('.careerJobs')) b.onclick = () => { b.blur(); if (!this.c) return this.welcome(); if (this.on) { h.opened(); this.open('work'); } else { this.wants = true; this.begin(); } };
+    $('visitGo').onclick = () => { $('visitGo').blur(); this.visit(); };
     $('careerTabs').append(...TABS.map(([id, name]) => { const b = el('button', name) as HTMLButtonElement; b.type = 'button'; b.dataset.v = id; b.onclick = () => { this.tab = id; say('careerSays', ''); this.draw(); this.dialog.scrollTop = 0; }; return b; }));
     for (const b of document.querySelectorAll<HTMLElement>('.careerOpen')) b.onclick = () => { b.blur(); if (this.c) this.begin(); else this.welcome(); };
     $('fitBuy').onclick = () => { $('fitBuy').blur(); this.buyParts(); }; $('fitBack').onclick = () => { $('fitBack').blur(); this.undoParts(); }; this.menu();
   }
+  private wants = false; // the page with the work is to open as soon as the map is there
   get busy() { return this.dialog.open || this.bill.open; }
   get car(): Owned | undefined { return this.c && K.activeOf(this.c); }
   private press(text: string, go: () => void, about?: string, off?: string | false) { const b = el('button', text, about && el('small', about)) as HTMLButtonElement; b.type = 'button'; if (off) { b.disabled = true; b.title = off; } b.onclick = () => { b.blur(); go(); }; return b; }
@@ -64,17 +70,17 @@ export class CareerView {
   // --- In and out -------------------------------------------------------------------------------------------------------
   private welcome() {
     this.dialog.dataset.page = 'first'; say('careerTitle', 'Start a career'); const name = el('input') as HTMLInputElement; name.maxLength = 24; name.placeholder = 'Your name'; name.id = 'careerName'; const label = el('label', 'What do they call you?') as HTMLLabelElement; label.htmlFor = 'careerName';
-    $('careerBody').replaceChildren(el('p', 'You have $2,500, an old hatchback with 187,400 km on it, and no reputation. The city, the nature park and the canyon are full of people who need something driven.'), el('ul.facts', ...['Take contracts: taxi, deliveries, recovery, races, trails and more. The better your name, the better the pay.', 'Damage stays. Every dent, bent wheel and leak is there until you pay for the repair.', 'Buy used or new cars, fit parts, and pay for fuel, tires, service and insurance.', 'Everything is saved in this browser. Free drive and all other maps stay as they are.'].map(t => el('li', t))), label, name, this.press('Start the career', () => { this.c = K.fresh(name.value); this.store(); this.dialog.close(); this.begin(); }));
+    $('careerBody').replaceChildren(el('p', 'You have $2,500, an old hatchback with 187,400 km on it, and no reputation. The city, the nature park, the canyon and the motor park are full of people who need something driven.'), el('ul.facts', ...['Take work all over the map: taxi, deliveries, rescue, trails, races and more. The better your name, the better the pay.', 'Race tuned cars on the drag strip: sometimes the loser hands you the keys. Or sign a racing contract with a team.', 'Damage stays. Every dent, bent wheel and leak is there until you pay for the repair.', 'Buy used or new cars, fit parts, and pay for fuel, tires, service and insurance.', 'Everything is saved in this browser. Free drive and all other maps stay as they are.'].map(t => el('li', t))), label, name, this.press('Start the career', () => { this.c = K.fresh(name.value); this.store(); this.dialog.close(); this.begin(); }));
     this.show();
   }
   /** Gets into the car that was driven last, where it was left. */
   begin() { const c = this.c; if (!c) return this.welcome(); this.on = true; this.now = undefined; document.body.classList.add('career'); this.h.opened(); void this.drive(); this.menu(); }
   /** Another map has been chosen, or a game with a friend. */
-  end() { if (!this.on) return; this.fitting = undefined; document.body.classList.remove('fitting'); this.on = false; this.settleFuel(); if (this.now) this.now = undefined; this.store(); this.live = undefined; document.body.classList.remove('career'); for (const id of ['purse', 'visit']) $(id).hidden = true; if (this.dialog.open) this.dialog.close(); this.menu(); this.h.leave(); }
+  end() { if (!this.on) return; this.fitting = undefined; document.body.classList.remove('fitting'); this.on = false; this.settleFuel(); if (this.now) this.now = undefined; this.store(); this.live = undefined; document.body.classList.remove('career'); for (const id of ['purse', 'visit', 'workOpen']) $(id).hidden = true; if (this.dialog.open) this.dialog.close(); this.menu(); this.h.leave(); }
   /** The harm on the car that is about to be set down, for the start of a drive. */
   get kept(): Kept | undefined { return this.now?.loan ? this.now.loan.kept : this.live; }
   get left(): number | undefined { return this.now?.loan ? this.now.loan.fuel : this.fuel; }
-  get work(): Work | undefined { const w = this.now; if (!w || w.phase !== 'work' || w.q.kind === 'race') return; return { kind: w.q.kind, plan: w.q.plan, task: w.q.task, seed: w.q.seed }; }
+  get work(): Work | undefined { const w = this.now; if (!w || w.phase !== 'work' || w.q.race) return; return { kind: w.q.kind, plan: w.q.plan, task: w.q.task, seed: w.q.seed }; }
   private async drive(at?: Place, race?: RaceSetup) {
     const c = this.c!, l = this.now?.loan, car = this.car!; this.last = -1; this.tank = -1; const from = at ?? (car.at ? { x: car.at[0], y: car.at[1], heading: car.at[2], z: car.at[3] } : this.spot(GARAGE)); this.fuel = car.fuel < 0 ? undefined : car.fuel; this.moving = true; try { this.live = car.kept ? await unpack(car.kept) : undefined; } finally { this.moving = false; } if (!this.on) return;
     if (l) return this.h.start({ vehicle: l.vehicle, tuning: {}, style: l.vehicle === 'truck' || l.vehicle === 'bus' || l.vehicle === 'firetruck' ? {} : { color: COLORS[this.now!.q.seed % COLORS.length][1] } as Style, at, race }); this.key = '';
@@ -83,23 +89,23 @@ export class CareerView {
   /** On the road in front of a place. Before the map is there, it is known where the garage lies. */
   private spot(name: string): Place { const p = this.places.find(q => q.name === name); if (!p) return { x: 916.1, y: 7.5, heading: Math.PI }; const [a, b] = [0, Math.PI].map(h => this.h.onto(p.x, p.y, h)), far = (q: Place) => Math.hypot(q.x - p.x, q.y - p.y); return far(a) < far(b) ? a : b; }
   private look(land: Land) { if (this.of === land) return; this.of = land; this.places = placesOf(land); this.spots = undefined; }
-  offers(): Contract[] { const c = this.c; if (!c) return []; const key = `${c.seed} ${c.day} ${c.points} ${c.taken.length} ${this.places.length}`; if (key !== this.listed.key) this.listed = { key, all: board(c, this.places) }; return [...this.listed.all]; }
+  offers(): Contract[] { const c = this.c; if (!c) return []; const key = `${c.seed} ${c.day} ${c.points} ${c.taken.length} ${this.places.length} ${c.deal?.left} ${c.deal?.seed}`; if (key !== this.listed.key) { const next = dealRace(c, this.places), all = board(c, this.places); this.listed = { key, all: next ? [next, ...all] : all }; } return [...this.listed.all]; }
   private listed: { key: string; all: Contract[] } = { key: '', all: [] };
 
   // --- While driving ----------------------------------------------------------------------------------------------------
   /** Ten times a second. `x`, `y`: its nose. */
   drives(s: Snapshot, x: number, y: number, heading: number, z: number) {
-    const c = this.c, land = this.h.land(); if (!this.on || !c || !land) return; this.look(land); const t = s.stats, v = Math.hypot(t.vx, t.vy), dt = this.last < 0 ? 0 : t.time - this.last; this.last = t.time; const g = dt > 0 ? Math.hypot(t.vx - this.vel[0], t.vy - this.vel[1]) / dt / 9.81 : 0; this.vel = [t.vx, t.vy]; this.at = { x, y, v, heading, z }; const w = this.now;
+    const c = this.c, land = this.h.land(); if (!this.on || !c || !land) return; this.look(land); const t = s.stats, v = Math.hypot(t.vx, t.vy), dt = this.last < 0 ? 0 : t.time - this.last; this.last = t.time; const g = dt > 0 ? Math.hypot(t.vx - this.vel[0], t.vy - this.vel[1]) / dt / 9.81 : 0; this.vel = [t.vx, t.vy]; this.at = { x, y, v, heading, z }; const w = this.now; if (this.wants && this.places.length) { this.wants = false; this.open('work'); }
     if (dt > 0 && dt < 2) { this.rubber = this.rubber * 0.9 + 0.1 * Math.min(1, Math.max(0, g - 0.55) / 0.5); const news = K.lived(c, dt, v * dt, v > 3 ? this.rubber : 0, !w?.loan); if (news.length) { this.spots = undefined; this.h.note(`${news.join(', ')}.`); this.store(); } }
     this.pump(s, t.fuel); if (s.police?.state === 'busted' && this.wanted !== 'busted' && !s.race) this.fined(s.police.level); this.wanted = s.police?.state ?? '';
-    if (s.job?.over && s.job.news && w?.phase === 'work') { w.phase = 'bill'; void this.finish(s.job.news.stars, s.job); } if (s.race && w?.q.kind === 'race' && w.phase === 'work' && (s.race.done || s.race.busted) && !this.raced) { this.raced = true; const r = s.race; setTimeout(() => { if (this.now === w) void this.finish(0, undefined, r); }, 3200); w.phase = 'bill'; }
+    if (s.job?.over && s.job.news && w?.phase === 'work') { w.phase = 'bill'; void this.finish(s.job.news.stars, s.job); } if (s.race && w?.q.race && w.phase === 'work' && (s.race.done || s.race.busted) && !this.raced) { this.raced = true; const r = s.race; setTimeout(() => { if (this.now === w) void this.finish(0, undefined, r); }, 3200); w.phase = 'bill'; }
     if (performance.now() - this.saved > 15000 && !this.fitting) { this.saved = performance.now(); this.store(); } this.purse(); this.near();
   }
   /** The harm on the car, told by the physics every few seconds. */
   async told(k: Kept1) {
     if (!this.on || !this.c || this.moving || k.kept.off.length === 0) return; const w = this.now; if (w?.loan) { w.loan.kept = k.kept; w.loan.fuel = k.fuel < 0 ? undefined : k.fuel; return; }
     const car = this.car; if (!car || this.fitting || !['fine', 'basic'].some(b => formOf(carOf(car.vehicle, b as 'fine')) === k.kept.form)) return; this.live = k.kept; if (k.fuel >= 0) this.fuel = car.fuel = k.fuel; const faults = faultsHere(car.vehicle, k.kept), was = car.faults.length; car.faults = faults;
-    if (w?.q.kind !== 'race' || w.phase === 'meet') car.at = [k.at.x, k.at.y, k.at.heading, k.at.z ?? 0].map(n => Math.round(n * 1000) / 1000) as Owned['at']; if (faults.length && this.dialog.open && was !== faults.length) this.draw(); const text = faults.length || dents(k.kept) ? await pack(k.kept) : undefined; if (this.live === k.kept) { car.kept = text; this.store(); }
+    if (!w?.q.race || w.phase === 'meet') car.at = [k.at.x, k.at.y, k.at.heading, k.at.z ?? 0].map(n => Math.round(n * 1000) / 1000) as Owned['at']; if (faults.length && this.dialog.open && was !== faults.length) this.draw(); const text = faults.length || dents(k.kept) ? await pack(k.kept) : undefined; if (this.live === k.kept) { car.kept = text; this.store(); }
   }
   private async sync() { const k = await this.h.ask(); if (k) await this.told(k); }
   private pump(s: Snapshot, fuel: number) {
@@ -107,15 +113,21 @@ export class CareerView {
   }
   private settleFuel() { if (!this.c || this.bought < 0.5) return; const e = tankOf(this.car!.vehicle)?.electric; K.book(this.c, `${Math.round(this.filled)} ${e ? 'kWh' : 'L'} for ${this.car!.name}`, -Math.round(this.bought)); this.h.note(`Paid ${money(this.bought)} for ${Math.round(this.filled)} ${e ? 'kWh' : 'L'}.`); this.bought = this.filled = 0; this.store(); }
   private fined(level: number) { const c = this.c!; if (this.now?.q.kind === 'escape') return; const n = 200 + 150 * Math.max(1, level); K.book(c, 'Fine', -n); c.points = Math.max(0, c.points - 2); this.h.note(`The police fine you ${money(n)}.`); this.store(); }
+  private counted = '';
+  /** The button to the work: how much of it can be taken now. */
+  private count() {
+    const w = this.now, key = `${w ? 'c' : this.listed.key}${this.car?.vehicle}`; if (key === this.counted) return; this.counted = key;
+    say('workName', w ? 'Your contract' : 'Jobs and contracts'); say('workCount', w ? '' : String(this.offers().filter(q => !barred(this.c!, q, this.car)).length));
+  }
   private purse() {
-    const c = this.c!, l = K.levelOf(c.points), [from, name] = K.LEVELS[l - 1], to = K.LEVELS[l]?.[0] ?? from, text = [money(c.money - this.bought), name, `Day ${c.day}, ${K.hour(c)}`].join('|'); $('purse').hidden = this.dialog.open || document.body.classList.contains('replaying'); if (text === this.key) return; this.key = text; say('purseMoney', money(c.money - this.bought)); $('purseMoney').classList.toggle('minus', c.money - this.bought < 0);
+    const c = this.c!, l = K.levelOf(c.points), [from, name] = K.LEVELS[l - 1], to = K.LEVELS[l]?.[0] ?? from, text = [money(c.money - this.bought), name, `Day ${c.day}, ${K.hour(c)}`].join('|'); this.count(); $('workOpen').hidden = $('purse').hidden = this.dialog.open || document.body.classList.contains('replaying'); if (text === this.key) return; this.key = text; say('purseMoney', money(c.money - this.bought)); $('purseMoney').classList.toggle('minus', c.money - this.bought < 0);
     say('purseLevel', `${l} ${name}`); say('purseDay', `Day ${c.day}, ${K.hour(c)}`); $('purseBar').style.width = `${to > from ? Math.round((c.points - from) / (to - from) * 100) : 100}%`; document.body.dataset.career = `${Math.round(c.money)} ${c.points} ${c.day}`;
   }
   private close(name: string, reach = REACH) { const p = this.places.find(q => q.name === name); return !!p && Math.hypot(p.x - this.at.x, p.y - this.at.y) < reach; }
   /** The question that is asked where the car stands. */
   private near() {
     let title = '', text = '', go = '', here = ''; const w = this.now, still = this.at.v < 2.5 && !this.busy;
-    if (still && w?.phase === 'meet' && Math.hypot(w.q.at.x - this.at.x, w.q.at.y - this.at.y) < REACH) { here = 'meet'; title = w.q.at.name; text = w.q.title.replace('CAR', w.q.loan ? vehicleOf(w.q.loan).name : 'Car'); go = w.q.kind === 'race' ? 'To the starting grid' : 'Take the vehicle'; }
+    if (still && w?.phase === 'meet' && Math.hypot(w.q.at.x - this.at.x, w.q.at.y - this.at.y) < REACH) { here = 'meet'; title = w.q.at.name; text = w.q.title.replace('CAR', w.q.loan ? vehicleOf(w.q.loan).name : 'Car'); go = w.q.race ? (w.q.race.drag ? 'To the start line' : 'To the starting grid') : 'Take the vehicle'; }
     else if (still && !w) {
       const n = this.offers().filter(q => q.giver !== GARAGE && Math.hypot(q.at.x - this.at.x, q.at.y - this.at.y) < REACH && !barred(this.c!, q, this.car)).length;
       if (this.close(GARAGE)) { here = 'garage'; title = GARAGE; text = 'Your garage: repairs, parts, your other cars'; go = 'Go in'; } else if (this.close(NEW_CARS)) { here = 'new'; title = NEW_CARS; text = 'New cars, and they buy yours'; go = 'Look around'; } else if (this.close(USED_CARS)) { here = 'used'; title = USED_CARS; text = 'Used cars, and they buy yours'; go = 'Look around'; }
@@ -143,14 +155,40 @@ export class CareerView {
   }
   private async finish(n: number, job?: JobState, race?: RaceState) {
     const w = this.now, c = this.c; if (!w || !c) return; await this.sync(); if (this.now !== w) return; const { q } = w, car = this.car!, l = w.loan, loss = l?.kept ? K.total(K.repairs(l.vehicle, faultsHere(l.vehicle, l.kept))) : 0;
-    const b = settle(q, n, K.conditionOf(car.vehicle, car.faults), loss, race && !race.busted ? race.place : undefined), was = K.levelOf(c.points); c.points = Math.max(0, c.points + b.points); K.book(c, this.title(q), b.pay); c.taken = [...c.taken.filter(t => t.startsWith(`${c.day}-`)), q.id]; const d = c.done[q.kind] ??= { n: 0, stars: 0 }; d.n++; d.stars += b.stars; if (!l) { car.earned += b.pay; if (q.kind === 'race' && race?.place === 1) car.log.unshift({ day: c.day, what: `Won: ${this.title(q)}`, money: b.pay }); } car.log.length = Math.min(60, car.log.length); this.spots = undefined; const level = K.levelOf(c.points); this.store();
-    say('billTitle', race ? race.busted ? 'Stopped by the police' : race.place === 1 ? 'You won!' : `You finished ${['', '1st', '2nd', '3rd'][race.place] ?? `${race.place}th`}` : job?.news?.title ?? 'Done'); const row = (a: string, m: number, k = '') => el(`tr${k}`, el('td', a), el('td', money(m)));
-    $('billBody').replaceChildren(el('p.stars', race ? '' : stars(b.stars)), el('p', race ? this.title(q) : job?.news?.text ?? ''), el('table', el('tbody', ...b.lines.map(([a, m]) => row(a, m)), row('You get', b.pay, '.sum'))), el('p', `Reputation ${b.points < 0 ? '−' : '+'}${Math.abs(b.points)}. You have ${money(c.money)}.`), ...(level > was ? [el('p.up', `New level: ${level}, ${K.LEVELS[level - 1][1]}. Better contracts are open to you now.`)] : [])); document.body.dataset.bill = `${q.kind} ${b.stars} ${b.pay} ${b.points}`;
+    const b = settle(q, n, K.conditionOf(car.vehicle, car.faults), loss, race && !race.busted ? race.place : undefined), was = K.levelOf(c.points); c.points = Math.max(0, c.points + b.points); K.book(c, this.title(q), b.pay); c.taken = [...c.taken.filter(t => t.startsWith(`${c.day}-`)), q.id]; const d = c.done[q.kind] ??= { n: 0, stars: 0 }; d.n++; d.stars += b.stars; if (!l) { car.earned += b.pay; if (q.race && race?.place === 1) car.log.unshift({ day: c.day, what: `Won: ${this.title(q)}`, money: b.pay }); } car.log.length = Math.min(60, car.log.length); this.spots = undefined; const gift = race && !race.busted ? this.keys(q, race.place) : [], team = race ? this.dealt(q, race.busted ? (q.race?.rivals ?? 5) + 1 : race.place) : [], level = K.levelOf(c.points); this.store();
+    say('billTitle', race ? race.busted ? 'Stopped by the police' : race.place === 1 ? 'You won!' : q.race?.drag ? `${q.race.drag.name} was faster` : `You finished ${['', '1st', '2nd', '3rd'][race.place] ?? `${race.place}th`}` : job?.news?.title ?? 'Done'); const row = (a: string, m: number, k = '') => el(`tr${k}`, el('td', a), el('td', money(m)));
+    $('billBody').replaceChildren(el('p.stars', race ? '' : stars(b.stars)), el('p', race ? this.title(q) : job?.news?.text ?? ''), el('table', el('tbody', ...b.lines.map(([a, m]) => row(a, m)), row('You get', b.pay, '.sum'))), el('p', `Reputation ${b.points < 0 ? '−' : '+'}${Math.abs(b.points)}. You have ${money(c.money)}.`), ...gift, ...team, ...(level > was ? [el('p.up', `New level: ${level}, ${K.LEVELS[level - 1][1]}. Better contracts are open to you now.`)] : [])); document.body.dataset.bill = `${q.kind} ${b.stars} ${b.pay} ${b.points}`;
     const back = !!l || !!race; this.after = () => { if (this.now === w) this.now = undefined; this.key = ''; if (!this.on) return; if (back) { if (race) { const a = this.at; void this.drive(this.h.onto(a.x, a.y, a.heading, a.z)); } else void this.drive(); } else this.h.hire(); }; if (this.dialog.open) this.dialog.close(); if (!this.bill.open) this.bill.showModal(); this.h.opened(); $('billClose').focus();
+  }
+  // --- A racing contract: several races for one team ---------------------------------------------------------------------
+  private sign(q: Contract) {
+    const c = this.c!, d = q.deal!; if (c.deal) return say('careerSays', `You already drive for ${c.deal.team}. Finish those races first.`); if (barred(c, q, this.car)) return;
+    c.deal = { ...d, left: d.of, level: q.level, seed: q.seed % 1e9, places: [] }; c.taken.push(q.id); this.spots = undefined; this.store(); this.draw(); this.dialog.scrollTop = 0; say('careerSays', `Signed. ${d.team} expects you at the first race.`);
+  }
+  private unsign() { const c = this.c!, team = c.deal?.team; if (!team || this.now?.q.team) return; c.deal = undefined; c.points = Math.max(0, c.points - 8); this.spots = undefined; this.store(); this.draw(); say('careerSays', `You left ${team}. That costs 8 points of reputation.`); }
+  /** One of its races is over. What the bill says about it. */
+  private dealt(q: Contract, place: number): HTMLElement[] {
+    const c = this.c!, d = c.deal; if (!d || !q.team) return []; d.left--; d.places.push(place); if (d.left > 0) return [el('p', `${d.left === 1 ? 'One more race' : `${d.left} more races`} for ${d.team}. The next one is in Jobs and contracts.`)];
+    const mean = d.places.reduce((a, b) => a + b, 0) / d.places.length, good = mean <= 3.01; if (good) { K.book(c, `Bonus from ${d.team}`, d.bonus); c.points += 12; } c.deal = undefined;
+    return [el('p.up', good ? `Racing contract fulfilled, place ${mean.toFixed(1)} on average. Bonus: ${money(d.bonus)}` : `The racing contract is over. ${d.team} wanted third place on average for the bonus, and you had ${mean.toFixed(1)}`)];
+  }
+  /** After a drag race: some of the losers hand over their car. */
+  private keys(q: Contract, place: number): HTMLElement[] {
+    const c = this.c!, r = q.race?.drag; if (!r || place !== 1) return []; const value = K.PRICES[r.vehicle] * K.ageing(r.km), chance = value < 10000 ? 0.42 : value < 25000 ? 0.32 : value < 60000 ? 0.22 : 0.12;
+    if (r.keys >= chance) return [el('p', r.keys < chance + 0.25 ? `${r.name} shakes your hand, but keeps the car this time.` : `${r.name} drives off without a word.`)];
+    const name = lower(r.vehicle), style = styled(r.vehicle, { color: COATS[r.coat] }), upkeep = { tires: 0.2 + 0.4 * r.luck, oil: 0.15 + 0.4 * r.luck, pads: 0.1 + 0.4 * r.luck }, tuning: Tuning = Object.keys(r.more).length ? { more: r.more } : {};
+    if (c.cars.length >= c.slots) { const sum = Math.round(K.worth({ vehicle: r.vehicle, km: r.km, upkeep, faults: [], tuning, style }) * 0.06) * 10; K.book(c, `Won the ${name} of ${r.name}, sold`, sum); return [el('p.up', `${r.name} hands you the keys of the ${name}! Your garage is full, so you sell it on the spot for ${money(sum)}.`)]; }
+    K.own1(c, r.vehicle, { tuning, style, km: r.km, upkeep, former: 1 + Math.floor(3 * r.luck), fitted: r.more.engine ? [`engine:${r.more.engine}`] : [] }).log.push({ day: c.day, what: `Won from ${r.name} on the drag strip` }); return [el('p.up', `${r.name} hands you the keys: the ${r.how} ${name} with ${r.hp} hp is yours! It stands in your garage.`)];
+  }
+  private haulCost(p: { x: number; y: number }) { return 40 + Math.round(Math.hypot(p.x - this.at.x, p.y - this.at.y) / 1000 * 16); }
+  /** A transporter brings the car to where the contract begins. */
+  private async haul() {
+    const w = this.now, c = this.c; if (!w || !c || w.phase !== 'meet' || this.asked) return; const to = w.q.at, cost = this.haulCost(to); if (!K.affords(c, cost, true)) return this.h.note('You cannot pay the car transporter.'); await this.sync(); if (this.now !== w) return;
+    K.book(c, `Car transporter to ${to.name}`, -cost); if (this.dialog.open) this.dialog.close(); this.store(); void this.drive(this.spot(to.name)); this.h.way(to.x, to.y, to.name);
   }
   private after?: () => void;
   private moving = false; // the car is about to be set down somewhere else: what is still told about the old place does not count
-  giveUp() { const w = this.now, c = this.c; if (!w || !c || w.phase === 'bill') return; c.points = Math.max(0, c.points - (w.phase === 'meet' ? 1 : 3)); c.taken.push(w.q.id); this.spots = undefined; const back = !!w.loan || w.phase === 'work' && !!w.q.race; this.now = undefined; this.key = ''; this.h.noWay(); this.h.hire(); this.h.note('You gave the contract up. That costs a little reputation.'); this.store(); if (back) void this.drive(); }
+  giveUp() { const w = this.now, c = this.c; if (!w || !c || w.phase === 'bill') return; c.points = Math.max(0, c.points - (w.phase === 'meet' ? 1 : 3)); c.taken.push(w.q.id); this.spots = undefined; if (w.q.team) this.dealt(w.q, (w.q.race?.rivals ?? 5) + 1); const back = !!w.loan || w.phase === 'work' && !!w.q.race; this.now = undefined; this.key = ''; this.h.noWay(); this.h.hire(); this.h.note('You gave the contract up. That costs a little reputation.'); this.store(); if (back) void this.drive(); }
 
   // --- Stuck, broken or empty -------------------------------------------------------------------------------------------
   /** Instead of the repair of free drive. */
@@ -176,16 +214,38 @@ export class CareerView {
   private lead(name: string) { return this.press(`Show me the way to ${name}`, () => this.go(name)); }
   private home(c: Career): Node[] {
     const l = K.levelOf(c.points), [from] = K.LEVELS[l - 1], next = K.LEVELS[l], car = this.car!, w = this.now, bar = el('i'); bar.style.width = `${next ? Math.round((c.points - from) / (next[0] - from) * 100) : 100}%`; const done = Object.values(c.done).reduce((a, d) => a + d.n, 0), sum = Object.values(c.done).reduce((a, d) => a + d.stars, 0), wear = Object.entries(car.upkeep).filter(([, v]) => v > 0.75).map(([k]) => K.UPKEEP.find(u => u.id === k)!.name.toLowerCase()), hints: string[] = [];
-    if (K.conditionOf(car.vehicle, car.faults) < 0.75) hints.push('Your car is damaged: customers pay less for that. The garage repairs it.'); if (wear.length) hints.push(`Worn out: ${wear.join(', ')}. The garage puts that right.`); if (c.money < 0) hints.push(`You owe the bank ${money(-c.money)}. It lends you up to ${money(K.creditOf(c))}.`); if (!hints.length && !w) hints.push(c.points < 30 ? 'Start with something small: a taxi ride, a delivery or a parcel. The Contracts page has them all.' : 'Harder contracts pay more. Look at what is open to you.');
-    return [w ? el('section.card.now', el('b', this.title(w.q)), el('p', `${money(w.q.pay)}, from ${w.q.giver}. ${w.phase === 'meet' ? `Drive to ${w.q.at.name}.` : 'You are working on it.'}`), el('div.row', w.phase === 'meet' && this.press('Show me the way', () => { this.h.way(w.q.at.x, w.q.at.y, w.q.at.name); this.dialog.close(); }), this.press('Give it up', () => { this.dialog.close(); this.giveUp(); }))) : el('p.hint', ...hints.flatMap((t, i) => (i ? [el('br'), t] : [t]))), w && hints.length > 0 && el('p.hint', hints[0]),
+    if (K.conditionOf(car.vehicle, car.faults) < 0.75) hints.push('Your car is damaged: customers pay less for that. The garage repairs it.'); if (wear.length) hints.push(`Worn out: ${wear.join(', ')}. The garage puts that right.`); if (c.money < 0) hints.push(`You owe the bank ${money(-c.money)}. It lends you up to ${money(K.creditOf(c))}.`); if (!hints.length && !w) hints.push(c.points < 30 ? 'Start with something small: a taxi ride, a delivery or a parcel. They are all under Jobs and contracts.' : 'Harder contracts pay more. Look at what is open to you.');
+    return [w ? this.under(w) : el('p.hint', ...hints.flatMap((t, i) => (i ? [el('br'), t] : [t]))), w && hints.length > 0 && el('p.hint', hints[0]),
       el('h2', 'Reputation'), el('p', `Level ${l}, ${K.LEVELS[l - 1][1]}. ${next ? `${next[0] - c.points} points to “${next[1]}”` : 'You are at the top'}`), el('div.meter', bar), el('dl.facts', ...([['Contracts done', String(done)], ['Average', done ? `${(sum / done).toFixed(1)} ★` : '–'], ['Driven', kms(c.driven)], ['Cars', `${c.cars.length} of ${c.slots}`], ['Worth in all', money(c.money + c.cars.reduce((a, q) => a + K.worth(q), 0))]] as [string, string][]).map(([a, b]) => el('div', el('dt', a), el('dd', b)))),
-      el('h2', 'You drive'), this.carCard(car, false), el('div.row', this.press('Find work', () => { this.tab = 'work'; this.draw(); }), !this.close(GARAGE) && this.lead(GARAGE)), this.foot()].filter((x): x is HTMLElement => !!x);
+      el('h2', 'You drive'), this.carCard(car, false), el('div.row', this.press('Jobs and contracts', () => { this.tab = 'work'; this.draw(); }), !this.close(GARAGE) && this.lead(GARAGE)), this.foot()].filter((x): x is HTMLElement => !!x);
   }
   private foot() { return el('p.foot', this.press('Leave the career', () => { this.dialog.close(); this.h.used(-1); }, 'It is saved'), this.press('Start over', () => { if (!this.closing) { this.closing = true; setTimeout(() => { this.closing = false; this.draw(); }, 4000); this.draw(); return; } this.closing = false; K.forget(); this.c = undefined; this.now = undefined; this.live = undefined; this.dialog.close(); this.h.used(-1); this.c = undefined; this.menu(); this.welcome(); }, this.closing ? 'Everything is lost. Press again to do it' : 'A new career from the beginning')); }
+  /** The contract in hand. */
+  private under(w: Now) {
+    const to = w.q.at, meet = w.phase === 'meet'; return el('section.card.now', el('b', this.title(w.q)), el('p', `${money(w.q.pay)}, from ${w.q.giver}. ${meet ? `Drive to ${to.name}, ${far(Math.hypot(to.x - this.at.x, to.y - this.at.y))} away.` : 'You are working on it.'}`),
+      el('div.row', meet && this.press('Show me the way', () => { this.h.way(to.x, to.y, to.name); this.dialog.close(); }), meet && !this.close(to.name) && this.press(`Take me there, ${money(this.haulCost(to))}`, () => void this.haul(), 'A transporter carries you and your car'), this.press('Give it up', () => { this.dialog.close(); this.giveUp(); })));
+  }
+  private sort = 'all'; private area = 'all';
+  private chips(list: [string, string, unknown?][], now: string, set: (id: string) => void, count: (id: string) => number) {
+    const box = el('div.pick.chips', ...list.map(([id, name]) => { const b = this.press(name, () => { set(id); this.draw(); }); b.append(el('em', String(count(id)))); b.setAttribute('aria-pressed', String(id === now)); b.dataset.v = id; return b; })); box.setAttribute('role', 'group'); return box;
+  }
   private board(c: Career): Node[] {
-    const list = this.offers().sort((a, b) => +!!barred(c, a, this.car) - +!!barred(c, b, this.car) || a.level - b.level || a.pay - b.pay), here = (q: Contract) => Math.hypot(q.at.x - this.at.x, q.at.y - this.at.y), l = K.levelOf(c.points), ripe = list.filter(q => q.level <= l), later = list.filter(q => q.level > l).slice(0, 8);
-    const card = (q: Contract) => { const k = kindOf(q.kind), no = barred(c, q, this.car), icon = el('i.sign', k.icon); icon.style.background = k.color; const li = el(`li.card${no ? '.off' : ''}`, icon, el('div', el('b', this.title(q)), el('p', [`${k.name} for ${q.giver}`, q.far > 0 && `about ${far(q.far)}`, q.loan && q.kind !== 'transfer' && `with their ${vehicleOf(q.loan).name.toLowerCase()}`, `${far(here(q))} away`].filter(Boolean).join(', '))), el('div.deal', el('b', money(q.pay)), el('small', `Level ${q.level}`), this.now ? '' : no ? el('small', no) : this.press('Take it', () => void this.take(q)))); li.dataset.kind = q.kind; li.dataset.id = q.id; return li; };
-    return [el('p.hint', this.now ? `You are on: ${this.title(this.now.q)}.` : 'Four stars bring the agreed pay, five a tip. New contracts come every day. Where a vehicle of the customer is needed, or for a race, you drive there first.'), el('ul.list', ...ripe.map(card)), later.length ? el('h2', 'With a better reputation') : undefined, el('ul.list', ...later.map(card))].filter((x): x is HTMLElement => !!x);
+    const all = this.offers(), kindsOf = (id: string) => SORTS.find(s => s[0] === id)?.[2], fits = (q: Contract, sort = this.sort, area = this.area) => (!kindsOf(sort) || kindsOf(sort)!.includes(q.kind)) && (area === 'all' || areaOf(q.at) === area);
+    const list = all.filter(q => fits(q)).sort((a, b) => +!!barred(c, a, this.car) - +!!barred(c, b, this.car) || +!!b.team - +!!a.team || a.level - b.level || a.pay - b.pay), here = (q: Contract) => Math.hypot(q.at.x - this.at.x, q.at.y - this.at.y), l = K.levelOf(c.points), ripe = list.filter(q => q.level <= l), later = list.filter(q => q.level > l).slice(0, 12), deal = c.deal;
+    const about = (q: Contract) => {
+      const k = kindOf(q.kind), away = `${areaOf(q.at)}, ${far(here(q))} away`, r = q.race?.drag;
+      if (r) return `${r.how[0].toUpperCase()}${r.how.slice(1)} ${lower(r.vehicle)}, ${r.hp} hp. You have ${K.hpOf(this.car!)} hp. ${away}. Win, and you may get the car`;
+      if (q.deal) return `${money(q.deal.start)} for every start, prize money on top, and ${money(q.deal.bonus)} at the end if you are third or better on average`;
+      return [q.race ? `${k.name} at ${q.giver}` : `${k.name} for ${q.giver}`, q.far > 0 && `about ${far(q.far)}`, q.loan && q.kind !== 'transfer' && `with their ${vehicleOf(q.loan).name.toLowerCase()}`, away].filter(Boolean).join(', ');
+    };
+    const card = (q: Contract) => {
+      const k = kindOf(q.kind), no = barred(c, q, this.car) || q.deal && deal && `You drive for ${deal.team}`, icon = el('i.sign', k.icon); icon.style.background = k.color;
+      const li = el(`li.card${no ? '.off' : ''}`, icon, el('div', el('b', this.title(q)), el('p', about(q))), el('div.deal', el('b', money(q.pay)), el('small', `Level ${q.level}`), no ? el('small', no) : q.deal ? this.press('Sign', () => this.sign(q)) : this.now ? '' : this.press('Take it', () => void this.take(q)))); li.dataset.kind = q.kind; li.dataset.id = q.id; return li;
+    };
+    const signed = deal && el('section.card.now.team', el('b', `Racing contract: ${deal.team}`), el('p', `${deal.of - deal.left} of ${deal.of} races driven${deal.places.length ? `, places ${deal.places.join(', ')}` : ''}. ${money(deal.start)} for every start, ${money(deal.bonus)} at the end if you are third or better on average. The next race is on top of the list.`), !this.now?.q.team && el('div.row', this.press('Leave the team', () => this.unsign(), 'Costs 8 points of reputation')));
+    return [this.now ? this.under(this.now) : el('p.hint', 'Four stars bring the agreed pay, five a tip. New work comes every day. For a race, or where you drive a vehicle of the customer, you go there first.'), signed,
+      this.chips(SORTS, this.sort, id => { this.sort = id; }, id => all.filter(q => fits(q, id)).length), this.chips(AREAS, this.area, id => { this.area = id; }, id => all.filter(q => fits(q, undefined, id)).length),
+      !list.length && el('p', 'Nothing here today. New work comes every day.'), el('ul.list', ...ripe.map(card)), later.length > 0 && el('h2', 'With a better reputation'), el('ul.list', ...later.map(card))].filter((x): x is HTMLElement => !!x);
   }
   /** One of the player's cars. `all`: with everything that can be done with it. */
   private carCard(q: Owned, all = true) {

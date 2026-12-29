@@ -27,7 +27,7 @@ const known = new WeakMap<Land, Roadside>();
 export function roadside(land: Land): Roadside { let r = known.get(land); if (!r) known.set(land, r = land.areas ? whole(land) : build(land)); return r; }
 /** Of the region: the two roads over the passes, and what stands in the areas beside the city, in the numbers of the world. */
 function whole(land: Land): Roadside {
-  const all = build(land, land.roads.slice(land.areas![0].road - land.areas!.length, land.areas![0].road));
+  const all = build(land, [...land.roads.slice(land.areas![0].road - 2, land.areas![0].road), ...land.roads.slice(land.areas![2].road)]);
   for (const { land: l, dx, dy } of land.areas!) { const r = roadside(l); all.signs.push(...r.signs.map(s => ({ ...s, x: s.x + dx, y: s.y + dy }))); all.fixtures.push(...r.fixtures.map(f => ({ ...f, pieces: f.pieces.map(p => ({ ...p, at: [p.at[0] + dx, p.at[1] + dy, p.at[2]] as PieceDef['at'] })), bonds: f.bonds.map(b => ({ ...b, at: [b.at[0] + dx, b.at[1] + dy, b.at[2]] as BondDef['at'] })), sign: f.sign && { ...f.sign, x: f.sign.x + dx, y: f.sign.y + dy } }))); }
   return all;
 }

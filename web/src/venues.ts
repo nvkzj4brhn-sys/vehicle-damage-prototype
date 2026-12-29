@@ -45,6 +45,7 @@ const PLANS: Record<number, Plan[]> = {
 };
 /** And those beside the two passes, which are there in the region only. */
 const PASSING: Record<number, Plan[]> = {
+  1: [{ name: 'Raceway Fuel', lot: 'gas', road: 'Raceway Road', i: 985, side: 1 }, { name: 'Quarter Mile Drag Strip', lot: 'garage', road: 'Raceway Road', i: 1080, side: -1 }, { name: 'Canyon Raceway', lot: 'depot', road: 'Raceway Road', i: 1210, side: -1 }],
   0: [{ name: 'Pass Inn', lot: 'inn', road: 'East Pass Road', i: 728, side: 1 }],
   3: [{ name: 'Canyon Pass Fuel', lot: 'gas', road: 'Canyon Pass Road', i: 1292, side: 1 }, { name: 'Desert Motel', lot: 'motel', road: 'Canyon Pass Road', i: 1644, side: 1 }],
 };

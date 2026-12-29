@@ -56,6 +56,7 @@ import { buildYard, yardAt } from './yard.ts';
 import { OffroadView } from './offroadview.ts';
 import { drawYard, type YardView } from './yardview.ts';
 import { StripView } from './stripview.ts';
+import { STRIP_AT } from './region.ts';
 import { ArenaView } from './arenaview.ts';
 import { CableView } from './cableview.ts';
 import type { Cable } from './cable.ts';
@@ -503,7 +504,7 @@ export class Scene {
   private controls: OrbitControls;
   private obstacles = new THREE.Group();
   private labMarks = new THREE.Group();
-  private driveMarks = new THREE.Group(); strip?: StripView; // the drag strip, once it has been needed
+  private driveMarks = new THREE.Group(); strip?: StripView; /** The one in the motor park of the region. */ quarter?: StripView; // the drag strip, once it has been needed
   private laneMarks = new THREE.Group();
   private rough?: OffroadView; private yard?: YardView; private lifted = 0;
   private cars: CarView[] = [];
@@ -1162,6 +1163,7 @@ export class Scene {
     const k = land.map, nature = this.natures[k] = new Nature(land, this.renderer); this.lands[k] = land;
     nature.setRich(!this.plain); this.world.add(nature.group);
     const v: Scene['views'][number] = this.views[k] = { at: { dx: 0, dy: 0 } };
+    if (land.areas) { const motor = land.areas[2].land, s = this.quarter = new StripView(402.34, ORDER.marks, ORDER.obstacles, 900); s.group.position.set(STRIP_AT.x, STRIP_AT.y, groundAt(motor.height, STRIP_AT.x, STRIP_AT.y)[0] + 0.02); nature.areas[2].nature.group.add(s.group); }
     if (land.city) nature.group.add((v.city = new CityView(land, { ground: ORDER.ground - 0.2, things: ORDER.obstacles, glass: ORDER.glass })).group);
     const dry = land.patches ? { land, nature, dx: 0, dy: 0 } : land.areas?.map((a, i) => ({ ...a, nature: nature.areas[i].nature })).find(a => a.land.patches);
     if (dry) { dry.nature.group.add((v.rough = new OffroadView(dry.land, ORDER.obstacles, ORDER.marks, this.ruts, dry.nature.rutted!, [dry.nature.obstacle!, dry.nature.obstacleRut!], land.areas && [dry.dx, dry.dy])).group); v.at = dry; }

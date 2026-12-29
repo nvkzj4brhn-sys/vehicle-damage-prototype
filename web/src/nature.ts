@@ -7,7 +7,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { venueView } from './venueview.ts';
 import { drawCircuit } from './circuitview.ts';
 import { levelAt } from './city.ts';
-import { raw } from './region.ts';
 import { ASPHALT, BIRCH, CELL, dice, FAR, groundAt, HALF, HALF_WIDTH, HIGHWAY, OAK, PINE, ROCK, SIDE, SIZE, SPRUCE, TILE, TILES, TREE_CELL, TREE_SIDE, TRACK, DIRT, WATER, type Land } from './land.ts';
 import { LAKE } from './cityplan.ts';
 
@@ -290,7 +289,6 @@ export class Nature {
     for (const b of land.buildings) if (!b.venue) this.group.add(lodge(b));
     if (land.venues?.length) this.group.add(venueView(land, ORDER.trees));
     if (spot && !land.areas) { this.environment = spots; return; } // the sky is that of the map in the middle
-    if (land.areas) this.group.add(this.corner());
     const sky = this.sky(spots); this.group.add(sky);
     const alone = new THREE.Scene(), copy = sky.clone(); copy.rotation.x = 0; alone.add(copy);
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -298,13 +296,6 @@ export class Nature {
     pmrem.dispose();
   }
   private rim: number[];
-  /** What one sees behind the mountains where none of the three maps lies: only hills. */
-  private corner() {
-    const n = 96, wide = SIZE / n, pos: number[] = [], woods: number[] = [], idx: number[] = [];
-    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = HALF + i * wide, y = -HALF - j * wide; pos.push(x, y, raw(x, y) - (i && j ? 0 : 3)); woods.push(x > HALF + 900 && y > -HALF - 1500 ? 0.6 : 0); if (i < n && j < n) { const a = j * (n + 1) + i; idx.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); } }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('woods', new THREE.Float32BufferAttribute(woods, 1)); g.setIndex(idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, this.plain); m.renderOrder = ORDER.ground; return m;
-  }
-
   /** Fewer trees with full shape, and coarser ground, for slow devices. */
   setRich(on: boolean) { for (const a of this.areas) a.nature.setRich(on); if (on !== this.rich) { this.rich = on; this.around.treesNear.value = on ? 110 : 45; this.around.treesAt.value.x = 1e9; this.grass.visible = on && weather.value < 1.5; } }
   setWeather(kind: number) { for (const a of this.areas) a.nature.setWeather(kind); weather.value = kind; this.grass.visible = this.rich && kind < 1.5; }

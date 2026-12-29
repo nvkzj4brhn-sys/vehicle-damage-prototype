@@ -43,12 +43,13 @@ import { DragView } from './dragview.ts';
 import { DerbyView } from './derbyview.ts';
 import { arenaWalls, derbyCars, wreckers, type DerbySetup } from './derby.ts';
 import { Duo, FOR_TWO, type Player } from './duo.ts';
-import { raw, SOUTH } from './region.ts';
+import { SOUTH } from './region.ts';
 import { SavedCars } from './saved.ts';
 import type { MateMove } from './worker.ts';
 import { rivalOf, type DragSetup } from './drag.ts';
 import type { Upgrades } from './upgrades.ts';
 import { RaceView } from './raceview.ts';
+import { stripLights } from './stripview.ts';
 import { MOST, PACK } from './traffic.ts';
 import { SIDES, writeForces, writeImpact } from './forces.ts';
 import { keepIn, placeIn, setFine } from './land.ts';
@@ -286,7 +287,7 @@ function start() {
     document.body.classList.toggle('drive', !!preset.drive);
     send({ type: 'autoSlow', on: auto.checked && !preset.drive });
     document.body.classList.toggle('park', !!preset.park); document.body.classList.toggle('race', !!preset.race); document.body.classList.toggle('rough', !!preset.rough); document.body.classList.toggle('trailed', hasTrails()); document.body.classList.toggle('town', !!preset.city);
-    if (preset.park && !lands[here()]) { $('status').classList.remove('usual'); $('status').textContent = preset.region ? 'Building the city, the park and the canyon' : preset.city ? 'Building the city' : preset.race ? 'Building the race track' : preset.rough ? 'Building the canyon' : 'Building the nature park'; }
+    if (preset.park && !lands[here()]) { $('status').classList.remove('usual'); $('status').textContent = preset.region ? 'Building the city, the park, the canyon and the motor park' : preset.city ? 'Building the city' : preset.race ? 'Building the race track' : preset.rough ? 'Building the canyon' : 'Building the nature park'; }
     if (!preset.center) { wear(wanted(), build, eachBuild()); scene.setPreset(preset); }
     showFlying();
     crash(false); const n = preset.placed?.length; if (n && !following) note(`What you placed here is still there: ${n} ${n > 1 ? 'things' : 'thing'}. ${armed() ? 'The Build button changes it.' : 'Press + to change it.'}`);
@@ -629,7 +630,7 @@ function start() {
     if (e.key === 'Enter' && canCable() && !document.querySelector('dialog[open]') && !(e.target as HTMLElement).matches?.('button,select,input')) { e.preventDefault(); return cableKey(); }
     if (e.key === 'Escape' && cable.aiming) { e.preventDefault(); return aimCable(false); }
     const k = e.key.toLowerCase(), i = Number(k); // 0 is free drive
-    if (working() && (/^\d$/.test(k) || k === 'n' || k === 'x' || k === 'h')) { if (k === 'n') career!.open(); else if (k === 'x' && !replay) career!.visit(); }
+    if (working() && (/^\d$/.test(k) || k === 'n' || k === 'x' || k === 'h' || k === 'j')) { if (k === 'n') career!.open(); else if (k === 'j') career!.open('work'); else if (k === 'x' && !replay) career!.visit(); }
     else if (/^\d$/.test(k) && PRESETS[i]) choose(i);
     else if (k === 'r') { if (derby && snaps.at(-1)?.derby?.phase === 'run' && snaps.at(-1)!.derby!.cars[+(duo?.role === 'guest')].out === undefined) note('No repairs in the derby. The button in the panel starts a new one.'); else fix(); }
     else if (k === 'n') choose(PRESETS.findIndex(p => p.id === (preset.id === 'park' ? 'city' : 'park')));
@@ -983,7 +984,7 @@ function start() {
       if (b.forces) scene.setForces(b.forces, a?.forces, u);
       scene.setImpact(b.impacts, t.time);
       if (race?.mate && lands[here()] && (!fielded || course?.def.id !== race.course)) { const land = lands[here()]!; course = buildCourse(COURSES.find(c => c.id === race!.course)!, land); scene.setField([], [], course, land); fielded = true; } // only the course: the friend's car is the second one
-      if (race) raceView.update(b.race, course);
+      if (race) { raceView.update(b.race, course); if (race.course === 'strip' && b.race) scene.quarter?.show(stripLights(b.race)); }
       if (derby) derbyView.update(b.derby);
       if (drag) { dragView.update(b.drag); scene.strip?.show(b.drag); }
       if (preset.park && !!race === fielded && !race?.mate) scene.updateTraffic(a, b, u);
@@ -1300,11 +1301,9 @@ function start() {
 /** A map from above in square pieces, and where the middle of each lies. */
 type Chart = { c: HTMLCanvasElement; x: number; y: number }[];
 function chartOf(land: Land): Chart {
-  if (!land.areas) return [{ c: land.city ? drawCityChart(land) : drawChart(land), x: 0, y: 0 }]; const all: Chart = [{ c: drawCityChart(land), x: 0, y: 0 }, ...land.areas.map(a => ({ c: drawChart(a.land, true, a.dy), x: a.dx, y: a.dy }))], passes = land.roads.slice(land.areas[0].road - land.areas.length, land.areas[0].road);
-  for (const { c, x, y } of all) { const g = c.getContext('2d')!, k = c.width / SIZE; g.lineJoin = g.lineCap = 'round'; for (const [wide, color] of [[7, '#4b4a45'], [5, '#ffffff']] as const) for (const r of passes) { g.beginPath(); for (let i = 0; i < r.points.length; i += 9) g.lineTo((r.points[i] - x + HALF) * k, (HALF - r.points[i + 1] + y) * k); g.lineWidth = wide * c.width / 2048; g.strokeStyle = color; g.stroke(); } }
-  const N = 256, wide = SIZE / N, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d')!, img = g.createImageData(N, N); // the mountains in the corner between park and canyon, where nobody gets
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const X = HALF + (x + 0.5) * wide, Y = -HALF - (y + 0.5) * wide, h = raw(X, Y), q = (y * N + x) * 4, [r, v, b] = tone(0.35, Math.max(0.7, Math.min(1.25, 1 - (raw(X + 4, Y) - h - raw(X, Y + 4) + h) * 0.15)), false, -Y); img.data[q] = r; img.data[q + 1] = v; img.data[q + 2] = b; img.data[q + 3] = 255; }
-  g.putImageData(img, 0, 0); all.push({ c, x: SIZE, y: -SIZE }); return all;
+  if (!land.areas) return [{ c: land.city ? drawCityChart(land) : drawChart(land), x: 0, y: 0 }]; const all: Chart = [{ c: drawCityChart(land), x: 0, y: 0 }, ...land.areas.map(a => ({ c: drawChart(a.land, true, a.dy), x: a.dx, y: a.dy }))], passes = [...land.roads.slice(land.areas[0].road - 2, land.areas[0].road), ...land.roads.slice(land.areas[2].road)];
+  for (const { c, x, y } of all) { const g = c.getContext('2d')!, k = c.width / SIZE; g.lineJoin = g.lineCap = 'round'; for (const [wide, color] of [[7, '#4b4a45'], [5, '#ffffff']] as const) for (const r of passes) { g.beginPath(); for (let i = 0; i < r.points.length; i += 9) g.lineTo((r.points[i] - x + HALF) * k, (HALF - r.points[i + 1] + y) * k); g.lineWidth = wide * c.width / 2048; g.strokeStyle = r.kind === HIGHWAY && color === '#ffffff' ? '#f7c600' : color; g.stroke(); } }
+  return all;
 }
 /** The whole park from above. `at`: it is a part of the region; `south`: where its middle lies there. */
 function drawChart(land: Land, at = false, south = 0) {

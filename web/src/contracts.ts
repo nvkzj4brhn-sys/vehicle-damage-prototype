@@ -1,5 +1,5 @@
 // What there is to do in the career: who offers it and where, how hard it is, and what it pays. New ones every day, the same ones for the same day.
-// Doing them is up to jobs.ts (in the streets of the city), errand.ts (on all roads and trails) and race.ts.
+// Doing them is up to jobs.ts (in the streets of the city), errand.ts (on all roads and trails) and race.ts (on every course, and on the drag strip).
 import { sightsOf } from './citysights.ts';
 import type { ErrandKind, Stop, Task } from './errand.ts';
 import { trailPar } from './errand.ts';
@@ -7,12 +7,13 @@ import { JOBS, type JobKind, type Plan } from './jobs.ts';
 import type { Land } from './land.ts';
 import { TRIALS } from './offroad.ts';
 import { COURSES } from './courses.ts';
-import { RACERS, rivalsOf, type RaceSetup } from './race.ts';
+import { COATS, NAMES, RACERS, rivalsOf, type RaceSetup, type Rival } from './race.ts';
 import { doorOf, venuesOf } from './venues.ts';
-import { dicer, levelOf, money, type Career, type Owned } from './career.ts';
-import type { Upgrades } from './upgrades.ts';
+import { dicer, hpOf, levelOf, money, type Career, type Owned } from './career.ts';
+import { cleaned, type Upgrades } from './upgrades.ts';
+import { vehicleOf } from './vehicles.ts';
 
-export type Kind = JobKind | ErrandKind | 'race';
+export type Kind = JobKind | ErrandKind | 'race' | 'drag' | 'team' | 'supply' | 'shuttle' | 'patrol' | 'rescue' | 'rally';
 /** `from`: the reputation level it is offered at. `fee`: $, and per km. */
 export const KINDS: { id: Kind; name: string; about: string; from: number; fee: number; km: number; color: string; icon: string }[] = [
   { id: 'taxi', name: 'Taxi ride', about: 'Bring somebody where they want to go, smoothly', from: 1, fee: 90, km: 130, color: '#f7c600', icon: 'T' },
@@ -27,11 +28,20 @@ export const KINDS: { id: Kind; name: string; about: string; from: number; fee: 
   { id: 'bus', name: 'Bus shift', about: 'Drive a line from stop to stop', from: 4, fee: 820, km: 0, color: '#2b6cb0', icon: 'B' },
   { id: 'fire', name: 'Fire call', about: 'Get to a burning car in time, and put it out', from: 5, fee: 1500, km: 0, color: '#d3202a', icon: 'F' },
   { id: 'escape', name: 'Risky parcel', about: 'Nobody asks what is in it. Somebody calls the police', from: 5, fee: 1900, km: 0, color: '#23262b', icon: '!' },
+  { id: 'drag', name: 'Drag race', about: '402 m against one tuned car. Win, and sometimes you get its keys too', from: 1, fee: 170, km: 0, color: '#a3195b', icon: '¼' },
+  { id: 'team', name: 'Racing contract', about: 'Drive several races for a team: money for every start, and a bonus at the end', from: 3, fee: 0, km: 0, color: '#0b7285', icon: '★' },
+  { id: 'supply', name: 'Supply run', about: 'What the farms, the quarry and the garages out there need', from: 1, fee: 140, km: 110, color: '#8a5a1c', icon: 'S' },
+  { id: 'shuttle', name: 'Guest shuttle', about: 'Take guests of the motels to see something', from: 1, fee: 120, km: 115, color: '#2f8f9d', icon: 'G' },
+  { id: 'patrol', name: 'Ranger patrol', about: 'Round the checkpoints of the nature park', from: 2, fee: 260, km: 150, color: '#3b7a2a', icon: 'N' },
+  { id: 'rescue', name: 'Mountain rescue', about: 'Somebody is hurt far out. Every minute counts', from: 2, fee: 420, km: 150, color: '#c92a2a', icon: '+' },
+  { id: 'rally', name: 'Rally stage', about: 'A long stage over mountain and desert roads, against the clock', from: 3, fee: 520, km: 190, color: '#d9480f', icon: 'L' },
 ];
 export const kindOf = (id: string) => KINDS.find(k => k.id === id)!;
 
+/** Who waits on the drag strip. `keys`: from 0 to 1, how much he clings to his car. `luck`: how worn it is. */
+export interface DragRival { vehicle: string; more: Upgrades; coat: number; name: string; hp: number; how: string; km: number; keys: number; luck: number }
 /** `level`: what reputation it takes. `loan`: the vehicle of the customer that it is done with, waiting at `at`. `fits`: what it can be done with otherwise. `pay`: for four stars. `far`: about how many m. */
-export interface Contract { id: string; kind: Kind; giver: string; at: Stop; title: string; level: number; pay: number; far: number; fits?: string[]; loan?: string; plan?: Plan; task?: Task; race?: { course: string; laps: number; rivals: number; bold: number; tuning: string }; seed: number; until: number; fine?: number }
+export interface Contract { id: string; kind: Kind; giver: string; at: Stop; title: string; level: number; pay: number; far: number; fits?: string[]; loan?: string; plan?: Plan; task?: Task; race?: { course: string; laps: number; rivals: number; bold: number; tuning: string; drag?: DragRival }; /** A racing contract: how many races, and the money for every start and at the end. */ deal?: { team: string; of: number; start: number; bonus: number }; /** A race that belongs to one. */ team?: string; start?: number; seed: number; until: number; fine?: number }
 
 export interface Place extends Stop { sort: string; city: boolean }
 /** All places of the region that have a name, with where one stops for them. */
@@ -41,15 +51,39 @@ export function placesOf(land: Land): Place[] {
 export const GARAGE = 'Speedline Garage', NEW_CARS = 'Prestige Motors', USED_CARS = 'Eastside Used Cars';
 const GIVERS: Record<Kind, string[]> = {
   taxi: ['Grand Hotel', 'City Arena', 'Grand Theatre', 'Central Hospital', 'City Museum', 'Skyline Tower', 'City Hall'], cargo: ['Eastport Container Terminal', 'Parcel Express Center', 'Golden Hop Brewery', 'Old Market Hall', 'Northgate Building Site'],
-  courier: ['Parcel Express Center', 'City Hall', 'Central Hospital', 'City Museum', 'City High School'], test: ['Atlas Motors Factory', GARAGE], tow: ['Police Headquarters', GARAGE, 'City Recycling Yard'], trial: ['Skyline Tower', 'Lakeside Fun Fair', 'City Arena', 'Foundry Power Station'],
-  trail: ['Base Camp Fuel', 'Red Rock Garage', 'Ranger Station'], transfer: [NEW_CARS, USED_CARS, 'Atlas Motors Factory', 'Park Freight Depot'], race: ['City Arena', 'Lakeside Fun Fair', 'Speedline Garage'], bus: ['City Bus Depot'], fire: ['Fire Station'], escape: ['Foundry Power Station', 'Old Market Hall', 'City Recycling Yard'],
+  courier: ['Parcel Express Center', 'City Hall', 'Central Hospital', 'City Museum', 'City High School'], test: ['Atlas Motors Factory', GARAGE, 'Quarter Mile Drag Strip', 'Red Rock Garage'], tow: ['Police Headquarters', GARAGE, 'City Recycling Yard'], trial: ['Skyline Tower', 'Lakeside Fun Fair', 'City Arena', 'Foundry Power Station', 'Pine Motel'],
+  trail: ['Base Camp Fuel', 'Red Rock Garage', 'Ranger Station'], transfer: [NEW_CARS, USED_CARS, 'Atlas Motors Factory', 'Park Freight Depot', 'Canyon Raceway', 'Red Rock Garage'], race: ['City Arena', 'Lakeside Fun Fair', 'Speedline Garage'], bus: ['City Bus Depot'], fire: ['Fire Station'], escape: ['Foundry Power Station', 'Old Market Hall', 'City Recycling Yard'],
+  drag: ['Quarter Mile Drag Strip'], team: ['Canyon Raceway', 'City Arena', 'Speedline Garage', 'Red Rock Garage'], supply: ['South Ridge Sawmill', 'Hill Farm', 'Park Freight Depot', 'Long Haul Quarry', 'Red Rock Garage', 'Raceway Fuel', 'Canyon Raceway', 'Desert Motel'], shuttle: ['Pine Motel', 'Pass Inn', 'Desert Motel', 'Lakeview Diner'],
+  patrol: ['Ranger Station', 'Hill Farm', 'East Gate Fuel', 'Lake Road Fuel'], rescue: ['Ranger Station', 'Old Silver Mine', 'Dry Creek Ghost Town', 'Base Camp Fuel', 'Canyon Raceway'], rally: ['Base Camp Fuel', 'Red Rock Garage', 'Long Haul Quarry', 'South Ridge Sawmill', 'Canyon Raceway'],
 };
+/** What each place sends out, and who needs it. */
+const GOODS: Record<string, [string, string[]]> = {
+  'South Ridge Sawmill': ['a load of planks', ['Hill Farm', 'Pine Motel', 'Northgate Building Site', 'Canyon Raceway', 'Desert Motel']], 'Hill Farm': ['fresh eggs and milk', ['Lakeview Diner', 'Pass Inn', 'Old Market Hall', 'Ranger Station']], 'Park Freight Depot': ['engine parts', ['Canyon Raceway', 'Red Rock Garage', 'Quarter Mile Drag Strip', 'South Ridge Sawmill']],
+  'Long Haul Quarry': ['drill samples', ['Red Rock Garage', 'Base Camp Fuel', 'Park Freight Depot', 'Old Silver Mine']], 'Red Rock Garage': ['a gearbox', ['Long Haul Quarry', 'Canyon Raceway', 'Desert Motel', 'Quarter Mile Drag Strip']], 'Raceway Fuel': ['racing fuel', ['Speedline Garage', 'Red Rock Garage', 'Hill Farm']],
+  'Canyon Raceway': ['a set of slicks', ['Speedline Garage', 'Park Freight Depot', 'Raceway Fuel']], 'Desert Motel': ['clean laundry', ['Canyon Pass Fuel', 'Old Silver Mine', 'Pass Inn', 'Base Camp Fuel']],
+};
+const SIGHTS = ['Ranger Station', 'Dry Creek Ghost Town', 'Old Silver Mine', 'Canyon Raceway', 'Quarter Mile Drag Strip', 'City Museum', 'Lakeview Diner', 'Grand Hotel'], GUESTS = ['a family of four', 'two hikers', 'a film crew', 'a couple of photographers', 'a school class'], HURT = ['an injured hiker', 'an injured climber', 'a man with a broken leg'];
+const TEAMS = ['Slipstream Oil', 'Curbside Tires', 'Bumper Cola', 'Lugnut Racing', 'Grip-O-Matic'];
+/** Where one signs up for the courses outside the city. */
+const RACE_AT: Record<string, string> = { circuit: 'Canyon Raceway', gravel: 'Ranger Station', summit: 'Pass Inn', lakeside: 'Hill Farm', highway: 'East Gate Fuel', grand: 'Park Freight Depot' };
+/** The part of the region something lies in. */
+export const areaOf = (p: { x: number; y: number }) => (p.x > 2048 ? (p.y < -2048 ? 'Motor park' : 'Nature park') : p.y < -2048 ? 'Canyon' : 'City');
+/** The name of a vehicle in the middle of a sentence. */
+export const lower = (vehicle: string) => vehicleOf(vehicle).name.replace(/^[A-Z](?=[a-z])/, a => a.toLowerCase());
+const TUNES: Upgrades[] = [{}, { engine: 'chip' }, { engine: 'chip', tires: 'sport', gearbox: 'quick' }, { engine: 'cams', tires: 'slick', gearbox: 'quick' }, { engine: 'turbo', tires: 'slick', gearbox: 'race' }] as Upgrades[];
+const dragCars = (level: number) => (level < 3 ? ['hatch', 'sedan', 'buggy', 'hatch'] : level < 5 ? ['sedan', 'pickup', 'suv', 'buggy', 'rally'] : level < 7 ? ['rally', 'sports', 'limo', 'suv'] : level < 9 ? ['sports', 'rally', 'limo'] : ['sports', 'proto', 'rally']);
+/** Somebody with a tuned car. `easy`: a tired old one, that the first car of a career can beat. */
+function dragRival(d: () => number, level: number, easy: boolean): DragRival {
+  const vehicle = easy ? 'hatch' : pick(d, dragCars(level)), step = easy ? 0 : Math.max(0, Math.min(4, Math.floor((level - 1) * 0.42 + d() * 2.1 - 0.35))), more: Upgrades = { ...TUNES[step] };
+  if (step && d() < 0.5) more.weight = -2 * Math.ceil(d() * (1 + step)); if (step > 1 && d() < 0.35) more.height = -10 * Math.ceil(d() * 3); if (easy) more.weight = 16; const m = cleaned(vehicleOf(vehicle), more);
+  return { vehicle, more: m, coat: Math.floor(d() * COATS.length), name: pick(d, NAMES), hp: hpOf({ vehicle, tuning: { more: m } }), how: easy ? 'old' : ['standard', 'chip-tuned', 'street-tuned', 'track-tuned', 'big turbo'][step], km: nice(easy ? 170000 + d() * 40000 : 20000 + d() * 140000), keys: d(), luck: d() };
+}
 const FETCHED = ['a parcel', 'spare parts', 'urgent papers', 'medicine', 'a wedding cake', 'a violin', 'camera equipment', 'the pay for the week'];
 /** The races, from easy to hard. */
-const RACES: { course: string; level: number; km: number; laps?: number }[] = [{ course: 'dash', level: 3, km: 1.4 }, { course: 'downtown', level: 3, km: 2.4, laps: 2 }, { course: 'summit', level: 4, km: 3 }, { course: 'crosstown', level: 5, km: 2.6 }, { course: 'lakeside', level: 5, km: 3 }, { course: 'freeway', level: 6, km: 4, laps: 2 }, { course: 'highway', level: 7, km: 6 }, { course: 'cityring', level: 8, km: 6 }, { course: 'grand', level: 9, km: 8 }];
+const RACES: { course: string; level: number; km: number; laps?: number }[] = [{ course: 'circuit', level: 3, km: 3.5, laps: 1 }, { course: 'dash', level: 3, km: 1.4 }, { course: 'downtown', level: 3, km: 2.4, laps: 2 }, { course: 'summit', level: 4, km: 3 }, { course: 'gravel', level: 4, km: 6.3 }, { course: 'circuit', level: 5, km: 3.5, laps: 2 }, { course: 'crosstown', level: 5, km: 2.6 }, { course: 'lakeside', level: 5, km: 3 }, { course: 'freeway', level: 6, km: 4, laps: 2 }, { course: 'highway', level: 7, km: 6 }, { course: 'cityring', level: 8, km: 6 }, { course: 'circuit', level: 8, km: 3.5, laps: 3 }, { course: 'grand', level: 9, km: 8 }];
 const TESTS = { sprint: [[12, 2], [9.5, 3], [7.5, 4], [6, 6], [4.8, 8], [3.6, 10]], brake: [[52, 1], [46, 2], [42, 4], [38, 6]], top: [[150, 1], [185, 3], [220, 5], [260, 7], [300, 9]] } as const;
 /** How many of each kind are offered at a time. */
-const OFFERED: Partial<Record<Kind, number>> = { taxi: 3, cargo: 3, courier: 3, test: 2, tow: 2, trial: 2, trail: 3, transfer: 2, race: 3 };
+const OFFERED: Partial<Record<Kind, number>> = { taxi: 3, cargo: 3, courier: 3, test: 2, tow: 2, trial: 2, trail: 3, transfer: 3, race: 5, drag: 4, team: 2, supply: 4, shuttle: 3, patrol: 2, rescue: 2, rally: 2 };
 const pick = <T>(d: () => number, l: readonly T[]) => l[Math.floor(d() * l.length)], nice = (n: number) => Math.round(n / 10) * 10, gap = (a: Stop, b: Stop) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** What is offered today. What has been taken makes room for another. */
@@ -58,12 +92,19 @@ export function board(c: Career, places: Place[]): Contract[] {
   for (const k of KINDS) for (let slot = 0; slot < (OFFERED[k.id] ?? 1); slot++) {
     let turn = 0; while (c.taken.includes(`${c.day}-${k.id}-${slot}-${turn}`)) turn++; const id = `${c.day}-${k.id}-${slot}-${turn}`, seed = [...id].reduce((h, q) => Math.imul(h ^ q.charCodeAt(0), 16777619) >>> 0, c.seed ^ 2166136261), d = dicer(seed), givers = GIVERS[k.id].map(named).filter(p => !!p) as Place[]; if (!givers.length) continue;
     const at = givers[Math.floor(d() * givers.length)], level = Math.max(k.from, Math.min(10, Math.round(k.from + Math.max(0, mine - k.from) * (0.25 + 0.75 * d()) + (slot && slot === (OFFERED[k.id] ?? 1) - 1 ? 1 + 1.4 * d() : 0)))), base: Contract = { id, kind: k.id, giver: at.name, at: { x: at.x, y: at.y, name: at.name }, title: k.name, level, pay: 0, far: 0, seed, until: c.day + 1 }, hard = 1 + 0.3 * (level - k.from), q = build(k.id, base, d, places, city); if (!q) continue;
-    q.pay = nice(((k.fee + k.km * q.far / 1000) * hard + q.pay) * (0.94 + d() * 0.14)); out.push(q);
+    q.pay = nice(((k.fee + k.km * q.far / 1000) * hard + q.pay) * (q.deal ? 1 : 0.94 + d() * 0.14)); out.push(q);
   }
   return out;
 }
-function build(kind: Kind, q: Contract, d: () => number, places: Place[], city: Place[]): Contract | undefined {
-  const { at, level } = q, some = (l: Place[], near: number, far: number): Place => { const f = l.filter(p => { const g = gap(p, at); return p.name !== at.name && g > near && g < far; }); return f.length ? pick(d, f) : pick(d, l.filter(p => p.name !== at.name)); }, ways = 1.35;
+/** The next race of the racing contract that has been signed: the race track and other courses in turn. */
+export function dealRace(c: Career, places: Place[]): Contract | undefined {
+  const t = c.deal, at = places.find(p => p.name === RACE_AT.circuit) ?? places[0]; if (!t || t.left < 1 || !at) return; const n = t.of - t.left + 1, others = RACES.filter(r => r.level <= Math.max(4, t.level) && r.course !== 'circuit').slice(-5), id = `deal-${t.seed}-${n}`;
+  const q = build('race', { id, kind: 'race', giver: at.name, at, title: '', level: t.level, pay: 0, far: 0, seed: t.seed + n, until: 1e9 }, dicer(t.seed + n * 7919), places, [], n % 2 ? 'circuit' : others[(t.seed + (n >> 1)) % others.length].course); if (!q) return;
+  return { ...q, level: 1, pay: nice(380 + 150 * t.level + q.pay), team: t.team, start: t.start, title: `${t.team}, race ${n} of ${t.of}: ${q.title}` };
+}
+/** `course`: this one and no other. */
+function build(kind: Kind, q: Contract, d: () => number, places: Place[], city: Place[], course?: string): Contract | undefined {
+  const { at, level } = q, slot = q.id.split('-')[2], big = (t: string) => t[0].toUpperCase() + t.slice(1), some = (l: Place[], near: number, far: number): Place => { const f = l.filter(p => { const g = gap(p, at); return p.name !== at.name && g > near && g < far; }); return f.length ? pick(d, f) : pick(d, l.filter(p => p.name !== at.name)); }, ways = 1.35;
   if (kind === 'taxi') { const to = some(city, 350, 900 + 150 * level); q.far = gap(at, to) * ways; q.plan = { from: [at.x, at.y], to: [to.x, to.y] }; q.fits = JOBS[0].fits; q.title = `Taxi from ${at.name} to ${to.name}`; }
   else if (kind === 'cargo') { const to = some(city, 400, 1000 + 150 * level), big = level > 2 && d() < 0.5; q.far = gap(at, to) * ways; q.plan = { from: [at.x, at.y], to: [to.x, to.y] }; q.fits = big ? ['truck'] : JOBS[1].fits; if (big) { q.loan = 'truck'; q.pay = 260; } q.title = `${big ? 'A truck full of goods' : 'Goods'} to ${to.name}`; }
   else if (kind === 'tow') { const to = d() < 0.5 ? places.find(p => p.name === GARAGE)! : some(city, 200, 900); q.far = 500 + gap(at, to) * 0.5; q.plan = { to: [to.x, to.y] }; q.fits = JOBS[2].fits; q.title = 'A car broke down in the city'; if (d() < 0.35) q.loan = 'pickup'; }
@@ -75,12 +116,22 @@ function build(kind: Kind, q: Contract, d: () => number, places: Place[], city: 
   else if (kind === 'escape') { q.far = 2500; q.task = { kind, from: at, what: 'the parcel' }; q.fine = 700; q.title = `Fetch something at ${at.name}, and get away`; }
   else if (kind === 'test') { const what = pick(d, ['sprint', 'brake', 'top'] as const), l = TESTS[what], [goal, from] = l.filter(t => t[1] <= Math.max(l[0][1], level)).at(-1)!; q.level = Math.max(1, from); q.pay = 170 * from; q.task = { kind, from: at, here: true, test: { what, goal } }; q.title = what === 'sprint' ? `0 to 100 km/h in ${goal.toFixed(1)} s` : what === 'brake' ? `From 100 km/h to a stop in ${goal} m` : `Reach ${goal} km/h`; }
   else if (kind === 'trail') { const l = TRIALS.filter(t => t.level * 2 <= level + 2), t = pick(d, l.length ? l : TRIALS.slice(0, 1)), s = t.way[0]; q.level = Math.max(2, Math.min(10, t.level * 2 - 1)); q.far = trailPar(t.id) * 9; q.pay = 260 * t.level + trailPar(t.id) * 3; q.task = { kind, from: { x: s[0], y: s[1] - 4096, name: t.name }, here: true, trail: t.id }; q.title = `Trail: ${t.name}`; }
-  else { const l = RACES.filter(r => r.level <= Math.max(3, level)), r = pick(d, l.slice(-4)), def = COURSES.find(c => c.id === r.course); if (!def) return; const start = at, laps = def.loop ? r.laps ?? 1 : 1, rivals = 3 + Math.floor(d() * 3), tuning = level < 5 ? 'stock' : level < 7 ? 'mixed' : level < 9 ? 'street' : 'sport'; q.level = Math.max(3, r.level + (level > 6 ? 1 : 0)); q.far = r.km * 1000 * laps; q.pay = rivals * 90; q.at = start; q.race = { course: r.course, laps, rivals, bold: Math.min(0.9, 0.25 + 0.06 * level), tuning }; q.fits = RACERS; q.title = `${def.name}, ${rivals + 1} cars`; }
+  else if (kind === 'supply') { const [what, who] = GOODS[at.name], to = pick(d, places.filter(p => who.includes(p.name))); if (!to) return; q.far = gap(at, to) * 1.5; q.task = { kind: 'courier', from: at, to, what, quick: 9.5 + 0.35 * level }; q.title = `${big(what)} to ${to.name}`; }
+  else if (kind === 'shuttle') { const to = pick(d, places.filter(p => SIGHTS.includes(p.name) && p.name !== at.name && gap(p, at) < 5000 + 400 * level)), what = pick(d, GUESTS); if (!to) return; q.far = gap(at, to) * 1.5; q.task = { kind: 'courier', from: at, to, what, quick: 9.5 + 0.3 * level }; q.title = `${big(what)} to ${to.name}`; }
+  else if (kind === 'rescue') { const to = pick(d, places.filter(p => p.name !== at.name && ['Central Hospital', 'Ranger Station', 'Desert Motel'].includes(p.name))), what = pick(d, HURT); if (!to) return; q.far = gap(at, to) * 1.5; q.task = { kind: 'courier', from: at, to, what, quick: 12 + 0.4 * level }; q.title = `${big(what)} to ${to.name}`; }
+  else if (kind === 'patrol' || kind === 'rally') { const park = kind === 'patrol', to = some(places.filter(p => !p.city && (!park || areaOf(p) === 'Nature park')), park ? 700 : 1200, park ? 3600 : 3000 + 500 * level); q.far = gap(at, to) * 1.6; q.task = { kind: 'trial', from: at, to, quick: (park ? 10.5 : 13) + 0.6 * level }; q.title = park ? `Patrol to ${to.name}` : `Stage from ${at.name} to ${to.name}`; }
+  else if (kind === 'drag') { if (slot === '0') q.level = Math.max(1, level - 2); const r = dragRival(d, q.level, slot === '0' && q.level < 3); q.pay = 70 * q.level + r.hp * 0.35 - (r.how === 'old' ? 70 : 0); q.race = { course: 'strip', laps: 1, rivals: 1, bold: 0.55 + 0.04 * q.level, tuning: '', drag: r }; q.fits = RACERS; q.title = `Drag race against ${r.name}`; }
+  else if (kind === 'team') { const of = 3 + Math.floor(d() * 3); q.deal = { team: pick(d, TEAMS), of, start: nice(120 + 95 * level), bonus: nice((420 + 260 * level) * of / 3) }; q.pay = q.deal.start * of + q.deal.bonus; q.fits = RACERS; q.title = `${of} races for ${q.deal.team}`; }
+  else {
+    const l = RACES.filter(r => r.level <= Math.max(3, level)), r = pick(d, course ? RACES.filter(r => r.course === course).slice(0, 2) : slot === '0' ? l.filter(r => r.course === 'circuit') : l.slice(-5)), def = COURSES.find(c => c.id === r.course); if (!def) return;
+    const start = places.find(p => p.name === RACE_AT[r.course]) ?? (RACE_AT[r.course] ? at : places.find(p => p.name === 'City Arena') ?? at), laps = def.loop ? r.laps ?? 1 : 1, rivals = 3 + Math.floor(d() * 3), tuning = level < 5 ? 'stock' : level < 7 ? 'mixed' : level < 9 ? 'street' : 'sport';
+    q.level = Math.max(3, Math.min(level < 3 ? 3 : level, r.level + (level > 6 ? 1 : 0))); q.far = r.km * 1000 * laps; q.pay = rivals * 90; q.at = { x: start.x, y: start.y, name: start.name }; q.giver = start.name; q.race = { course: r.course, laps, rivals, bold: Math.min(0.9, 0.25 + 0.06 * level), tuning }; q.fits = RACERS; q.title = `${def.name}, ${rivals + 1} cars`;
+  }
   return q;
 }
 /** What the race of a contract looks like. The others drive cars of about the same kind as the player. */
 const PEERS: Record<string, string[]> = { hatch: ['hatch', 'sedan', 'buggy'], sedan: ['sedan', 'hatch', 'suv'], buggy: ['buggy', 'hatch', 'sedan'], pickup: ['pickup', 'suv', 'sedan'], suv: ['suv', 'pickup', 'sedan'], rally: ['rally', 'sports', 'sedan'], sports: ['sports', 'rally', 'limo'], limo: ['limo', 'sports', 'sedan'], proto: ['proto', 'sports'], truck: ['truck'], bus: ['bus'], firetruck: ['firetruck', 'truck'] };
-export const raceOf = (q: Contract, mine: { vehicle: string; more?: Upgrades }): RaceSetup => { const r = q.race!, cars = (PEERS[mine.vehicle] ?? [mine.vehicle]).filter(v => RACERS.includes(v)); return { course: r.course, laps: r.laps, rivals: rivalsOf(r.rivals, cars.length ? cars : ['sedan'], r.tuning, mine), aggression: r.bold, place: r.rivals }; };
+export const raceOf = (q: Contract, mine: { vehicle: string; more?: Upgrades }): RaceSetup => { const r = q.race!; if (r.drag) { const { name, vehicle, more, coat } = r.drag; return { course: r.course, laps: 1, rivals: [{ name, vehicle, more, coat, color: COATS[coat] } as Rival], aggression: r.bold, place: 1 }; } const cars = (PEERS[mine.vehicle] ?? [mine.vehicle]).filter(v => RACERS.includes(v)); return { course: r.course, laps: r.laps, rivals: rivalsOf(r.rivals, cars.length ? cars : ['sedan'], r.tuning, mine), aggression: r.bold, place: r.rivals }; };
 
 /** Why the player cannot take it now, or nothing. */
 export function barred(c: Career, q: Contract, car?: Owned): string | undefined {
@@ -89,7 +140,7 @@ export function barred(c: Career, q: Contract, car?: Owned): string | undefined 
 export interface Bill { stars: number; lines: [string, number][]; pay: number; points: number }
 /** How the pay comes together. `state`: 1 for a car like new. `loss`: what the customer's own vehicle has suffered, $. `place`: in a race. */
 export function settle(q: Contract, stars: number, state: number, loss = 0, place?: number): Bill {
-  const lines: [string, number][] = []; if (q.kind === 'race') { const part = place === 1 ? 1 : place === 2 ? 0.55 : place === 3 ? 0.3 : 0; lines.push([place === 1 ? 'Prize for the winner' : place && place < 4 ? `Prize for place ${place}` : 'No prize', nice(q.pay * part)]); stars = place === 1 ? 5 : place === 2 ? 4 : place === 3 ? 3 : 2; }
+  const lines: [string, number][] = []; if (q.kind === 'race' || q.race) { if (q.start && place) lines.push([`Start money from ${q.team}`, q.start]); if (q.race?.drag && place !== 1) place = 9; const part = place === 1 ? 1 : place === 2 ? 0.55 : place === 3 ? 0.3 : 0; lines.push([place === 1 ? 'Prize for the winner' : place && place < 4 ? `Prize for place ${place}` : 'No prize', nice(q.pay * part)]); stars = place === 1 ? 5 : place === 2 ? 4 : place === 3 ? 3 : 2; }
   else { lines.push(['Agreed pay', q.pay]); const part = [0, 0, 0.5, 0.8, 1, 1.15][stars]; if (part !== 1) lines.push([part > 1 ? 'Tip for good work' : stars < 2 ? 'Not paid: badly done' : 'Less for the quality', nice(q.pay * (part - 1))]); }
   const sofar = lines.reduce((a, l) => a + l[1], 0); if (!q.loan && state < 0.9 && sofar > 0) lines.push(['Your car looks bad', -nice(sofar * Math.min(0.35, (0.9 - state) * 0.55))]); if (loss > 20) lines.push(['Damage to the customer’s vehicle', -nice(Math.min(loss, Math.max(400, q.pay * 2.5)))]); if (q.fine && stars < 2) lines.push(['Fine', -q.fine]);
   return { stars, lines, pay: lines.reduce((a, l) => a + l[1], 0), points: Math.round((stars - 2) * (3 + 1.5 * q.level)) };

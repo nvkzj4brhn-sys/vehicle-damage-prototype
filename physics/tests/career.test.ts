@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as K from '../../web/src/career.ts';
-import { barred, board, GARAGE, KINDS, NEW_CARS, placesOf, raceOf, settle, USED_CARS, type Contract } from '../../web/src/contracts.ts';
+import { areaOf, barred, board, dealRace, GARAGE, KINDS, NEW_CARS, placesOf, raceOf, settle, USED_CARS, type Contract } from '../../web/src/contracts.ts';
 import { buildCourse, COURSES } from '../../web/src/courses.ts';
 import { levelAt } from '../../web/src/city.ts';
 import { jointsOf } from '../../web/src/crossways.ts';
@@ -66,7 +66,7 @@ function ghost(q: Contract, task: Job | Errand, most: number, how: { v?: number;
 test('contracts on the roads can be done, and all of them say how it went', () => {
   net ??= newNet(); const seen = new Set<string>(); let n = 0, slow = 0;
   for (let seed = 1; seed < 9; seed++) for (const points of [0, 400, 1500]) for (const q of board(at(points, seed), places)) {
-    if (!q.task || q.kind === 'test' || q.kind === 'trail' || seen.has(q.kind + (n % 3) + points)) continue; const e = new Errand(q.task, net, 'sedan', land), t = ghost(q, e, 900, { v: 15 }), s = e.state; if (!s.over) assert.fail(`${q.title} did not end: ${s.title}, ${s.says}, ${s.far} m`); n++; slow = Math.max(slow, t); seen.add(q.kind + (n % 3) + points); assert.ok(s.news && s.stars >= 1 && s.stars <= 5, q.title); if (q.kind !== 'escape' && q.kind !== 'trial') assert.ok(s.stars >= 3, `${q.title}: ${s.stars} stars at 54 km/h, ${s.news.text}`); assert.ok(e.kind === q.kind);
+    if (!q.task || q.kind === 'test' || q.kind === 'trail' || seen.has(q.kind + (n % 3) + points)) continue; const e = new Errand(q.task, net, 'sedan', land), t = ghost(q, e, 900, { v: 15 }), s = e.state; if (!s.over) assert.fail(`${q.title} did not end: ${s.title}, ${s.says}, ${s.far} m`); n++; slow = Math.max(slow, t); seen.add(q.kind + (n % 3) + points); assert.ok(s.news && s.stars >= 1 && s.stars <= 5, q.title); if (q.kind !== 'escape' && q.task.kind !== 'trial') assert.ok(s.stars >= 3, `${q.title}: ${s.stars} stars at 54 km/h, ${s.news.text}`); assert.ok(e.kind === q.task.kind);
   }
   console.log(`${n} contracts driven, the longest took ${slow.toFixed(0)} s`); assert.ok(n > 14);
 });
@@ -100,4 +100,19 @@ test('races of the career run on the region map, against as many as they say', (
 test('the bill: stars, tip, damage and place', () => {
   const q = board(at(0), places).find(q => q.kind === 'courier')!, four = settle(q, 4, 1, 0), five = settle(q, 5, 1, 0), two = settle(q, 2, 1, 0), dented = settle(q, 4, 0.4, 0); assert.equal(four.pay, q.pay); assert.ok(five.pay > four.pay && two.pay < four.pay * 0.7 && dented.pay < four.pay * 0.9 && dented.pay > 0); assert.ok(five.points > four.points && settle(q, 1, 1, 0).points < 0); assert.ok(settle(q, 5, 1, 900).pay < five.pay - 500, 'damage to a customer’s car is charged');
   const r = { ...q, kind: 'race' as const, pay: 1000 }; assert.ok(settle(r, 0, 1, 0, 1).pay > settle(r, 0, 1, 0, 2).pay && settle(r, 0, 1, 0, 2).pay > settle(r, 0, 1, 0, 5).pay); assert.ok(KINDS.every(k => k.icon.length === 1)); assert.ok(carOf('hatch', 'basic').nodes.length > 50);
+});
+
+test('drag races: against one tuned car, on the strip, and only a win pays', () => {
+  const hp: number[] = []; for (const points of [0, 500, 2000]) { let sum = 0, n = 0; for (let seed = 1; seed < 9; seed++) for (const q of board(at(points, seed), places)) if (q.kind === 'drag') { const r = q.race!.drag!, s = raceOf(q, { vehicle: 'hatch' }); assert.equal(s.course, 'strip'); assert.equal(s.rivals.length, 1); assert.equal(s.rivals[0].vehicle, r.vehicle); assert.ok(r.hp > 40 && r.hp < 1500, `${r.hp} hp`); sum += r.hp; n++; assert.ok(settle(q, 0, 1, 0, 1).pay > 0); assert.equal(settle(q, 0, 1, 0, 2).pay, 0); } hp.push(sum / n); }
+  assert.ok(hp[0] < hp[1] && hp[1] < hp[2], hp.join()); const easy = board(at(0), places).find(q => q.kind === 'drag' && !barred(at(0), q, at(0).cars[0]))!; assert.equal(easy.race!.drag!.how, 'old');
+  const c = buildCourse(COURSES.find(o => o.id === 'strip')!, land); assert.ok(Math.abs(c.finish - c.start - 402) < 6, `${c.finish - c.start} m`);
+});
+
+test('a racing contract: one race after another, and it is kept', () => {
+  const c = at(400), q = [1, 2, 3, 4].flatMap(s => board(at(400, s), places)).find(q => q.kind === 'team')!, d = q.deal!; assert.ok(d.of >= 3 && d.of <= 5 && d.bonus > d.start); assert.equal(dealRace(c, places), undefined); c.deal = { ...d, left: d.of, level: q.level, seed: 77, places: [] };
+  const again = K.careerFrom(careerless(c))!; assert.deepEqual(again.deal, c.deal); const seen = new Set<string>(); for (; c.deal!.left > 0; c.deal!.left--) { const r = dealRace(c, places)!; assert.ok(!barred(c, r) && r.team === d.team && r.start === d.start, r.title); assert.ok(COURSES.some(o => o.id === r.race!.course)); seen.add(r.id); assert.ok(settle(r, 0, 1, 0, 6).pay === r.start, 'a start is paid even without a prize'); } assert.equal(seen.size, d.of);
+});
+
+test('there is work in every part of the region', () => {
+  for (const points of [0, 500]) { const n: Record<string, number> = {}; for (let seed = 1; seed < 6; seed++) for (const q of board(at(points, seed), places)) n[areaOf(q.at)] = (n[areaOf(q.at)] ?? 0) + 1; for (const a of ['City', 'Nature park', 'Canyon', 'Motor park']) assert.ok(n[a] >= 10, `${a}: ${n[a]}`); }
 });

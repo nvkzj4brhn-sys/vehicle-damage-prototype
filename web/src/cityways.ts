@@ -39,7 +39,9 @@ export class CityWays {
   private dusty = new Set<number>(); private home = new Set<number>(); // home: the dirt roads they end on, so the way back out, which most take who come by it
 
   constructor(land: Land, traffic: Roads) {
-    land.city!.meetings.forEach((all, r) => { if (all.some(m => m.node === LINK) && land.roads[r].kind === ASPHALT && all.every(m => m.node === LINK || land.roads[m.other].kind === DIRT)) { this.dusty.add(r); for (const m of all) if (m.node !== LINK) this.home.add(m.other); } });
+    const { meetings } = land.city!, late = land.areas?.[2]?.road ?? Infinity; // from there on: the highway around the motor park and the roads to it
+    meetings.forEach((all, r) => { if (all.some(m => m.node === LINK) && land.roads[r].kind === ASPHALT && all.some(m => land.roads[m.other].kind === DIRT) && all.every(m => m.node === LINK || m.other >= late || land.roads[m.other].kind === DIRT)) { this.dusty.add(r); for (const m of all) if (m.node !== LINK && m.other < late) this.home.add(m.other); } });
+    for (const r of [...this.dusty]) for (const m of meetings[r]) if (m.other >= late) this.dusty.add(m.other); // a link that leads nowhere else
     this.land = land; this.city = land.city!; this.traffic = traffic; this.parking = new Parking(this.city.stalls);
     for (const h of this.city.humps) { const l = this.slow.get(h.road); if (l) l.push(h.i); else this.slow.set(h.road, [h.i]); }
     this.city.crossings.forEach((c, k) => { const l = this.over.get(c.road); if (l) l.push({ i: c.i, k }); else this.over.set(c.road, [{ i: c.i, k }]); });

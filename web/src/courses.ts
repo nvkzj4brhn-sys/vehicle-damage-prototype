@@ -1,10 +1,10 @@
 // Where races are run: the race track, and streets of the nature park and of the city joined to courses. For each course the racing line and how fast it can be driven. No graphics here.
-import { AVENUE, BOULEVARD, groundAt, HALF_WIDTH, HIGHWAY, RAMP, type Land, type Road } from './land.ts';
+import { AVENUE, BOULEVARD, groundAt, HALF_WIDTH, HIGHWAY, RAMP, SIZE, type Land, type Road } from './land.ts';
 import { levelAt } from './city.ts';
 import { TRACK_HALF } from './circuit.ts';
 
 /** `legs`: roads by name, and the places near which one gets on and off them. `city`: on its streets, open to the traffic. `line`: near which place a loop starts, if not wherever it is straightest. */
-export interface CourseDef { id: string; name: string; about: string; race: boolean; city?: boolean; loop: boolean; laps: number; line?: [number, number]; legs?: { road: string; from: [number, number]; to: [number, number] }[] }
+export interface CourseDef { id: string; name: string; about: string; race: boolean; city?: boolean; /** Only on the map with everything on it. */ region?: boolean; /** The drag strip: side by side, each in a lane. */ strip?: boolean; loop: boolean; laps: number; line?: [number, number]; legs?: { road: string; from: [number, number]; to: [number, number] }[] }
 export const COURSES: CourseDef[] = [
   { id: 'circuit', name: 'Race track', about: '3.5 km, twelve corners', race: true, loop: true, laps: 3 },
   { id: 'summit', name: 'Summit sprint', about: '4 km of winding asphalt, one way', race: false, loop: false, laps: 1, legs: [{ road: 'Summit road', from: [-1484, -135], to: [1614, 343] }] },
@@ -17,6 +17,7 @@ export const COURSES: CourseDef[] = [
   { id: 'crosstown', name: 'Cross-town sprint', about: '2.7 km from the western suburb to the east side, one way', race: false, city: true, loop: false, laps: 1, legs: [{ road: 'Queen Avenue', from: [-1080, 180], to: [-390, 180] }, { road: 'Mill Avenue', from: [-390, 180], to: [-390, -180] }, { road: 'King Avenue', from: [-390, -180], to: [0, -180] }, { road: 'Central Boulevard', from: [0, -180], to: [0, 180] }, { road: 'Queen Avenue', from: [0, 180], to: [390, 180] }, { road: 'Garden Avenue', from: [390, 180], to: [390, 0] }, { road: 'Grand Boulevard', from: [390, 0], to: [1040, 0] }] },
   { id: 'dash', name: 'Boulevard dash', about: '1.4 km straight through downtown, one way', race: false, city: true, loop: false, laps: 1, legs: [{ road: 'Central Boulevard', from: [0, -470], to: [0, 1180] }] },
   { id: 'cityring', name: 'City highway ring', about: '7 km flat out in heavy traffic', race: false, city: true, loop: true, laps: 1, line: [70, 500], legs: [{ road: 'City Ring', from: [0, -1060], to: [0, -1060] }] },
+  { id: 'strip', name: 'Drag strip', about: '402 m in a straight line, one against one', race: false, region: true, strip: true, loop: false, laps: 1, legs: [{ road: 'Drag strip', from: [3706, -3576], to: [4368, -3576] }] },
 ];
 
 export const STEP = 3; // m between two points of a course
@@ -47,7 +48,7 @@ function cut(road: Road, from: [number, number], to: [number, number]): number[]
   return out;
 }
 export function buildCourse(def: CourseDef, land: Land): Course {
-  const legs = def.city ? streets(def, land) : def.legs?.map(l => cut(land.roads.find(r => r.name === l.road)!, l.from, l.to)), only = land.roads[0], raw = legs ? legs.flat() : Array.from({ length: only.points.length / 3 - 1 }, (_, i) => [only.points[i * 3], only.points[i * 3 + 1], 1]);
+  const legs = def.city ? streets(def, land) : def.legs?.map(l => { const east = land.areas && !def.region ? SIZE : 0; return cut([...land.roads, ...land.extra ?? []].find(r => r.name === l.road)!, [l.from[0] + east, l.from[1]], [l.to[0] + east, l.to[1]]); }), only = land.extra?.[0] ?? land.roads[0], raw = legs ? legs.flat() : Array.from({ length: only.points.length / 3 - 1 }, (_, i) => [only.points[i * 3], only.points[i * 3 + 1], 1]);
   const loop = def.loop, m = raw.length, wide = (kind: number) => (def.race ? TRACK_HALF : HALF_WIDTH[kind]) - MARGIN;
   // Over to the right side of the highway, gradually, and corners between two roads rounded.
   let pts = raw.map((q, i) => {
@@ -186,7 +187,7 @@ export function lapOf(c: Course, a: Able, v: Float64Array) { let now = c.loop ? 
 /** What stands beside a course in the park or the city, all of it solid: the posts of the gates at the start and the finish, and boards with arrows where one road is left for another. */
 export interface Post { kind: 'gate' | 'arrow'; x: number; y: number; halfX: number; halfY: number; yaw: number; base: number; height: number; way: number }
 export function postsOf(c: Course, land: Land): Post[] {
-  if (c.def.race) return []; // the track has its own
+  if (c.def.race || c.def.strip) return []; // they have their own
   if (c.def.city) return streetPosts(c, land);
   const out: Post[] = [], ground = (x: number, y: number) => groundAt(land.height, x, y)[0];
   for (const s of c.loop ? [0] : [c.start, c.finish]) for (const side of [1, -1]) {

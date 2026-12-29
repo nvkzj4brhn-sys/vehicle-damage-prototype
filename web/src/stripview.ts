@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DragState } from './drag.ts';
+import type { RaceState } from './race.ts';
 import { LANE, STRIP } from './presets.ts';
 
 const PEOPLE = ['#c0392b', '#2c5f9e', '#e8e3d6', '#d9a520', '#3a3f44', '#3f7d4f', '#8a5a3c', '#7d8790'];
@@ -9,11 +10,12 @@ function canvas(w: number, h: number) { const c = document.createElement('canvas
 export class StripView {
   readonly group = new THREE.Group();
   private end = new THREE.Group(); private bulbs: THREE.MeshBasicMaterial[][] = []; private wins: THREE.MeshBasicMaterial[] = []; private boards: { g: CanvasRenderingContext2D; map: THREE.CanvasTexture; text: string }[] = []; private said = '';
-  constructor(length: number, marks: number, floor: number) {
+  /** `to`: how long it is behind the start, m. */
+  constructor(length: number, marks: number, floor: number, to = STRIP.to) {
     const { group, end } = this, box = (w: number, l: number, h: number, x: number, y: number, z: number, c?: string) => tint(new THREE.BoxGeometry(w, l, h).translate(x, y, z), c ?? '#ffffff');
     const flat = (from: number, to: number, y: number, wide: number, c: string, z = 0.004) => tint(new THREE.PlaneGeometry(to - from, wide).translate((from + to) / 2, y, z), c);
     const lies = (list: THREE.BufferGeometry[], k: number, order: number) => { const m = new THREE.Mesh(mergeGeometries(list), new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -k, polygonOffsetUnits: -k * 4 })); m.receiveShadow = true; m.renderOrder = order; return m; };
-    const { from, to, wall } = STRIP, sides = [1, -1];
+    const { from, wall } = STRIP, sides = [1, -1];
     // Asphalt in pieces, so that it stays exact far from the middle, with the two dark tracks of rubber that every car leaves.
     const road: THREE.BufferGeometry[] = [], rubber: THREE.BufferGeometry[] = [];
     for (let x = from; x < to; x += 50) road.push(flat(x, Math.min(to, x + 50), 0, wall * 2, (x / 50) % 2 ? '#56585a' : '#595b5d'));
@@ -67,9 +69,14 @@ export class StripView {
       const l = s?.lanes[k], red = l?.go !== undefined && l.go < 0, lamps = s?.lamps ?? 0;
       this.bulbs[k].forEach((m, i) => m.color.set(i < 3 ? (lamps > i && !(lamps > 3) ? '#ffb31a' : '#4a3a1c') : i === 3 ? (lamps > 3 && !red ? '#2dff57' : '#1c3a22') : red ? '#ff2a1a' : '#401c18'));
       this.wins[k].color.set(s?.winner === k ? '#ffe14a' : '#33352f');
-      const b = this.boards[k], text = red ? 'RED LIGHT|' : l?.end ? `${l.end.t.toFixed(3)}|${(l.end.v * 3.6).toFixed(0)} km/h` : '|'; if (text === b.text) continue; b.text = text; const [big, small] = text.split('|'), { g } = b;
+      const b = this.boards[k], text = red ? 'RED LIGHT|' : l?.end ? `${l.end.t.toFixed(3)}|${l.end.v ? `${(l.end.v * 3.6).toFixed(0)} km/h` : ''}` : '|'; if (text === b.text) continue; b.text = text; const [big, small] = text.split('|'), { g } = b;
       g.fillStyle = '#0d0f10'; g.fillRect(0, 0, 512, 256); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = red ? '#ff4a36' : '#ffc02e'; g.font = `700 ${red ? 88 : 128}px sans-serif`; g.fillText(big, 256, small ? 88 : 130); g.font = '700 82px sans-serif'; g.fillText(small, 256, 200); b.map.needsUpdate = true;
     }
   }
 }
 function tint(g: THREE.BufferGeometry, c: string) { const k = new THREE.Color(c), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) k.toArray(a, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }
+/** The lights and boards of the strip in the motor park, from how a race stands. */
+export function stripLights(r?: RaceState): DragState | undefined {
+  if (!r) return; const lamps = r.count > 3 ? 0 : r.count > 0 ? 4 - Math.ceil(r.count) : 4, me = r.done, other = r.order.find(o => o.who >= 0)?.time;
+  return { phase: r.count > 0 ? 'lights' : me ? 'done' : 'go', time: r.time, lamps, winner: me && (!other || me <= other) ? 0 : other ? 1 : undefined, lanes: [me, other].map(t => ({ end: t ? { t } : undefined })) } as unknown as DragState;
+}

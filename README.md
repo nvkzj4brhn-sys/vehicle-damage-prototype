@@ -483,17 +483,19 @@ A click or tap on the large map sets a waypoint, and the way there is shown.
 
 **Start a career** is on the first page of the menu. It is played on the whole region, with the same cars, damage, traffic, police, jobs, races and trails as everywhere else. Free drive and all other maps stay as they are: what you have chosen there is put aside while the career goes on and comes back afterwards.
 
-You begin with $2,500, a rusty hatchback with 187,400 km on it and no reputation. The box at the top shows your balance, your level and the time; a click on it, or **N**, opens the career window.
+You begin with $2,500, a rusty hatchback with 187,400 km on it and no reputation. The box at the top shows your balance, your level and the time; a click on it, or **N**, opens the career window. **Jobs and contracts** has its own button below that box and in the menu; **J** opens it too.
 
 | Page | What it is for |
 |---|---|
 | Overview | What you are working on, reputation, the car you drive |
-| Contracts | About 25 offers a day; the ones you cannot take yet say why |
+| Jobs and contracts | About 48 offers a day on the whole map, sorted by kind and by area; the ones you cannot take yet say why |
 | My cars | Repair, tires, service, brake pads, parts, insurance, history, changing cars (only at Speedline Garage) |
 | Dealers | Used and new cars, and selling yours (only at Eastside Used Cars and Prestige Motors) |
 | Money | What a day costs, your credit, the account |
 
-- **Contracts.** Taxi rides, deliveries, parcels, car tests, recovery with the tow cable, time trials, off-road trails, vehicle transfers, races, bus shifts, fire calls and risky parcels with the police behind you. Hard ones need a better reputation (ten levels). During car tests and time trials the police let you be fast. What is far and hard pays more; four stars bring the agreed pay, five a tip, fewer cost something, and so does arriving with a battered car. A borrowed vehicle has to come back in one piece: its damage is taken from your pay.
+- **Contracts.** Taxi rides, deliveries, parcels, car tests, recovery with the tow cable, time trials, off-road trails, vehicle transfers, races, drag races, supply runs, guest shuttles, ranger patrols, mountain rescue, rally stages, bus shifts, fire calls and risky parcels with the police behind you. Hard ones need a better reputation (ten levels). During car tests and time trials the police let you be fast. What is far and hard pays more; four stars bring the agreed pay, five a tip, fewer cost something, and so does arriving with a battered car. A borrowed vehicle has to come back in one piece: its damage is taken from your pay. Where a contract begins far away, a transporter takes you and your car there for a fee.
+- **Drag races.** On the strip of the motor park, against one tuned car, whose power you see before you accept. Only the winner is paid. Now and then the loser hands over the keys, more often of a cheap car than of a dear one; if your garage is full, you sell it on the spot.
+- **Racing contracts.** You sign for three to five races with a team, the race track and other courses in turn. It pays for every start, and a bonus if you are third or better on average. Leaving the team costs reputation.
 - **Damage stays.** The bent shape of the car, torn off parts and every fault are stored and put back the next time you get in. Only the garage repairs them. **R** asks what to do when you are stuck: back onto the road, a tow to the garage, a can of fuel, or giving the contract up.
 - **Used cars.** Those that were hit have really been crashed: the game does it in the background, and you buy the car as it came out.
 - **Upkeep.** Tires, oil and brake pads wear with distance and with how hard you drive, and worn ones hold, pull and brake less. Gas, fines, insurance ($18 and more a day) and a second place in the garage cost money. A day lasts 20 minutes at the wheel.
@@ -506,16 +508,18 @@ It is made of `web/src/career.ts` (money, cars, wear), `web/src/contracts.ts` (w
 
 ## The whole region
 
-City, nature park and canyon in one map of about 8 by 8 km, with no loading on the way. In the menu under **Whole region**. The three single maps are still there, exactly as they were.
+City, nature park, canyon and motor park in one map of about 8 by 8 km, with no loading on the way. In the menu under **Whole region**. The single maps are still there, exactly as they were.
 
 - **East Pass Road**, 1.6 km: Grand Boulevard goes on over the mountains in the east, up to 63 m above the city, and ends at the highway of the nature park.
 - **Canyon Pass Road**, 3.7 km: Central Boulevard goes on over the mountains in the south. Behind the top the woods thin out, the ground turns red, and the road ends at the base camp of the canyon.
-- Everything of the three maps works in it: traffic, police, trains, gas stations, jobs, the fire truck, trails with their clock, mud, sand and ruts, building, and the whole map. The traffic uses both pass roads both ways, and a police chase goes on over them.
+- **Four Corners Highway**, a ring of 7 km around the point where the four parts meet, never steeper than 3%. City Link, Park Link, Canyon Link and Raceway Link lead from it into each part.
+- **The motor park** between nature park and canyon: the race track, and a drag strip of 402 m that is dead level, with walls, stands and start lights. Raceway Road leads past both.
+- Everything of the single maps works in it: traffic, police, trains, gas stations, jobs, the fire truck, trails with their clock, mud, sand and ruts, building, and the whole map. The traffic uses both pass roads both ways, and a police chase goes on over them.
 - In the canyon the traffic drives on the dirt roads: Canyon Loop, East Road and the lower end of Crest Road. It is quieter there than in the city. Trucks, buses and everything else that is big stay out of it, and the trails, the hills and the long road with its obstacles are for you alone. The single canyon map has no traffic, as before.
-- What it does not do: jobs stay in the city, races start on the single maps, and two players use those too. The mountains between park and canyon can be seen but not reached.
+- What it does not do: jobs stay in the city, races outside the career start on the single maps, and two players use those too.
 - Building it takes about 13 s the first time, against 4 s for the city alone, and it needs about 200 MB more memory.
 
-`web/src/region.ts` puts the three side by side: every map keeps its own ground and its own numbers, and near a border both follow the same hills. `web/src/crossways.ts` joins their roads for the traffic. `physics/tests/region.test.ts` checks that there is no step at the borders, drives across both, counts the traffic over both passes and lets a car burn there.
+`web/src/region.ts` puts the four side by side: every map keeps its own ground and its own numbers, and near a border both follow the same hills. `web/src/crossways.ts` joins their roads for the traffic. `physics/tests/region.test.ts` checks that there is no step at the borders, drives across both passes, counts the traffic there and on the highway, checks how steep the new roads are, and lets a car burn on a pass.
 
 ## The nature park
 
@@ -848,7 +852,7 @@ Leave out the name for the sedan; the others are `sports`, `hatch` and `suv`.
 | `web/src/land.ts`, `web/src/nature.ts` | The nature park: its ground, roads and trees, and how they are drawn |
 | `web/src/offroad.ts`, `web/src/longroad.ts`, `web/src/offroadview.ts`, `web/src/trails.ts` | The off-road canyon: its ground, trails and long road, how they look, and the clock |
 | `web/src/atlas.ts` | The whole map, large |
-| `web/src/region.ts`, `web/src/crossways.ts` | The whole region: three maps side by side, the two pass roads, and how all roads meet |
+| `web/src/region.ts`, `web/src/crossways.ts` | The whole region: four maps side by side, the pass roads and the highway around their middle, and how all roads meet |
 | `web/src/cityplan.ts`, `web/src/citylots.ts`, `web/src/city.ts`, `web/src/cityprops.ts`, `web/src/carpark.ts` | The city: streets, what stands between them, the ground for the physics, and the things that can be knocked over |
 | `web/src/cityview.ts`, `web/src/citymesh.ts`, `web/src/citypaint.ts`, `web/src/cityshapes.ts`, `web/src/parkedview.ts`, `web/src/trainview.ts` | How the city is drawn |
 | `web/src/cityways.ts`, `web/src/rail.ts` | Rules of the road in the city, and its trains and level crossings |

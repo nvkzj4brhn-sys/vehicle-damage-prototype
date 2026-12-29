@@ -1,5 +1,6 @@
 // Races: opponents who follow the racing line, brake for the bends, overtake, defend and get back on the road after a crash.
 // The ones near the player are real cars of beams, driven through their pedals; the others glide along the same line. In the city the streets stay open: there they weave through the traffic. No graphics here.
+import { LANE } from './presets.ts';
 import { at, find, holdOf, pull, speeds, spot, STEP, type Able, type Course } from './courses.ts';
 import { shapeOf, type Shape } from './fleet.ts';
 import { carOf } from './garage/index.ts';
@@ -24,7 +25,7 @@ export const CLASSES: { id: string; name: string; about: string; more: Upgrades 
   { id: 'offroad', name: 'Off-road', about: 'All-terrain tires, raised', more: { engine: 'chip', diff: 'sport', tires: 'rough', height: 25, spring: 95, damping: 110 } },
 ];
 export const COATS = ['#1f5fa8', '#f0b90b', '#2f7a45', '#e2700f', '#e9e8e2', '#6b3f94', '#1f9d9a', '#1c1e21', '#d8568f', '#8d9399', '#7a4a21'];
-const NAMES = ['Vega', 'Lindqvist', 'Okafor', 'Moreau', 'Tanaka', 'Rossi', 'Novak', 'Hale', 'Brandt', 'Silva', 'Keller'];
+export const NAMES = ['Vega', 'Lindqvist', 'Okafor', 'Moreau', 'Tanaka', 'Rossi', 'Novak', 'Hale', 'Brandt', 'Silva', 'Keller'];
 
 export interface Rival { name: string; vehicle: string; more: Upgrades; coat: number; color?: string }
 /** `aggression`: 0 polite to 1 ruthless. `place`: of the player on the grid, 0 is the front. `kinds`: what was chosen, to tell races apart. */
@@ -96,7 +97,7 @@ export class Race {
       c.id = i; c.paint = r.coat; c.kind = builds.indexOf(r.vehicle); c.skill = 0.985 + 0.03 * this.dice(); return c;
     });
     this.plan();
-    let row = 0; for (const c of this.racers) { if (row === setup.place) row++; const g = this.grid(row++); c.s = g.s; c.e = g.e; c.aside = 0; c.goal = c.e; this.pose(c); }
+    let row = 0; for (const c of this.racers) { if (row === setup.place) row++; const g = this.grid(row++); c.s = g.s; c.e = g.e; c.aside = this.course.def.strip ? g.e : 0; c.goal = c.e; this.pose(c); }
     if (setup.mate) this.mate = player(setup.mate); [this.me, this.mate].forEach((m, k) => { if (!m) return; const g = this.grid(this.setup.place + k); m.s = g.s; m.e = g.e; m.all = m.far = g.s - course.start; });
   }
   private dice() { this.seed = (Math.imul(this.seed, 1103515245) + 12345) >>> 0; return (this.seed >>> 4) % 1e6 / 1e6; }
@@ -113,7 +114,7 @@ export class Race {
   /** Whether there is traffic: where there is, nobody goes as fast as they could. */
   busy(on: boolean) { if (on !== this.dense) { this.dense = on; if (this.open) this.plan(); } }
   /** Where row `k` of the grid is: two next to each other, one a little behind. */
-  private grid(k: number) { if (this.open) { const C = this.course, i = at(C, Math.round(C.start / STEP) - 4), mid = (C.lo[i] + C.top[i]) / 2, side = Math.min(1.75, (C.top[i] - C.lo[i]) * 0.36); return { s: C.start - 6 - k * ROW * 0.82, e: mid + (k % 2 ? -side : side) }; } const half = at(this.course, -4), side = Math.min(2.6, this.course.half[half] * 0.72); return { s: this.course.start - 6 - k * ROW * 0.82, e: k % 2 ? -side : side }; }
+  private grid(k: number) { if (this.course.def.strip) return { s: this.course.start - 3, e: k % 2 ? LANE : -LANE }; if (this.open) { const C = this.course, i = at(C, Math.round(C.start / STEP) - 4), mid = (C.lo[i] + C.top[i]) / 2, side = Math.min(1.75, (C.top[i] - C.lo[i]) * 0.36); return { s: C.start - 6 - k * ROW * 0.82, e: mid + (k % 2 ? -side : side) }; } const half = at(this.course, -4), side = Math.min(2.6, this.course.half[half] * 0.72); return { s: this.course.start - 6 - k * ROW * 0.82, e: k % 2 ? -side : side }; }
   /** Where the player starts. */
   get start() { return this.startOf(0); }
   startOf(k: number): Place { const g = this.grid(this.setup.place + k), p = spot(this.course, g.s, g.e); return { x: p.x, y: p.y, heading: Math.atan2(p.hy, p.hx), ...this.level(g.s) }; }
@@ -234,6 +235,7 @@ export class Race {
 
   /** Where on the road to drive, and how fast because of others. */
   private think(c: Racer, all: One[], dt: number) {
+    if (this.course.def.strip) { c.near = -1; c.jammed = false; c.want = Infinity; c.goal = this.grid(c.id).e; c.aim = c.goal - this.lineAt(c.s); return; } // flat out, each in his lane
     const { course: C } = this, m = c.more, half = Math.min(this.halfAt(c.s), this.halfAt(c.s + 12)), ideal = clamp(this.lineAt(c.s + 6 + c.v * 0.35), -half, half), gapOf = (o: One) => { let d = o.s - c.s; if (C.loop) d -= Math.round(d / C.long) * C.long; return d; };
     c.near = -1; c.jammed = false; let limit = Infinity, goal = ideal, lo = -half, hi = half, hold = false; c.passing = Math.max(0, c.passing - dt);
     const side = (o: One) => o.shape.side + c.shape.side, room = 0.85 - 0.6 * m; // m of air left between two cars

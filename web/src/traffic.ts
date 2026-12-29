@@ -123,7 +123,7 @@ export class Traffic {
   constructor(land: Land, settled: (Float32Array | undefined)[], seed = 1, only?: number) {
     this.land = land; this.settled = settled; this.seed = seed; this.only = only;
     this.stops = new Stops(land); this.stops.halts.forEach((h, k) => { const key = h.road * 2 + +(h.dir > 0), l = this.calls.get(key); if (l) l.push(k); else this.calls.set(key, [k]); this.lines.add(h.road); });
-    this.junctions = land.city?.meetings ?? known.get(land) ?? findJunctions(land); known.set(land, this.junctions); if (land.city) this.ways = new CityWays(land, this as unknown as ConstructorParameters<typeof CityWays>[1]); if (land.areas) { this.town = land.areas[0].road - land.areas.length; this.desert = land.areas[1].road; } this.locks = land.roads.map(() => ({ dir: 0, n: 0 }));
+    this.junctions = land.city?.meetings ?? known.get(land) ?? findJunctions(land); known.set(land, this.junctions); if (land.city) this.ways = new CityWays(land, this as unknown as ConstructorParameters<typeof CityWays>[1]); if (land.areas) { this.town = land.areas[0].road - 2; this.desert = land.areas[1].road; this.rest = land.areas[2].road; } this.locks = land.roads.map(() => ({ dir: 0, n: 0 }));
     this.police = new Police(land, this, this.junctions);
   }
   /** Where the front of its frame is, and how far the middle of the frame is off the middle of the car. */
@@ -265,10 +265,10 @@ export class Traffic {
   /** Outside the city there are few roads: how far apart the cars appear there, m, or all of them would drive on one. */
   private thin() { return clamp(9000 / Math.max(1, this.want), 60, 300); }
   private town = Infinity; // the first road that is not one of the city
-  private desert = Infinity; // and the first in the canyon
+  private desert = Infinity; private rest = Infinity; // the first in the canyon, and the first after those
   /** Whether enough drive in the canyon already, or on the pass towards it. Its few roads go round in circles, so whoever came would stay, and more and more would follow. */
   private packed(road: number, dir: number, cop: boolean) {
-    const pass = road === this.town + 1 && dir > 0; if (!pass && road < this.desert) return false; let there = 0, coming = 0; for (const c of this.cars) if (!c.off && !!c.cop === cop) { const r = c.on[c.near]; if (r >= this.desert) there++; else if (r === this.town + 1 && c.way[c.near] > 0) coming++; }
+    const pass = road === this.town + 1 && dir > 0; if (!pass && (road < this.desert || road >= this.rest)) return false; let there = 0, coming = 0; for (const c of this.cars) if (!c.off && !!c.cop === cop) { const r = c.on[c.near]; if (r >= this.desert && r < this.rest) there++; else if (r === this.town + 1 && c.way[c.near] > 0) coming++; }
     const most = cop ? 2 : clamp(this.want / 6, 3, 14); return there + coming >= (pass ? most * 1.6 : most) || (pass && coming >= Math.max(1, most * 0.4));
   }
   /** In the city the traffic stays with the player, or the streets would look deserted: not too far away, and further off where the player is looking. */

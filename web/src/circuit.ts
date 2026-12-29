@@ -7,7 +7,7 @@ const CORNERS = [[-600, 300, 60], [430, 300, 50], [400, 110, 45], [640, 20, 60],
 export const TRACK_HALF = 6, CLEAR = 24;
 const STEP = 12, LINE_X = -60; // the start line lies on the long straight
 /** `rise`: how much higher its far end is drawn. `mark`: 150, 100 or 50 m to go to a corner. */
-export interface Wall extends Building { kind: 'block' | 'pits' | 'stand'; mark?: number; pit?: boolean; rise?: number }
+export interface Wall extends Building { kind: 'block' | 'pits' | 'stand' | 'strip'; mark?: number; pit?: boolean; rise?: number }
 
 const wrap = (i: number, n: number) => ((i % n) + n) % n;
 function resample(p: number[][], step: number) {

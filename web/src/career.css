@@ -17,3 +17,21 @@ body.new :is(#purse,#visit,#fit){background:var(--glass);color:var(--ink);border
 body.new #pages .careerOpen{margin:0 0 14px;padding:14px 18px;font-size:19px;border-left:0;box-shadow:inset 5px 0 0 #3fc472}body.new #pages .careerOpen small{font-size:15px}
 @media(max-width:1180px){#purse{top:62px}}@media(max-width:1750px){body.new #purse{top:66px}}
 @media(pointer:coarse),(max-width:640px){#purse{min-width:0;padding:3px 10px 5px;font-size:12px;left:auto;right:62px;top:128px;transform:none}body.new #purse{top:178px;right:62px}body:not(.new) #purse:has(+#visit:not([hidden])){display:none}#career .card.car{gap:8px}#career .gauge{gap:5px}#career .gauge span:first-child{width:66px}#career .gauge span:last-child{width:auto;min-width:32px}#purse b{font-size:17px}#visit{bottom:150px;font-size:14px}#career{padding:0 12px 14px!important}#career h1{font-size:23px}#careerSum{font-size:14px}#careerTabs button{font-size:12px;padding:0;letter-spacing:-.01em}#career .card{flex-wrap:wrap;padding:8px}#career figure{width:78px}#career .card>.deal{width:100%;display:flex;align-items:center;gap:10px;text-align:left}#career .deal button{width:auto;flex:1}#career .foot{flex-direction:column}}
+/* The button to the work, and its list. */
+#workOpen{z-index:2;position:absolute;left:50%;transform:translate(-50%);top:78px;min-height:40px;padding:0 14px;border:0;border-radius:4px;background:#1763b8;color:#fff;font:inherit;font-size:16px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:8px;white-space:nowrap}
+#workOpen:hover{background:#0f529c}
+#workOpen b{background:#fff;color:#12355c;border-radius:10px;min-width:22px;padding:0 6px;font-size:14px;line-height:20px;text-align:center}
+#workOpen b:empty,#workOpen[hidden],body:not(.career) #workOpen,body.racing #workOpen,body.replaying #workOpen,body.fitting #workOpen{display:none}
+body.new #workOpen{background:var(--hi);color:#17201f;border-radius:12px;top:calc(var(--gap) + 74px)}
+body.new #workOpen:hover{background:#ffe265}
+body.new #workOpen b{background:#17201f;color:#fff}
+@media (width<=1180px){#workOpen{top:126px}}
+@media (width<=1750px){body.new #workOpen{top:140px}}
+@media (pointer:coarse),(width<=640px){#workOpen{top:184px;left:auto;right:62px;transform:none;min-height:44px;font-size:14px}body.new #workOpen{top:236px;left:auto;right:62px}}
+#career .chips{flex-wrap:wrap;overflow:visible}
+#career .chips button{flex:none;min-height:40px;border-radius:20px;padding:0 14px;font-size:15px}
+#career .chips em{font-style:normal;font-weight:500;opacity:.7;margin-left:6px}
+#career .now.team{border-color:#0b7285}
+#careerTabs{grid-template-columns:1fr 1.7fr 1fr 1fr 1fr}
+body.quarter #raceLap{display:none}
+@media (width<=640px){#career .chips{flex-wrap:nowrap;overflow-x:auto}#careerTabs{grid-template-columns:repeat(6,1fr)}#careerTabs button{grid-column:span 2}#careerTabs button:nth-child(2){grid-column:span 4}}
