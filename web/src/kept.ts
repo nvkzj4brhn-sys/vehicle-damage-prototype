@@ -47,11 +47,21 @@ export function kept(car: CarFile, pos: ArrayLike<number>, harm: Float32Array): 
   for (let i = 0; i < gone.length; i++) if (!gone[i]) { const d = [0, 1, 2].map(k => pos[i * 3 + k] - to[k]); for (let k = 0; k < 3; k++) off[i * 3 + k] = m[k] * d[0] + m[3 + k] * d[1] + m[6 + k] * d[2] + from[k] - rest[i * 3 + k]; } // what has come off is laid down as it was built
   return { form: formOf(car), off, harm };
 }
-/** Where the nodes of such a car go. `now`: where those of a new one stand there. `aside`: where to leave what has come off it. `ground`: how high the ground is. */
-export function settle(car: CarFile, k: Kept, now: ArrayLike<number>, aside: number[], ground: (x: number, y: number, z: number) => number): Float32Array {
-  const rest = built(car), { m, from, to } = lie(rest, now, cabin(car)), out = new Float32Array(rest.length), gone = strewn(car, k.harm); let up = 0;
+/** What is laid aside when a damaged car is set down. A part stays in one piece: a door of which one last corner holds would else hang between the car and the place far away where the rest of it lies, and that throws the car into the air. So it goes altogether if most of it has come off, else its crumbs stay with it. */
+function aside(car: CarFile, harm: Float32Array): { off: boolean[] } {
+  const gone = strewn(car, harm), sum = new Map<string, [number, number]>(); car.nodes.forEach((n, i) => { const q = sum.get(n.part) ?? [0, 0]; q[0] += +gone[i]; q[1]++; sum.set(n.part, q); });
+  const off = car.nodes.map(n => { const [g, all] = sum.get(n.part)!; return g > all / 2; }); return { off };
+}
+/** The same harm for the physics. What has come off is laid down as it was built, so its metal has to be as long as it was then: bent lengths in a straight piece would tear it apart with a bang. */
+export function easedOf(car: CarFile, k: Kept): Float32Array {
+  const { off } = aside(car, k.harm), beams = beamsOf(car), id = new Map(car.nodes.map((n, i) => [n.id, i])), out = k.harm.slice();
+  beams.forEach((b, q) => { const A = off[id.get(b.a)!], B = off[id.get(b.b)!]; if (A !== B) out[q * 2 + 1] = -1; else if (A && out[q * 2 + 1] >= 0) out[q * 2] = out[q * 2 + 1] = 0; }); off.forEach((g, i) => { if (g) out[beams.length * 2 + i] = 0; }); return out;
+}
+/** Where the nodes of such a car go. `now`: where those of a new one stand there. `yard`: where to leave what has come off it. `ground`: how high the ground is. */
+export function settle(car: CarFile, k: Kept, now: ArrayLike<number>, yard: number[], ground: (x: number, y: number, z: number) => number): Float32Array {
+  const rest = built(car), { m, from, to } = lie(rest, now, cabin(car)), out = new Float32Array(rest.length), { off: gone } = aside(car, k.harm); let up = 0;
   for (let i = 0; i < gone.length; i++) {
-    const d = [0, 1, 2].map(c => rest[i * 3 + c] + k.off[i * 3 + c] - from[c]); if (gone[i]) { out.set([aside[0] + d[0], aside[1] + d[1], aside[2] + rest[i * 3 + 2] + 0.05], i * 3); continue; }
+    const d = [0, 1, 2].map(c => rest[i * 3 + c] + (gone[i] ? 0 : k.off[i * 3 + c]) - from[c]); if (gone[i]) { out.set([yard[0] + d[0], yard[1] + d[1], yard[2] + rest[i * 3 + 2] + 0.05], i * 3); continue; }
     for (let r = 0; r < 3; r++) out[i * 3 + r] = to[r] + m[r * 3] * d[0] + m[r * 3 + 1] * d[1] + m[r * 3 + 2] * d[2];
     up = Math.max(up, ground(out[i * 3], out[i * 3 + 1], now[i * 3 + 2]) + car.nodes[i].radius * 0.5 - out[i * 3 + 2]);
   }

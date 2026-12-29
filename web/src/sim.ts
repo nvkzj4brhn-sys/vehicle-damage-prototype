@@ -18,7 +18,7 @@ import { aroundTank, tankOf } from './fuel.ts';
 import { board, EACH, stand as standAt, type Riders, type Window } from './dummies.ts';
 import { emptied, spread, type Load } from './payload.ts';
 import { mapOf, LANE, type Preset } from './presets.ts';
-import { fitsOn, kept, settle, type Kept } from './kept.ts';
+import { fitsOn, kept, easedOf, settle, type Kept } from './kept.ts';
 import { heightOf, lay, type Height } from './site.ts';
 import { adapt, stopOf, tuneOf, VEHICLES, vehicleOf, type Setup } from './vehicles.ts';
 
@@ -392,7 +392,7 @@ export class Sim {
   /** Puts it onto a car that stands where it was made, and leaves what has come off `aside`. False if it was made for another car. */
   harm(k: number, it: Kept, aside: number[]): boolean {
     const car = this.cars[k]; if (!fitsOn(car, it)) return false; const to = settle(car, it, this.places(this.nodeAt[k], this.nodeAt[k + 1]), aside, this.surface);
-    this.p.HEAPF32.set(it.harm, this.p._sim_kept(k) >> 2); this.p.HEAPF32.set(to, this.p._sim_spot(k) >> 2); this.p._sim_place_kept(k, 0); return true;
+    this.p.HEAPF32.set(easedOf(car, it), this.p._sim_kept(k) >> 2); this.p.HEAPF32.set(to, this.p._sim_spot(k) >> 2); this.p._sim_place_kept(k, 0); return true;
   }
   /** `steer`: the angle of the front wheels, rad. */
   drive(slot: number, c: Controls) { if (this.left.has(this.carCount + slot)) return; this.feet[this.carCount + slot] = c; this.p._sim_controls(this.carCount + slot, c.gas, c.brake, c.steer, c.handbrake); this.p._sim_boost(this.carCount + slot, +!!c.boost); }
@@ -481,7 +481,7 @@ function theLand(p: any, k: number): Land {
   for (const q of land.patches ?? []) { const at = p._land_patch(q.along, q.across, q.cell, q.left + dx, q.low + dy) >> 2; p.HEAPF32.set(q.height, at); p.HEAPU8.set(q.firm, p._land_patch_firm()); } // the memory may grow, so first the one, then the other
   if (land.soft) { const { map, cells } = land.soft, at = p._land_soft(SOFT.block, SOFT.many, SOFT.cell, SOFT.left + dx, SOFT.low + dy, cells.length / SOFT.block ** 2); p.HEAPU8.set(cells, at); p.HEAPU8.set(new Uint8Array(map.buffer), p._land_soft_map()); }
   }; fill(land, standing[k], 0, 0);
-  land.areas?.forEach((a, i) => { p._land_beside(a.dx, a.dy, WATER); fill(a.land, (beside[i] ??= a.land.trees.map((v, q) => (q % 3 === 0 ? v + a.dx : q % 3 === 1 ? v + a.dy : v))), a.dx, a.dy); });
+  /* A hair further west and south: a place exactly on the line between two of them has to belong to one, or the physics takes the height of the city's corner for it, a spike that tears wheels off. */ land.areas?.forEach((a, i) => { p._land_beside(a.dx - 1e-6, a.dy - 1e-6, WATER); fill(a.land, (beside[i] ??= a.land.trees.map((v, q) => (q % 3 === 0 ? v + a.dx : q % 3 === 1 ? v + a.dy : v))), a.dx, a.dy); });
   if (land.city) { const { detail: d, decks } = land.city; p._city_size(FINE.side, FINE.tile, FINE.n, FINE.unit, d.cells.length / FINE.n ** 2); p.HEAPU8.set(new Uint8Array(d.map.buffer), p._city_map()); p.HEAPU8.set(new Uint8Array(d.cells.buffer), p._city_cells()); for (let i = 0; i < decks.length; i += DECK) p._city_deck(...decks.subarray(i, i + DECK)); p._city_done(); }
   return land;
 }

@@ -62,8 +62,8 @@ export function buildRegion(): Land {
   const others = (d: number[]) => (bed: Bed, lay: ReturnType<typeof layer>) => { for (const k of [7, 2, 3, 4, 6, ...courses[1] ? [5] : []]) pass(k, d)(bed, lay); };
   const beside = (map: number, k: number, d: number[]) => buildLand(map, { raw: (x, y) => raw(x + d[0], y + d[1]), pass: (bed, lay) => { const p = pass(k, d)(bed, lay); others(d)(bed, lay); if (map === 1) lay({ name: 'Drag strip', kind: ASPHALT, points: [[-656, STRIP_AT.y], [STRIP_AT.x, STRIP_AT.y], [0, STRIP_AT.y], [320, STRIP_AT.y], [640, STRIP_AT.y]] }, 24 / 3.6, true); return p; } });
   const park = beside(0, 0, EAST), dry = beside(3, 1, SOUTH), motor = beside(1, 7, MOTOR), city = buildLand(2, { raw, pass: (bed, lay) => { pass(0, [0, 0])(bed, lay); pass(1, [0, 0])(bed, lay); others([0, 0])(bed, lay); } });
-  stitch(city.height, park.height, k => k * SIDE, true); stitch(city.height, dry.height, k => k, false, k => 0.5 * ease((SIDE - 1 - k) / 40)); // in the corner where all meet the city already fits the park, so there only the canyon gives way
-  stitch(park.height, motor.height, k => k, false, k => 0.5 * ease(k / 40)); stitch(dry.height, motor.height, k => k * SIDE, true);
+  const near = roadsNear(courses); stitch(city.height, park.height, k => k * SIDE, true, undefined, near, [HALF, 0]); stitch(city.height, dry.height, k => k, false, k => 0.5 * ease((SIDE - 1 - k) / 40), near, [0, -HALF]); // in the corner where all meet the city already fits the park, so there only the canyon gives way
+  stitch(park.height, motor.height, k => k, false, k => 0.5 * ease(k / 40), near, [EAST[0], -HALF]); stitch(dry.height, motor.height, k => k * SIDE, true, undefined, near, [HALF, SOUTH[1]]);
   for (const l of [city, park, dry]) if (l.drawn) for (let k = 0; k < SIDE; k++) for (let d = 0; d < 24; d++) { const o = l === dry ? (SIDE - 1 - d) * SIDE + k : -1, a = k * SIDE + SIDE - 1 - d, b = d * SIDE + k; for (const q of l === dry ? [o] : [a, b]) l.drawn[q] = l.height[q]; }
   const paved = courses.map(({ name, line, up, ring }): Road => ({ name, kind: ring ? HIGHWAY : ASPHALT, closed: !!ring, points: Float32Array.from(line.flatMap(([x, y], i) => [x, y, up[i]])) })), roads: Road[] = [...city.roads, ...paved.slice(0, FROM_CITY)], areas: Area[] = [];
   for (const [land, [dx, dy]] of [[park, EAST], [dry, SOUTH]] as const) { areas.push({ land, dx, dy, road: roads.length }); for (const r of land.roads) roads.push(moved(r, dx, dy)); }
@@ -106,10 +106,19 @@ function cut({ height, hard }: Bed, line: number[][], up: number[], slope: (x: n
 }
 
 /** Both sides of a border get the same height there. `share`: how much of the way the first one goes. */
-function stitch(a: Float32Array, b: Float32Array, along: (k: number) => number, east: boolean, share = (_: number) => 0.5) {
-  const reach = 24, step = east ? 1 : SIDE, last = (SIDE - 1) * step; let worst = 0, where = 0;
-  for (let k = 0; k < SIDE; k++) { const p = along(k) + (east ? last : 0), q = along(k) + (east ? 0 : last), d = b[q] - a[p], u = share(k); if (Math.abs(d) > worst) { worst = Math.abs(d); where = k * CELL - HALF; } for (let r = 0; r < reach; r++) { const w = 1 - ease(r / reach); a[p + (east ? -r : r * step)] += d * w * u; b[q + (east ? r : -r * step)] -= d * w * (1 - u); } }
+function stitch(a: Float32Array, b: Float32Array, along: (k: number) => number, east: boolean, share = (_: number) => 0.5, road: (x: number, y: number) => boolean = () => false, at = [0, 0]) {
+  const step = east ? 1 : SIDE, last = (SIDE - 1) * step; let worst = 0, where = 0;
+  // `reach`: over how many squares the difference fades out. Where a road runs along behind the line it ends before that road, which has the right height already.
+  const free = (side: number) => { const raw = Array.from({ length: SIDE }, (_, k) => { for (let r = 1; r < REACH; r++) { const u = -HALF + k * CELL, v = r * CELL * side; if (east ? road(at[0] + v, at[1] + u) : road(at[0] + u, at[1] - v)) return Math.max(3, r - 1); } return REACH; }); return raw.map((_, k) => { let s = 0, n = 0; for (let q = Math.max(0, k - 6); q <= Math.min(SIDE - 1, k + 6); q++) { let low = REACH; for (let o = Math.max(0, q - 6); o <= Math.min(SIDE - 1, q + 6); o++) low = Math.min(low, raw[o]); s += low; n++; } return s / n; }); };
+  const A = free(-1), B = free(1);
+  for (let k = 0; k < SIDE; k++) { const p = along(k) + (east ? last : 0), q = along(k) + (east ? 0 : last), d = b[q] - a[p], u = share(k); if (Math.abs(d) > worst) { worst = Math.abs(d); where = k * CELL - HALF; } for (let r = 0; r < REACH; r++) { a[p + (east ? -r : r * step)] += d * (1 - ease(Math.min(1, r / A[k]))) * u; b[q + (east ? r : -r * step)] -= d * (1 - ease(Math.min(1, r / B[k]))) * (1 - u); } }
   gaps.push(worst, where);
+}
+const REACH = 24;
+/** Whether one of the roads over the borders lies there, with its shoulders. */
+function roadsNear(courses: Course[]) {
+  const on = new Set<number>(), key = (x: number, y: number) => Math.round(x / 2) * 100000 + Math.round(y / 2); for (const c of courses) { const w = c.ring ? 14 : 8; for (const [x, y] of c.line) if (Math.abs(x - HALF) < 90 || Math.abs(y + HALF) < 90) for (let i = -w; i <= w; i += 2) for (let j = -w; j <= w; j += 2) if (i * i + j * j <= w * w) on.add(key(x + i, y + j)); }
+  return (x: number, y: number) => on.has(key(x, y));
 }
 /** For the tests: how far apart the borders were, m. */
 export const gaps: number[] = [];
