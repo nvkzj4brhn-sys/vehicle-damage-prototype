@@ -830,6 +830,8 @@ Browsers allow this only on a page that is closed off from others by two headers
 
 `npm run build:physics` makes three programs: `cores` (several cores), `fast` (one core) and `plain` (one core, for browsers without SIMD).
 
+F2 (or the button under Settings, Speed check) shows on the screen how many cores the physics uses, how hard it works and how many pictures a second there are.
+
 Measured with two cores, as a share of real time: four fine cars around the player 62% on one and 40% on two, eight 148% and 113%. The player alone gains nothing.
 
 ## Test it

@@ -617,6 +617,7 @@ function start() {
   speed.oninput = sync;
   speed.onchange = () => crash();
   addEventListener('keydown', e => {
+    if (e.key === 'F2' && !e.repeat) { e.preventDefault(); return meter(!metered); }
     if (atlas.open) return atlas.key(e);
     const typing = (e.target as HTMLElement).matches?.('input:not([type=range],[type=checkbox]),select'), sliding = (e.target as HTMLElement).matches?.('input[type=range]') && /^(Arrow|Page|Home|End)/.test(e.key);
     if (typing || sliding && !replay) return;
@@ -952,9 +953,18 @@ function start() {
   function pace(now: number) {
     count++; slowest = Math.max(slowest, now - previous); previous = now;
     if (now - since < 2000) return;
-    if (now - since < 4000) $('pace').textContent = `${(count * 1000 / (now - since)).toFixed(0)} pictures a second, longest wait ${slowest.toFixed(0)} ms, physics ${((snaps.at(-1)?.load ?? 0) * 100).toFixed(0)}%, sharpness ${scene.sharpness}, ${scene.graphics}, ${{ fine: 'fine crash detail', basic: 'basic crash detail', nodes: 'car with more nodes', zones: 'car with crumple zones', both: 'car with more nodes and crumple zones' }[build]}`;
-    count = slowest = 0; since = now;
+    if (now - since < 4000) $('pace').textContent = `${(count * 1000 / (now - since)).toFixed(0)} pictures a second, longest wait ${slowest.toFixed(0)} ms, physics ${((snaps.at(-1)?.load ?? 0) * 100).toFixed(0)}% on ${(snaps.at(-1)?.cores ?? 1) > 1 ? `${snaps.at(-1)!.cores} cores` : 'one core'}, sharpness ${scene.sharpness}, ${scene.graphics}, ${{ fine: 'fine crash detail', basic: 'basic crash detail', nodes: 'car with more nodes', zones: 'car with crumple zones', both: 'car with more nodes and crumple zones' }[build]}`;
+    if (metered) showMeter(count * 1000 / (now - since)); count = slowest = 0; since = now;
   }
+  /** The same while driving, on the screen: how many cores the physics uses, out of those there are. */
+  let metered = false; try { metered = localStorage.getItem('meter') === 'on'; } catch { /* private window */ }
+  function showMeter(rate?: number) {
+    const s = snaps.at(-1), all = navigator.hardwareConcurrency || 1, on = s?.cores ?? 1; $('meterCores').textContent = `${on} of ${all}`; $('meterLoad').textContent = `${((s?.load ?? 0) * 100).toFixed(0)}%`; if (rate !== undefined) $('meterRate').textContent = `${rate.toFixed(0)} a second`;
+    $('meterRow').replaceChildren(...Array.from({ length: Math.min(all, 32) }, (_, i) => { const e = document.createElement('i'); e.classList.toggle('on', i < on); return e; }));
+    $('meterSays').textContent = duo?.role === 'guest' ? 'The other computer works out the physics' : !globalThis.crossOriginIsolated ? 'This page may use only one core' : all < 3 ? 'With so few cores, the physics gets one' : '';
+  }
+  function meter(on: boolean) { metered = on; $('meter').hidden = !on; $('meterKey').setAttribute('aria-pressed', String(on)); $('meterKey').textContent = on ? 'Hide it while driving (F2)' : 'Show it while driving (F2)'; try { localStorage.setItem('meter', on ? 'on' : 'off'); } catch { /* private window */ } if (on) showMeter(); }
+  meter(metered); $('meterKey').onclick = () => meter(!metered);
   $('noCard').hidden = !scene.noCard;
 
   /** Sound, map and numbers must never keep the picture from being drawn. */
