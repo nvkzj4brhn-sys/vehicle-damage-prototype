@@ -207,7 +207,7 @@ API void sim_sway(double hold, double mean) { w->swayHold = hold; w->swayMean = 
 API void sim_firmness(double times) { w->firmness = times; }
 API void sim_burn(int car, double engine, int tires, double hole) {
   Car& c = w->cars[car]; c.burnt = std::max(c.burnt, engine); if (c.fuels) c.hole = std::max(c.hole, hole);
-  for (size_t k = 0; k < c.wheels.size(); k++) if (tires >> k & 1 && c.wheels[k].air > 0) { c.wheels[k].air = std::max(0.0, c.wheels[k].air - 0.05); c.asleep = false; c.stillFor = 0; }  // called 20 times a second
+  for (size_t k = 0; k < c.wheels.size(); k++) if (tires >> k & 1 && c.wheels[k].air > 0) { c.wheels[k].air = std::max(0.0, c.wheels[k].air - 0.12); c.asleep = false; c.stillFor = 0; }  // called 20 times a second
 }
 API void sim_tank_beam(int car, int beam) { w->tankBeam(car, beam); }
 API void sim_fill(int car, double rate) { Car& c = w->cars[car]; c.fills = rate; if (rate > 0) { c.asleep = false; c.stillFor = 0; } }  // L/s

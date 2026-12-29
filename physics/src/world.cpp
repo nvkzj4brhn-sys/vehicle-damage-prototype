@@ -485,8 +485,8 @@ void World::findPairs() {
   near_.clear(); nearTriangles_.clear();
   wanted_.clear(); fresh_.assign(parts.size(), 0); std::vector<int>& stale = stale_; stale.clear();  // whose triangles have to be brought up to date
   auto place = [](Vec3 v) { return f4{float(v.x), float(v.y), float(v.z), 0}; };
-  for (const Part& p : parts) if (!cars[p.car].asleep) for (const Part& q : parts) {  // nodes of p against the surface of q
-    if (p.car == q.car || q.surface.empty() || cars[q.car].asleep) continue;
+  for (const Part& p : parts) for (const Part& q : parts) {  // nodes of p against the surface of q
+    if (p.car == q.car || q.surface.empty() || (cars[p.car].asleep && cars[q.car].asleep)) continue;
     double margin = reachBefore(p, q), far = margin + coverOf(q) + (p.isWheel ? p.wheelReach : coverOf(p));
     if (!isNear(p.bounds, q.bounds, far)) continue;
     if (const int k = int(&q - parts.data()); !fresh_[k]) { fresh_[k] = 1; stale.push_back(k); }
@@ -579,7 +579,7 @@ void World::findPairs() {
       }
     }
   };
-  for (size_t q = 1; q < parts.size(); q++) if (parts[q].isWheel && !cars[parts[q].car].asleep) for (size_t p = 0; p < q; p++) if (parts[p].isWheel && parts[p].car != parts[q].car && !cars[parts[p].car].asleep) search(parts[p], parts[q], pairs_, tires);
+  for (size_t q = 1; q < parts.size(); q++) if (parts[q].isWheel) for (size_t p = 0; p < q; p++) if (parts[p].isWheel && parts[p].car != parts[q].car && !(cars[parts[q].car].asleep && cars[parts[p].car].asleep)) search(parts[p], parts[q], pairs_, tires);
   own_.resize(cars.size()); accounts_.resize(cars.size());
   cores::each(int(cars.size()), [&](int k) {
     static thread_local std::vector<Pair> held; const Car& c = cars[k]; std::vector<Pair>& mine = own_[k]; held.clear(); for (const Pair& q : mine) if (q.held > 0) held.push_back(q); mine.clear(); if (c.asleep && held.empty()) return;
@@ -591,31 +591,44 @@ void World::findPairs() {
 }
 
 // The first car is the player's and never sleeps.
+// Others rest once they are quiet, also when they lean on each other: a car that rests is like a wall for those that do not. Whatever moves close to it wakes it, and it wakes the next one only by moving itself.
 void World::sleepOrWake() {
+  static thread_local std::vector<char> moves; moves.assign(cars.size(), 0);
+  for (size_t k = 0; k < cars.size(); k++) if (Car& c = cars[k]; !c.asleep) {
+    for (int q = c.body; q < c.endPart; q++) if (const Part& p = parts[q]; p.isWheel && p.state == PartState::off && !p.nodes.empty()) {  // a wheel that has come off would wobble on its edge for ever, like a top
+      Vec3 v{}; double m = 0; for (int i : p.nodes) { v = v + vel[i] * nodes[i].mass; m += nodes[i].mass; } v = v * (1 / m); double most = dot(v, v), lost = 0;
+      for (int i : p.nodes) most = std::max(most, dot(vel[i], vel[i])); if (most > 4) continue;
+      for (int i : p.nodes) { const double was = dot(vel[i], vel[i]); vel[i] = v + (vel[i] - v) * 0.98; lost += 0.5 * nodes[i].mass * (was - dot(vel[i], vel[i])); } e_.damping += lost;
+    }
+    double kinetic = 0;
+    for (int i = c.firstNode; i < c.endNode; i++) kinetic += 0.5 * nodes[i].mass * dot(vel[i], vel[i]);
+    const bool idle = c.controls.gas == 0 && !(c.manned && (c.controls.brake > 0 || c.controls.steer != 0));
+    if (idle && !c.manned && (k || each) && kinetic < kStillEnergy * c.heft * c.heft) for (Wheel& w : c.wheels) { const double was = w.spin; w.spin *= 0.98; e_.damping += 0.5 * w.inertia * (was * was - w.spin * w.spin); }  // one that hangs in the air or has come off would turn for ever
+    for (const Wheel& w : c.wheels) kinetic += 0.5 * w.inertia * w.spin * w.spin;
+    moves[k] = !(kinetic < kStillEnergy * c.heft * c.heft && idle);
+    c.stillFor = moves[k] ? 0 : c.stillFor + kPairSteps * stepDt_;
+  }
   for (size_t k = each ? 0 : 1; k < cars.size(); k++) {  // the player's car stays awake
     Car& c = cars[k];
-    bool alone = true; const Vec3 size = c.bounds.hi - c.bounds.lo; const bool strewn = std::max(size.x, size.y) > 2 * kWhole;  // its parts lie far apart
+    if (!c.asleep && moves[k]) continue;
+    bool calm = true; const Vec3 size = c.bounds.hi - c.bounds.lo; const bool strewn = std::max(size.x, size.y) > 2 * kWhole;  // its parts lie far apart
     auto close = [&](const Part& p) {
       if (!isNear(p.bounds, c.bounds, kWheelReach + 2 * kPairMargin)) return false;
       if (strewn) { for (int q = c.body; q < c.endPart; q++) if (isNear(p.bounds, parts[q].bounds, kWheelReach + 2 * kPairMargin)) return true; return false; }
       return true;
     };
     int mate = -1; for (const Hitch& h : hitches) if (h.held && (h.car[0] == int(k) || h.car[1] == int(k))) mate = h.car[h.car[0] == int(k)];  // a trailer rests together with the car in front, or not at all
-    if (mate == 0 && !each) alone = false; if (mate >= 0 && !cars[mate].asleep && cars[mate].stillFor == 0) c.asleep = false;
-    for (size_t o = 0; o < cars.size() && alone; o++) if (o != k && int(o) != mate && isNear(cars[o].bounds, c.bounds, kWheelReach + 2 * kPairMargin))
-      for (const Part& p : parts) if (p.car == int(o) && close(p)) alone = false;
-    if (alone && pieceNear(c.bounds, kWheelReach)) alone = false;
-    if (alone && !movers.empty() && moverNear(c.bounds, 2)) alone = false;
-    if (!alone || (c.fuels && (c.fills > 0 || c.drips > 0))) { c.asleep = false; c.stillFor = 0; continue; }  // fuel runs in or out only while it is awake
+    if (mate == 0 && !each) calm = false; if (mate >= 0 && !cars[mate].asleep && cars[mate].stillFor == 0) c.asleep = false;
+    for (size_t o = 0; o < cars.size() && calm; o++) if (moves[o] && o != k && int(o) != mate && isNear(cars[o].bounds, c.bounds, kWheelReach + 2 * kPairMargin))
+      for (int q = cars[o].body; q < cars[o].endPart && calm; q++) if (close(parts[q])) calm = false;
+    if (calm && pieceNear(c.bounds, kWheelReach)) calm = false;
+    if (calm && !movers.empty() && moverNear(c.bounds, 2)) calm = false;
+    if (!calm || (c.fuels && (c.fills > 0 || c.drips > 0))) { c.asleep = false; c.stillFor = 0; continue; }  // fuel runs in or out only while it is awake
     if (c.asleep) continue;
-    double kinetic = 0;
-    for (int i = c.firstNode; i < c.endNode; i++) kinetic += 0.5 * nodes[i].mass * dot(vel[i], vel[i]);
-    for (const Wheel& w : c.wheels) kinetic += 0.5 * w.inertia * w.spin * w.spin;
-    const bool idle = c.controls.gas == 0 && !(c.manned && (c.controls.brake > 0 || c.controls.steer != 0));
-    c.stillFor = kinetic < kStillEnergy * c.heft * c.heft && idle ? c.stillFor + kPairSteps * stepDt_ : 0;
     if (c.stillFor < (c.manned ? 5 : 1) * kStillTime || (mate >= 0 && !cars[mate].asleep && cars[mate].stillFor < kStillTime)) continue;
     c.asleep = true;
     for (int i = c.firstNode; i < c.endNode; i++) vel[i] = {};
+    for (int q = c.body; q < c.endPart; q++) { parts[q].speed = {}; parts[q].spread = 0; }
     for (Wheel& w : c.wheels) w.spin = 0;
   }
 }

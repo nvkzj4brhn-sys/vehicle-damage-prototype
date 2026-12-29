@@ -837,6 +837,8 @@ F2 (or the button under Settings, Speed check) shows on the screen how many core
 
 Measured with two cores, as a share of real time: four fine cars around the player 62% on one and 40% on two, eight 148% and 113%. The player alone gains nothing. A tank that drives through eight fine cars takes a quarter less time on two cores than when contacts were worked out on one; about 16% of that work still is.
 
+Cars that stand still rest and cost nothing, also in a heap of wrecks: one that rests is like a wall for the others, and whatever moves close to it wakes it. After a tank has driven through eight cars the physics takes 270% of real time on one core, and 58% once they have come to rest, burnt out or not. A tire that bursts in a fire wakes its car for a moment.
+
 ## Test it
 
 - `npm test`: runs everything for each vehicle and for every build of the sedan. That takes a long time; `CAR=truck node --test physics/tests/*.test.ts` runs one, `CAR=sedan-basic` one build. Some limits differ by vehicle, and the tests say where. It checks that nothing passes through a pole, that cars come apart again after a crash, and that the roof and cabin give way when they should; crash checks (energy balance, repeatability, time-step accuracy) and driving checks (parking, acceleration, braking, steering, ramp, damaged steering), and that the body follows every crash without holes or spikes. Parts checks: each kind comes off in a crash and stays on in hard driving. Park checks: road slopes, standing on hills, driving each sort of road, hitting trees and rocks at up to 160 km/h, the lake and the edges

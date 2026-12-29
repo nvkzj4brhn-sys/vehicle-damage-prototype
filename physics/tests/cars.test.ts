@@ -4,8 +4,10 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { carOf } from '../../web/src/garage/index.ts';
 import { BODY, BUILD, KIND, TRUCK } from './which.ts';
+import { slotCars } from '../../web/src/fleet.ts';
 import { PRESETS } from '../../web/src/presets.ts';
-import { DT, NO_INPUT, Sim, type CarFile } from '../../web/src/sim.ts';
+import { groundAt } from '../../web/src/land.ts';
+import { DT, NO_INPUT, parkLand, Sim, type CarFile } from '../../web/src/sim.ts';
 import { Skin, type BodyMesh } from '../../web/src/skin.ts';
 
 const car: CarFile = JSON.parse(readFileSync(new URL(`../../cars/${process.env.CAR ?? 'sedan'}.json`, import.meta.url), 'utf8'));
@@ -155,4 +157,13 @@ test('one car stops at the visible side of the other, not inside it', async t =>
 test('every vehicle the page makes, in every build, has only valid numbers', () => {
   const bad = (o: unknown): boolean => (typeof o === 'number' ? !Number.isFinite(o) : !!o && typeof o === 'object' && Object.values(o).some(bad));
   for (const v of ['sedan', 'sports', 'hatch', 'rally', 'limo', 'suv', 'pickup', 'buggy', 'proto', 'truck', 'bus', 'firetruck', 'tank']) for (const b of ['fine', 'basic', 'nodes', 'zones', 'both'] as const) assert.ok(!bad(carOf(v, b)), `${v} ${b}`);
+});
+
+test('wrecks that lean on each other come to rest, and wake when something moves them', { skip: KIND !== 'sedan' && 'one car is enough' }, async () => {
+  const s = await Sim.create(carOf('tank', 'fine'), PRESETS.find(p => p.id === 'park')!, 0, DT, false, undefined, slotCars(), { vehicle: 'tank', aids: 'all', manual: false }); s.step(400); const land = parkLand(0)!;
+  const o = s.of(0), l = Math.hypot(o.hx, o.hy), u = o.hx / l, v = o.hy / l, h = Math.atan2(v, u) + Math.PI / 2 * 0.9; // across the tank's way, two and two
+  for (let i = 0; i < 4; i++) { const f = s.fileOf(s.carCount + i), pos = new Float32Array(f.nodes.length * 3), d = 11 + (i >> 1) * 5, e = (i % 2 ? 1 : -1) * 1.4, x = o.x + u * d - v * e, y = o.y + v * d + u * e, z = groundAt(land.height, x, y)[0] + 0.03; f.nodes.forEach(({ pos: [a, b, c] }, k) => pos.set([x + Math.cos(h) * a - Math.sin(h) * b, y + Math.sin(h) * a + Math.cos(h) * b, c + z], k * 3)); s.put(i, pos, [0, 0, 0], 0); s.drive(i, { ...NO_INPUT, handbrake: 1 }); }
+  const all = [0, 1, 2, 3], run = (gas: number, seconds: number) => { for (let t = 0; t < seconds * 50; t++) { s.controls({ ...NO_INPUT, gas, handbrake: gas ? 0 : 1 }); s.step(40); } }, resting = () => all.map(i => s.asleep(s.carCount + i)), broken = all.reduce((n, i) => n + s.of(s.carCount + i).broken, 0);
+  run(1, 1.6); assert.ok(resting().some(z => !z), 'it hits them'); run(0, 14); assert.deepEqual(resting(), [true, true, true, true]); assert.ok(all.reduce((n, i) => n + s.of(s.carCount + i).broken, 0) > broken + 5, 'they are wrecks');
+  run(1, 0.6); assert.ok(resting().some(z => !z), 'the tank drives on'); assert.ok(s.positions().every(Number.isFinite));
 });
