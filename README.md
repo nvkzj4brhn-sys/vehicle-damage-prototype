@@ -500,6 +500,7 @@ You begin with $2,500, a rusty hatchback with 187,400 km on it and no reputation
 | Jobs and contracts | About 48 offers a day on the whole map, sorted by kind and by area; the ones you cannot take yet say why |
 | My cars | Repair, tires, service, brake pads, parts, insurance, history, changing cars (only at Speedline Garage) |
 | Dealers | Used and new cars, and selling yours (only at Eastside Used Cars and Prestige Motors) |
+| Scrapyard | Wrecks, repairs with used parts, taking cars apart (only at the City Recycling Yard) |
 | Money | What a day costs, your credit, the account |
 
 - **Contracts.** Taxi rides, deliveries, parcels, car tests, recovery with the tow cable, time trials, off-road trails, car deliveries, races, drag races, supply runs, guest shuttles, ranger patrols, mountain rescue, rally stages, bus shifts, fire calls and risky parcels with the police behind you. Hard ones need a better reputation (ten levels). During car tests and time trials the police let you be fast. What is far and hard pays more; four stars bring the agreed pay, five a tip, fewer cost something, and so does arriving with a battered car. A borrowed vehicle has to come back in one piece: its damage is taken from your pay. Where a contract begins far away, a transporter takes you and your car there for a fee.
@@ -509,6 +510,8 @@ You begin with $2,500, a rusty hatchback with 187,400 km on it and no reputation
 - **Transfer.** Come with your car trailer. You get into the customer's car, drive it up the ramps, strap it down with **X**, and bring it to its new owner. It is part of the load then: the trailer gets as heavy as the car is.
 - **Damage stays.** The bent shape of the car, torn off parts and every fault are stored and put back the next time you get in. Only the garage repairs them. **R** asks what to do when you are stuck: back onto the road, a tow to the garage, a can of fuel, or giving the contract up.
 - **Used cars.** Those that were hit have really been crashed: the game does it in the background, and you buy the car as it came out.
+- **Scrapyard.** At the City Recycling Yard lie about six wrecks a day, really crashed at 38 to 60 km/h. The list says what the repair there costs and what the car is worth afterwards. Used parts cost 40% of a repair in the garage, but take 6% off what the car is worth each time. A tow truck brings a wreck to your garage; on your own empty car trailer it costs nothing, and you unload it in the garage under My cars. It rides on the trailer without its dents. A car taken apart gives parts that pay up to three quarters of the next repair of the same kind of car, or can be sold.
+- **Selling privately.** Put an advertisement in the paper for a car in your garage, from a quick price to a dream price. While you drive, people call and make an offer: more than a dealer pays, but it takes time.
 - **Upkeep.** Tires, oil and brake pads wear with distance and with how hard you drive, and worn ones hold, pull and brake less. Gas, fines, insurance ($18 and more a day) and a second place in the garage cost money. A day lasts 20 minutes at the wheel.
 - **Tuning.** It is done in your garage: drive to Speedline Garage, stop, and press **X**. From anywhere else the garage button, or **G**, marks the way there. The garage and the engine workshop show a bill: buy what you have chosen, or undo it.
 - **The maps** show the garage (house), the dealers ($) and everybody who has work for you.
@@ -886,7 +889,7 @@ Cars that stand still rest and cost nothing, also in a heap of wrecks: one that 
 | `web/src/cityview.ts`, `web/src/citymesh.ts`, `web/src/citypaint.ts`, `web/src/cityshapes.ts`, `web/src/parkedview.ts`, `web/src/trainview.ts` | How the city is drawn |
 | `web/src/cityways.ts`, `web/src/rail.ts` | Rules of the road in the city, and its trains and level crossings |
 | `web/src/jobs.ts`, `web/src/route.ts`, `web/src/jobview.ts`, `web/src/jobpanel.ts` | The jobs in the city, the way through the streets, and how both are shown |
-| `web/src/career.ts`, `web/src/contracts.ts`, `web/src/errand.ts`, `web/src/careerview.ts`, `web/src/career.css` | The career: money and cars, contracts, driving them, and its window |
+| `web/src/career.ts`, `web/src/scrapyard.ts`, `web/src/contracts.ts`, `web/src/errand.ts`, `web/src/careerview.ts`, `web/src/career.css` | The career: money and cars, contracts, driving them, and its window |
 | `web/src/kept.ts`, `physics/src/kept.cpp` | Keeps the damage of a car and puts it back |
 | `web/src/payload.ts` | What goods and passengers weigh, and which points of a vehicle carry it |
 | `web/src/others.ts` | The engines of other cars: which are heard, how loud, from where and at what pitch |

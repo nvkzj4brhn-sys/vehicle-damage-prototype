@@ -32,9 +32,9 @@ body.new #workOpen b{background:#17201f;color:#fff}
 #career .chips button{flex:none;min-height:40px;border-radius:20px;padding:0 14px;font-size:15px}
 #career .chips em{font-style:normal;font-weight:500;opacity:.7;margin-left:6px}
 #career .now.team{border-color:#0b7285}
-#careerTabs{grid-template-columns:1fr 1.7fr 1fr 1fr 1fr}
+#careerTabs{grid-template-columns:1fr 1.7fr 1fr 1fr 1.1fr 1fr}
 body.quarter #raceLap{display:none}
-@media (width<=640px){#career .chips{flex-wrap:nowrap;overflow-x:auto}#careerTabs{grid-template-columns:repeat(6,1fr)}#careerTabs button{grid-column:span 2}#careerTabs button:nth-child(2){grid-column:span 4}}
+@media (width<=640px){#career .chips{flex-wrap:nowrap;overflow-x:auto}#careerTabs{grid-template-columns:repeat(6,1fr)}#careerTabs button{grid-column:span 2}#careerTabs button:nth-child(2){grid-column:span 4}#careerTabs button:last-child{grid-column:span 6}}
 #trailerKeys{position:absolute;z-index:2;left:50%;bottom:76px;transform:translateX(-50%);display:flex;gap:8px}#trailerKeys button{min-height:44px;padding:0 18px;border:0;border-radius:12px;background:var(--glass,#f4f2ecf2);color:var(--ink);font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}#ridePick{width:min(420px,calc(100vw - 24px))}#ridePick h1{font-size:26px;margin:0 0 12px}#rideList{display:grid;gap:8px;margin-bottom:12px}#ridePick button{width:100%;min-height:44px;font-weight:700}#trailerKeys button[hidden],#trailerKeys[hidden],body.replaying #trailerKeys,body.fitting #trailerKeys,body.racing #trailerKeys,body.editing #trailerKeys,#visitGo[hidden]{display:none}
 @media(pointer:coarse),(max-width:640px){#trailerKeys{bottom:auto;top:290px;left:auto;right:62px;transform:none;flex-direction:column}#trailerKeys button{font-size:14px;padding:0 12px}}
 #career .save{flex-wrap:wrap}#career .save .row{flex:1 1 100%;margin-top:0}#career .save .row button{flex:1 1 120px}#career .save.mine{border-color:#2f7a45;border-width:2px}

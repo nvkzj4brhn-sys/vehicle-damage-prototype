@@ -8,6 +8,7 @@ import { priceOf } from './engine/model.ts';
 import type { Fault } from './kept.ts';
 import { TRAILERS, trailersFor } from './structures.ts';
 import { tidy, type Id } from './trailers.ts';
+import { ASKS, calls, type Advert } from './scrapyard.ts';
 
 /** What a new one costs. The tank is not for sale. */
 export const PRICES: Record<string, number> = { hatch: 14000, buggy: 17000, sedan: 21000, pickup: 31000, suv: 42000, rally: 74000, sports: 92000, limo: 98000, truck: 118000, bus: 190000, firetruck: 260000, proto: 940000 };
@@ -23,10 +24,10 @@ export const heavyOf = (v: string) => HEAVY[v] ?? 1;
 export interface Upkeep { tires: number; oil: number; pads: number }
 export interface Entry { day: number; what: string; money?: number }
 /** A car that is owned. `km`: on the clock. `fuel`: L or kWh. `kept`: the harm on it, packed; `faults`: the same in words; `at`: where it stands, or in the garage. `fitted`: parts that were bought for it, also those that are not on it now. */
-export interface Owned { id: number; vehicle: string; name: string; tuning: Tuning; style: Style; km: number; fuel: number; upkeep: Upkeep; kept?: string; faults: Fault[]; at?: [number, number, number, number]; insured: boolean; fitted: string[]; paid: number; earned: number; since: number; log: Entry[]; former: number }
+export interface Owned { id: number; vehicle: string; name: string; tuning: Tuning; style: Style; km: number; fuel: number; upkeep: Upkeep; kept?: string; faults: Fault[]; at?: [number, number, number, number]; insured: boolean; fitted: string[]; paid: number; earned: number; since: number; log: Entry[]; former: number; /** How often it was repaired with used parts, and the advertisement for it. */ patched?: number; advert?: Advert }
 /** A car on the used market. `hit`: how it was damaged before, which is then done to it for real; `kept`: once that is worked out. `ask`: what the seller wants. */
-export interface Offer { id: number; vehicle: string; km: number; upkeep: Upkeep; style: Style; more?: Upgrades; ask: number; former: number; hit?: { how: string; speed: number }; kept?: string; faults?: Fault[]; sold?: boolean }
-export interface Career { version: 1; name: string; money: number; points: number; day: number; clock: number; seed: number; ids: number; cars: Owned[]; active: number; slots: number; market: Offer[]; marketDay: number; ledger: Entry[]; done: Record<string, { n: number; stars: number }>; boardDay: number; taken: string[]; best: Record<string, number>; driven: number; work?: unknown; deal?: Deal; trailers: OwnTrailer[] }
+export interface Offer { id: number; vehicle: string; km: number; upkeep: Upkeep; style: Style; more?: Upgrades; ask: number; former: number; hit?: { how: string; speed: number }; kept?: string; faults?: Fault[]; sold?: boolean; /** It lies on the scrapyard. */ scrap?: boolean }
+export interface Career { version: 1; name: string; money: number; points: number; day: number; clock: number; seed: number; ids: number; cars: Owned[]; active: number; slots: number; market: Offer[]; marketDay: number; ledger: Entry[]; done: Record<string, { n: number; stars: number }>; boardDay: number; taken: string[]; best: Record<string, number>; driven: number; work?: unknown; deal?: Deal; trailers: OwnTrailer[]; /** Used parts for each kind of car, by what they are worth. */ spares: Record<string, number>; /** Private sales so far, and what they brought. */ flips?: { n: number; won: number } }
 /** A racing contract that has been signed: so many races, and the places so far. */
 export interface Deal { team: string; of: number; left: number; start: number; bonus: number; level: number; seed: number; places: number[] }
 
@@ -69,9 +70,10 @@ export const conditionOf = (vehicle: string, faults: Fault[]) => Math.max(0, 1 -
 export const inWords = (c: number) => (c > 0.985 ? 'Undamaged' : c > 0.93 ? 'Good' : c > 0.8 ? 'Scratched' : c > 0.6 ? 'Damaged' : c > 0.3 ? 'Badly damaged' : 'Wreck');
 /** What all the parts on it have cost. */
 export function partsWorth(vehicle: string, more: Upgrades = {}, style: Style = {}): number { return total(fitting(vehicle, { more: {}, style: {} }, { more, style }, [])); }
+export const wearCost = (v: string, w: Upkeep) => UPKEEP.reduce((a, u) => a + u.cost(v) * w[u.id], 0);
 export const ageing = (km: number) => 0.13 + 0.72 * Math.exp(-km / 95000);
-export function worth(c: { vehicle: string; km: number; upkeep: Upkeep; faults: Fault[]; tuning?: Tuning; style?: Style }): number {
-  const whole = PRICES[c.vehicle] * ageing(c.km) + 0.45 * partsWorth(c.vehicle, c.tuning?.more, c.style) - UPKEEP.reduce((a, u) => a + u.cost(c.vehicle) * c.upkeep[u.id], 0); return Math.max(round(PRICES[c.vehicle] * 0.02), round(whole - 0.92 * total(repairs(c.vehicle, c.faults))));
+export function worth(c: { vehicle: string; km: number; upkeep: Upkeep; faults: Fault[]; tuning?: Tuning; style?: Style; patched?: number }): number {
+  const whole = PRICES[c.vehicle] * ageing(c.km) * 0.94 ** Math.min(3, c.patched ?? 0) + 0.45 * partsWorth(c.vehicle, c.tuning?.more, c.style) - wearCost(c.vehicle, c.upkeep); return Math.max(round(PRICES[c.vehicle] * 0.02), round(whole - 0.92 * total(repairs(c.vehicle, c.faults))));
 }
 /** What a dealer gives for it. */
 export const sale = (c: Parameters<typeof worth>[0]) => round(worth(c) * 0.88);
@@ -110,12 +112,14 @@ export function offer(d: () => number, id: number, cheap = false): Offer {
   const hit = cheap || d() < 0.42 ? { how: some(d, HITS), speed: Math.round(cheap ? 14 + d() * 10 : 14 + d() * 24) } : undefined, style = styled(vehicle, { color: some(d, COATS), ...(d() < 0.25 ? { finish: 'metal' } : km > 160000 && d() < 0.4 ? { finish: 'rust' } : {}) }), more: Upgrades | undefined = !cheap && d() < 0.18 && !electric(vehicleOf(vehicle)) ? { engine: 'chip' } : undefined;
   const base = worth({ vehicle, km, upkeep, faults: [], tuning: { more }, style }); return { id, vehicle, km, upkeep, style, more, hit, former: 1 + Math.floor(d() * (km / 50000 + 1)), ask: round(base * (cheap ? 0.62 : hit ? 0.86 : 0.98 + d() * 0.16), 10) };
 }
+/** A wreck for the scrapyard: hit much harder than anything a dealer would show. */
+export function wreck(d: () => number, id: number): Offer { const o = offer(d, id); return { ...o, km: round(o.km * 0.85, 100), hit: { how: some(d, HITS), speed: Math.round(38 + d() * 22) }, scrap: true }; }
 /** Once it is known how badly it was hit, the price says so. */
 export function priced(o: Offer): number { return o.faults ? Math.max(round(PRICES[o.vehicle] * 0.022), round(o.ask - total(repairs(o.vehicle, o.faults)) * 0.8)) : o.ask; }
 
 // --- The life of a career -------------------------------------------------------------------------------------------------------
 export function fresh(name = '', seed = Date.now() >>> 0): Career {
-  const c: Career = { version: 1, trailers: [], name: name.trim().slice(0, 24), money: START.money, points: 0, day: 1, clock: 8 / 24 * DAY, seed, ids: 1, cars: [], active: 1, slots: START.slots, market: [], marketDay: 0, ledger: [], done: {}, boardDay: 0, taken: [], best: {}, driven: 0 };
+  const c: Career = { version: 1, trailers: [], spares: {}, name: name.trim().slice(0, 24), money: START.money, points: 0, day: 1, clock: 8 / 24 * DAY, seed, ids: 1, cars: [], active: 1, slots: START.slots, market: [], marketDay: 0, ledger: [], done: {}, boardDay: 0, taken: [], best: {}, driven: 0 };
   const first = own1(c, 'hatch', { km: 187400, upkeep: { tires: 0.55, oil: 0.62, pads: 0.5 }, style: styled('hatch', { color: '#8d9399', finish: 'rust' }), paid: 1200, former: 4 }); first.log.push({ day: 1, what: 'Bought from a neighbor', money: -1200 }); restock(c); return c;
 }
 export function own1(c: Career, vehicle: string, o: Partial<Owned> = {}): Owned { const car: Owned = { id: c.ids++, vehicle, name: vehicleOf(vehicle).name, tuning: {}, style: {}, km: 0, fuel: -1, upkeep: { ...NEW }, faults: [], insured: false, fitted: [], paid: 0, earned: 0, since: c.day, log: [], former: 0, ...o }; c.cars.push(car); return car; }
@@ -124,14 +128,14 @@ export function book(c: Career, what: string, n: number) { c.money += n; c.ledge
 /** Whether there is enough, the bank's credit included. */
 export const affords = (c: Career, n: number, onCredit = false) => c.money - n >= (onCredit ? -creditOf(c) : 0);
 export function restock(c: Career) {
-  if (c.marketDay === c.day) return; const d = dicer(c.seed ^ c.day * 7919), keep = c.market.filter(o => !o.sold && d() < 0.55).slice(0, 5); while (keep.length < 8) keep.push(offer(d, c.ids++, keep.filter(o => o.ask < 2600 && !o.sold).length < 2)); c.market = keep; c.marketDay = c.day;
+  if (c.marketDay === c.day && c.market.some(o => o.scrap)) return; const d = dicer(c.seed ^ c.day * 7919), dealer = c.market.filter(o => !o.scrap), piled = c.market.filter(o => o.scrap && !o.sold && d() < 0.6).slice(0, 4); while (piled.length < 6) piled.push(wreck(d, c.ids++)); if (c.marketDay === c.day) { c.market = [...dealer, ...piled]; return; } const keep = dealer.filter(o => !o.sold && d() < 0.55).slice(0, 5); while (keep.length < 8) keep.push(offer(d, c.ids++, keep.filter(o => o.ask < 2600 && !o.sold).length < 2)); c.market = [...keep, ...piled]; c.marketDay = c.day;
 }
 export function buyNew(c: Career, vehicle: string, style: Style = {}): Owned | string {
   const p = PRICES[vehicle]; if (!p) return 'Not for sale'; if (c.cars.length >= c.slots) return 'Your garage is full'; if (!affords(c, p)) return `You need ${money(p - c.money)} more`;
   book(c, `${vehicleOf(vehicle).name}, new`, -p); const car = own1(c, vehicle, { style: styled(vehicle, style), paid: p, former: 0 }); car.log.push({ day: c.day, what: 'Bought new at Prestige Motors', money: -p }); return car;
 }
 export function buyUsed(c: Career, id: number): Owned | string {
-  const o = c.market.find(q => q.id === id); if (!o || o.sold) return 'It is already sold'; const p = priced(o); if (c.cars.length >= c.slots) return 'Your garage is full'; if (!affords(c, p)) return `You need ${money(p - c.money)} more`;
+  const o = c.market.find(q => q.id === id); if (!o || o.sold || o.scrap) return 'It is already sold'; const p = priced(o); if (c.cars.length >= c.slots) return 'Your garage is full'; if (!affords(c, p)) return `You need ${money(p - c.money)} more`;
   o.sold = true; book(c, `${vehicleOf(o.vehicle).name}, used`, -p); const car = own1(c, o.vehicle, { style: o.style, tuning: o.more ? { more: o.more } : {}, km: o.km, upkeep: { ...o.upkeep }, kept: o.kept, faults: o.faults ?? [], paid: p, former: o.former, fitted: o.more?.engine ? [`engine:${o.more.engine}`] : [] }); car.log.push({ day: c.day, what: `Bought used, ${Math.round(o.km).toLocaleString('en')} km`, money: -p }); return car;
 }
 /** The one behind the car. */
@@ -164,6 +168,7 @@ export function lived(c: Career, s: number, m = 0, hard = 0, mine = true): strin
     c.clock -= DAY; c.day++; const cost = c.cars.reduce((a, q) => a + (q.insured ? premium(q.vehicle) : 0), 0); if (cost) { book(c, 'Insurance', -cost); news.push(`Insurance ${money(cost)}`); } const rent = Math.max(0, c.cars.length - 1) * 12; if (rent) { book(c, 'Rent for the garage', -rent); news.push(`garage rent ${money(rent)}`); }
     if (c.money < 0) { const i = Math.max(1, Math.round(-c.money * 0.015)); book(c, 'Interest', -i); news.push(`interest ${money(i)}`); } restock(c); news.unshift(`Day ${c.day}`);
   }
+  if (s > 0) news.push(...calls(c, s));
   return news;
 }
 export const hour = (c: Career) => { const m = Math.floor(c.clock / DAY * 24 * 60); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
@@ -176,11 +181,12 @@ const dealOf = (o: any): Deal | undefined => (o && typeof o === 'object' && num(
 export function careerFrom(o: any): Career | undefined {
   if (!o || o.version !== 1) return; const c = fresh(text(o.name, 24), num(o.seed, 1, 2 ** 32, 1)), known = (v: unknown): v is string => typeof v === 'string' && v in PRICES && VEHICLES.some(q => q.id === v);
   Object.assign(c, { money: num(o.money, -1e6, 1e10, 0), points: num(o.points, 0, 1e6, 0), day: num(o.day, 1, 1e6, 1), clock: num(o.clock, 0, DAY, 0), ids: num(o.ids, 1, 1e7, 100), slots: num(o.slots, START.slots, MOST_SLOTS, START.slots), marketDay: num(o.marketDay, 0, 1e6, 0), boardDay: num(o.boardDay, 0, 1e6, 0), taken: list(o.taken).map(t => text(t, 40)).slice(-60), driven: num(o.driven, 0, 1e7, 0), ledger: entries(o.ledger, 120), work: o.work && typeof o.work === 'object' ? o.work : undefined, deal: dealOf(o.deal) });
-  c.cars = list(o.cars).filter(q => known(q?.vehicle)).slice(0, MOST_SLOTS).map(q => { const { front, lock, more } = setupOf(q.vehicle, q.tuning ?? {}); return { id: num(q.id, 1, 1e7, 1), vehicle: q.vehicle, name: text(q.name, 30) || vehicleOf(q.vehicle).name, tuning: Object.fromEntries(Object.entries({ front, lock, more: more && Object.keys(more).length ? more : undefined }).filter(([, v]) => v !== undefined)) as Tuning, style: styled(q.vehicle, q.style), km: num(q.km, 0, 1e7, 0), fuel: num(q.fuel, -1, 2000, -1), upkeep: keepOf(q.upkeep), kept: typeof q.kept === 'string' ? q.kept.slice(0, 3e5) : undefined, faults: faultsIn(q.faults), at: Array.isArray(q.at) && q.at.length === 4 && q.at.every(Number.isFinite) ? q.at : undefined, insured: q.insured === true, fitted: list(q.fitted).map(t => text(t, 4000)).slice(-80), paid: num(q.paid, 0, 1e9, 0), earned: num(q.earned, 0, 1e9, 0), since: num(q.since, 1, 1e6, 1), log: entries(q.log, 60), former: num(q.former, 0, 20, 0) } as Owned; });
+  c.cars = list(o.cars).filter(q => known(q?.vehicle)).slice(0, MOST_SLOTS).map(q => { const { front, lock, more } = setupOf(q.vehicle, q.tuning ?? {}); return { id: num(q.id, 1, 1e7, 1), vehicle: q.vehicle, name: text(q.name, 30) || vehicleOf(q.vehicle).name, tuning: Object.fromEntries(Object.entries({ front, lock, more: more && Object.keys(more).length ? more : undefined }).filter(([, v]) => v !== undefined)) as Tuning, style: styled(q.vehicle, q.style), km: num(q.km, 0, 1e7, 0), fuel: num(q.fuel, -1, 2000, -1), upkeep: keepOf(q.upkeep), kept: typeof q.kept === 'string' ? q.kept.slice(0, 3e5) : undefined, faults: faultsIn(q.faults), at: Array.isArray(q.at) && q.at.length === 4 && q.at.every(Number.isFinite) ? q.at : undefined, insured: q.insured === true, fitted: list(q.fitted).map(t => text(t, 4000)).slice(-80), paid: num(q.paid, 0, 1e9, 0), earned: num(q.earned, 0, 1e9, 0), since: num(q.since, 1, 1e6, 1), log: entries(q.log, 60), former: num(q.former, 0, 20, 0), ...(q.patched ? { patched: num(q.patched, 1, 5, 1) } : {}), ...(ASKS.some(a => a[0] === q.advert?.how) ? { advert: { how: q.advert.how, ask: num(q.advert.ask, 0, 1e9, 1000), bids: list(q.advert.bids).slice(0, 4).map(b => ({ who: text(b?.who, 30) || 'Somebody', sum: num(b?.sum, 0, 1e9, 500), day: num(b?.day, 1, 1e6, 1) })) } } : {}) } as Owned; });
+  c.spares = Object.fromEntries(Object.entries(o.spares && typeof o.spares === 'object' ? o.spares : {}).filter(([k, n]) => known(k) && typeof n === 'number' && n > 0).map(([k, n]) => [k, num(n, 0, 1e7, 0)])); if (o.flips && typeof o.flips === 'object') c.flips = { n: num(o.flips.n, 0, 1e6, 0), won: num(o.flips.won, -1e9, 1e9, 0) };
   c.trailers = list(o.trailers).filter(t => typeof t?.kind === 'string' && t.kind in TRAILER_PRICES).slice(0, 8).map(t => ({ id: num(t.id, 1, 1e7, 1), kind: t.kind, paid: num(t.paid, 0, 1e9, 0), ...(t.on === true ? { on: true } : {}), ...(Array.isArray(t.at) && t.at.length === 4 && t.at.every(Number.isFinite) ? { at: t.at } : {}),
     ...(t.open === true ? { open: true } : {}), ...(typeof t.load?.car === 'number' ? { load: { car: t.load.car, ...(typeof t.load.pos === 'string' && t.load.pos.length < 60000 ? { pos: t.load.pos } : {}) } } : {}), ...(typeof t.front?.car === 'number' && Array.isArray(t.front.at) && t.front.at.length === 4 && t.front.at.every(Number.isFinite) ? { front: { car: t.front.car, at: t.front.at } } : {}) }));
   if (!c.cars.length) return; c.active = c.cars.some(q => q.id === o.active) ? o.active : c.cars[0].id; { let one = false; const mine = c.cars.find(q => q.id === c.active)!.vehicle; for (const t of c.trailers) if (t.on) { if (one || !trailersFor(mine).some(k => k.id === t.kind)) delete t.on; else one = true; } } tidy(c.trailers, c.active, id => c.cars.some(q => q.id === id));
-  c.market = list(o.market).filter(q => known(q?.vehicle)).slice(0, 12).map(q => ({ id: num(q.id, 1, 1e7, 1), vehicle: q.vehicle, km: num(q.km, 0, 1e6, 0), upkeep: keepOf(q.upkeep), style: styled(q.vehicle, q.style), more: q.more?.engine === 'chip' ? { engine: 'chip' } : undefined, ask: num(q.ask, 0, 1e8, 1000), former: num(q.former, 0, 20, 1), hit: q.hit && HITS.includes(q.hit.how) ? { how: q.hit.how, speed: num(q.hit.speed, 5, 80, 20) } : undefined, kept: typeof q.kept === 'string' ? q.kept.slice(0, 3e5) : undefined, faults: q.faults ? faultsIn(q.faults) : undefined, sold: q.sold === true || undefined }));
+  c.market = list(o.market).filter(q => known(q?.vehicle)).slice(0, 20).map(q => ({ ...(q.scrap === true ? { scrap: true } : {}), id: num(q.id, 1, 1e7, 1), vehicle: q.vehicle, km: num(q.km, 0, 1e6, 0), upkeep: keepOf(q.upkeep), style: styled(q.vehicle, q.style), more: q.more?.engine === 'chip' ? { engine: 'chip' } : undefined, ask: num(q.ask, 0, 1e8, 1000), former: num(q.former, 0, 20, 1), hit: q.hit && HITS.includes(q.hit.how) ? { how: q.hit.how, speed: num(q.hit.speed, 5, 80, 20) } : undefined, kept: typeof q.kept === 'string' ? q.kept.slice(0, 3e5) : undefined, faults: q.faults ? faultsIn(q.faults) : undefined, sold: q.sold === true || undefined }));
   for (const [k, v] of Object.entries(o.done ?? {}).slice(0, 40)) c.done[k.slice(0, 20)] = { n: num((v as any)?.n, 0, 1e6, 0), stars: num((v as any)?.stars, 0, 5e6, 0) }; for (const [k, v] of Object.entries(o.best ?? {}).slice(0, 200)) c.best[k.slice(0, 60)] = num(v, 0, 1e6, 0); return c;
 }
 /** So many careers can be kept side by side. The first one lies where the only one used to. */

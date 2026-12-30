@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as K from '../../web/src/career.ts';
 import { areaOf, barred, board, dealRace, GARAGE, KINDS, needs, NEW_CARS, ON_TRAILER, placesOf, raceOf, settle, USED_CARS, type Contract } from '../../web/src/contracts.ts';
+import * as S from '../../web/src/scrapyard.ts';
+import { faultsOf } from '../../web/src/kept.ts';
+import { DT } from '../../web/src/sim.ts';
 import { buildCourse, COURSES } from '../../web/src/courses.ts';
 import { levelAt } from '../../web/src/city.ts';
 import { jointsOf } from '../../web/src/crossways.ts';
@@ -122,4 +125,15 @@ test('trailers: bought, kept, and needed for some of the work', () => {
   const all = [1, 2, 3, 4, 5, 6].flatMap(s => board(at(1500, s), places)).filter(q => q.trailer), truck = { ...c.cars[0], vehicle: 'truck' }; for (const kind of ['haul', 'transport', 'tour', 'freight']) assert.ok(all.some(q => q.kind === kind), kind); for (const q of all) { const car = q.kind === 'freight' ? truck : c.cars[0]; if (q.level <= K.levelOf(1500)) assert.match(barred(c, q, car)!, /Needs your own/); }
   const t = K.buyTrailer(c, 'carrier'); assert.ok(typeof t !== 'string'); if (typeof t === 'string') return; t.on = true; for (const q of all) if (q.kind === 'transport' && q.level <= K.levelOf(1500)) { assert.equal(barred(c, q, c.cars[0]), undefined); assert.ok(q.cargo && ON_TRAILER.includes(q.cargo)); assert.ok(barred(c, q, truck), 'not with a truck'); }
   assert.deepEqual(K.careerFrom(careerless(c))!.trailers, careerless(c.trailers)); const old = careerless(c); delete old.trailers; assert.deepEqual(K.careerFrom(old)!.trailers, [], 'a career from before there were any'); const m = c.money; K.sellTrailer(c, t.id); assert.ok(c.money > m && c.trailers.length === 0);
+});
+
+test('scrapyard: wrecks are really wrecked, and repaired there and sold privately they bring something', async () => {
+  const c = at(400, 11); assert.ok(places.some(p => p.name === S.YARD)); const old = K.careerFrom({ ...JSON.parse(JSON.stringify(c)), market: c.market.filter(o => !o.scrap) })!; K.restock(old); assert.ok(old.market.filter(o => o.scrap).length >= 6 && old.market.filter(o => !o.scrap).length === 8, 'careers from before get them too');
+  c.slots = 12; c.money = 400000; let won = 0, n = 0; for (const o of c.market.filter(q => q.scrap)) {
+    const file = carOf(o.vehicle, 'basic'), s = await Sim.create(file, PRESETS.find(p => p.id === o.hit!.how)!, o.hit!.speed, DT, false); s.step(2800); o.faults = faultsOf(file, s.keep(0)); assert.ok(o.faults.length > 1 && K.conditionOf(o.vehicle, o.faults) < 0.9, `${o.vehicle} ${o.hit!.how} ${o.hit!.speed}`); assert.equal(typeof K.buyUsed(c, o.id), 'string', 'not at the dealer');
+    const p = S.wreckPrice(o), m = c.money, q = S.buyWreck(c, o.id, 90); assert.ok(typeof q !== 'string'); if (typeof q === 'string') return; assert.equal(c.money, m - p - 90); assert.equal(typeof S.buyWreck(c, o.id, 0), 'string', 'only once'); assert.ok(p < K.PRICES[o.vehicle] * 0.6);
+    const full = K.repairCost(q).full; assert.equal(S.patch(c, q), undefined); assert.ok(m - c.money < p + 90 + full * 0.5); assert.equal(q.faults.length, 0); assert.equal(S.advertise(c, q, 'fair'), undefined); const k = K.worth(q), b = (c.money, S.spentOn(q)); won += k * 0.97 - b; n++; assert.ok(k * 0.97 - b > -400, `${o.vehicle}: ${k} for ${b}`);
+  } console.log(`${n} wrecks bring ${K.money(won / n)} each`); assert.ok(won > 0);
+  let news: string[] = []; for (let k = 0; k < 900; k++) news.push(...S.calls(c, 1)); assert.ok(news.length > 2, 'people call'); const car = c.cars.find(q => q.advert?.bids.length)!, bid = car.advert!.bids[0], m = c.money; assert.deepEqual(careerless(K.careerFrom(JSON.parse(JSON.stringify(c)))), careerless(c)); assert.equal(S.accept(c, car.id, bid.who), bid.sum); assert.equal(c.money, m + bid.sum); assert.ok(!c.cars.includes(car)); assert.equal(typeof S.accept(c, car.id, bid.who), 'string');
+  const last = c.cars.at(-1)!, t = S.strippedOf(last); assert.equal(S.strip(c, last.id), undefined); assert.equal(c.spares[last.vehicle], t.parts); assert.equal(typeof S.strip(c, c.active), 'string'); const broken = K.own1(c, last.vehicle, { faults: [{ id: 'engine', what: 'Engine damaged', share: 0.25 }] }), one = S.patchCost(c, last.vehicle, broken.faults); assert.ok(one.own > 0 && one.pays < one.full); S.patch(c, broken); assert.ok((c.spares[last.vehicle] ?? 0) < t.parts); if (c.spares[last.vehicle]) assert.ok(S.sellParts(c, last.vehicle) > 0); assert.equal(c.spares[last.vehicle], undefined);
 });
