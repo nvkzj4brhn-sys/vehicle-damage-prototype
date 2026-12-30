@@ -68,8 +68,8 @@ export class EngineInCar {
   /** Keeps every point under the lid and behind the radiator, and leaves out what lies behind the wall. False if nothing is left. */
   private press(g: THREE.BufferGeometry, room: Room) {
     const p = g.attributes.position, a = p.array as Float32Array, keep: number[] = []; for (let i = 0; i < a.length; i += 3) { if (a[i] > room.front) a[i] = room.front; const top = room.lid(a[i], a[i + 1]) - GAP; if (a[i + 2] > top) a[i + 2] = top; }
-    for (let t = 0; t < p.count; t += 3) if (Math.max(a[t * 3], a[t * 3 + 3], a[t * 3 + 6]) > room.back) keep.push(t, t + 1, t + 2); if (keep.length === p.count) return true; if (!keep.length) return false;
-    for (const k of Object.keys(g.attributes)) { const q = g.attributes[k], n = q.itemSize, out = new Float32Array(keep.length * n); keep.forEach((v, i) => { for (let c = 0; c < n; c++) out[i * n + c] = q.array[v * n + c]; }); g.setAttribute(k, new THREE.BufferAttribute(out, n)); } for (let i = 0; i < keep.length; i++) if (g.attributes.position.getX(i) < room.back) g.attributes.position.setX(i, room.back); return true;
+    for (let t = 0; t < p.count; t += 3) if (Math.max(a[t * 3], a[t * 3 + 3], a[t * 3 + 6]) > room.back) keep.push(t, t + 1, t + 2); if (!keep.length) return false; for (let i = 0; i < a.length; i += 3) if (a[i] < room.back) a[i] = room.back; if (keep.length === p.count) return true;
+    for (const k of Object.keys(g.attributes)) { const q = g.attributes[k], n = q.itemSize, out = new Float32Array(keep.length * n); keep.forEach((v, i) => { for (let c = 0; c < n; c++) out[i * n + c] = q.array[v * n + c]; }); g.setAttribute(k, new THREE.BufferAttribute(out, n)); } return true;
   }
   private maps: (readonly [THREE.Texture, THREE.Texture])[];
   update(moved: THREE.Matrix4) { this.group.matrix.copy(moved); this.group.matrixWorldNeedsUpdate = true; }
