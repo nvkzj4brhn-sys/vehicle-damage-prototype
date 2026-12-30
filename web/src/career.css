@@ -41,3 +41,5 @@ body.quarter #raceLap{display:none}
 
 body:is(.rigging,[data-visit=trailer]) #visit{bottom:auto!important;top:76px}
 @media(pointer:coarse),(max-width:640px){body:is(.rigging,[data-visit=trailer]) #visit{top:64px;width:270px}}
+
+#career .rate{display:flex;align-items:center;gap:10px;margin-top:10px;font-weight:700}#career .rate select{font:inherit;min-height:42px;padding:0 12px;border-radius:6px;border:1px solid var(--line);background:inherit;color:inherit}#career .rate option{color:#111;background:#fff}

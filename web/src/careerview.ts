@@ -119,7 +119,7 @@ export class CareerView {
   /** On the road in front of a place. Before the map is there, it is known where the garage lies. */
   private spot(name: string): Place { const p = this.places.find(q => q.name === name); if (!p) return { x: 916.1, y: 7.5, heading: Math.PI }; const [a, b] = [0, Math.PI].map(h => this.h.road(p.x, p.y, h)), far = (q: Place) => Math.hypot(q.x - p.x, q.y - p.y); return far(a) < far(b) ? a : b; }
   private look(land: Land) { if (this.of === land) return; this.of = land; this.places = placesOf(land); this.spots = undefined; }
-  offers(): Contract[] { const c = this.c; if (!c) return []; const key = `${c.seed} ${c.day} ${c.points} ${c.taken.length} ${this.places.length} ${c.deal?.left} ${c.deal?.seed}`; if (key !== this.listed.key) { const next = dealRace(c, this.places), all = board(c, this.places); this.listed = { key, all: next ? [next, ...all] : all }; } return [...this.listed.all]; }
+  offers(): Contract[] { const c = this.c; if (!c) return []; const key = `${c.seed} ${c.day} ${c.points} ${c.taken.length} ${this.places.length} ${c.deal?.left} ${c.deal?.seed} ${c.rate ?? 1}`; if (key !== this.listed.key) { const next = dealRace(c, this.places), all = board(c, this.places); this.listed = { key, all: next ? [next, ...all] : all }; } return [...this.listed.all]; }
   private listed: { key: string; all: Contract[] } = { key: '', all: [] };
 
   // --- While driving ----------------------------------------------------------------------------------------------------
@@ -304,6 +304,11 @@ export class CareerView {
     const to = w.q.at, meet = w.phase === 'meet'; return el('section.card.now', el('b', this.title(w.q)), el('p', `${money(w.q.pay)}, from ${w.q.giver}. ${meet ? `Drive to ${to.name}, ${far(Math.hypot(to.x - this.at.x, to.y - this.at.y))} away.` : 'You are working on it.'}`),
       el('div.row', meet && this.press('Show me the way', () => { this.h.way(to.x, to.y, to.name); this.dialog.close(); }), meet && !this.close(to.name) && this.press(`Take me there, ${money(this.haulCost(to))}`, () => void this.haul(), 'A transporter carries you and your car'), this.press('Give it up', () => { this.dialog.close(); this.giveUp(); })));
   }
+  /** How much contracts pay, from the usual to ten times as much. */
+  private rate(c: Career) {
+    const s = el('select') as HTMLSelectElement, l = el('label.rate', 'Contracts pay ') as HTMLLabelElement; for (let n = 1; n <= K.MOST_RATE; n++) s.append(new Option(n === 1 ? '1× (normal)' : `${n}×`, String(n))); s.value = String(c.rate ?? 1); s.id = 'payRate';
+    s.onchange = () => { const n = Number(s.value); if (n > 1) c.rate = n; else delete c.rate; this.spots = undefined; this.key = ''; this.store(); this.draw(); say('careerSays', `Contracts pay ${n === 1 ? 'the normal money' : `${n} times the normal money`} from now on.${this.now ? ' The one you are working on stays as agreed.' : c.deal ? ` Start money and bonus from ${c.deal.team} stay as signed.` : ''}`); $('payRate').focus(); }; l.append(s); return l;
+  }
   private sort = 'all'; private area = 'all';
   private chips(list: [string, string, unknown?][], now: string, set: (id: string) => void, count: (id: string) => number) {
     const box = el('div.pick.chips', ...list.map(([id, name]) => { const b = this.press(name, () => { set(id); this.draw(); }); b.append(el('em', String(count(id)))); b.setAttribute('aria-pressed', String(id === now)); b.dataset.v = id; return b; })); box.setAttribute('role', 'group'); return box;
@@ -322,7 +327,7 @@ export class CareerView {
       const li = el(`li.card${no ? '.off' : ''}`, icon, el('div', el('b', this.title(q)), el('p', about(q))), el('div.deal', el('b', money(q.pay)), el('small', `Level ${q.level}`), no ? el('small', no) : q.deal ? this.press('Sign', () => this.sign(q)) : this.now ? '' : this.press('Take it', () => void this.take(q)))); li.dataset.kind = q.kind; li.dataset.id = q.id; return li;
     };
     const signed = deal && el('section.card.now.team', el('b', `Racing contract: ${deal.team}`), el('p', `${deal.of - deal.left} of ${deal.of} races driven${deal.places.length ? `, places ${deal.places.join(', ')}` : ''}. ${money(deal.start)} for every start, ${money(deal.bonus)} at the end if you are third or better on average. The next race is on top of the list.`), !this.now?.q.team && el('div.row', this.press('Leave the team', () => this.unsign(), 'Costs 8 points of reputation')));
-    return [this.now ? this.under(this.now) : el('p.hint', 'Four stars bring the agreed pay, five a tip. New work comes every day. For a race, or where you drive a vehicle of the customer, you go there first.'), signed,
+    return [this.now ? this.under(this.now) : el('p.hint', 'Four stars bring the agreed pay, five a tip. New work comes every day. For a race, or where you drive a vehicle of the customer, you go there first.'), this.rate(c), signed,
       this.chips(SORTS, this.sort, id => { this.sort = id; }, id => all.filter(q => fits(q, id)).length), this.chips(AREAS, this.area, id => { this.area = id; }, id => all.filter(q => fits(q, undefined, id)).length),
       !list.length && el('p', 'Nothing here today. New work comes every day.'), el('ul.list', ...ripe.map(card)), later.length > 0 && el('h2', 'With a better reputation'), el('ul.list', ...later.map(card))].filter((x): x is HTMLElement => !!x);
   }
@@ -403,7 +408,7 @@ export class CareerView {
 
   private bank(c: Career): Node[] {
     const day = c.cars.reduce((a, q) => a + (q.insured ? K.premium(q.vehicle) : 0), 0) + Math.max(0, c.cars.length - 1) * 12; return [el('dl.facts', ...([['You have', money(c.money)], ['Every day', money(-day)], ['Credit', money(K.creditOf(c))], ['Cars', money(c.cars.reduce((a, q) => a + K.worth(q), 0))]] as [string, string][]).map(([a, b]) => el('div', el('dt', a), el('dd', b)))), el('p', 'A day lasts 20 minutes at the wheel. Insurance, garage rent and interest are taken at midnight. The bank lends for repairs, fuel and fines, not for cars and parts.'),
-      el('h2', 'By kind of work'), el('table', el('tbody', ...KINDS.filter(k => c.done[k.id]).map(k => el('tr', el('td', k.name), el('td', `${c.done[k.id].n} done`), el('td', `${(c.done[k.id].stars / c.done[k.id].n).toFixed(1)} ★`))), !Object.keys(c.done).length && el('tr', el('td', 'Nothing done yet')))), el('h2', 'Account'), el('ul.log', ...c.ledger.slice(0, 40).map(e => el('li', `Day ${e.day}: ${e.what}`, el('b', money(e.money ?? 0)))))];
+      this.rate(c), el('h2', 'By kind of work'), el('table', el('tbody', ...KINDS.filter(k => c.done[k.id]).map(k => el('tr', el('td', k.name), el('td', `${c.done[k.id].n} done`), el('td', `${(c.done[k.id].stars / c.done[k.id].n).toFixed(1)} ★`))), !Object.keys(c.done).length && el('tr', el('td', 'Nothing done yet')))), el('h2', 'Account'), el('ul.log', ...c.ledger.slice(0, 40).map(e => el('li', `Day ${e.day}: ${e.what}`, el('b', money(e.money ?? 0)))))];
   }
 
   // --- On the maps ------------------------------------------------------------------------------------------------------

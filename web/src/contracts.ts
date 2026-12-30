@@ -49,7 +49,7 @@ export const kindOf = (id: string) => KINDS.find(k => k.id === id)!;
 /** Who waits on the drag strip. `keys`: from 0 to 1, how much he clings to his car. `luck`: how worn it is. */
 export interface DragRival { vehicle: string; more: Upgrades; coat: number; name: string; hp: number; how: string; km: number; keys: number; luck: number }
 /** `level`: what reputation it takes. `loan`: the vehicle of the customer that it is done with, waiting at `at`. `fits`: what it can be done with otherwise. `pay`: for four stars. `far`: about how many m. */
-export interface Contract { id: string; kind: Kind; giver: string; at: Stop; title: string; level: number; pay: number; far: number; fits?: string[]; loan?: string; plan?: Plan; task?: Task; race?: { course: string; laps: number; rivals: number; bold: number; tuning: string; drag?: DragRival }; /** A racing contract: how many races, and the money for every start and at the end. */ deal?: { team: string; of: number; start: number; bonus: number }; /** A race that belongs to one. */ team?: string; start?: number; /** The trailer of one's own that it needs, and the car that goes onto it. */ trailer?: string; cargo?: string; seed: number; until: number; fine?: number }
+export interface Contract { id: string; kind: Kind; giver: string; at: Stop; title: string; level: number; /** In $, and how many times the usual money that is. */ pay: number; times?: number; far: number; fits?: string[]; loan?: string; plan?: Plan; task?: Task; race?: { course: string; laps: number; rivals: number; bold: number; tuning: string; drag?: DragRival }; /** A racing contract: how many races, and the money for every start and at the end. */ deal?: { team: string; of: number; start: number; bonus: number }; /** A race that belongs to one. */ team?: string; start?: number; /** The trailer of one's own that it needs, and the car that goes onto it. */ trailer?: string; cargo?: string; seed: number; until: number; fine?: number }
 
 export interface Place extends Stop { sort: string; city: boolean }
 /** All places of the region that have a name, with where one stops for them. */
@@ -107,15 +107,17 @@ export function board(c: Career, places: Place[]): Contract[] {
   for (const k of KINDS) for (let slot = 0; slot < (OFFERED[k.id] ?? 1); slot++) {
     let turn = 0; while (c.taken.includes(`${c.day}-${k.id}-${slot}-${turn}`)) turn++; const id = `${c.day}-${k.id}-${slot}-${turn}`, seed = [...id].reduce((h, q) => Math.imul(h ^ q.charCodeAt(0), 16777619) >>> 0, c.seed ^ 2166136261), d = dicer(seed), givers = GIVERS[k.id].map(named).filter(p => !!p) as Place[]; if (!givers.length) continue;
     const at = givers[Math.floor(d() * givers.length)], level = Math.max(k.from, Math.min(10, Math.round(k.from + Math.max(0, mine - k.from) * (0.25 + 0.75 * d()) + (slot && slot === (OFFERED[k.id] ?? 1) - 1 ? 1 + 1.4 * d() : 0)))), base: Contract = { id, kind: k.id, giver: at.name, at: { x: at.x, y: at.y, name: at.name }, title: k.name, level, pay: 0, far: 0, seed, until: c.day + 1 }, hard = 1 + 0.3 * (level - k.from), q = build(k.id, base, d, places, city); if (!q) continue;
-    q.pay = nice(((k.fee + k.km * q.far / 1000) * hard + q.pay) * (q.deal ? 1 : 0.94 + d() * 0.14)); out.push(q);
+    q.pay = nice(((k.fee + k.km * q.far / 1000) * hard + q.pay) * (q.deal ? 1 : 0.94 + d() * 0.14)); out.push(paid(c, q));
   }
   return out;
 }
+/** The same work for as much money as the player has chosen. */
+function paid(c: Career, q: Contract): Contract { const n = c.rate ?? 1; return n === 1 ? q : { ...q, pay: q.pay * n, times: n, ...(q.deal ? { deal: { ...q.deal, start: q.deal.start * n, bonus: q.deal.bonus * n } } : {}) }; }
 /** The next race of the racing contract that has been signed: the race track and other courses in turn. */
 export function dealRace(c: Career, places: Place[]): Contract | undefined {
   const t = c.deal, at = places.find(p => p.name === RACE_AT.circuit) ?? places[0]; if (!t || t.left < 1 || !at) return; const n = t.of - t.left + 1, others = RACES.filter(r => r.level <= Math.max(4, t.level) && r.course !== 'circuit').slice(-5), id = `deal-${t.seed}-${n}`;
   const q = build('race', { id, kind: 'race', giver: at.name, at, title: '', level: t.level, pay: 0, far: 0, seed: t.seed + n, until: 1e9 }, dicer(t.seed + n * 7919), places, [], n % 2 ? 'circuit' : others[(t.seed + (n >> 1)) % others.length].course); if (!q) return;
-  return { ...q, level: 1, pay: nice(380 + 150 * t.level + q.pay), team: t.team, start: t.start, title: `${t.team}, race ${n} of ${t.of}: ${q.title}` };
+  return paid(c, { ...q, level: 1, pay: nice(380 + 150 * t.level + q.pay), team: t.team, start: t.start, title: `${t.team}, race ${n} of ${t.of}: ${q.title}` });
 }
 /** `course`: this one and no other. */
 function build(kind: Kind, q: Contract, d: () => number, places: Place[], city: Place[], course?: string): Contract | undefined {
@@ -159,7 +161,7 @@ export interface Bill { stars: number; lines: [string, number][]; pay: number; p
 export function settle(q: Contract, stars: number, state: number, loss = 0, place?: number): Bill {
   const lines: [string, number][] = []; if (q.kind === 'race' || q.race) { if (q.start && place) lines.push([`Start money from ${q.team}`, q.start]); if (q.race?.drag && place !== 1) place = 9; const part = place === 1 ? 1 : place === 2 ? 0.55 : place === 3 ? 0.3 : 0; lines.push([place === 1 ? 'Prize for the winner' : place && place < 4 ? `Prize for place ${place}` : 'No prize', nice(q.pay * part)]); stars = place === 1 ? 5 : place === 2 ? 4 : place === 3 ? 3 : 2; }
   else { lines.push(['Agreed pay', q.pay]); const part = [0, 0, 0.5, 0.8, 1, 1.15][stars]; if (part !== 1) lines.push([part > 1 ? 'Tip for good work' : stars < 2 ? 'Not paid: badly done' : 'Less for the quality', nice(q.pay * (part - 1))]); }
-  const sofar = lines.reduce((a, l) => a + l[1], 0); if (!q.loan && state < 0.9 && sofar > 0) lines.push(['Your car looks bad', -nice(sofar * Math.min(0.35, (0.9 - state) * 0.55))]); if (loss > 20) lines.push(['Damage to the customer’s vehicle', -nice(Math.min(loss, Math.max(400, q.pay * 2.5)))]); if (q.fine && stars < 2) lines.push(['Fine', -q.fine]);
+  const sofar = lines.reduce((a, l) => a + l[1], 0); if (!q.loan && state < 0.9 && sofar > 0) lines.push(['Your car looks bad', -nice(sofar * Math.min(0.35, (0.9 - state) * 0.55))]); if (loss > 20) lines.push(['Damage to the customer’s vehicle', -nice(Math.min(loss, Math.max(400, q.pay / (q.times ?? 1) * 2.5)))]); if (q.fine && stars < 2) lines.push(['Fine', -q.fine]);
   return { stars, lines, pay: lines.reduce((a, l) => a + l[1], 0), points: Math.round((stars - 2) * (3 + 1.5 * q.level)) };
 }
 export const payText = (q: Contract) => money(q.pay);
