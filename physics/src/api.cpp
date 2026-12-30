@@ -324,7 +324,7 @@ API void sim_place_kept(int car, double yaw) { w->place(car, sim_spot(car), {}, 
 API double* sim_where(int car) {
   const Car& c = w->cars[car];
   Vec3 f = w->pos[c.frameFront], b = w->pos[c.frameBack], v = (w->vel[c.frameFront] + w->vel[c.frameBack]) * 0.5;
-  Vec3 left = w->pos[c.wheels[0].left] - w->pos[c.wheels[0].right], up = cross(f - b, left);
+  Vec3 left = w->pos[c.wheels[0].mountA] - w->pos[c.wheels[1].mountA], up = cross(f - b, left);  // of the body: a bent wheel does not turn it over
   static double out[18];
   double s[] = {f.x, f.y, f.z, b.x, b.y, b.z, v.x, v.y, v.z, up.z / std::max(length(up), 1e-9), double(c.touched), c.peakG, double(c.broken), double(c.asleep), c.touchedAt, length(c.before), c.change, length(c.filtered) / (c.mass * 9.81)};
   std::copy(std::begin(s), std::end(s), out);

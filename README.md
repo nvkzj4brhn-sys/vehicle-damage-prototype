@@ -412,6 +412,8 @@ A game of its own, under **Compete** in the menu, in the city, the nature park o
 
 The rest of the game knows it too: damage, traffic, replay and the map work as always. In the career there is police work too, and for two there is a chase of its own, see below. A runaway's strength, its flat tires (at most 47 km/h) and how it chooses its way are simple rules. `web/src/pursuit.ts` has the rules, `web/src/police.ts` the driving, `web/src/pursuitview.ts` the window, `web/src/spikes.ts` strips and mark; `physics/tests/pursuit.test.ts` checks it.
 
+The patrol cars have more power, sport tires and brakes, and a suspension that is lower, stiffer and wider (`PATROL_KIT` in `pursuit.ts`): the tall SUV would tip over in every swerve otherwise. What counts as upside down is measured at the body, so a police car with a bent wheel goes on chasing.
+
 **For two.** With a friend, one runs away and the other one is the police, each in their own car; the police car gets blue lights. The one who runs starts five seconds earlier and has to stay free for three minutes, or more than 420 m away for 12 seconds. It is an arrest when the car stands still beside the police for 2.6 seconds, and also over for whoever lies on the roof or does not get any further. There are no repairs. Afterwards you swap roles. In the city there is traffic, and up to three police cars of the computer can help; in the nature park you are alone. The host starts it. `web/src/pairchase.ts`, `physics/tests/pairchase.test.ts`.
 
 ## Crash challenges

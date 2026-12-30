@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { slotCars } from '../../web/src/fleet.ts';
 import { PATROLS } from '../../web/src/police.ts';
 import { PRESETS } from '../../web/src/presets.ts';
-import { NEW_CAR, Pursuit, type PursuitSetup } from '../../web/src/pursuit.ts';
+import { NEW_CAR, PATROL_KIT, Pursuit, type PursuitSetup } from '../../web/src/pursuit.ts';
 import { DT, NO_INPUT, parkLand, Sim, trafficSetup, type Controls } from '../../web/src/sim.ts';
 import { carOf } from '../../web/src/structures.ts';
 import { settle, Traffic } from '../../web/src/traffic.ts';
@@ -39,4 +39,12 @@ test('running away: they come at once, more and more of them; standing still is 
   const g = await begin('park', { role: 'run', hard: 2 }, 1, 10); g.run(7, () => g.police.chasing); assert.equal(g.police.state, 'chase'); const when = g.run(40, () => g.it.state.phase === 'over', { handbrake: 1 }); assert.equal(g.it.state.end, 'busted'); t.diagnostic(`caught after ${when} s of standing still`); const was = g.it.state.score; g.run(3); assert.equal(g.it.state.score, was, 'nothing is counted afterwards');
   const f = await begin('park', { role: 'run', hard: 2 }, 1, 0, 90); f.run(5); f.police.time = 200; let most = 0, strips = 0; f.run(25, () => { most = Math.max(most, f.police.report.units); strips = Math.max(strips, f.it.state.strips.length / 6); }, { gas: 0.35 }); t.diagnostic(`level ${f.police.level}, up to ${most} cars, ${strips} spike strips`); assert.ok(f.it.state.phase === 'over' || most >= 3);
   const s = await begin('park', { role: 'run' }, 1, 0, 60), w = s.sim.of(0), l = Math.hypot(w.hx, w.hy), hx = w.hx / l, hy = w.hy / l; (s.it as unknown as { strips: object[] }).strips.push({ x: w.x + hx * 12, y: w.y + hy * 12, z: 0, ux: -hy, uy: hx, half: 3, age: 0 }); const q = (s.it as unknown as { strips: { z: number }[] }).strips[0]; q.z = s.sim.contacts(0)[0][2]; s.run(5); const st = s.sim.stats() as unknown as Record<string, number>; assert.ok([0, 1, 2, 3].every(k => st[`air${k}`] < 0.5), 'all four are flat');
+});
+
+test('police cars stay on their wheels in every swerve, and a bent wheel does not count as upside down', async () => {
+  for (const vehicle of ['sedan', 'suv', 'sports']) for (const aids of ['all', 'none'] as const) for (const kmh of [70, 110, 150]) for (const beat of [9, 0.8, 0.5]) {
+    const sim = await Sim.create(carOf(vehicle, 'fine'), alone, kmh, DT, false, undefined, [], { vehicle, aids, manual: false, more: PATROL_KIT }); let low = 1;
+    for (let k = 0; k < 200; k++) { const t = k / 50; sim.controls({ ...NO_INPUT, gas: 1, steer: t % (2 * beat) < beat ? 1 : -1, handbrake: beat > 1 && t > 0.3 && t < 1.2 ? 1 : 0 }); sim.step(40); low = Math.min(low, sim.of(0).up); } assert.ok(low > 0.9, `${vehicle}, ${aids}, ${kmh} km/h, ${beat} s: ${low.toFixed(2)}`);
+  }
+  const hit = await Sim.create(carOf('sedan', 'fine'), PRESETS.find(p => p.id === 'overlap')!, 90); let low = 1; for (let k = 0; k < 100; k++) { hit.step(40); low = Math.min(low, hit.of(0).up); } assert.ok(low > 0.8, `against the pole: ${low.toFixed(2)}`);
 });

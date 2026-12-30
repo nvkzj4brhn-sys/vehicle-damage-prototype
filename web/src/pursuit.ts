@@ -4,9 +4,12 @@ import type { PairState } from './pairchase.ts';
 import type { CrushState } from './crush.ts';
 import { kindOf, KINDS, SLOT_KINDS } from './fleet.ts';
 import type { Police } from './police.ts';
+import type { Upgrades } from './upgrades.ts';
 import type { Sim } from './sim.ts';
 import type { Driver, Thing, Traffic } from './traffic.ts';
 
+/** What a police car has that others of its kind do not. A little lower, stiffer and wider: on its sport tires the tall SUV would tip over in every swerve. */
+export const PATROL_KIT: Upgrades = { engine: 'turbo', gearbox: 'quick', tires: 'sport', discs: 'sport', height: -20, spring: 120, spacers: 30 };
 export type Role = 'run' | 'police' | 'crash';
 /** `hard`: 0 to 2. `help`: how many police cars drive along when one is the police. `count`: how many runaways. */
 export interface PursuitSetup { role: Role; hard: number; help: number; count: number; /** A crash challenge instead of a chase, see crush.ts. */ crush?: string }

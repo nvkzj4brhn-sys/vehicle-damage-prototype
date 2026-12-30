@@ -5,12 +5,9 @@ import { crushOf, type CrushState } from './crush.ts';
 import { bestCrush, keepCrush, medalOf } from './crushview.ts';
 import type { PairState } from './pairchase.ts';
 import { vehicleOf } from './vehicles.ts';
-import type { Upgrades } from './upgrades.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T, say = (id: string, t: string) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
 export interface ChaseSetup extends PursuitSetup { /** The map, and what the police drive: `own` for the player's own car. */ where: string; car: string }
-/** What a police car has that others of its kind do not. */
-export const PATROL_KIT: Upgrades = { engine: 'turbo', gearbox: 'quick', tires: 'sport', discs: 'sport' };
 const ROLES: [Role, string, string][] = [['run', 'Run from the police', 'Your own car. The longer it takes, the more come'], ['police', 'Be the police', 'Stop one runaway after another']];
 const PLACES: [string, string, string][] = [['city', 'City', 'Streets, junctions and traffic'], ['park', 'Nature park', 'Highway and country roads'], ['region', 'The whole region', 'Everything together. Takes longest to load']];
 const HARDS: [string, string, string][] = [['0', 'Easy', ''], ['1', 'Normal', ''], ['2', 'Hard', '']];
