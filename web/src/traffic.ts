@@ -5,7 +5,7 @@ import { ASPHALT, groundAt, HALF_WIDTH, HIGHWAY, HOME, LANES, RAMP, TRACK, DIRT,
 import { levelAt } from './city.ts';
 import { findJunctions, type Junction } from './crossways.ts';
 import { CityWays, parkedKind, parkedPaint, wide, type Stop } from './cityways.ts';
-import { newCop, PATROL_AREA, PATROLS, Police, type Cop } from './police.ts';
+import { newCop, PATROL_AREA, PATROLS, Police, type Cop, type Prey } from './police.ts';
 import type { Brigade, Crew } from './brigade.ts';
 import { crosses, heard, type Room, type Siren } from './siren.ts';
 import { BUS, FIRETRUCK, kindOf, KINDS, pickKind, SEDAN, shapeOf, SLOT_KINDS, toldTo, USUAL, type Kind, type Shape } from './fleet.ts';
@@ -69,7 +69,7 @@ export class Driver {
   slide = 0;                                      // rad, between where the car points and where it goes
   gas = 0; acc = 0; was = 0; foot = { gas: 0, brake: 0 };
   stall = -1; pushed = false;                     // a parked car, and whether it has been hit
-  cop?: Cop; crew?: Crew; host?: Host; gone = false; fixed = false;          // police; to be taken away once nobody is near; parked across the road
+  cop?: Cop; prey?: Prey; crew?: Crew; host?: Host; gone = false; fixed = false;          // police; to be taken away once nobody is near; parked across the road
   load?: Load; loaded = -1;                       // the people in a bus, and for which of its lives, see `replaced`
   off = false;                                    // nowhere at the moment: it waits until there is a place for it that nobody can see
 }
@@ -146,10 +146,10 @@ export class Traffic {
   setPolice(n: number, sim?: Sim) { this.patrols = n; if (!n) for (const c of this.cars) if (c.cop && c.cop.job !== 'patrol') c.cop.job = 'patrol'; this.fit(true, n, sim, 250); }
   private patrols = 0;
   private fit(police: boolean, want: number, sim: Sim | undefined, away: number) {
-    for (let mine = this.cars.filter(c => !!c.cop === police && !c.crew); mine.length > want;) {
+    for (let mine = this.cars.filter(c => !!c.cop === police && !c.crew && !c.prey); mine.length > want;) {
       const c = mine.reduce((a, b) => (this.gap(b) > this.gap(a) ? b : a)); mine = mine.filter(o => o !== c); this.remove(c, sim);
     }
-    for (let n = this.cars.filter(c => !!c.cop === police && !c.crew).length; n < want; n++) { const c = new Driver(); if (police) c.cop = newCop(); this.cars.push(c); this.send(c, away); }
+    for (let n = this.cars.filter(c => !!c.cop === police && !c.crew && !c.prey).length; n < want; n++) { const c = new Driver(); if (police) c.cop = newCop(); this.cars.push(c); this.send(c, away); }
   }
   /** The fire truck, whole and with somebody in it, at point `i` of this road, already on its way. */
   dispatch(road: number, i: number, dir: number, crew: Crew): Driver {
@@ -595,7 +595,7 @@ export class Traffic {
       if (c.off) continue; if (c.slot >= 0 && sim) this.sense(c, sim, dt);
       const t: Thing = { x: c.px, y: c.py, z: c.pz, vx: c.hx * c.v, vy: c.hy * c.v, hx: c.hx, hy: c.hy, shape: c.type.shape, car: c, id: -1 }; if (c.crew?.blue) t.racing = true;
       if (c.slot >= 0 && sim) { const w = sim.where(c.slot); t.vx = w.vx; t.vy = w.vy; if (c.wreck || c.hurt || c.cop?.job === 'chase') loose.push(t); }
-      things.push(t);
+      if (!c.prey) things.push(t); // a runaway is among the guests
     }
     if (sim && this.ways) this.stalls(sim, dt, things, loose, shells);
     if (this.strays.length) this.lie(things, loose, sim);
@@ -603,7 +603,7 @@ export class Traffic {
     cars.forEach((c, k) => {
       if (c.off) { if ((this.tick + k * 7) % 50 === 0) this.send(c, c.cop ? 300 : 340); return; }
       const away = this.gap(c);
-      if (c.cop && c.cop.job !== 'patrol') { this.police.drive(c, dt, things, sim); return; }
+      if (c.prey || c.cop && c.cop.job !== 'patrol') { this.police.drive(c, dt, things, sim); return; }
       if (c.cop && !this.police.chasing && away > PATROL_AREA + 250 && !this.seen(c.px, c.py)) { this.free(c, sim); this.send(c, 300); return; }
       if (c.crew) { if (c.wreck || (c.stuck > 60 && !c.crew.busy)) c.gone = true; } else if (this.ways && (!c.cop || !this.police.chasing) && (this.tick + k * 7) % 40 === 0 && this.spare(c) && !(this.tried.length && this.reach(c) < 150)) { this.free(c, sim); this.send(c, 340); return; }
       if (!c.crew && (c.wreck || c.stuck > 60) && away > 300 && !(this.tried.length && this.reach(c) < 300) && !this.seen(c.px, c.py)) { this.free(c, sim); this.send(c, 300); return; }
@@ -622,7 +622,7 @@ export class Traffic {
   }
   /** What its lamps show now. Police on a mission have others. */
   private light(c: Driver, sim?: Sim) {
-    const busy = !!c.cop && c.cop.job !== 'patrol', stray = this.strays.includes(c), stands = Math.abs(c.v) < 0.4, stranded = !busy && (stray || (c.wreck ? c.since > 1.2 : c.hurt && c.mood === 'stop' && c.v < 3 && c.since > 1.2));
+    const busy = !!c.prey || !!c.cop && c.cop.job !== 'patrol', stray = this.strays.includes(c), stands = Math.abs(c.v) < 0.4, stranded = !busy && (stray || (c.wreck ? c.since > 1.2 : c.hurt && c.mood === 'stop' && c.v < 3 && c.since > 1.2));
     const slows = !stray && !c.wreck && ((stands && !busy && c.a <= 0 && !stranded) || (c.slot >= 0 && sim ? sim.braking(sim.carCount + c.slot) : !busy && c.a < -0.9));
     c.lamps.step({ at: c.at, turns: busy ? [] : c.turns, goal: busy || c.crew?.busy ? 0 : c.goal, aside: busy || c.crew?.busy ? 0 : c.aside, stranded, slows }, this.clock);
   }
@@ -686,7 +686,7 @@ export class Traffic {
     if (same || awake >= limit + (c.stall >= 0 ? 4 : 0) || used >= limit + RESTING * (c.stall >= 0 ? 2 : 1)) { // one that matters less has to glide: any, or one of this kind if all of those are in use
       const mine = this.reach(c); let far = 0, worst = -1;
       this.taken.forEach((o, k) => {
-        if (!o || this.strays.includes(o) || (same && SLOT_KINDS[k] !== c.kind) || o.cop?.job === 'chase' || o.cop?.job === 'block') return;
+        if (!o || this.strays.includes(o) || (same && SLOT_KINDS[k] !== c.kind) || o.cop?.job === 'chase' || o.cop?.job === 'block' || o.prey) return;
         const g = this.reach(o); if (g > far && g > (first ? 25 : same && !o.hurt && !o.wreck ? mine + 8 : Math.max(70, mine + 20))) { far = g; worst = k; }
       });
       if (worst < 0) return;
@@ -696,7 +696,7 @@ export class Traffic {
     const { X, Z, z } = this.stand(c), Y = [Z[1] * X[2] - Z[2] * X[1], Z[2] * X[0] - Z[0] * X[2], Z[0] * X[1] - Z[1] * X[0]], s = this.settled[c.kind]!, at = new Float32Array(s.length);
     for (let i = 0; i < s.length; i += 3) for (let k = 0; k < 3; k++) at[i + k] = [c.px, c.py, z][k] + X[k] * s[i] + Y[k] * s[i + 1] + Z[k] * s[i + 2];
     const on = s[this.frame(c.kind).at]; // `put` turns the car around the front of its frame
-    sim.put(slot, at, [X[0] * c.v - c.hy * c.turn * on, X[1] * c.v + c.hx * c.turn * on, X[2] * c.v], c.turn, !!c.cop);
+    sim.put(slot, at, [X[0] * c.v - c.hy * c.turn * on, X[1] * c.v + c.hx * c.turn * on, X[2] * c.v], c.turn, c.prey ? KINDS[c.kind] : !!c.cop); if (c.prey) sim.suffers(c.prey.flat, sim.carCount + slot);
     c.slot = slot; c.real++; c.calm = 0; c.hit = -1; c.gas = 0; c.acc = c.a; c.was = c.v; this.taken[slot] = c;
   }
   free(c: Driver, sim?: Sim) { if (c.slot < 0) return; sim?.away(c.slot); this.taken[c.slot] = undefined; c.slot = -1; c.yaw = c.bend = 0; }
@@ -706,7 +706,7 @@ export class Traffic {
     const w = sim.where(c.slot), l = Math.hypot(w.hx, w.hy) || 1, { on, left } = c.host?.frame ?? this.frame(c.kind); // the frame's middle is not quite the car's
     c.hx = w.hx / l; c.hy = w.hy / l; c.px = w.x - on * c.hx + left * c.hy; c.py = w.y - on * c.hy - left * c.hx; c.v = w.vx * c.hx + w.vy * c.hy; if (this.ways) c.pz = sim.heightOf(sim.carCount + c.slot) - 0.45;
     c.acc += ((c.v - c.was) / dt - c.acc) * Math.min(1, dt * 6); c.was = c.v;
-    if (c.cop && c.cop.job !== 'patrol') { // on a mission: nothing startles them
+    if (c.prey || c.cop && c.cop.job !== 'patrol') { // on a mission: nothing startles them
       c.since = w.g > 0.15 ? 0 : c.since + dt; if (c.since === 0) c.hurt = true;
       if (w.up < 0.4) c.wreck = true;
       c.slide = Math.hypot(w.vx, w.vy) > 4 ? Math.atan2(c.hx * w.vy - c.hy * w.vx, c.v) : 0;

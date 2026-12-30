@@ -18,6 +18,7 @@ const OPEN = 480;                                        // m from the player fr
 const STEP = 2, TRAIL = 220, AHEAD = 60;                 // m between points, and how many points are kept
 const HEAT = [0, 14, 38, 85];                            // seconds of chase until the next level
 const CARS = [1, 2, 3, 4];                               // chasing at once, by level
+const FIERCE = [0, 12, 32, 60, 100, 150];                // the same when the chase is all there is
 const CORNER = 8.8, BRAKING = 7;                         // m/s2: how hard they drive
 const HIT = -3.2, BESIDE = 2.05;                         // m: where a PIT starts, their front beside the player's rear wheel
 const CAUGHT = 3.5;                                      // s standing still next to them
@@ -32,6 +33,8 @@ export interface Cop {
   job: 'patrol' | 'chase' | 'block'; joined: boolean; tactic: Tactic; side: number; since: number; ram: number; rest: number;
   want: number; quick: boolean; stuck: number; back: number; backs: number; turning: number; plan: number; over: number; far: number; off: number; spin: boolean; weak: number; ahead: boolean; dodge: number;
 }
+/** Somebody who runs away from the police: the points of the roads ahead, how bold in bends, how likely to steer round spikes, flat tires, and for how long it has not got on. */
+export interface Prey extends Cop { nodes: number[]; nerve: number; dodges: number; flat: boolean; held: number; turned: number }
 export const newCop = (): Cop => ({ job: 'patrol', joined: false, tactic: 'tail', side: 1, since: 0, ram: 0, rest: 0, want: 0, quick: false, stuck: 0, back: 0, backs: 0, turning: 0, plan: 0, over: 0, far: 0, off: 0, spin: false, weak: 0, ahead: false, dodge: 0 });
 interface Way { x: number[]; y: number[]; z: number[]; d: number[]; limit: number[]; on: number[]; way: number[] }
 const newWay = (): Way => ({ x: [], y: [], z: [], d: [], limit: [], on: [], way: [] });
@@ -65,6 +68,12 @@ export class Police {
   /** Those who race are given more time before it gets serious. */
   private get heat() { return this.runner || this.racing ? 2 : 1; }
   private racing = false;
+  /** In the police chase as a game, see pursuit.ts: how fast the level rises, how many cars at each, from which level on they block the road, and whether they always know where the other one is. */
+  fierce?: { heat: number; most: number[]; blocks: number; known: boolean };
+  /** The player is one of them. And whoever runs away from them, and for how long. */
+  partner = false; prey?: Driver; preyFor = 0; /** Spike strips that the runaway has noticed. */ hazards: Thing[] = [];
+  private get heats() { return this.fierce ? FIERCE : HEAT; }
+  private get many() { return this.fierce?.most ?? CARS; }
 
   constructor(land: Land, traffic: Traffic, junctions: { i: number; other: number; j: number }[][]) {
     this.land = land; this.traffic = traffic;
@@ -246,6 +255,7 @@ export class Police {
     if (sim && this.shove > 0) { const w = sim.of(body), across = Math.abs(w.vx * w.hy - w.vy * w.hx) / Math.hypot(w.hx, w.hy); if (across > 7) this.shove = Math.max(this.shove, 0.7); this.shove = this.chasing ? this.shove - dt / 1.5 : 0; sim.shove(Math.min(1, Math.max(0, this.shove) * 1.5) * 0.6, body); } // the tail stays loose for a moment
     this.noteFor -= dt;
     if (this.tick % 5) return;
+    if (this.partner && !this.chasing && this.barrier && (this.barrier.age += dt * 5) > 40) this.unblock();
     const h = dt * 5; this.watched.forEach(({ me: m }, k) => { if (k < this.people || k === this.who || this.tick % 50 === k * 5 % 50) Object.assign(m, this.nearest(m.x, m.y, -1, m.z)); });
     const cops = this.cops(); if (!cops.length) { if (this.state !== 'calm') this.stop('calm'); return; }
     if (!this.chasing) {
@@ -254,12 +264,12 @@ export class Police {
       return;
     }
     const m = this.me; this.time += h;
-    const near = this.tick % 25 === 0 ? cops.some(c => this.sees(c, KEEPS)) : this.unseen === 0;
+    const near = this.fierce?.known && Math.hypot(m.x - this.watched[0].me.x, m.y - this.watched[0].me.y) < 380 || (this.tick % 25 === 0 ? cops.some(c => this.sees(c, KEEPS)) : this.unseen === 0);
     if (near) { if (this.state === 'lost') { this.state = 'chase'; this.say('They have seen you again'); } this.unseen = 0; } else this.unseen += h;
     if (this.unseen < 2.5) { this.known = this.trail.length; this.seen = { x: m.x, y: m.y, z: m.z, v: m.v }; } // for a moment they can guess
     else if (this.state === 'chase') { this.state = 'lost'; this.say(''); }
     if (this.unseen > this.patience()) { this.stop('away'); return; }
-    let level = 0; while (level < 3 && this.time > HEAT[level + 1] * this.heat) level++;
+    let level = 0; while (level < this.heats.length - 1 && this.time > this.heats[level + 1] * (this.fierce?.heat ?? this.heat)) level++;
     this.level = Math.max(this.level, level + 1);
     this.build();
     if (this.tick % 50 === 0) this.flow(this.unseen < 2.5 ? m.node : this.nearest(this.seen.x, this.seen.y, -1, this.seen.z).node);
@@ -271,6 +281,7 @@ export class Police {
   }
   /** Whether this player, the one they look at, gives them a reason, and somebody has seen it. */
   private check(w: Watch, cops: Driver[], h: number, k = 0) {
+    if (this.partner || this.fierce && k) return false; // colleagues, and whoever is told to them
     const m = w.me, kind = this.kind(), limit = m.off < HALF_WIDTH[kind] + 3 ? LIMITS[kind] : 999, over = m.v * 3.6 > limit + TOLERANCE && !this.urgent[k] && !(k === 0 && this.excused);
     const rammed = cops.find(c => c.slot >= 0 && c.since < 0.1 && m.v > 3 && Math.hypot(c.px - m.x, c.py - m.y) < 6.5), who = rammed ?? (over && this.state !== 'busted' && this.tick % 10 === 0 ? cops.find(c => this.sees(c, SEES)) : undefined);
     if (rammed && this.state !== 'busted') { this.start(rammed, 'You hit a police car'); return true; }
@@ -364,9 +375,9 @@ export class Police {
     // Whoever has fallen far behind is out of it.
     for (const c of units) if (Math.hypot(c.px - this.me.x, c.py - this.me.y) > 400 && this.units().length > 1) { if (c.slot < 0) c.gone = true; else this.traffic.rejoin(c); }
     if ((this.call -= h) > 0 || this.unseen > 2.5) return;
-    const most = Math.min(CARS[this.level - 1], this.tired ? 2 : 9);
+    const most = Math.min(this.many[this.level - 1], this.tired ? 2 : 9);
     if (this.units().length >= most) { this.call = 1; return; }
-    this.call = this.level > 2 ? 4 : 6;
+    this.call = this.fierce ? 3 : this.level > 2 ? 4 : 6;
     let near: Driver | undefined, best = 200; // someone on patrol nearby, or a car from elsewhere, out of sight
     for (const c of this.cops()) { const d = Math.hypot(c.px - this.me.x, c.py - this.me.y); if (c.cop!.job === 'patrol' && !c.wreck && d < best) { best = d; near = c; } }
     if (!near) {
@@ -396,31 +407,92 @@ export class Police {
     return at;
   }
   /** Two cars across the road ahead. */
-  private block(h: number, sim?: Sim) {
-    const m = this.me, b = this.barrier;
+  private block(h: number, sim?: Sim, ordered = false): boolean {
+    const m = this.me, b = ordered ? undefined : this.barrier;
     if (b) {
       const d = Math.hypot(b.x - m.x, b.y - m.y); b.age += h; if (d < 45) b.reached = true;
-      if (!(b.reached && d > 60) && d < 700 && b.age < 60) return;
-      for (const c of this.cops()) if (c.cop!.job === 'block') { if (!c.wreck && d < 200 && this.units().length < CARS[this.level - 1]) this.enlist(c); else c.gone = true; }
-      this.barrier = undefined; this.wait = 14; return;
+      if (!(b.reached && d > 60) && d < 700 && b.age < 60) return false;
+      for (const c of this.cops()) if (c.cop!.job === 'block') { if (!c.wreck && d < 200 && this.units().length < this.many[this.level - 1]) this.enlist(c); else c.gone = true; }
+      this.barrier = undefined; this.wait = this.fierce ? 9 : 14; return false;
     }
-    if (this.level < 3 || this.tired || (this.wait -= h) > 0 || this.unseen > 0 || m.v < 12 || m.off > HALF_WIDTH[this.kind()] || this.kind() === TRACK) return;
-    const [tx, ty] = this.direction(m.node), way = tx * m.dx + ty * m.dy > 0 ? 1 : -1; if (Math.abs(tx * m.dx + ty * m.dy) < 0.7) return;
+    if (!ordered && (this.level < (this.fierce?.blocks ?? 3) || this.tired || (this.wait -= h) > 0 || this.unseen > 0) || m.v < (ordered ? 5 : 12) || m.off > HALF_WIDTH[this.kind()] || this.kind() === TRACK) return false;
+    const [tx, ty] = this.direction(m.node), way = tx * m.dx + ty * m.dy > 0 ? 1 : -1; if (Math.abs(tx * m.dx + ty * m.dy) < 0.7) return false;
     this.wait = 3; let at = -1, how: number[][] = []; const highway = this.kind() === HIGHWAY || this.kind() === BOULEVARD, car = kindOf(0).shape;
     // Each car: m to the left of the middle, its angle, m further on. Between two rows of parked cars they stand one behind the other.
     const ways = highway ? [[[-8.2, 1.25, 0], [-3.6, -1.25, 0]]] : [[[-2.05, 1.25, 0], [2.05, -1.25, 0]], [[-0.85, 1.15, -2.3], [0.85, -1.15, 2.3]]];
-    const put = (n: number, [left, turn, on]: number[]) => { const [x, y, z] = this.point(n), [ux, uy] = this.direction(n).map(v => v * way), cs = Math.cos(turn), sn = Math.sin(turn); return { px: x - uy * left + ux * on, py: y + ux * left + uy * on, pz: z, hx: ux * cs - uy * sn, hy: uy * cs + ux * sn }; };
-    for (let q = Math.ceil(Math.max(190, m.v * 7) / STEP); q < 230 + Math.max(0, m.v - 25) * 3; q += 6) { const n = this.along(m.node, way * q), [x, y] = this.point(n); if (n === this.along(m.node, way * (q + 8))) break; if (Math.hypot(x - m.x, y - m.y) < 150) continue; const fit = ways.find(w => w.every(c => { const o = put(n, c); return this.room(o.px, o.py, o.hx, o.hy, car, 0.1); })); if (!fit) continue; at = n; how = fit; if (!this.open(x, y, m.x, m.y)) break; }
-    if (at < 0) return;
+    const put = (n: number, [left, turn, on]: number[], way1 = way) => { const [x, y, z] = this.point(n), [ux, uy] = this.direction(n).map(v => v * way1), cs = Math.cos(turn), sn = Math.sin(turn); return { px: x - uy * left + ux * on, py: y + ux * left + uy * on, pz: z, hx: ux * cs - uy * sn, hy: uy * cs + ux * sn }; };
+    let facing = way; if (ordered) for (const [n, w] of this.route2(75, m.v * 4)) { const big = this.land.roads[this.road[n]].kind, some = big === HIGHWAY || big === BOULEVARD ? [[[-8.2, 1.25, 0], [-3.6, -1.25, 0]]] : [[[-2.05, 1.25, 0], [2.05, -1.25, 0]], [[-0.85, 1.15, -2.3], [0.85, -1.15, 2.3]]], [x, y] = this.point(n); if (this.traffic.cars.some(c => Math.hypot(c.px - x, c.py - y) < 16)) continue; const fit = some.find(l => l.every(c => { const o = put(n, c, w); return this.room(o.px, o.py, o.hx, o.hy, car, 0.1); })); if (!fit) continue; at = n; how = fit; facing = w; if (!this.view(x, y) || this.view(x, y) > 60) break; }
+    else for (let q = Math.ceil(Math.max(190, m.v * 7) / STEP); q < 230 + Math.max(0, m.v - 25) * 3; q += 6) { const n = this.along(m.node, way * q), [x, y] = this.point(n); if (n === this.along(m.node, way * (q + 8))) break; if (Math.hypot(x - m.x, y - m.y) < 150) continue; const fit = ways.find(w => w.every(c => { const o = put(n, c); return this.room(o.px, o.py, o.hx, o.hy, car, 0.1); })); if (!fit) continue; at = n; how = fit; if (!this.open(x, y, m.x, m.y)) break; }
+    if (at < 0) return false;
     const [x, y, z] = this.point(at);
-    if (this.traffic.cars.some(c => Math.hypot(c.px - x, c.py - y) < 16)) return;
+    if (this.traffic.cars.some(c => Math.hypot(c.px - x, c.py - y) < 16)) return false;
     for (const one of how) {
       const c = this.traffic.hire(); Object.assign(c.cop!, newCop(), { job: 'block' });
-      Object.assign(c, put(at, one), { v: 0, a: 0, at: 0, near: 0, aside: 0, goal: 0, gives: [], stops: [], tracks: [], fixed: true, turn: 0, steer: 0 });
+      Object.assign(c, put(at, one, facing), { v: 0, a: 0, at: 0, near: 0, aside: 0, goal: 0, gives: [], stops: [], tracks: [], fixed: true, turn: 0, steer: 0 });
       const w = newWay(); this.put(w, c.px, c.py, this.road[at], way, z); this.put(w, c.px + c.hx * 2, c.py + c.hy * 2, this.road[at], way, z); Object.assign(c, w);
       if (sim) c.stuck = 0;
     }
-    this.barrier = { x, y, reached: false, age: 0 }; this.say('Road block ahead');
+    this.barrier = { x, y, reached: false, age: 0 }; this.say('Road block ahead'); return true;
+  }
+
+  // --- For the chase as a game: see pursuit.ts --------------------------------------------------------------------------------
+  /** One of them comes from behind and is after the player at once. */
+  arrive(why: string) {
+    const m = this.watch(0).me; if (this.chasing) return; Object.assign(m, this.nearest(m.x, m.y, -1, m.z)); const [tx, ty] = this.direction(m.node), way = tx * m.dx + ty * m.dy > 0 ? 1 : -1; let c: Driver | undefined;
+    for (let q = 32; q < 80 && !c; q += 4) { const at = this.along(m.node, -way * q), [x, y, z] = this.point(at), [ux, uy] = this.direction(at).map(v => v * way), side = MIDDLE[this.kind()], px = x + uy * side, py = y - ux * side; if (Math.hypot(px - m.x, py - m.y) < 45 || !this.room(px, py, ux, uy, kindOf(0).shape, 0.4) || this.traffic.cars.some(o => Math.hypot(o.px - px, o.py - py) < 12)) continue; c = this.traffic.hire(); Object.assign(c, { px, py, pz: z, hx: ux, hy: uy, v: Math.max(12, m.v) }); }
+    c ??= this.cops().filter(q => !q.wreck).sort((a, b) => Math.hypot(a.px - m.x, a.py - m.y) - Math.hypot(b.px - m.x, b.py - m.y))[0]; if (c) this.start(c, why);
+  }
+  /** A road block for the runaway, on the player's word. */
+  order(): boolean { const c = this.prey; if (!c || this.watched.length < 2) return false; const was = this.who; this.watch(1); Object.assign(this.me, this.nearest(c.px, c.py, -1, c.pz)); this.unblock(); const ok = this.block(0, undefined, true); if (!this.chasing) this.watch(was); return ok; }
+  /** A road block that is no longer needed. */
+  private unblock() { for (const c of this.cops()) if (c.cop!.job === 'block') c.gone = true; this.barrier = undefined; }
+  /** Where a spike strip can lie in front of whoever is being chased: over a good half of the road, on one side of it. */
+  ahead(): { x: number; y: number; z: number; ux: number; uy: number; half: number } | undefined {
+    if (this.partner) { for (const [n, way] of this.route2(55, (this.prey?.v ?? 0) * 3)) { const o = this.across(n, way); if (o) return o; } return; }
+    const w = this.watched[0]; if (!w) return; const m = w.me; Object.assign(m, this.nearest(m.x, m.y, -1, m.z)); const kind = this.kind(m), [tx, ty] = this.direction(m.node); if (m.v < 6 || m.off > HALF_WIDTH[kind] + 1 || Math.abs(tx * m.dx + ty * m.dy) < 0.7) return; const way = tx * m.dx + ty * m.dy > 0 ? 1 : -1;
+    for (let q = Math.ceil(Math.max(90, m.v * 3.8) / STEP); q < 170; q += 4) { const at = this.along(m.node, way * q); if (at === this.along(m.node, way * (q + 6))) break; const o = this.across(at, way); if (o) return o; }
+  }
+  /** Places on the way that the runaway will take, at least `from` meters ahead or `by`, not at a junction: the point of the road, and which way it comes. */
+  private *route2(from: number, by: number): Generator<[number, number]> { const c = this.prey, n = c?.prey?.nodes; if (!c || !n) return; for (let i = 4, far = 0; i < n.length - 5; i++) { const [x, y] = this.point(n[i]); far = Math.hypot(x - c.px, y - c.py); if (far < Math.max(from, by) || i % 3) continue; if ([-4, -2, 2, 4].some(k => this.road[n[i + k]] !== this.road[n[i]])) continue; yield [n[i], n[i + 1] > n[i] ? 1 : -1]; } }
+  /** A strip over a good half of the road at this point, for somebody who comes along `way`. */
+  private across(at: number, way: number) {
+      const [x, y, z] = this.point(at), kind = this.land.roads[this.road[at]].kind, wide = HALF_WIDTH[kind], [ux, uy] = this.direction(at).map(v => v * way), right = kind === HIGHWAY || this.dice() < 0.7, half = kind === HIGHWAY ? 4.2 : Math.min(3.4, wide * 0.62), off = (right ? 1 : -1) * (kind === HIGHWAY ? 5.9 : wide - half); if (this.traffic.cars.some(c => Math.hypot(c.px - x, c.py - y) < 5)) return; return { x: x + uy * off, y: y - ux * off, z, ux: uy, uy: -ux, half };
+  }
+  /** Somebody of this kind runs away from the player, who is the police. False if there is no room for it. */
+  flee(kind: number, nerve: number, dodges: number): boolean {
+    const m = this.watched[0].me; Object.assign(m, this.nearest(m.x, m.y, -1, m.z)); const [tx, ty] = this.direction(m.node), way = tx * m.dx + ty * m.dy > 0 ? 1 : -1, shape = kindOf(kind).shape;
+    for (const d of [way, -way]) for (let q = 32; q < 110; q += 3) {
+      const at = this.along(m.node, d * q), [x, y, z] = this.point(at), [ux, uy] = this.direction(at).map(v => v * d), side = MIDDLE[this.land.roads[this.road[at]].kind], px = x + uy * side, py = y - ux * side; if (Math.hypot(px - m.x, py - m.y) < 55 || Math.hypot(px - m.x, py - m.y) > 230 || !this.room(px, py, ux, uy, shape, 0.4) || this.traffic.cars.some(o => Math.hypot(o.px - px, o.py - py) < 14)) continue;
+      const c = this.traffic.hire(); c.cop = undefined; c.kind = kind; c.type = kindOf(kind); c.paint = Math.floor(this.dice() * 9); c.prey = { ...newCop(), nodes: [at], nerve, dodges, flat: false, held: 0, turned: 0 }; Object.assign(c, { px, py, pz: z, hx: ux, hy: uy, v: 14 }); this.prey = c; this.preyFor = 0; this.lay(c); return true;
+    }
+    return false;
+  }
+  /** It has been stopped, or is gone. The car stays where it is until nobody sees it. */
+  letGo() { const c = this.prey; if (!c) return; this.prey = undefined; c.prey = undefined; this.hazards = []; c.wreck = true; c.gone = true; this.traffic.guests = []; if (this.chasing) { this.stop('calm'); this.watch(0); } }
+  /** The road ahead of a runaway: on at every junction, wherever it likes, only not back and not into a dead end. */
+  private lay(c: Driver) {
+    const p = c.prey!, n = p.nodes; let best = 1e9, k = 0; for (let i = 0; i < n.length; i++) { const [x, y, z] = this.point(n[i]), d = Math.hypot(x - c.px, y - c.py) + (Math.abs(z - c.pz) > 3 ? 30 : 0); if (d < best) { best = d; k = i; } } n.splice(0, Math.max(0, k - 1));
+    const far = (a: number, b: number) => { const [ax, ay] = this.point(a), [bx, by] = this.point(b); return [bx - ax, by - ay]; }, leads = (from: number, to: number) => { let a = from, b = to; for (let i = 0; i < 45; i++) { const o = this.links[b].filter(q => q !== a); if (!o.length) return false; if (o.length > 1 && i > 3) return true; [a, b] = [b, o[0]]; } return true; }, soft = (q: number) => { const r = this.land.roads[this.road[q]].kind; return r === TRACK ? 0.02 : isSoft(r) ? 0.2 : 1; };
+    while (n.length < 110) {
+      const a = n[n.length - 1], b = n[n.length - 2], [hx, hy] = b === undefined ? [c.hx, c.hy] : n.length > 4 ? far(n[n.length - 5], a) : far(b, a), l = Math.hypot(hx, hy) || 1, o = this.links[a].filter(q => !n.slice(-6).includes(q)).map(q => { const [x, y] = far(a, q), m = Math.hypot(x, y) || 1, on = (x * hx + y * hy) / m / l; return { q, on, w: on < -0.35 ? 0 : (0.25 + Math.max(0, on)) * soft(q) * (leads(a, q) ? 1 : 0.001) * (this.road[q] === this.road[a] ? 1 : 1.3) }; });
+      const all = o.reduce((s, e) => s + e.w, 0); if (all <= 0) { if (o.length) { n.push(o[0].q); continue; } break; } let d = this.dice() * all; const e = o.find(e => (d -= e.w) < 0) ?? o[0]; n.push(e.q);
+    }
+    const w = newWay(); n.forEach((q, i) => { const s = n[Math.min(n.length - 1, i + 1)], r = n[Math.max(0, i - 1)], [ax, ay] = this.point(r), [bx, by] = this.point(s), l = Math.hypot(bx - ax, by - ay) || 1, [x, y, z] = this.point(q), kind = this.land.roads[this.road[q]].kind, side = MIDDLE[kind]; this.put(w, x + (by - ay) / l * side, y - (bx - ax) / l * side, this.road[q], s > q ? 1 : -1, z); });
+    for (let i = 1; w.x.length < 3; i++) this.put(w, c.px + c.hx * i * STEP, c.py + c.hy * i * STEP, this.road[n[0]], 1, c.pz); this.bends(w, false); for (let i = 0; i < w.limit.length; i++) w.limit[i] = Math.min(62, w.limit[i] * p.nerve); Object.assign(c, w); const q = this.locate(c, c); c.near = Math.max(0, q.k); c.at = q.at; c.aside = q.side;
+  }
+  /** Its driver, twenty times a second: where it is on its way, and whether it has to turn round. */
+  private run(c: Driver, h: number) {
+    const p = c.prey!; this.preyFor += h; const q = this.locate(c, c); if (q.k >= 0) { c.near = q.k; c.at = q.at; c.aside = q.side; } p.far = 0; if (!c.d.length || c.d[c.d.length - 1] - c.at < 130 || q.best > 14 || (p.plan -= h) < 0) { p.plan = 4; this.lay(c); }
+    const m = this.watched[0].me, front = (m.x - c.px) * c.hx + (m.y - c.py) * c.hy, near = Math.hypot(m.x - c.px, m.y - c.py); p.held = Math.abs(c.v) < 3 && c.a < 4 ? p.held + h : Math.max(0, p.held - h); p.turned -= h;
+    if ((p.held > 2.2 || (near < 40 && front > 6 && m.v > 5 && m.dx * c.hx + m.dy * c.hy < -0.6 && this.dice() < 0.01)) && p.turned < 0) { p.held = 0; p.turned = 9; p.nodes = [this.nearest(c.px, c.py, -1, c.pz).node]; const [hx, hy] = [c.hx, c.hy]; c.hx = -hx; c.hy = -hy; this.lay(c); c.hx = hx; c.hy = hy; } // back the way it came
+  }
+  /** How fast it goes, and round whom. */
+  private away(c: Driver, things: Thing[]) {
+    const p = c.prey!, brake = BRAKING * this.traffic.care ** 2 * 0.95; let v = p.flat ? 13 : Math.min(c.type.top * 1.15, 34 + 14 * p.nerve); for (let k = c.near, end = c.at + 14 + c.v * c.v / brake / 1.4; k < c.d.length && c.d[k] < end; k++) v = Math.min(v, Math.sqrt((p.flat ? Math.min(c.limit[k], 12) : c.limit[k]) ** 2 + 2 * brake * Math.max(0, c.d[k] - c.at)));
+    const far = 16 + Math.max(0, c.v) * 2.1, others = this.hazards.concat(things).filter(t => t.car !== c && !(t.player && t.id === 0 && (t.x - c.px) * c.hx + (t.y - c.py) * c.hy < 0)); if (this.walls) others.push(...this.rows(c.px, c.py, far + 8)); c.goal = 0; const hit = this.traffic.look(c, others, 0, far); if (!hit.what) { p.dodge = 0; return v; }
+    const kind = c.on[c.near] >= 0 ? this.land.roads[c.on[c.near]].kind : 1, w = HALF_WIDTH[kind] + (this.walls ? -0.6 : 1.2), mid = -MIDDLE[kind]; let goal = 0, gap = hit.gap, speed = hit.speed;
+    for (const o of [p.dodge, 2.6, 3.6, 5.2, -1.6, 7, -2.8, 9]) { if (!o || mid + o > w || mid + o < -w) continue; const q = this.traffic.look(c, others, o, far); if (!q.what || q.gap > gap + 10) { goal = o; gap = q.what ? q.gap : 99; speed = q.speed; if (!q.what) break; } }
+    p.dodge = goal; c.goal = goal; if (gap < 90) v = Math.min(v, Math.max(0, speed) + Math.sqrt(1.5 * brake * Math.max(0, gap - 2.5))); const now = this.traffic.look(c, others, c.aside, far); if (now.what && Math.abs(goal - c.aside) > 0.6) v = Math.min(v, Math.max(0, now.speed) + 4 + Math.sqrt(1.5 * brake * Math.max(0, now.gap - 1))); return v;
   }
 
   // --- Driving -----------------------------------------------------------------------------------------------------------
@@ -462,14 +534,15 @@ export class Police {
   }
   /** Moves a car that takes part in a chase. */
   drive(c: Driver, dt: number, things: Thing[], sim?: Sim) {
-    const p = c.cop!, away = Math.hypot(c.px - this.me.x, c.py - this.me.y), seen = this.who < this.people ? away : this.view(c.px, c.py);
+    const p = (c.cop ?? c.prey)!, away = Math.hypot(c.px - this.me.x, c.py - this.me.y), seen = this.who < this.people ? away : this.view(c.px, c.py);
     if (p.job === 'block') {
       if (sim && c.slot < 0 && seen < 95) this.traffic.makeReal(c, sim, true);
       if (c.slot >= 0 && sim) sim.drive(c.slot, { gas: 0, brake: 0, steer: 0, handbrake: 1 });
       return;
     }
     if (c.wreck) { if (c.slot >= 0 && sim) sim.drive(c.slot, { gas: 0, brake: 0, steer: c.steer, handbrake: Math.abs(c.v) < 0.6 ? 1 : 0.3 }); return; }
-    if ((this.tick + c.id) % 3 === 0) c.a = this.pace(c, things); // here: the speed it wants
+    if (c.prey && this.tick % 5 === 2) this.run(c, dt * 5);
+    if ((this.tick + c.id) % 3 === 0) c.a = c.prey ? this.away(c, things) : this.pace(c, things); // here: the speed it wants
     const want = p.tactic === 'pit' && p.joined && c.slot >= 0 && away < 9 && this.unseen === 0 ? this.push(c, dt, sim!) : c.a;
     if (c.slot < 0) {
       c.v += clamp(want - c.v, -BRAKING * dt, (c.v < 25 ? 5 : 2.5) * dt); c.v = Math.max(0, c.v); c.at += c.v * dt; c.spin += c.v * dt / 0.31;
@@ -482,9 +555,9 @@ export class Police {
     // Backing off from whatever it is stuck on.
     if (p.back > 0) { p.back -= dt; if (this.walls && p.turning && c.v < -0.3 && !this.room(c.px - c.hx * (0.4 + c.v * c.v / 10), c.py - c.hy * (0.4 + c.v * c.v / 10), c.hx, c.hy, c.type.shape, 0.1)) p.back = 0; sim.drive(c.slot, { gas: 0, brake: p.back > 0.25 ? 0.75 : 0, steer: -Math.sign(p.turning || c.steer || 1) * (p.backs % 3 === 2 ? -0.5 : 0.5), handbrake: 0 }); return; }
     p.stuck = want > 2.5 && Math.abs(c.v) < 0.8 ? p.stuck + dt : Math.max(0, p.stuck - dt);
-    if (p.stuck > 1.3) { p.stuck = 0; p.back = 1.5 + 0.4 * p.backs; if (++p.backs > 5 || (p.backs > 2 && away > 150)) { c.wreck = true; } return; }
+    if (p.stuck > 1.3) { p.stuck = 0; p.back = 1.5 + 0.4 * p.backs; if (++p.backs > 5 || (p.backs > 2 && away > 150 && !c.prey)) { c.wreck = true; } return; }
     if (c.v > 12) p.backs = 0;
-    p.weak = want > c.v + 7 && c.v < 11 && !p.turning ? p.weak + dt : Math.max(0, p.weak - dt); if (p.weak > 7) { c.wreck = true; return; } // too damaged to keep up
+    p.weak = !(c.prey && c.prey.flat) && want > c.v + 7 && c.v < 11 && !p.turning ? p.weak + dt : Math.max(0, p.weak - dt); if (p.weak > 7) { c.wreck = true; return; } // too damaged to keep up
     const reach = p.turning ? 10 : p.quick ? 3.2 + Math.max(0, c.v) * 0.3 : 3.6 + Math.max(0, c.v) * 0.4, ahead = this.traffic.spot(c, c.at + reach), lane = this.traffic.spot(c, c.at + reach - 2);
     const l = Math.hypot(ahead.x - lane.x, ahead.y - lane.y) || 1, slope = p.quick ? 0.3 : Math.min(0.4, 4.2 * this.traffic.care ** 2 / Math.max(c.v, 1)), ease = clamp(c.goal - c.aside, -reach * slope, reach * slope);
     const x = ahead.x - (ahead.y - lane.y) / l * ease, y = ahead.y + (ahead.x - lane.x) / l * ease, dx = x - c.px, dy = y - c.py, turn = Math.atan2(c.hx * dy - c.hy * dx, c.hx * dx + c.hy * dy);
@@ -509,7 +582,7 @@ export class Police {
     const e = want - c.v, stay = want < 0.6 && c.v < 1;
     sim.pushing(c.slot, p.ram > 0);
     sim.drive(c.slot, { gas: e > -0.3 && !stay ? clamp(0.12 + c.v * 0.006 + e * 0.35, 0, 1) : 0, brake: e < (p.tactic === 'pit' ? -0.3 : -0.6) && c.v > 0.5 ? clamp(p.tactic === 'pit' && away < 9 ? (-e - 0.2) * 0.2 : (-e - 0.4) * 0.09, 0, 0.6) : 0, steer: c.steer, handbrake: stay ? 1 : 0 });
-    if (seen > 190 && !c.hurt) this.traffic.free(c, sim);
+    if (seen > (c.prey ? 240 : 190) && !c.hurt) this.traffic.free(c, sim);
   }
   /** Whether police with their siren on come up behind this one. For fire engines see siren.ts. */
   siren(c: Driver) {

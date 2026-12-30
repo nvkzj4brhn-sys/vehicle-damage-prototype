@@ -12,8 +12,8 @@ body.new button:hover{border-color:#7fa3ab;background:#22464f}
 body.new button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--dark)}
 body.new button[aria-pressed=true] small{color:#33525a}
 body.new button:disabled:hover{background:var(--raise);border-color:var(--line)}
-body.new :is(#crash,#raceGo,#derbyGo,#dragGo,#raceAgain,#dragAgain,#worksPut:not(:disabled),#driveOn,#duoSetup .wide,#tapePlay,#saveNow){background:var(--hi)!important;border-color:var(--hi);color:var(--dark);font-weight:700}
-body.new :is(#crash,#raceGo,#derbyGo,#dragGo,#raceAgain,#dragAgain,#worksPut:not(:disabled),#driveOn,#duoSetup .wide,#tapePlay,#saveNow):hover{background:#ffe070!important}
+body.new :is(#crash,#raceGo,#derbyGo,#huntGo,#dragGo,#raceAgain,#dragAgain,#worksPut:not(:disabled),#driveOn,#duoSetup .wide,#tapePlay,#saveNow){background:var(--hi)!important;border-color:var(--hi);color:var(--dark);font-weight:700}
+body.new :is(#crash,#raceGo,#derbyGo,#huntGo,#dragGo,#raceAgain,#dragAgain,#worksPut:not(:disabled),#driveOn,#duoSetup .wide,#tapePlay,#saveNow):hover{background:#ffe070!important}
 body.new :focus-visible{outline:3px solid #6cc4ff;outline-offset:2px}
 body.new input[type=range]{accent-color:var(--hi)}body.new .check input{accent-color:var(--hi)}
 body.new select{background:var(--raise);min-height:40px;padding:4px 10px}
@@ -108,7 +108,7 @@ body.new #bent{background:#ff5344}
 body.new dialog{background:var(--panel);color:var(--ink);border-radius:16px;padding:24px 26px}
 body.new dialog::backdrop{background:#0b1d2299}
 body.new dialog h1{font-size:34px;font-weight:700;letter-spacing:-.01em}body.new dialog h2{font-weight:700}
-body.new :is(#raceGo,#derbyGo,#dragGo){border-radius:10px;box-shadow:0 0 0 10px var(--panel)}
+body.new :is(#raceGo,#derbyGo,#huntGo,#dragGo){border-radius:10px;box-shadow:0 0 0 10px var(--panel)}
 body.new #tune{border:0;border-radius:16px;box-shadow:0 0 0 1px var(--line);padding:18px 20px;top:14px}body.new #tune h1{font-size:26px}body.new #tune .about{color:var(--soft)}body.new #ownEngine{border-color:var(--line);border-radius:10px}
 body.new .enter input{background:var(--raise)}body.new #savedList input{background:none;border-color:transparent}body.new #savedList input:is(:hover,:focus){background:var(--raise)}body.new #savedList .yes{background:var(--red);color:#fff}
 body.new #works{border-radius:0;padding:0}body.new #works>header,body.new #worksRun{border-color:var(--line)}body.new #works h1{font-size:26px}body.new #worksName{background:var(--raise)}body.new #worksTabs button{background:none;border-color:transparent}body.new #worksTabs button[aria-pressed=true]{background:var(--ink)}
@@ -187,3 +187,5 @@ body.new #menu[open]{display:flex;flex-direction:column}#nav{flex:none;flex-dire
 body.new dialog{border-radius:14px;padding:18px 16px}body.new #garageTabs{grid-template-columns:repeat(3,1fr)}body.new :is(#dragLength,#dragDriver) button{padding-inline:7px}body.new #menu,body.new #works{padding:0;border-radius:0}}
 @media(pointer:coarse) and (max-height:480px){#hudLow{right:calc(50% + var(--side)/2);transform:translateX(50%);bottom:10px}#dialBox{width:120px}#hudLow #tender,body.new.panel.drive :is(#race,#laps,#trail){display:none!important}body.new #standings li:nth-child(n+4):not(.me){display:none}body.new #menu[open]{grid-template-columns:170px minmax(0,1fr)}#nav h1::before{display:none}body.new #nav h1{font-size:20px;margin-bottom:8px}body.new #nav button{min-height:40px;font-size:16px}}
 @media(prefers-reduced-motion:reduce){body.new aside{transition:none}}
+
+body.new #hunt{background:var(--glass);color:var(--ink);border-radius:12px;border:0;box-shadow:inset 5px 0 0 #3d8bff;position:relative;left:auto;top:auto}

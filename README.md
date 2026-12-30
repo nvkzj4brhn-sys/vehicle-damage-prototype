@@ -387,6 +387,16 @@ Race opponents on the race track, on the closed roads of the nature park or thro
 
 `web/src/courses.ts` holds the courses, racing lines and speeds, `web/src/race.ts` the drivers, `web/src/raceview.ts` the windows, `web/src/courseview.ts` the gates and arrow boards.
 
+## Police chase
+
+A game of its own, under **Compete** in the menu, in the city, the nature park or the whole region. Three levels of difficulty; the best score of each is remembered.
+
+**Run from the police.** After a few seconds a patrol car is behind you. The wanted level climbs from one to six stars, and with it the number of cars, up to six at once. From level three (two on hard) they block the road, and spike strips lie on one side of it: a tire that rolls over one goes flat. You get 10 points a second for each star while you move, 250 for every police car that is ruined, and a bonus if you stay out of their sight for 15 to 30 seconds. Standing beside them for 3.5 seconds is the end. There are no repairs.
+
+**Be the police.** Five runaways, one after another, each with a red mark over it and a red dot on the map. They pick their way at every junction, avoid dead ends, go round others and turn back when the road is closed. One is caught when it stands beside you or your support for 2.6 seconds, and gone when it is more than 460 m away for 12. **1** calls for a road block, **2** for a spike strip on the way it is about to take (every 25 and 18 s); good drivers sometimes steer round the spikes. **O** switches siren and blue lights; with the siren on the others make way. Choose a patrol sedan, SUV or sports car with a tuned engine, or your own car with blue lights, and up to three cars that help. **R** brings another car for 300 points; the runaway of the moment is then replaced by a new one.
+
+The rest of the game knows it too: damage, traffic, replay and the map work as always. For one player only, and not part of the career. A runaway's strength, its flat tires (at most 47 km/h) and how it chooses its way are simple rules. `web/src/pursuit.ts` has the rules, `web/src/police.ts` the driving, `web/src/pursuitview.ts` the window, `web/src/spikes.ts` strips and mark; `physics/tests/pursuit.test.ts` checks it.
+
 ## Demolition derby
 
 A round arena, 54 m across, with 1 to 7 computer drivers. Whoever does not get 1.5 m away within 10 s is out (6 s after the first four minutes), and the last one left wins. There are no repairs. You choose how many there are, how boldly they drive and which cars they have.

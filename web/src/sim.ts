@@ -320,7 +320,9 @@ export class Sim {
   /** Leaves only so much in the tank. For tests. */
   drain(left: number, car = 0) { this.p._sim_drain(car, left); }
   /** Lets the air out of one of the player's tires. For tests. */
-  puncture(wheel: number) { this.p._sim_puncture(0, wheel); }
+  puncture(wheel: number, car = 0) { this.p._sim_puncture(car, wheel); }
+  /** Where the wheels of one of the player's cars are: x, y, z. */
+  contacts(car: number): number[][] { const f = this.cars[car], a = this.nodeAt[car], at = f.wheels.map(w => [w.left, w.right].map(id => a + f.nodes.findIndex(n => n.id === id))); return at.map(two => { const [p, q] = two.map(i => this.places(i, i + 1)); return [0, 1, 2].map(k => (p[k] + q[k]) / 2); }); }
   /** One gear up (1) or down (-1), with manual shifting. */
   shift(up: number, car = 0) { this.p._sim_shift(car, up); }
   /** What hits do to each car, `IMPACT` numbers a car: see `sim_impact` in physics/src/api.cpp. */
@@ -389,11 +391,12 @@ export class Sim {
     for (const [car, l] of this.lading) if (l.left > 0) { const share = Math.min(1, dt / l.left); l.left = share < 1 ? l.left - dt : 0; l.now.forEach((v, i) => { l.now[i] = share < 1 ? v + (l.to[i] - v) * share : l.to[i]; }); this.p.HEAPF32.set(this.cars[car].nodes.map((n, i) => n.mass + l.now[i]), this.p._sim_weights(car) >> 2); this.p._sim_weigh(car); }
   }
   /** Puts traffic car `slot` into the world as good as new. `at`: xyz per node. */
-  put(slot: number, at: Float32Array, v: number[], yaw: number, police = false) {
+  put(slot: number, at: Float32Array, v: number[], yaw: number, police: boolean | string = false) { // or the name of what a runaway drives
     const k = this.carCount + slot;
     this.p.HEAPF32.set(at, this.p._sim_spot(k) >> 2);
     this.p._sim_place(k, v[0], v[1], v[2], yaw);
-    if (police) this.tune(k, PURSUIT, t => ({ ...Object.fromEntries(Object.entries(t).map(([n, q]) => [n, n.startsWith('torque') || n === 'clutch' ? q * POWER : q])), shiftTime: 0.12, gripF: t.gripF * 1.15, gripR: t.gripR * 1.2 }));
+    if (typeof police === 'string') { const by = { sports: 1.1, rally: 1.2 }[police] ?? 1.9; this.tune(k, { ...PURSUIT, vehicle: police }, t => ({ ...Object.fromEntries(Object.entries(t).map(([n, q]) => [n, n.startsWith('torque') || n === 'clutch' ? q * by : q])), gripF: t.gripF * 1.1, gripR: t.gripR * 1.14 })); }
+    else if (police) this.tune(k, PURSUIT, t => ({ ...Object.fromEntries(Object.entries(t).map(([n, q]) => [n, n.startsWith('torque') || n === 'clutch' ? q * POWER : q])), shiftTime: 0.12, gripF: t.gripF * 1.15, gripR: t.gripR * 1.2 }));
   }
   away(slot: number) { this.p._sim_away(this.carCount + slot); }
   /** The lasting harm on one of the player's cars, see kept.ts. */

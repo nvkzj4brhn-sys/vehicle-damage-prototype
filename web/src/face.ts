@@ -16,7 +16,7 @@ const press = (what: string, text: string, act: () => void) => { const b = make(
 const PAGES: { id: string; name: string; title: string; about: string; holds: string[] }[] = [
   { id: 'drive', name: 'Drive', title: 'Where to?', about: 'Every place is open. Your vehicle comes along.', holds: ['.careerOpen', '.careerSaves', '.careerJobs', '#go', 'Work in the city', '#jobsMenu'] },
   { id: 'build', name: 'Build', title: 'Build your own', about: 'Put cars, walls, ramps, barriers and dummies wherever you like, then drive there. What you placed stays until you clear it.', holds: ['#buildMenu'] },
-  { id: 'compete', name: 'Compete', title: 'Race and wreck', about: 'Against the computer, or against your friend while you play together.', holds: ['.raceOpen', '.derbyOpen', '.dragOpen'] },
+  { id: 'compete', name: 'Compete', title: 'Race and wreck', about: 'Against the computer, or against your friend while you play together.', holds: ['.raceOpen', '.huntOpen', '.derbyOpen', '.dragOpen'] },
   { id: 'multi', name: 'Multiplayer', title: 'Play with a friend', about: 'Two players, each on their own computer. One hosts, the other joins with a code.', holds: ['#multi'] },
   { id: 'tests', name: 'Crash tests', title: 'Crash tests', about: 'One click and it hits. The speed can be set in the panel on the right afterwards.', holds: ['One car', '#walls', 'Two cars', '#others'] },
   { id: 'car', name: 'Your car', title: 'Your car', about: 'Twelve on wheels and one on tracks.', holds: ['.tools', '#vehicleMenu', '#towMenu'] },
@@ -26,9 +26,9 @@ const PAGES: { id: string; name: string; title: string; about: string; holds: st
 ];
 /** What the keys do, in groups. */
 const KEYS: [string, [string, string][]][] = [
-  ['Driving', [['W A S D', 'Drive, also with the arrow keys'], ['Space', 'Handbrake'], ['R', 'Repair, in the park on the nearest road'], ['Q E', 'Indicators; the key right of the full stop: hazard lights'], ['O', 'Bus: doors. Fire truck: siren'], ['L', 'Trailer: hitch it up or unhitch it'], ['U', 'Car trailer: ramps down or up'], ['Enter', 'Tow cable; full stop pulls in, comma lets out'], ['F', 'Fill up at a gas pump'], ['Right of P', 'How the rear wheels steer, if they can; by hand: left and right arrow'], ['Right of L', 'Low range, if there is one']]],
+  ['Driving', [['W A S D', 'Drive, also with the arrow keys'], ['Space', 'Handbrake'], ['R', 'Repair, in the park on the nearest road'], ['Q E', 'Indicators; the key right of the full stop: hazard lights'], ['O', 'Bus: doors. Fire truck and police: siren'], ['L', 'Trailer: hitch it up or unhitch it'], ['U', 'Car trailer: ramps down or up'], ['Enter', 'Tow cable; full stop pulls in, comma lets out'], ['F', 'Fill up at a gas pump'], ['Right of P', 'How the rear wheels steer, if they can; by hand: left and right arrow'], ['Right of L', 'Low range, if there is one']]],
   ['Seeing', [['C', 'Next camera'], ['Z', 'Free camera, in the park and the city'], ['B', 'Body, X-ray or beams'], ['K', 'Replay; Space plays, left and right step'], ['T', 'Slow motion'], ['P', 'Pause'], ['F I Y', 'Driving, impact and dummy forces']]],
-  ['Going places', [['Esc', 'Menu'], ['Tab', 'Panel on the right'], ['0', 'Free drive'], ['N', 'Nature park, then the city'], ['X', 'Crash test center'], ['+', 'Build on this map; again: drive on'], ['1 – 9', 'Crash tests'], ['G', 'Garage']]],
+  ['Going places', [['Esc', 'Menu'], ['Tab', 'Panel on the right'], ['0', 'Free drive'], ['N', 'Nature park, then the city'], ['1 2', 'As the police: road block, spike strip'], ['X', 'Crash test center'], ['+', 'Build on this map; again: drive on'], ['1 – 9', 'Crash tests'], ['G', 'Garage']]],
   ['Building', [['W A S D', 'Move the map; C tilts it'], ['Arrows', 'Move what is chosen, with Shift 1 m'], ['Q E', 'Turn it'], ['Del', 'Remove it; Ctrl + Z undoes'], ['Enter', 'Drive']]],
   ['Tank and fire truck', [['Click', 'Tank: fire. Right click: sight'], ['E', 'Other shell'], ['Q', 'Sight and zoom'], ['L', 'Stabilizer; fire truck: water cannon'], ['O', 'Mouse aim on or off']]],
   ['Everything else', [['V', 'Next way of steering'], ['H', 'Easy or realistic handling'], ['M', 'Sound'], ['Shift M', 'Whole map, or click the small one'], ['J U', 'See and mark hits'], ['E Q', 'Gears up and down, with manual gears']]],
@@ -36,7 +36,7 @@ const KEYS: [string, [string, string][]][] = [
 /** In which part of the panel each piece of it belongs; what is in none of them is in the menu. */
 const TABS: [string, string, string][] = [
   ['car', 'Car', 'dl.running,dl.driving,#cars,section.center,.testing.preset,.preset.picks,section.driving.picks,section.brakes,.crew'],
-  ['world', 'World', '.inDuo,.inDerby,.inStrip,.trails,.racePick,.traffic,.jobs,.cabled,section:has(.breakdowns)'],
+  ['world', 'World', '.inDuo,.inHunt,.inDerby,.inStrip,.trails,.racePick,.traffic,.jobs,.cabled,section:has(.breakdowns)'],
   ['view', 'View', 'section:has(#rates),section:has(#views),section:has(#moving),section:has(#cameras)'],
 ];
 const SVG = 'http://www.w3.org/2000/svg', R = 84, FROM = 140, SPAN = 260; // of the dial: its radius, and where its arc begins and how far it goes, in degrees
@@ -92,7 +92,7 @@ export class Face {
     const more = press('button#panelOn', 'Panel', () => { this.slide(); $('panelOn').blur(); }); more.title = 'Panel with numbers, damage and settings (Tab)'; bar.append(more);
     for (const [id, title] of [['menuOpen', 'Menu (Esc)'], ['crash', 'R'], ['replay', 'Replay (K)'], ['pause', 'Pause (P)'], ['camera', 'Next camera (C)'], ['fly', 'Free camera (Z)']]) $(id).title = title;
     const left = this.add(make('div#hudLeft'), stage), right = this.add(make('div#hudRight'), stage), low = this.add(make('div#hudLow'), stage), foot = this.add(make('div#hudFoot'), stage), row = make('div#signs'); for (const q of ['#status', '#axles', '#signals', '#hint']) this.put(one(q), foot);
-    for (const id of ['police', 'job', 'cable', 'pump', 'faults', 'windows', 'meter']) this.put($(id), left); this.put($('map'), right); right.append(row); this.put($('limit'), row); this.put($('gasSays'), row); for (const id of ['race', 'laps', 'trail', 'drag']) this.put($(id), right);
+    for (const id of ['hunt', 'police', 'job', 'cable', 'pump', 'faults', 'windows', 'meter']) this.put($(id), left); this.put($('map'), right); right.append(row); this.put($('limit'), row); this.put($('gasSays'), row); for (const id of ['race', 'laps', 'trail', 'drag']) this.put($(id), right);
     this.put($('tender'), low); low.append(this.cluster()); this.put($('extraPower'), $('dialBox')); this.put($('gauge'), $('dialBox'));
     // The panel: its pieces in three parts, only one of which is seen.
     const tabs = this.add(make('div#panelTabs'), aside, aside.children[1]); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Parts of the panel');
@@ -126,7 +126,7 @@ export class Face {
   private pictures() {
     const hang = (b: Element | null, name: string) => { const src = picture(name); if (!b || !src) return; const i = make('img.art') as HTMLImageElement; i.src = src; i.alt = ''; i.draggable = false; b.prepend(i); this.hung.push(i); };
     for (const b of $('go').children) hang(b, (b as HTMLElement).dataset.v!); for (const b of $('buildMenu').children) hang(b, (b as HTMLElement).dataset.v!); for (const b of $('vehicleMenu').children) hang(b, `car-${(b as HTMLElement).dataset.v}`);
-    for (const [q, name] of [['.raceOpen', 'race'], ['.derbyOpen', 'derby'], ['.dragOpen', 'drag'], ['.duoStart', 'friend'], ['.duoOpen', 'join']]) hang(one(`#pages ${q}`), name);
+    for (const [q, name] of [['.raceOpen', 'race'], ['.huntOpen', 'hunt'], ['.derbyOpen', 'derby'], ['.dragOpen', 'drag'], ['.duoStart', 'friend'], ['.duoOpen', 'join']]) hang(one(`#pages ${q}`), name);
     for (const b of $('jobsMenu').children) hang(b, `car-${jobOf((b as HTMLElement).dataset.v as JobKind)!.usual}`);
     for (const id of ['walls', 'others']) for (const b of $(id).children) { const p = PRESETS.find(q => q.id === (b as HTMLElement).dataset.v); if (!p) continue; b.insertAdjacentHTML('afterbegin', plan(p)); this.hung.push(b.firstElementChild!); }
   }
