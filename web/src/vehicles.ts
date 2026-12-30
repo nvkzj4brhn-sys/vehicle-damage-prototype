@@ -2,6 +2,7 @@
 import { isHeavy } from './garage/heavy.ts';
 import list from '../../cars/vehicles.json' with { type: 'json' };
 import type { CarFile } from './sim.ts';
+import { relieved } from './crashbar.ts';
 import { OWN } from './engine/design.ts';
 import { engineFor } from './engine/fit.ts';
 import { axles, KITS, rebuilt, upgrade, type Air, type Upgrades } from './upgrades.ts';
@@ -53,6 +54,7 @@ export function tuneOf(v: Vehicle, { aids, manual, front, lock, more, air, worn 
 
 /** The same structure with the block of another engine, and with a cage: what is heavier hangs in stronger mounts, so that it does not bounce. */
 function rebuiltFrame(car: CarFile, id: string, more: Upgrades): CarFile {
+  if (more.guard) { const by = new Map(relieved(car, more.guard).map(q => [q[0], q])); if (by.size) car = { ...car, beams: car.beams.map((q, i) => (by.has(i) ? { ...q, yield: by.get(i)![1] * (q.yield ?? 1), hold: by.get(i)![2] } : q)) }; }
   if (!more.own && !more.cage) return car;
   const box = isHeavy(id) ? 200 : 55, by = more.own ? Math.min(2.4, Math.max(0.6, (engineFor(id, more.own).mass + box) / (engineFor(id, OWN[id]).mass + box))) : 1, cage = more.cage === 'full' ? 2 : more.cage === 'half' ? 1.5 : 1;
   return {

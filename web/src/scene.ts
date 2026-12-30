@@ -94,6 +94,7 @@ import { drawCourse } from './courseview.ts';
 import { PACK, PAINTS, RED, REDS, WHITE } from './traffic.ts';
 import type { BrigadeState } from './brigade.ts';
 import { LightBars, livery } from './patrol.ts';
+import { CrashBar, CrashBars } from './barview.ts';
 import type { SlotState } from './worker.ts';
 import { roadside } from './roadside.ts';
 import { RoadsideView } from './roadsideview.ts';
@@ -135,7 +136,7 @@ const INSIDE = new Set(['cabin', 'lining', 'interior', 'liner', 'plastic', 'meta
 const SUN = new THREE.Vector3(-5, 11, 7);
 
 /** What one of the cars is. */
-export interface Model { vehicle: string; car: CarFile; style?: Style; tires?: Tires; tone?: string; police?: boolean } // style: what the player put on it, see garage/extras.ts
+export interface Model { vehicle: string; car: CarFile; style?: Style; tires?: Tires; tone?: string; police?: boolean; /** Its crash bar, see crashbar.ts. */ guard?: string } // style: what the player put on it, see garage/extras.ts
 /** Everything that all cars of one kind share. */
 interface Kit { rich: BodyMesh[]; cabin: Cabin; body: BodyMesh[]; ao: number[][]; maps: { map: THREE.Texture; aoMap: THREE.Texture; normalMap: THREE.Texture }; own: Record<string, string>; makeWheel(k: number, rims?: Rims, tires?: Tires): THREE.Group }
 /** Another shape of rim than the standard one, its paint and size, and a line around the side of the tire. */
@@ -271,6 +272,7 @@ interface CarView {
   shape: BodyMesh[]; holes?: Holed['holes']; moved?: boolean; // for its holes
   model: Model; frame: [number, number]; beams: [number, number][];
   skin: Skin; body: THREE.Group; meshes: THREE.Mesh[]; paint: THREE.Material;
+  bar?: CrashBar;
   legs?: Legs; // the suspension, where one can see it
   bay?: { block: Block; motor?: EngineInCar; old: number[]; lid?: { part: string; x: number; way: number; z: number; node: number; rest: number[] } }; // of the player's car: the engine from the workshop, which pieces of the body it replaces, and what covers it
   inside?: Inside; // only the cars that one drives or crashes have an interior
@@ -642,7 +644,7 @@ export class Scene {
   /** What the cars are from now on. Those that change are undamaged again. */
   setCars(models: Model[]) {
     this.models = models;
-    models.forEach((m, i) => { const c = this.cars[i]; if (c && (c.model.car !== m.car || c.model.style !== m.style || !!c.model.police !== !!m.police || c.model.tires?.tall !== m.tires?.tall || c.model.tires?.wide !== m.tires?.wide || c.model.tires?.kit !== m.tires?.kit)) this.drop(i); });
+    models.forEach((m, i) => { const c = this.cars[i]; if (c && (c.model.car !== m.car || c.model.style !== m.style || !!c.model.police !== !!m.police || (c.model.guard ?? 'stock') !== (m.guard ?? 'stock') || c.model.tires?.tall !== m.tires?.tall || c.model.tires?.wide !== m.tires?.wide || c.model.tires?.kit !== m.tires?.kit)) this.drop(i); });
     this.needCars(models.length); if (models[0] && this.preset && !this.preset.center) { const m = this.materials[PAINT(0)], c = models[0].police ? '#e9ebec' : models[0].style?.color ?? COLORS[0][1]; for (const q of [m, this.twins.get(m) as THREE.MeshStandardMaterial | undefined]) q?.color.set(c); }
     this.setView(this.view);
   }
@@ -819,7 +821,8 @@ export class Scene {
     beamLines.frustumCulled = false;
     const legs = model.tires?.kit && !car.tank ? new Legs(car, model.tires.kit, this.plain ? this.twin(this.materials.legs) : this.materials.legs, this.plain ? this.twin(this.materials.coils) : this.materials.coils) : undefined; if (legs) { for (const m of legs.meshes) m.renderOrder = ORDER.wheels; group.add(...legs.meshes); }
     this.world.add(group, beamLines);
-    return { legs, shape: body, model, inside, tracks, beams, frame: [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3], skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false, fresh: true, unseen: 0, drawn: true };
+    const bar = CrashBar.on(car, model.guard); if (bar) group.add(bar.mesh);
+    return { bar, legs, shape: body, model, inside, tracks, beams, frame: [index.get(car.frame.front)! * 3, index.get(car.frame.back)! * 3], skin, body: group, meshes, paint, wheels, beamGeo, beamLines, still: false, fresh: true, unseen: 0, drawn: true };
   }
 
   /** Puts the steering wheel and the needles into a car. */
@@ -1046,7 +1049,7 @@ export class Scene {
     });
     const crowd = this.town?.crowd ?? new Crowd([]); if (!this.town) this.world.add(crowd.group);
     for (const k of kinds) if (!crowd.knows(k)) crowd.put(k, this.lookOf(KINDS[k], kindOf(k).car, real[SLOT_KINDS.indexOf(k)], settled[k]!, makers.get(k)!));
-    this.town = { real, crowd }; this.roofs = []; if (!this.bars) { this.bars = new LightBars(kindOf(SEDAN).car, settled[SEDAN]!); this.world.add(this.bars.group); }
+    this.town = { real, crowd }; this.roofs = []; if (!this.bars) { this.bars = new LightBars(kindOf(SEDAN).car, settled[SEDAN]!); this.world.add(this.bars.group); this.rams = new CrashBars(kindOf(SEDAN).car, settled[SEDAN]!); this.world.add(this.rams.mesh); }
     this.showCrowd(); if (this.preset) for (const r of real) r.skin.setObstacles(this.preset, this.park ? this.land : undefined, this.laid);
     this.styled = undefined; this.setView(this.view); this.warm = Math.max(this.warm, 1);
   }
@@ -1087,7 +1090,7 @@ export class Scene {
     this.marks3.set(strips, who && { ...who, z: this.groundHeight(who.x, who.y, pos[2] + 3) }, { x: e.x, y: -e.z, z: e.y }, now); const c = this.cars[who1], from = who1 ? this.cars[0].model.car.nodes.length * 3 : 0; if (lights === undefined || !c) { if (this.ownBar) this.ownBar.bar.group.visible = false; return; }
     if (this.ownBar?.car !== c.model.car) { if (this.ownBar) this.world.remove(this.ownBar.bar.group); const bar = new LightBars(c.model.car, Float32Array.from(c.model.car.nodes.flatMap(n => n.pos))); this.world.add(bar.group); this.ownBar = { bar, car: c.model.car }; } this.lit = who1 ? 0 : lights; this.ownBar.bar.group.visible = !this.seat || !!who1; const at = pos.subarray(from, from + c.model.car.nodes.length * 3); this.ownBar.bar.set([{ p: at, slot: 0, on: lights > 0 }], [at], now, !this.plain);
   }
-  private bars?: LightBars; private roofs: (Float32Array | undefined)[] = [];
+  private bars?: LightBars; private rams?: CrashBars; private roofs: (Float32Array | undefined)[] = [];
   private showReal(c: CarView, on: boolean) {
     c.body.visible = on && this.view !== 'beams'; c.beamLines.visible = on && this.view !== 'body';
     for (const w of c.wheels) w.group.visible = on;
@@ -1131,7 +1134,7 @@ export class Scene {
       this.draw(c, pos, s.strain, s.spin.map((v, k) => (was ? blendAngle(was.spin[k], v, u) : v)));
       this.roofs[i] = pos;
     });
-    if (!this.field || this.second) this.bars?.set(this.crowd.police(), this.roofs, performance.now(), !this.plain);
+    if (!this.field || this.second) { this.bars?.set(this.crowd.police(), this.roofs, performance.now(), !this.plain); this.rams?.set(this.crowd.police(), this.roofs); }
   }
   private town?: { real: CarView[]; crowd: Crowd }; private field?: { real: CarView[]; crowd: Crowd; course: THREE.Group; open: boolean }; // open: the traffic drives there as well
   private second?: Crowd; // the opponents, when the traffic is there too: they come after it in every list
@@ -1139,7 +1142,7 @@ export class Scene {
   /** Shows the traffic of the park, or the field of a race, or neither. */
   private showCrowd() {
     const open = !!this.field?.open && !!this.town, town = this.park && (!this.field || open) && crowded(this.preset);
-    if (this.town) this.town.crowd.group.visible = town; if (this.bars) this.bars.group.visible = town; if (this.field) this.field.crowd.group.visible = this.field.course.visible = this.park;
+    if (this.town) this.town.crowd.group.visible = town; if (this.bars) this.bars.group.visible = town; if (this.rams) this.rams.mesh.visible = town && this.rams.mesh.count > 0; if (this.field) this.field.crowd.group.visible = this.field.course.visible = this.park;
     this.crowd = open ? this.town!.crowd : this.field?.crowd ?? this.town?.crowd; this.second = open ? this.field!.crowd : undefined; this.real = open ? [...this.town!.real, ...this.field!.real] : this.field?.real ?? this.town?.real ?? []; for (const c of [this.crowd, this.second]) if (c) c.reach = this.plain ? 28 : 48;
     for (const c of [...(this.town?.real ?? []), ...(this.field?.real ?? [])]) if (!this.park || !this.real.includes(c) || (!this.field && !town)) { c.use = undefined; this.showReal(c, false); }
   }
@@ -1489,7 +1492,7 @@ export class Scene {
     if (c.tracks) { spin = c.model.car.wheels.map((w, i) => (tank?.[T.way + i % 2] ?? 0) / w.radius); c.tracks.update(pos, tank, this.now, (x, y) => this.groundHeight(x, y, pos[2])); }
     this.placeWheels(c, pos, spin);
     if (c.body.visible || (this.seat && c === this.cars[0])) {
-      c.skin.update(pos, strain, true); c.legs?.update(pos);
+      c.skin.update(pos, strain, true); c.legs?.update(pos); c.bar?.update(pos);
       if (c.inside) this.moveInside(c, pos); const bay = c.bay, moved = bay?.block.update(pos), lid = bay?.lid && this.hoodUp > 0 && bay.lid.node >= 0 && new THREE.Vector3(...bay.lid.rest).applyMatrix4(moved!).distanceTo(new THREE.Vector3(...pos.subarray(bay.lid.node, bay.lid.node + 3))) < 0.3 /* bent or torn off it stays as it is */ ? { part: bay.lid.part, by: opened(moved!, bay.lid.x, bay.lid.z, bay.lid.way * this.hoodUp * 1.05) } : undefined; if (bay?.motor) bay.motor.update(moved!);
       c.skin.meshes.forEach((m, i) => {
         const mesh = c.meshes[i], g = mesh.geometry;

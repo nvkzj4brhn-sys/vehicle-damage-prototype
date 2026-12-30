@@ -1,4 +1,5 @@
 // Typed wrapper around the C++ physics: loads a car file, builds a crash test, steps it.
+import { cooled, radiator, relieved } from './crashbar.ts';
 import { behind, couple, type Tow } from './hitch.ts';
 import type { Cable, Hit } from './cable.ts';
 import { canShare, onOne, onSeveral, type Spawn } from './cores.ts';
@@ -41,7 +42,7 @@ export interface CarFile {
   /** Outer surface, for contact with other cars: three nodes each, counterclockwise seen from outside. */
   surface: string[][];
   /** Beams that share a `joint` name let go together: a hinge, latch or mount. */
-  beams: { a: string; b: string; material: string; joint?: string; k?: number; yield?: number; damping?: number }[]; // k, yield and damping: times the material's
+  beams: { a: string; b: string; material: string; joint?: string; k?: number; yield?: number; damping?: number; hold?: number }[]; // k, yield, damping, and hold (how far it gives before it tears): times the material's
   /** Detachable parts, by the `part` name on their nodes. Everything else is body. */
   parts: { id: string; label: string; hull?: boolean }[]; // hull: a box that holds together like a body, as a truck's cab
   /** How many times stouter than a passenger car its tires, stops, steering and brakes are, and how much stronger its engine in easy handling. */
@@ -79,6 +80,7 @@ export interface CarReport { speed: number; hitAt: number; hitSpeed: number; cha
 export interface Place { x: number; y: number; heading: number; z?: number } // z: about how high, where a bridge crosses above
 
 /** How traffic is set up: without stability control, so that it can be spun around. */
+export { radiator };
 export const trafficSetup = (vehicle: string): Setup => ({ vehicle, aids: 'abs', manual: false });
 /** A car of the traffic, ready to be put into the park. */
 export interface SlotCar { vehicle: string; car: CarFile; setup?: Setup } // setup: of a racing car, see race.ts
@@ -103,6 +105,7 @@ export class Sim {
   pieceCount = 0;
   /** Crash test dummies: in the cars, one car after the other, then those that stand around. */
   dummyCount = 0; readonly aboard: number[] = []; private windows: Window[] = [];
+  private bars = new Map<CarFile, [number, number, number][]>(); // see crashbar.ts
   private slotAt = [0]; private slotBeamAt = [0]; // first node and beam of every traffic car, after those of the others
   private p: any;
   private meters: ((pos: Float32Array, strain: Float32Array) => number)[];
@@ -218,7 +221,7 @@ export class Sim {
       }
     });
     this.slots.forEach(({ vehicle, setup: s }, i) => { this.tune(this.carCount + i, s ?? trafficSetup(vehicle)); p._sim_by_angle(this.carCount + i); });
-    if (preset.drive) { for (const i of radiator(car)) p._sim_cooler(0, i); if (rival) for (const i of radiator(second)) p._sim_cooler(1, this.beamAt[1] + i); if (preset.derby) this.cars.forEach((c, k) => { if (k > (rival ? 1 : 0)) for (const i of radiator(c)) p._sim_cooler(k, this.beamAt[k] + i); }); }
+    if (preset.drive) { for (const i of cooled(car, setup?.more?.guard)) p._sim_cooler(0, i); if (rival) for (const i of cooled(second, rival === 'easy' ? undefined : rival.more?.guard)) p._sim_cooler(1, this.beamAt[1] + i); if (preset.derby) this.cars.forEach((c, k) => { if (k > (rival ? 1 : 0)) for (const i of radiator(c)) p._sim_cooler(k, this.beamAt[k] + i); }); }
     if (preset.drag && !preset.duo) p._sim_by_angle(1); put.forEach((_, i) => { if (this.setups[base + i]) p._sim_by_angle(base + i); });
     p._sim_start();
     this.slots.forEach((_, i) => p._sim_away(this.carCount + i));
@@ -397,6 +400,7 @@ export class Sim {
     this.p._sim_place(k, v[0], v[1], v[2], yaw);
     if (typeof police === 'string') { const by = { sports: 1.1, rally: 1.2 }[police] ?? 1.9; this.tune(k, { ...PURSUIT, vehicle: police }, t => ({ ...Object.fromEntries(Object.entries(t).map(([n, q]) => [n, n.startsWith('torque') || n === 'clutch' ? q * by : q])), gripF: t.gripF * 1.1, gripR: t.gripR * 1.14 })); }
     else if (police) this.tune(k, PURSUIT, t => ({ ...Object.fromEntries(Object.entries(t).map(([n, q]) => [n, n.startsWith('torque') || n === 'clutch' ? q * POWER : q])), shiftTime: 0.12, gripF: t.gripF * 1.15, gripR: t.gripR * 1.2 }));
+    if (police === true) { const { car } = this.slots[slot]; if (!this.bars.has(car)) this.bars.set(car, relieved(car, 'push')); const from = this.beamAt[this.carCount] + this.slotBeamAt[slot]; for (const [i, by, hold] of this.bars.get(car)!) this.p._sim_firm(from + i, by, hold); } // its crash bar
   }
   away(slot: number) { this.p._sim_away(this.carCount + slot); }
   /** The lasting harm on one of the player's cars, see kept.ts. */
@@ -530,14 +534,6 @@ export function turn(car: CarFile, heading: number, tumble?: Preset['tumble']): 
   return placed;
 }
 
-/** The beams around the radiator: the metal ahead of the engine, at its height, or in the nose of a car with its engine at the rear. */
-export function radiator(car: CarFile): number[] {
-  const at = new Map(car.nodes.map(n => [n.id, n])), block = car.nodes.filter(n => n.part === 'engine').map(n => n.pos), of = (k: number) => block.map(p => p[k]);
-  const behind = Math.max(...of(0)) < 0, front = behind ? Math.max(...car.nodes.filter(n => n.part === 'body').map(n => n.pos[0])) - 0.55 : Math.max(...of(0)) - 0.1, low = behind ? 0 : Math.min(...of(2)) - 0.15, high = behind ? 1 : Math.max(...of(2)) + 0.15;
-  const near = (id: string) => { const { part, pos: [x, y, z] } = at.get(id)!; return part === 'body' && x > front && Math.abs(y) < 0.45 && z > low && z < high; };
-  return car.beams.flatMap((b, i) => (near(b.a) && near(b.b) ? [i] : []));
-}
-
 /** Adds one car to the world. */
 function load(p: any, car: CarFile, placed: number[][], dx: number, dy: number) {
   p._sim_car();
@@ -561,9 +557,9 @@ function load(p: any, car: CarFile, placed: number[][], dx: number, dy: number) 
   for (const b of car.beams) {
     const m = car.materials[b.material];
     if (!m) throw new Error(`Car file: unknown material "${b.material}"`);
-    const beam = p._sim_beam(id(b.a), id(b.b), m.k * (b.k ?? 1), m.damping * (b.damping ?? 1), m.yield * (b.yield ?? 1), m.break);
+    const beam = p._sim_beam(id(b.a), id(b.b), m.k * (b.k ?? 1), m.damping * (b.damping ?? 1), m.yield * (b.yield ?? 1), m.break * (b.hold ?? 1));
     beams.push(beam);
-    if (m.wear) p._sim_wear(beam, m.wear);
+    if (m.wear) p._sim_wear(beam, m.wear * (b.hold ?? 1));
     if (b.joint) { if (!joints.has(b.joint)) joints.set(b.joint, beam); p._sim_joint(beam, joints.get(b.joint)); }
   }
   for (const t of car.surface) p._sim_triangle(id(t[0]), id(t[1]), id(t[2]));

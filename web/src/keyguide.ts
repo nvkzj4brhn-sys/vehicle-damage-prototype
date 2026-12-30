@@ -62,6 +62,7 @@ const TOPICS: { id: Topic; name: string; about: string; items: Item[] }[] = [
   ] },
   { id: 'police', name: 'Police', about: 'They chase whoever speeds. In the police chase, under Compete, you run from them or are the police yourself.', items: [
     ['Run', 'W A S D', 'Each star brings more cars, road blocks and spike strips. Stay out of sight to get away. No repairs during the chase.'],
+    ['Crash bar', '', 'Every police car has one: it pushes without bending its nose, and the radiator stays whole. For your own car it is in the garage, under Frame.'],
     ['Road block', '1', 'As the police: cars close the road ahead of the runaway.'],
     ['Spike strip', '2', 'As the police: lies on the way they are about to take, and their tires go flat.'],
     ['Siren, blue lights', 'O', 'Siren and lights, lights only, off.'],

@@ -430,6 +430,7 @@ class World {
   int addNode(Vec3 p, double mass, double radius);
   void weigh(int car, const float* kg);  // what each of its nodes weighs from now on: people get in, goods are loaded
   int addBeam(int a, int b, double k, double c, double yieldForce, double maxStretch);
+  void firm(int beam, double times, double hold);
   void addStrut(int a, int b, double k, double c, double preload, double travel, double maxStretch);
   void addWheel(const Wheel& w);
   void addRamp(double x, double y, double length, double halfWidth, double height, double yaw, double z = 0, double deep = 0);  // z: the ground where it begins; deep: how far it goes down from there, 0: endlessly

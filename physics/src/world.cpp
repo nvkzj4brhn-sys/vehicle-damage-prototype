@@ -168,6 +168,11 @@ int World::addNode(Vec3 p, double mass, double radius) {
   return (c.endNode = int(nodes.size())) - 1;
 }
 
+void World::firm(int i, double times, double hold) {
+  Beam& b = beams[i]; b.yieldForce *= times; b.maxStretch *= hold; b.wear *= hold;
+  if (const int l = lane_[i]; l >= 0) { Quad& q = quads_[size_t(l / 4)]; q.yield[l % 4] *= float(times); q.longest[l % 4] = float(b.originalLength * (1 + b.maxStretch)); q.wear[l % 4] = float(b.wear); }
+}
+
 int World::addBeam(int a, int b, double k, double c, double yieldForce, double maxStretch) {
   Vec3 d = pos[b] - pos[a];
   double len = std::sqrt(dot(d, d));

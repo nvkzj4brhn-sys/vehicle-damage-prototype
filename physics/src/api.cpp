@@ -313,6 +313,8 @@ API void sim_tumble(int car, double wx, double wy) { w->setTumble(car, {wx, wy, 
 // Traffic: fill in xyz per node, then place the car there.
 API float* sim_spot(int car) { static std::vector<float> at; at.resize((w->cars[car].endNode - w->cars[car].firstNode) * 3); return at.data(); }
 API void sim_place(int car, double vx, double vy, double vz, double yaw) { w->place(car, sim_spot(car), {vx, vy, vz}, yaw); }
+// This beam bears so many times as much from now on, and gives `hold` times as far before it tears, until its car is put somewhere as good as new.
+API void sim_firm(int beam, double times, double hold) { w->firm(beam, times, hold); }
 API void sim_away(int car) { w->putAway(car); }
 // The lasting harm on a car: `sim_keep` fills a list with it, and `sim_place_kept` puts a car into the world with what is in that list now. See kept.cpp.
 static std::vector<float>& kept(int car) { static std::vector<float> l; l.resize(size_t(w->keptSize(car))); return l; }
