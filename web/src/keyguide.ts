@@ -66,6 +66,7 @@ const TOPICS: { id: Topic; name: string; about: string; items: Item[] }[] = [
     ['Spike strip', '2', 'As the police: lies on the way they are about to take, and their tires go flat.'],
     ['Siren, blue lights', 'O', 'Siren and lights, lights only, off.'],
     ['Stop them', '', 'Keep beside the runaway until the car stands. More than 460 m away, it gets lost.'],
+    ['In the career', '', 'A police shift pays by how many you stop. Damage costs you nothing; if the patrol car comes back undamaged, you get 25% more.'],
     ['Another police car', 'R', 'If yours is wrecked. It costs 300 points.'],
   ] },
   { id: 'career', name: 'Career', about: 'Start with an old hatchback and little money, take jobs all over the map, buy cars, repair them, and get known.', items: [

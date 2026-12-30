@@ -123,6 +123,7 @@ test('police work: a shift ends with the last runaway, and pays by how many were
   net ??= newNet(); const q = [1, 2, 3].flatMap(s => board(at(900, s), places)).find(q => q.kind === 'shift')!; assert.ok(q.loan && q.task!.hunt!.count >= 2); for (const caught of [q.task!.hunt!.count, 0]) {
     const e = new Errand(q.task!, net, q.loan!, land), of = q.task!.hunt!.count, p = { phase: 'run', caught: 0, lost: 0, of }, w = { sim: { of: () => ({ x: 900, y: 0, hx: 1, hy: 0, vx: 0, vy: 0, touched: false, g: 0 }), heightOf: () => 0 }, pursuit: p } as unknown as World; for (let t = 0; t < 5; t += 0.05) e.step(0.05, w); assert.ok(!e.state.over && /1 of/.test(e.state.title)); Object.assign(p, { phase: 'over', caught, lost: of - caught }); e.step(0.1, w); assert.ok(e.state.over); assert.equal(e.state.stars, caught ? 5 : 1);
   }
+  const wrecked = settle(q, 5, 1, 9000), whole = settle(q, 5, 1, 0); assert.equal(wrecked.pay, settle(q, 5, 1, 100).pay); assert.ok(wrecked.lines.every(l => l[1] >= 0) && wrecked.pay >= q.pay, 'a wrecked patrol car costs nothing'); assert.ok(whole.pay > wrecked.pay * 1.2, 'a whole one pays more'); assert.ok(settle(q, 1, 1, 0).pay <= 0, 'but not for nobody stopped');
   const hot = [1, 2, 3].flatMap(s => board(at(900, s), places)).find(q => q.kind === 'heist')!; assert.ok(hot.loan && hot.fine && hot.pay > 1500); assert.ok(settle(hot, 1, 1, 0).pay < 0, 'caught, it costs a fine');
 });
 

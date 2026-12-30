@@ -331,7 +331,7 @@ export class CareerView {
       const k = kindOf(q.kind), away = `${areaOf(q.at)}, ${far(here(q))} away`, r = q.race?.drag;
       if (r) return `${r.how[0].toUpperCase()}${r.how.slice(1)} ${lower(r.vehicle)}, ${r.hp} hp. You have ${K.hpOf(this.car!)} hp. ${away}. Win, and you may get the car`;
       if (q.deal) return `${money(q.deal.start)} for every start, prize money on top, and ${money(q.deal.bonus)} at the end if you are third or better on average`;
-      return [q.race ? `${k.name} at ${q.giver}` : `${k.name} for ${q.giver}`, q.far > 0 && `about ${far(q.far)}`, q.loan && q.kind !== 'transfer' && `with their ${vehicleOf(q.loan).name.toLowerCase()}`, away].filter(Boolean).join(', ');
+      return [q.race ? `${k.name} at ${q.giver}` : `${k.name} for ${q.giver}`, q.far > 0 && `about ${far(q.far)}`, q.loan && q.kind !== 'transfer' && `with their ${vehicleOf(q.loan).name.toLowerCase()}`, q.kind === 'shift' && 'damage costs you nothing, an undamaged patrol car pays 25% more', away].filter(Boolean).join(', ');
     };
     const card = (q: Contract) => {
       const k = kindOf(q.kind), no = barred(c, q, this.car) || q.deal && deal && `You drive for ${deal.team}`, icon = el('i.sign', k.icon); icon.style.background = k.color;

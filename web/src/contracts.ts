@@ -167,11 +167,13 @@ export function barred(c: Career, q: Contract, car?: Owned): string | undefined 
   const l = levelOf(c.points); if (l < q.level) return `Needs reputation level ${q.level}`; if (q.loan) return; if (q.fits && car && !q.fits.includes(car.vehicle)) return q.fits.length === 1 ? `Needs a ${q.fits[0]}` : 'Your car is not made for that'; if (q.trailer && !c.trailers.some(t => t.kind === q.trailer)) return `Needs your own ${TRAILERS[q.trailer].name.toLowerCase()}. ${NEW_CARS} sells it`;
 }
 export interface Bill { stars: number; lines: [string, number][]; pay: number; points: number }
+/** The police expect dents and take nothing off for them; a patrol car that comes back whole earns this much more. */
+export const UNHURT = 0.25;
 /** How the pay comes together. `state`: 1 for a car like new. `loss`: what the customer's own vehicle has suffered, $. `place`: in a race. */
 export function settle(q: Contract, stars: number, state: number, loss = 0, place?: number): Bill {
   const lines: [string, number][] = []; if (q.kind === 'race' || q.race) { if (q.start && place) lines.push([`Start money from ${q.team}`, q.start]); if (q.race?.drag && place !== 1) place = 9; const part = place === 1 ? 1 : place === 2 ? 0.55 : place === 3 ? 0.3 : 0; lines.push([place === 1 ? 'Prize for the winner' : place && place < 4 ? `Prize for place ${place}` : 'No prize', nice(q.pay * part)]); stars = place === 1 ? 5 : place === 2 ? 4 : place === 3 ? 3 : 2; }
   else { lines.push(['Agreed pay', q.pay]); const part = [0, 0, 0.5, 0.8, 1, 1.15][stars]; if (part !== 1) lines.push([part > 1 ? 'Tip for good work' : stars < 2 ? 'Not paid: badly done' : 'Less for the quality', nice(q.pay * (part - 1))]); }
-  const sofar = lines.reduce((a, l) => a + l[1], 0); if (!q.loan && state < 0.9 && sofar > 0) lines.push(['Your car looks bad', -nice(sofar * Math.min(0.35, (0.9 - state) * 0.55))]); if (loss > 20) lines.push(['Damage to the customer’s vehicle', -nice(Math.min(loss, Math.max(400, q.pay / (q.times ?? 1) * 2.5)))]); if (q.fine && stars < 2) lines.push(['Fine', -q.fine]);
+  const sofar = lines.reduce((a, l) => a + l[1], 0); if (!q.loan && state < 0.9 && sofar > 0) lines.push(['Your car looks bad', -nice(sofar * Math.min(0.35, (0.9 - state) * 0.55))]); if (q.kind === 'shift') { if (loss <= 20 && sofar > 0) lines.push(['Patrol car undamaged', nice(sofar * UNHURT)]); } else if (loss > 20) lines.push(['Damage to the customer’s vehicle', -nice(Math.min(loss, Math.max(400, q.pay / (q.times ?? 1) * 2.5)))]); if (q.fine && stars < 2) lines.push(['Fine', -q.fine]);
   return { stars, lines, pay: lines.reduce((a, l) => a + l[1], 0), points: Math.round((stars - 2) * (3 + 1.5 * q.level)) };
 }
 export const payText = (q: Contract) => money(q.pay);
