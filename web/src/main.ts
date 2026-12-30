@@ -6,7 +6,8 @@ import { ASPHALT, HALF, HIGHWAY, SIDE, SIZE, WATER, type Land } from './land.ts'
 import { COLORS } from './center.ts';
 import { airOf, styled, type Style } from './garage/extras.ts';
 import { GarageView } from './garageview.ts';
-import { anew, cleaned, bottled, electric, loudness, redlineOf } from './upgrades.ts';
+import { anew, cleaned, bottled, electric, loudness, redlineOf, BOLTED } from './upgrades.ts';
+import { taken } from './engine/packages.ts';
 import { blendAngle, mixed } from './crowd.ts';
 import { hasCannon, TANKFUL, FLOW } from './water.ts';
 import { LOCKED } from './doors.ts';
@@ -215,7 +216,7 @@ function start() {
     if (preset.derby && derby) { const list = wanted(), guest = duo?.role === 'guest'; derbyView.begin(derby, +guest, guest ? [list[1], list[0], ...list.slice(2)] : list); }
     if (preset.drag) { drag = dragView.make(); dragView.begin(drag); scene.strip?.setLength(drag.length); }
     if (!planner.editing) wear(wanted(), build, eachBuild());
-    scene.setCars(models()); scene.repair(); setStage(); sound.reset(); others.reset(); sound.learn([...kinds.map(k => KINDS[k]), ...vehicles, ...race?.rivals.map(r => r.vehicle) ?? []]); shots.clear(); pierced.clear(); told0 = -1;
+    scene.setCars(models()); showEngine(); scene.repair(); setStage(); sound.reset(); others.reset(); sound.learn([...kinds.map(k => KINDS[k]), ...vehicles, ...race?.rivals.map(r => r.vehicle) ?? []]); shots.clear(); pierced.clear(); told0 = -1;
     if (!race && fielded) { fielded = false; scene.setField(); lead(lands[mapOf(preset)]?.city?.lights ?? []); }
     if (race && !here) raceView.begin(race); if (duo?.role === 'host') duo.game = { bold: derby?.bold, course: race?.course, laps: race?.laps, length: drag?.length, mix: kinds, anew: !here || duo.game.anew };
     if (crowded(preset) && !lands[0] && !lands[2] && !lands[4]) kinds.forEach((id, k) => setTimeout(() => scene.expect(KINDS[id]), 60 + k * 30)); // the cars of the traffic, while the park is being built
@@ -437,7 +438,13 @@ function start() {
     const worn = JSON.parse(localStorage.getItem('style') ?? '{}'); for (const v of VEHICLES) { const s = styled(v.id, worn?.[v.id]); if (Object.keys(s).length) styles[v.id] = s; }
   } catch { /* private window, or not ours */ }
   const now = () => { const s = standard(vehicleOf(picks.vehicle)), t = tuned[picks.vehicle]; return { front: t?.front ?? s.front, lock: t?.lock ?? s.lock }; };
-  const sendTuning = () => { if (drag) drag = dragView.make(); const { vehicle: _, ...rest } = setup(); send({ type: 'aids', ...rest }); };
+  // The engine one sees in the car: the one that is really in it, or the plain block all cars had before.
+  let plainEngine = false; try { plainEngine = localStorage.getItem('engineLook') === 'old'; } catch { /* private window */ }
+  let seenEngine = '', fitting = 0, seeThrough = false;
+  const showEngine = () => { clearTimeout(fitting); fitting = window.setTimeout(() => { const id = vehicles[0], m = moreNow() ?? {}, off = plainEngine || !!preset.center || !CHASSIS.includes(id), key = off ? '' : JSON.stringify([id, m.engine, m.own, ...BOLTED.map(k => m[k]), m.nitro]); if (key !== seenEngine) { seenEngine = key; scene.setMotor(off ? undefined : taken(id, { ...m, idle: undefined })); } }, 120); };
+  const setEngineLook = (old: boolean) => { plainEngine = old; try { localStorage.setItem('engineLook', old ? 'old' : 'new'); } catch { /* private window */ } showEngine(); showTuning(); };
+  const lookAtEngine = (on: boolean) => { if (!scene.hasHood) { if (on && view === 'body') { seeThrough = true; setView('both'); } if (!on) seeThrough = false; } scene.openHood(on); if (on) scene.showSide('engine', innerWidth > 700 && tune.offsetWidth < innerWidth * 0.6 ? tune.offsetWidth : 0); showTuning(); };
+  const sendTuning = () => { showEngine(); if (drag) drag = dragView.make(); const { vehicle: _, ...rest } = setup(); send({ type: 'aids', ...rest }); };
   let restart = false, heard: { d: EngineDesign; name: string } | undefined;
   /** Whose engine is heard: the car's, or the one built for it. */
   const voice = () => { const own = preset.center || !real() ? undefined : moreNow()?.own; if (!own) return vehicles[0]; if (heard?.d !== own) heard = { d: own, name: sound.own('own ' + JSON.stringify(own), voiceOf(own, engineFor(vehicles[0], own))) }; return heard.name; };
@@ -447,7 +454,7 @@ function start() {
     restart ||= anew(was, tuned[picks.vehicle]?.more ?? {}); sendTuning(); showTuning(); steerCar();
     if (done && restart && real()) { restart = false; crash(); } // another weight or height: put together again
   };
-  const garage = new GarageView({ button, turned: () => showTuning(), side: s => { scene.showSide(s, innerWidth > 700 && tune.offsetWidth < innerWidth * 0.6 ? tune.offsetWidth : 0); sync(); }, tune: (u, done) => (u ? change({ more: cleaned(vehicleOf(picks.vehicle), u) }, done) : change()), style: s => {
+  const garage = new GarageView({ engineLook: { old: () => plainEngine, set: setEngineLook, open: () => scene.hoodOpen || (!scene.hasHood && view === 'both'), see: on => { if (!on && !scene.hasHood) setView('body'); lookAtEngine(on); } }, button, turned: () => showTuning(), side: s => { scene.showSide(s, innerWidth > 700 && tune.offsetWidth < innerWidth * 0.6 ? tune.offsetWidth : 0); sync(); }, tune: (u, done) => (u ? change({ more: cleaned(vehicleOf(picks.vehicle), u) }, done) : change()), style: s => {
     const v = picks.vehicle, next = styled(v, s ?? {}); styles[v] = Object.keys(next).length ? next : undefined;
     try { localStorage.setItem('style', JSON.stringify(styles)); } catch { /* private window */ }
     scene.setCars(models()); scene.setPreset(preset); sendTuning(); showTuning();
@@ -477,7 +484,7 @@ function start() {
   for (const b of document.querySelectorAll<HTMLElement>('.worksOpen')) b.onclick = openWorkshop;
   const openTune = () => { if (tune.open) return tune.close(); if (working() && !career!.fits) return toGarage(); if (!preset.drive) choose(0); if (menu.open) menu.close(); showTuning(); tune.show(); document.body.classList.add('tuning'); (document.activeElement as HTMLElement)?.blur(); }; tune.addEventListener('close', () => document.body.classList.remove('tuning')); tune.addEventListener('close', () => { if (!workshop?.open) career?.leaveParts(); });
   tune.addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail) b.blur(); }); // else Space, the handbrake, would press it again
-  $('tuneClose').onclick = () => tune.close(); tune.addEventListener('close', () => { scene.endSide(); sync(); });
+  $('tuneClose').onclick = () => tune.close(); tune.addEventListener('close', () => { if (seeThrough) { seeThrough = false; setView('body'); scene.openHood(false); } scene.endSide(); sync(); });
   for (const b of document.querySelectorAll<HTMLElement>('.tuneOpen')) b.onclick = openTune;
   // Cars the player keeps.
   const saved = new SavedCars({
@@ -806,7 +813,7 @@ function start() {
   let ajarWish = false; const hasDoors = () => canBlink() && vehicles[0] === 'bus', doorsNow = () => snaps.at(-1)?.doors?.[0]?.way ?? 0;
   const pressDoors = () => { const t = snaps.at(-1)?.stats; if (!t) return; if (!ajarWish && !doorsNow() && Math.hypot(t.vx, t.vy) > LOCKED * 0.8) return note('The doors only open while the bus stands still.'); ajarWish = !ajarWish && !doorsNow(); steerCar(); };
   const showDoors = (speed?: number) => { // speed: only while driving
-    if (speed !== undefined) { if (ajarWish && speed > LOCKED) { ajarWish = false; steerCar(); } const b = $('doors'), on = String(!!doorsNow()); if (b.getAttribute('aria-pressed') !== on) b.setAttribute('aria-pressed', on); }
+    if (speed !== undefined) { if (scene.hoodOpen && speed > LOCKED) { scene.openHood(false); showTuning(); } if (ajarWish && speed > LOCKED) { ajarWish = false; steerCar(); } const b = $('doors'), on = String(!!doorsNow()); if (b.getAttribute('aria-pressed') !== on) b.setAttribute('aria-pressed', on); }
     const all = scene.doorsShown; if (document.body.dataset.doors !== all) document.body.dataset.doors = all; // for the tests
   };
   $('doors').onclick = () => { $('doors').blur(); if (hasDoors()) pressDoors(); };

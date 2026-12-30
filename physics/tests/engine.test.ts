@@ -1,3 +1,4 @@
+import { carOf } from '../../web/src/garage/index.ts';
 // Engines from the workshop: they come out like real ones of the same measures, every part does what it says, and the car drives with them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -114,4 +115,14 @@ test('a turbo answers late, an overloaded engine breaks, and a small radiator ov
   const run = async (d: Partial<EngineDesign>, seconds: number) => { const s = await start(cleanDesign({ ...OWN.sedan, ...d }), {}, 100); s.suffers(true); let hot = 0; for (let k = 0; k < seconds * 10; k++) { s.controls({ ...NO_INPUT, gas: 1, steer: 0.35 }); s.step(200); hot = Math.max(hot, s.stats().heat); if (s.stats().cooked >= 1) return { broke: k / 10, hot }; } return { broke: Infinity, hot }; };
   const weak = await run({ blower: 'turbo', boost: 2, squeeze: 9, fuel: 'e85', cooler: 'large', radiator: 'race' }, 30), tough = await run({}, 30); t.diagnostic(`cast parts under 2 bar broke after ${weak.broke} s; the car's own stays at ${tough.hot.toFixed(0)} degrees`); assert.ok(weak.broke < 30 && tough.broke === Infinity && tough.hot < 112);
   assert.ok(coolOf('sports') > coolOf('sedan'));
+});
+
+test('the engine under the hood moves with its block, and every car but the heavy ones has a lid over it', async () => {
+  const { Block, lidOf } = await import('../../web/src/motor.ts'), { Vector3 } = await import('three');
+  for (const id of CHASSIS) {
+    const car = carOf(id, 'fine'), block = new Block(car), a = 0.7, move = ([x, y, z]: number[]) => [x * Math.cos(a) - y * Math.sin(a) + 30, x * Math.sin(a) + y * Math.cos(a) - 12, z + 4];
+    const still = block.update(car.nodes.flatMap(n => n.pos)).clone(), there = block.update(car.nodes.flatMap(n => move(n.pos)));
+    for (const p of [[0, 0, 0], [1, 0.4, 0.6]]) { assert.ok(new Vector3(...p).applyMatrix4(still).distanceTo(new Vector3(...p)) < 1e-6, id); assert.ok(new Vector3(...p).applyMatrix4(there).distanceTo(new Vector3(...move(p))) < 1e-6, id); }
+    const lid = lidOf(id); assert.equal(!!lid, !['truck', 'bus', 'firetruck'].includes(id), id); if (lid) assert.ok(lid.x !== undefined && car.parts.some(p => p.id === lid.part), id);
+  }
 });

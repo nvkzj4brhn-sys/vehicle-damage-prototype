@@ -75,6 +75,8 @@ import { Legs } from './legs.ts';
 import { crowded, mapOf, type Preset } from './presets.ts';
 import { heightOf, lay, type Height, type Laid } from './site.ts';
 import type { CarFile } from './sim.ts';
+import { Block, EngineInCar, lidOf, opened } from './motor.ts';
+import type { EngineDesign } from './engine/design.ts';
 import { Skin, type BodyMesh } from './skin.ts';
 import type { Ear, Motor } from './others.ts';
 import { blendAngle, mixed, Crowd, type KindLook, type LeafPiece, type Piece, type WheelPiece } from './crowd.ts';
@@ -269,6 +271,7 @@ interface CarView {
   model: Model; frame: [number, number]; beams: [number, number][];
   skin: Skin; body: THREE.Group; meshes: THREE.Mesh[]; paint: THREE.Material;
   legs?: Legs; // the suspension, where one can see it
+  bay?: { block: Block; motor?: EngineInCar; old: number[]; lid?: { part: string; x: number; way: number; z: number; node: number; rest: number[] } }; // of the player's car: the engine from the workshop, which pieces of the body it replaces, and what covers it
   inside?: Inside; // only the cars that one drives or crashes have an interior
   wheels: { group: THREE.Group; right: number; left: number; top: number; bottom: number }[];
   beamGeo: THREE.BufferGeometry; beamLines: THREE.LineSegments;
@@ -681,7 +684,7 @@ export class Scene {
     const c = this.cars[i]; delete (this.cars as (CarView | undefined)[])[i];
     this.world.remove(c.body, c.beamLines);
     for (const m of c.meshes) m.geometry.dispose(); c.legs?.dispose();
-    if (c.inside) for (const m of [c.inside.hand, ...c.inside.needles]) m.geometry.dispose();
+    c.bay?.motor?.dispose(); if (c.inside) for (const m of [c.inside.hand, ...c.inside.needles]) m.geometry.dispose();
     if (c.tracks) { this.world.remove(c.tracks.mesh); c.tracks.mesh.dispose(); }
     c.beamGeo.dispose(); (c.beamLines.material as THREE.Material).dispose();
     for (const w of c.wheels) w.group.visible = false;
@@ -742,8 +745,24 @@ export class Scene {
       this.repaint(paint, kit.maps, !!model.car.tank, fancy(style)); if (!i) this.finish(model.vehicle, style ?? {});
       const c = this.cars[i] = this.makeCar(model, paint, wheels, true);
       if (this.preset) c.skin.setObstacles(this.preset, this.park ? this.land : undefined, this.laid);
+      if (!i) this.fitMotor();
       this.warm = Math.max(this.warm, 1);
     }
+  }
+  private engineOf?: EngineDesign; private hoodUp = 0; private lifting = 0; private liftedAt = 0; private bare = false;
+  /** The engine to be seen in the player's car, or none: then it is the plain block that belongs to the body. */
+  setMotor(d: EngineDesign | undefined) { if (JSON.stringify(d) === JSON.stringify(this.engineOf)) return; this.engineOf = d; if (this.cars[0]) this.fitMotor(); }
+  /** Opens the hood of the player's car, or shuts it. */
+  openHood(on: boolean) { this.bare = on && !this.hasHood; this.setView(this.view); this.lifting = on && this.hasHood ? 1 : 0; if (this.cars[0]) this.cars[0].still = false; }
+  get hasHood() { return !!this.cars[0] && !!lidOf(this.cars[0].model.vehicle); }
+  get hoodOpen() { return this.lifting > 0; }
+  private fitMotor() {
+    const c = this.cars[0], d = this.engineOf, car = c.model.car; if (c.bay) { c.bay.motor?.dispose(); for (const i of c.bay.old) c.meshes[i].visible = true; c.bay = undefined; } c.still = false;
+    if (car.tank || car.trailer || !car.nodes.some(n => n.part === 'engine')) return;
+    const block = new Block(car), lid = lidOf(c.model.vehicle), bay: NonNullable<CarView['bay']> = c.bay = { block, old: [] }; let under = Infinity;
+    if (lid) { const x = car.nodes.filter(n => n.part === 'engine').map(n => n.pos[0]), from = Math.min(...x), to = Math.max(...x); let z = 0; for (const m of c.shape) if (m.kind === 'paint' && m.part === lid.part) for (let v = 0; v < m.pos.length; v += 3) { if (Math.abs(m.pos[v] - lid.x) < 0.12) z = Math.max(z, m.pos[v + 2]); if (m.pos[v] > from && m.pos[v] < to && Math.abs(m.pos[v + 1]) < 0.3) under = Math.min(under, m.pos[v + 2]); } const node = car.nodes.findIndex(n => n.part === lid.part); bay.lid = { ...lid, z, node: node * 3, rest: car.nodes[node]?.pos ?? [0, 0, 0] }; }
+    if (d) { bay.motor = new EngineInCar(d, block, under); bay.old = c.shape.flatMap((m, i) => (m.part === 'engine' ? [i] : [])); for (const i of bay.old) c.meshes[i].visible = false; for (const q of bay.motor.group.children as THREE.Mesh[]) if (this.plain) q.material = this.twin(q.material as THREE.Material); c.body.add(bay.motor.group); }
+    this.warm = Math.max(this.warm, 1);
   }
 
   private tinted() { return { none: 0.62, clear: 0.25, dark: 0.82, black: 0.95 }[this.models[0].style?.tint ?? 'none']!; }
@@ -896,7 +915,7 @@ export class Scene {
     this.view = v;
     this.cars.forEach((c, i) => {
       c.body.visible = v !== 'beams' && i < this.count;
-      c.beamLines.visible = v !== 'body' && i < this.count;
+      c.beamLines.visible = v !== 'body' && i < this.count && !(this.bare && v === 'both');
       for (const w of c.wheels) w.group.visible = i < this.count; if (c.tracks) c.tracks.mesh.visible = i < this.count;
       c.still = false;
     });
@@ -1266,9 +1285,10 @@ export class Scene {
     if (this.driving) this.setCamera(SEATS[(SEATS.indexOf(this.camera1) + 1) % SEATS.length]); else this.resetCamera();
   }
   /** For the garage: the car from one side, in what the window leaves free. `aside`: how many pixels that window takes on the left. */
-  showSide(from: 'front' | 'side' | 'rear' | 'wheel', aside: number) {
+  showSide(from: 'front' | 'side' | 'rear' | 'wheel' | 'engine', aside: number) {
     if (!this.driving) return; this.setFlying(false); this.freeCamera(); this.sided = true; this.aside = aside; this.setFrame(this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight);
-    const [ahead, out, up] = { front: [6.6, 4.2, 1.7], side: [0, 8.6, 1.1], rear: [-6.6, 4.2, 1.9], wheel: [2.1, 3.1, 0.2] }[from], d = this.carDir, { clientWidth: w, clientHeight: h } = this.renderer.domElement, k = this.view1 * (from === 'wheel' ? 1 : Math.max(1, 1.25 * h / Math.max(1, w - aside)) ** 0.8);
+    const [ahead, out, up] = { front: [6.6, 4.2, 1.7], side: [0, 8.6, 1.1], rear: [-6.6, 4.2, 1.9], wheel: [2.1, 3.1, 0.2], engine: [0, 0, 0] }[from], d = this.carDir, { clientWidth: w, clientHeight: h } = this.renderer.domElement, k = this.view1 * (from === 'wheel' ? 1 : Math.max(1, 1.25 * h / Math.max(1, w - aside)) ** 0.8);
+    if (from === 'engine') { const b = this.cars[0]?.bay?.block, x = b?.mid[0] ?? 1.5, big = (b?.wide ?? 0) > 0.3, far = (big ? 1.75 : 1) * Math.max(1, 1.1 * h / Math.max(1, w - aside)); this.controls.target.copy(this.carAt).addScaledVector(d, x * (big ? 1 : 1.02)); this.controls.target.y -= big ? 0 : 0.3; this.camera.position.copy(this.controls.target).addScaledVector(d, Math.sign(x) * 2 * far).add(new THREE.Vector3(d.z * 1.25 * far, (big ? 0.9 : 1.75) * far, -d.x * 1.25 * far)); return; }
     if (from === 'wheel') { this.controls.target.addScaledVector(d, 1.35 * this.view1); this.controls.target.y -= 0.3; }
     this.camera.position.copy(this.carAt).addScaledVector(d, ahead * k).add(new THREE.Vector3(d.z * out * k, up * k, -d.x * out * k));
   }
@@ -1446,6 +1466,7 @@ export class Scene {
         this.spread = spread;
       }
     }
+    if (this.hoodUp !== this.lifting) { const by = Math.min(0.1, (performance.now() - this.liftedAt) / 700); this.hoodUp = this.lifting > this.hoodUp ? Math.min(1, this.hoodUp + by) : Math.max(0, this.hoodUp - by); if (cars[0]) cars[0].still = false; } this.liftedAt = performance.now();
     cars.forEach((c, k) => {
       if (asleep[k] && c.still && !c.tracks && !c.skin.due) return;
       c.still = !!asleep[k];
@@ -1460,10 +1481,10 @@ export class Scene {
     this.placeWheels(c, pos, spin);
     if (c.body.visible || (this.seat && c === this.cars[0])) {
       c.skin.update(pos, strain, true); c.legs?.update(pos);
-      if (c.inside) this.moveInside(c, pos);
+      if (c.inside) this.moveInside(c, pos); const bay = c.bay, moved = bay?.block.update(pos), lid = bay?.lid && this.hoodUp > 0 && bay.lid.node >= 0 && new THREE.Vector3(...bay.lid.rest).applyMatrix4(moved!).distanceTo(new THREE.Vector3(...pos.subarray(bay.lid.node, bay.lid.node + 3))) < 0.3 /* bent or torn off it stays as it is */ ? { part: bay.lid.part, by: opened(moved!, bay.lid.x, bay.lid.z, bay.lid.way * this.hoodUp * 1.05) } : undefined; if (bay?.motor) bay.motor.update(moved!);
       c.skin.meshes.forEach((m, i) => {
         const mesh = c.meshes[i], g = mesh.geometry;
-        mesh.matrix.fromArray(m.matrix); mesh.matrixWorldNeedsUpdate = true;
+        mesh.matrix.fromArray(m.matrix); if (lid && c.shape[i].part === lid.part) mesh.matrix.premultiply(lid.by); mesh.matrixWorldNeedsUpdate = true;
         if (!m.fresh) return; // only moved: the graphics card still has the right shape
         g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = g.attributes.crush.needsUpdate = true;
         if (m.hidden || m.damage === 2 || mesh.userData.torn) g.index!.needsUpdate = true;
