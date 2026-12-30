@@ -126,3 +126,18 @@ test('the engine under the hood moves with its block, and every car but the heav
     const lid = lidOf(id); assert.equal(!!lid, !['truck', 'bus', 'firetruck'].includes(id), id); if (lid) assert.ok(lid.x !== undefined && car.parts.some(p => p.id === lid.part), id);
   }
 });
+
+test('under the hood no engine sticks through the hood or into the radiator, whatever it is', async t => {
+  const pen: object = new Proxy({}, { get: (_, k) => (k === 'createImageData' ? (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => ({ addColorStop() {} })), set: () => true }), page = globalThis as { document?: unknown }, was = page.document; page.document = { createElement: () => ({ getContext: () => pen, width: 0, height: 0 }) };
+  try {
+    const { Block, EngineInCar, roomOf } = await import('../../web/src/motor.ts'), { bodyOf } = await import('../../web/src/garage/index.ts'); let n = 0, least = 9;
+    for (const id of CHASSIS) {
+      const room = roomOf(id, bodyOf(id)), block = new Block(carOf(id, 'fine')); if (!room) { assert.ok(['truck', 'bus', 'firetruck'].includes(id), id); continue; } assert.ok(room.front > block.mid[0] && room.back < block.mid[0] && room.lid(block.mid[0], 0) < 1.5, id);
+      for (const d of [OWN[id], taken(id, { engine: 'turbo', intake: 'race', pipes: 'race', camshaft: 'race', revs: 'race' }), ...IDEAS.map(i => i[2])]) if (fits(id, d)) {
+        const e = new EngineInCar(d, block, room); let points = 0, high = 0; for (const q of e.group.children as unknown as { geometry: { attributes: { position: { count: number; getX(i: number): number; getY(i: number): number; getZ(i: number): number } } } }[]) { const p = q.geometry.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); points++; high = Math.max(high, z); if (z > room.lid(x, y) - 0.01 || x > room.front + 1e-4 || x < room.back - 1e-4) assert.fail(`${id}, ${d.name}: ${x.toFixed(2)} ${y.toFixed(2)} ${z.toFixed(2)}`); } }
+        assert.ok(points > 5000, `${id}, ${d.name}`); least = Math.min(least, high - block.low); n++; e.dispose();
+      }
+    }
+    t.diagnostic(`${n} engines, the lowest ${(least * 100).toFixed(0)} cm high`); assert.ok(n > 60 && least > 0.3);
+  } finally { page.document = was; }
+});

@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { FORMS } from '../garage/forms.ts';
-import { bodyOf } from '../garage/index.ts';
+import { bodyOf, carOf } from '../garage/index.ts';
+import { Block, roomOf, seat } from '../motor.ts';
 import type { Sound } from '../sound.ts';
 import type { Upgrades } from '../upgrades.ts';
 import { vehicleOf } from '../vehicles.ts';
@@ -152,7 +153,7 @@ const nice = (n: number) => { const p = 10 ** Math.floor(Math.log10(n)); return 
 
 /** The studio: its own picture, made when the workshop opens and thrown away when it closes. */
 class Stage {
-  engine?: Engine; private gl: THREE.WebGLRenderer; private scene = new THREE.Scene(); private camera = new THREE.PerspectiveCamera(32, 1, 0.05, 40); private controls: OrbitControls; private holder = new THREE.Group(); private car = new THREE.Group(); private ghost = ''; private view: View = 'whole'; private angle = 0; private open = 0; private canvas: HTMLCanvasElement; private env: THREE.WebGLRenderTarget; private puffs: { m: THREE.Mesh; v: THREE.Vector3; t: number }[] = []; private hot = 0; private bay: THREE.LineSegments; private goal?: { at: THREE.Vector3; to: THREE.Vector3 }; private calm = matchMedia('(prefers-reduced-motion:reduce)').matches; private wide = 0; private tall = 0;
+  engine?: Engine; private gl: THREE.WebGLRenderer; private scene = new THREE.Scene(); private camera = new THREE.PerspectiveCamera(32, 1, 0.05, 40); private controls: OrbitControls; private holder = new THREE.Group(); private car = new THREE.Group(); private ghost = ''; private view: View = 'whole'; private angle = 0; private open = 0; private canvas: HTMLCanvasElement; private env: THREE.WebGLRenderTarget; private puffs: { m: THREE.Mesh; v: THREE.Vector3; t: number }[] = []; private hot = 0; private bay: THREE.LineSegments; private goal?: { at: THREE.Vector3; to: THREE.Vector3 }; private calm = matchMedia('(prefers-reduced-motion:reduce)').matches; private wide = 0; private tall = 0; private seated = new THREE.Vector3();
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas; this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); this.gl.outputColorSpace = THREE.SRGBColorSpace; this.gl.toneMapping = THREE.ACESFilmicToneMapping; this.gl.toneMappingExposure = 1.05; this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.PCFSoftShadowMap; this.scene.background = new THREE.Color('#23262a'); this.scene.fog = new THREE.Fog('#23262a', 6, 16);
     const pm = new THREE.PMREMGenerator(this.gl), room = new RoomEnvironment(); this.env = pm.fromScene(room, 0.03); this.scene.environment = this.env.texture; this.scene.environmentIntensity = 0.75; pm.dispose(); room.dispose(); this.camera.up.set(0, 0, 1);
@@ -162,17 +163,24 @@ class Stage {
   }
   /** Whether the radiator is to be seen although the engine is looked at by itself. */
   cooling = false;
-  put(d: EngineDesign, chassis: string) { this.engine?.dispose(); this.engine = buildEngine(d); this.holder.add(this.engine.group); this.engine.through(this.view === 'through'); this.engine.apart(this.open); this.angle %= 720; this.engine.turn(this.angle); this.frameBay(chassis, d); }
+  private shown?: EngineDesign;
+  put(d: EngineDesign, chassis: string) { this.shown = d; this.engine?.dispose(); this.engine = buildEngine(d); this.holder.add(this.engine.group); this.engine.through(this.view === 'through'); this.engine.apart(this.open); this.angle %= 720; this.engine.turn(this.angle); this.frameBay(chassis, d); }
   private frameBay(chassis: string, d: EngineDesign) { const [x, y, z] = ROOM[chassis].map(n => n / 1000), size = engineFor(chassis, d).size[2] / 1000; this.bay.scale.set(x, y, z); this.bay.position.set(0, 0, z / 2 - Math.min(0.3, size * 0.36)); (this.bay.material as THREE.LineBasicMaterial).color.set(fits(chassis, d) ? '#f7c600' : '#ff4a3c'); }
   /** Another way to look at it: `move` also takes the camera there. */
   look(view: View, chassis: string, move = true) {
     this.view = view; this.engine?.through(view === 'through'); const inside = view === 'car'; this.car.visible = this.bay.visible = inside; if (inside && this.ghost !== chassis) this.body(chassis);
     const F = FORMS[chassis], at = F ? [(F.engine.x[0] + F.engine.x[1]) / 2, F.engine.z[0] + 0.1] : [2.03, 0.72]; this.car.position.set(-at[0], 0, -at[1]); const low = this.engine ? Math.min(-0.24, new THREE.Box3().setFromObject(this.engine.group).min.z - 0.04) : -0.3; for (const n of ['floor', 'grid']) this.scene.getObjectByName(n)!.position.z = (inside ? -at[1] : view === 'apart' ? low - 0.4 : low) + (n === 'grid' ? 0.002 : 0);
+    if (this.engine) { this.frameBay(chassis, this.shown!); this.sit(chassis, inside); }
     if (move || !this.goal) { if (!move) return; const long = this.engine ? Math.max(this.engine.size.x * 0.62, this.engine.size.z, this.engine.size.y) : 0.9, far = (inside ? (isHeavy(chassis) ? 6.4 : 4.4) : view === 'apart' ? long * 3.3 : long * 2.05) * Math.max(1, 1.25 / Math.max(0.5, this.camera.aspect)); this.goal = { at: new THREE.Vector3(...(inside ? [0.66, 0.6, 0.42] : view === 'through' ? [0.32, 0.86, 0.3] : [0.5, 0.74, 0.42]) as [number, number, number]).normalize().multiplyScalar(far), to: new THREE.Vector3(inside ? -0.5 : view === 'apart' ? 0.16 : -0.05, 0, inside ? 0.1 : view === 'apart' ? 0.02 : 0.08) }; if (this.calm || !this.camera.position.lengthSq()) { this.camera.position.copy(this.goal.at); this.controls.target.copy(this.goal.to); this.goal = undefined; } }
   }
   private body(chassis: string) {
     this.ghost = chassis; for (const o of [...this.car.children]) { ((o as THREE.Mesh).geometry).dispose(); ((o as THREE.Mesh).material as THREE.Material).dispose(); o.removeFromParent(); }
     for (const m of bodyOf(chassis)) { if (m.part === 'engine' || !['paint', 'glass', 'trim', 'metal', 'plastic', 'lamp', 'light'].includes(m.kind)) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3)); g.setIndex(m.idx); g.computeVertexNormals(); const q = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: m.kind === 'paint' ? '#d8dde2' : '#8a939b', transparent: true, opacity: m.kind === 'paint' ? 0.1 : 0.06, depthWrite: false, side: THREE.DoubleSide, roughness: 0.4, metalness: 0.2 })); this.car.add(q); }
+  }
+  /** In the car it sits where it does in the game: behind the radiator, before the cabin and under the hood. */
+  private sit(chassis: string, inside: boolean) {
+    this.seated.set(0, 0, 0); this.holder.scale.setScalar(1); const e = this.engine; if (!inside || !e) return; const open = this.open; e.apart(0); this.holder.position.set(0, 0, 0); this.holder.updateMatrixWorld(true); const block = new Block(carOf(chassis, 'fine')), rad = e.group.children.filter(o => o.userData.cooling); for (const o of rad) o.removeFromParent(); const m = seat(e.group, block, roomOf(chassis, bodyOf(chassis))); for (const o of rad) e.group.add(o); e.apart(open);
+    const at = new THREE.Vector3(), turn = new THREE.Quaternion(); m.decompose(at, turn, this.holder.scale); this.seated.copy(at.add(this.car.position)); this.holder.position.copy(this.seated); this.bay.position.x = this.seated.x; this.bay.position.z += this.seated.z;
   }
   smoke() { for (let i = 0; i < 26; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshStandardMaterial({ color: i % 3 ? '#8d8f92' : '#3a3b3d', transparent: true, opacity: 0.5, depthWrite: false, roughness: 1 })); m.position.set((Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.2, 0.05); this.scene.add(m); this.puffs.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5, 0.3 + Math.random() * 0.5), t: -i * 0.04 }); } }
   draw(dt: number, rpm: number, r: Result, gas: number) {
@@ -181,7 +189,7 @@ class Stage {
     const e = this.engine; if (e) { e.cooling(this.cooling || this.view === 'car' || this.view === 'apart'); // far too fast to be seen, so it is shown some twenty times slower; standing still, an open engine is turned by hand
       const slow = rpm > 1 ? Math.min(900, 90 + rpm * 0.11) : !this.calm && this.view === 'through' ? 70 : 0; if (slow) { this.angle = (this.angle + slow * dt) % 720; e.turn(this.angle); }
       const to = this.view === 'apart' ? 1 : 0; if (Math.abs(to - this.open) > 0.001) { this.open += (to - this.open) * (this.calm ? 1 : 1 - Math.exp(-dt * 5)); e.apart(this.open); }
-      this.hot += ((gas > 0.5 ? rpm / r.redline : 0) - this.hot) * Math.min(1, dt * (gas > 0.5 ? 0.45 : 0.25)); e.glow(this.hot * Math.min(1, r.hp / r.litres / 110)); const s = rpm > 60 && !this.calm ? Math.min(0.0035, 0.0012 * r.shake * (0.4 + gas)) : 0; this.holder.position.set(0, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
+      this.hot += ((gas > 0.5 ? rpm / r.redline : 0) - this.hot) * Math.min(1, dt * (gas > 0.5 ? 0.45 : 0.25)); e.glow(this.hot * Math.min(1, r.hp / r.litres / 110)); const s = rpm > 60 && !this.calm ? Math.min(0.0035, 0.0012 * r.shake * (0.4 + gas)) : 0; this.holder.position.set(this.seated.x, this.seated.y + (Math.random() - 0.5) * s, this.seated.z + (Math.random() - 0.5) * s);
     }
     for (const p of this.puffs) { p.t += dt; p.m.visible = p.t > 0; if (p.t > 0) { p.m.position.addScaledVector(p.v, dt); p.m.scale.setScalar(1 + p.t * 4); (p.m.material as THREE.Material).opacity = Math.max(0, 0.5 - p.t * 0.2); } } if (this.puffs.length && this.puffs.every(p => p.t > 2.6)) { for (const p of this.puffs) { p.m.geometry.dispose(); (p.m.material as THREE.Material).dispose(); p.m.removeFromParent(); } this.puffs = []; }
     this.controls.update(dt); this.gl.render(this.scene, this.camera);

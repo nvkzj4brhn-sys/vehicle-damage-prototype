@@ -76,7 +76,7 @@ import { crowded, mapOf, type Preset } from './presets.ts';
 import { heightOf, lay, type Height, type Laid } from './site.ts';
 import type { CarFile } from './sim.ts';
 import { ChaseMarks } from './spikes.ts';
-import { Block, EngineInCar, lidOf, opened } from './motor.ts';
+import { Block, EngineInCar, lidOf, opened, roomOf } from './motor.ts';
 import type { EngineDesign } from './engine/design.ts';
 import { Skin, type BodyMesh } from './skin.ts';
 import type { Ear, Motor } from './others.ts';
@@ -760,9 +760,9 @@ export class Scene {
   private fitMotor() {
     const c = this.cars[0], d = this.engineOf, car = c.model.car; if (c.bay) { c.bay.motor?.dispose(); for (const i of c.bay.old) c.meshes[i].visible = true; c.bay = undefined; } c.still = false;
     if (car.tank || car.trailer || !car.nodes.some(n => n.part === 'engine')) return;
-    const block = new Block(car), lid = lidOf(c.model.vehicle), bay: NonNullable<CarView['bay']> = c.bay = { block, old: [] }; let under = Infinity;
-    if (lid) { const x = car.nodes.filter(n => n.part === 'engine').map(n => n.pos[0]), from = Math.min(...x), to = Math.max(...x); let z = 0; for (const m of c.shape) if (m.kind === 'paint' && m.part === lid.part) for (let v = 0; v < m.pos.length; v += 3) { if (Math.abs(m.pos[v] - lid.x) < 0.12) z = Math.max(z, m.pos[v + 2]); if (m.pos[v] > from && m.pos[v] < to && Math.abs(m.pos[v + 1]) < 0.3) under = Math.min(under, m.pos[v + 2]); } const node = car.nodes.findIndex(n => n.part === lid.part); bay.lid = { ...lid, z, node: node * 3, rest: car.nodes[node]?.pos ?? [0, 0, 0] }; }
-    if (d) { bay.motor = new EngineInCar(d, block, under); bay.old = c.shape.flatMap((m, i) => (m.part === 'engine' ? [i] : [])); for (const i of bay.old) c.meshes[i].visible = false; for (const q of bay.motor.group.children as THREE.Mesh[]) if (this.plain) q.material = this.twin(q.material as THREE.Material); c.body.add(bay.motor.group); }
+    const block = new Block(car), lid = lidOf(c.model.vehicle), bay: NonNullable<CarView['bay']> = c.bay = { block, old: [] };
+    if (lid) { let z = 0; for (const m of c.shape) if (m.kind === 'paint' && m.part === lid.part) for (let v = 0; v < m.pos.length; v += 3) if (Math.abs(m.pos[v] - lid.x) < 0.12) z = Math.max(z, m.pos[v + 2]); const node = car.nodes.findIndex(n => n.part === lid.part); bay.lid = { ...lid, z, node: node * 3, rest: car.nodes[node]?.pos ?? [0, 0, 0] }; }
+    if (d) { bay.motor = new EngineInCar(d, block, roomOf(c.model.vehicle, this.kit(c.model).body)); bay.old = c.shape.flatMap((m, i) => (m.part === 'engine' ? [i] : [])); for (const i of bay.old) c.meshes[i].visible = false; for (const q of bay.motor.group.children as THREE.Mesh[]) if (this.plain) q.material = this.twin(q.material as THREE.Material); c.body.add(bay.motor.group); }
     this.warm = Math.max(this.warm, 1);
   }
 

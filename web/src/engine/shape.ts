@@ -191,7 +191,7 @@ export function buildEngine(d: EngineDesign): Engine {
   add(rad, tube([[rx, -rw * 0.42, 0.12 + rh * 0.4], [rx - 0.08, -rw * 0.36, 0.12 + rh * 0.42], [front + 0.05, -headWide * 0.8, neck + 0.12], [front, -wide * 0.2, neck + 0.11]], 0.018), hose); add(rad, tube([[rx, rw * 0.42, -0.01], [rx - 0.07, rw * 0.4, -0.03], [px + 0.02, wide + 0.02, -deep * 0.3], [front + 0.01, wide * 0.4, neck * 0.8]], 0.018), hose);
   function core(to: THREE.Object3D, at: V3, y: number, z: number, x: number, ends: THREE.Material) { const g = new THREE.Group(); g.position.set(...at); to.add(g); add(g, box(x * 0.9, y - 0.04, z), dark); const fins = mergeGeometries(Array.from({ length: Math.round(z / 0.011) }, (_, i) => { const f = box(x, y - 0.045, 0.0028); f.translate(0, 0, -z / 2 + 0.005 + i * 0.011); return f; })); add(g, fins, steel); for (const q of [-1, 1]) add(g, rounded(0.04, z + 0.008, x * 1.15, 0.006), ends, [0, q * (y / 2 - 0.012), 0]); }
 
-  moving.forEach(f => f(0)); root.traverse(o => { if ((o as THREE.Mesh).isMesh) o.userData.shell = shells.includes((o as THREE.Mesh).material as THREE.MeshStandardMaterial); });
+  rad.userData.cooling = true; moving.forEach(f => f(0)); root.traverse(o => { if ((o as THREE.Mesh).isMesh) o.userData.shell = shells.includes((o as THREE.Mesh).material as THREE.MeshStandardMaterial); });
   const bounds = new THREE.Box3().setFromObject(root), size = bounds.getSize(new THREE.Vector3());
   return {
     group: root, size, turn: deg => { for (const f of moving) f(deg); }, apart: by => { for (const p of pieces) p.group.position.set(p.away[0] * by, p.away[1] * by, p.away[2] * by); },
