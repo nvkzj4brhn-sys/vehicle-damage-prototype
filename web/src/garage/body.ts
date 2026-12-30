@@ -4,6 +4,9 @@ import type { BodyMesh } from '../skin.ts';
 import { formOf } from './forms.ts';
 import { collect, lerp, range, withKeys, type P, type Tag, type XY } from './mesh.ts';
 
+/** The boom of the tow truck: where it stands on the bed, where the cable leaves it, and the floor of the bed. x and z. */
+export const TOWER: { foot: XY; tip: XY; low: number } = { foot: [-0.98, 1.3], tip: [-3.45, 2.2], low: 0.75 };
+
 export function makeBody(id: string): BodyMesh[] {
   const F = formOf(id), { belt, along, inner, behind: BEHIND, bed: BED, wider: WIDER, look: LOOK, roof: ROOF, base: SCREEN_BASE, sill: SILL, halfLength: HALF_LENGTH, halfWidth: HALF_WIDTH } = F;
   const { grid, box: solid, meshes } = collect(0.6 + (F.levels[1] - 0.5));
@@ -226,6 +229,25 @@ export function makeBody(id: string): BodyMesh[] {
     if (F.id === 'suv') box(ROOF.back + 0.25, ROOF.front - 0.2, ROOF.halfWidth - 0.09, ROOF.halfWidth - 0.05, ROOF.z - 0.01, ROOF.z + 0.05, 0, 'plastic'); // roof rails
     if (GATE) grid([[[ROOF.back - 0.13, 0], [ROOF.back + 0.05, 0]], [[ROOF.back - 0.11, ROOF.halfWidth - 0.1], [ROOF.back + 0.05, ROOF.halfWidth - 0.08]]].map(r => [[r[0][0], r[0][1], ROOF.z - 0.055], [r[0][0], r[0][1], ROOF.z - 0.03], [r[1][0], r[1][1], ROOF.z + 0.012]] as P[]), () => ({ kind: 'paint', part: 'trunk' })); // spoiler above the rear window
   }
+  if (F.id === 'muscle') { // air for the engine, a lip on the tail, and two fat pipes
+    const Z = (x: number) => belt(x) + 0.03, rise = [[0.84, 0], [0.93, 0.05], [1.2, 0.085], [1.5, 0.085], [1.56, 0.075]];
+    grid(rise.map(([x, h]) => [[0, 1], [0.16, 1], [0.235, 0.72], [0.27, -0.2]].map(([y, k]) => [x, y, Z(x) + h * k] as P)), () => ({ kind: 'plastic', part: 'hood' }));
+    grid([[1.56, 0], [1.555, 0.23]].map(([x, y]) => [Z(1.56) - 0.01, Z(1.56) + 0.07].map(z => [x, y, z] as P)), () => ({ kind: 'liner', part: 'hood' }));
+    grid([[-2.2, 0.03], [-2.29, 0.06], [-2.33, 0.055], [-2.33, 0.0]].map(([x, h]) => [0, 0.4, 0.66, 0.7].map((y, k) => [x + k * k * 0.006, y, belt(-2.25) + 0.012 + h * (k > 2 ? 0.2 : 1)] as P)), () => ({ kind: 'plastic', part: 'trunk' }));
+    for (const y of [0.43, 0.54]) tube(0.043, 0.036, -HALF_LENGTH - 0.03, -HALF_LENGTH + 0.3, y, SILL + 0.08, 'metal', 'body');
+  }
+  if (F.id === 'van') for (const q of [0, 1, 2]) box(-1.9 + q * 1.1, -1.86 + q * 1.1, 0, ROOF.halfWidth - 0.05, ROOF.z + 0.075, ROOF.z + 0.1, 0, 'metal'); // three bars for what is too long to go inside
+  if (F.id === 'van') box(-1.95, 0.4, ROOF.halfWidth - 0.09, ROOF.halfWidth - 0.05, ROOF.z - 0.02, ROOF.z + 0.075, 0, 'plastic');
+  if (F.id === 'towtruck') { // a frame behind the cab, the winch, the boom with its strut, and lights on the roof
+    const { foot, tip, low } = TOWER, beam = (a: XY, b: XY, y: number, half: number, wide: number, kind: string) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]), n: XY = [-(b[1] - a[1]) / l * half, (b[0] - a[0]) / l * half];
+      const ring = (p: XY): P[] => [[p[0] + n[0], y - wide, p[1] + n[1]], [p[0] + n[0], y + wide, p[1] + n[1]], [p[0] - n[0], y + wide, p[1] - n[1]], [p[0] - n[0], y - wide, p[1] - n[1]], [p[0] + n[0], y - wide, p[1] + n[1]]]; grid([ring(a), ring(b)], () => ({ kind })); grid([a, b].map(p => { const r = ring(p); return [r[0], r[1]]; }), () => ({ kind })); for (const p of [a, b]) { const r = ring(p); grid([[r[0], r[1]], [r[3], r[2]]], () => ({ kind })); } };
+    for (const y of [0.24, 0.62]) beam([foot[0] + 0.02, low], [foot[0] + 0.02, ROOF.z + 0.02], y, 0.035, 0.035, 'plastic'); box(foot[0] - 0.02, foot[0] + 0.06, 0, 0.66, ROOF.z - 0.01, ROOF.z + 0.05, 0, 'plastic'); // the frame that shields the cab
+    beam(foot, tip, 0.13, 0.055, 0.04, 'metal'); beam([foot[0] - 0.02, low + 0.05], [(foot[0] + tip[0]) / 2 - 0.1, (foot[1] + tip[1]) / 2 - 0.05], 0.13, 0.03, 0.03, 'plastic'); box(tip[0] - 0.05, tip[0] + 0.05, 0, 0.17, tip[1] - 0.07, tip[1] + 0.07, 0, 'metal'); // the boom, what lifts it, and the pulley at its end
+    box(foot[0] - 0.42, foot[0] - 0.12, 0, 0.3, low, low + 0.07, 0, 'metal'); grid(range(0, 2 * Math.PI, 12).map(a => [0, 0.2].map(y => [foot[0] - 0.27 + 0.1 * Math.cos(a), y, low + 0.17 + 0.1 * Math.sin(a)] as P)), () => ({ kind: 'liner' })); box(foot[0] - 0.38, foot[0] - 0.16, 0.2, 0.25, low, low + 0.29, 0, 'metal'); // the winch
+    for (const x of [-1.05, -1.9]) box(x - 0.28, x + 0.28, 0.62, 0.8, low, low + 0.27, 0, 'plastic'); // boxes for tools
+    box(tip[0] + 0.05, 0.1 - HALF_LENGTH, 0, 0.05, 0.36, 0.43, 0, 'metal'); box(tip[0] - 0.03, tip[0] + 0.07, 0, 0.62, 0.36, 0.43, 0, 'metal'); // the bar that carries the wheels of the other car
+    const X = ROOF.front - 0.28, Z = ROOF.z + 0.045; box(X - 0.12, X + 0.12, 0, 0.56, Z - 0.02, Z + 0.025, 0, 'plastic'); for (const y of [0.12, 0.42]) box(X - 0.1, X + 0.1, y - 0.1, y + 0.13, Z + 0.025, Z + 0.12, 0, 'lamp');
+  }
   if (RALLY) {
     const B = ROOF.back, Z = ROOF.z, black = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, part?: string, lean = 0) => box(x0, x1, y0, y1, z0, z1, lean, 'plastic', part);
     black(B - 0.27, B - 0.02, 0, 0.64, Z + 0.15, Z + 0.172, 'trunk'); black(B - 0.31, B - 0.27, 0, 0.64, Z + 0.152, Z + 0.2, 'trunk');   // the wing with its lip,
@@ -288,8 +310,9 @@ export function makeBody(id: string): BodyMesh[] {
     const low = SILL - 0.02, end = -HALF_LENGTH - 0.01, tall = ROOF.z + 0.05 - low, half = HALF_WIDTH + 0.01;
     const steep = TAILGATE; // the rear view then reaches up to the roof and needs that much height
     const px = Math.floor(Math.min(2024 / (2 * HALF_LENGTH + 0.02), 850 / 2, steep ? 1480 / (2 * tall + half) : 1012 / (tall + half))), top = Math.ceil(24 + tall * px), row = Math.max(steep ? 0 : 1026, Math.ceil(top + 12 + half * px));
-    const close = (kind: string, x: number): Place => { // the lamps get as many pixels as there is room for
-      const m = meshes.get(kind + '|body|')!, ys = m.pos.filter((_, i) => i % 3 === 1).map(Math.abs), zs = m.pos.filter((_, i) => i % 3 === 2), from: XY = [Math.min(...ys) - 0.01, Math.min(...zs) - 0.01];
+    const close = (kind: string, x: number): Place => { // never the lights on the roof of the tow truck
+      // the lamps get as many pixels as there is room for
+      const m = meshes.get(kind + '|body|')!, own = m.pos.filter((_, i) => m.pos[i - i % 3 + 2] < ROOF.z), ys = own.filter((_, i) => i % 3 === 1).map(Math.abs), zs = own.filter((_, i) => i % 3 === 2), from: XY = [Math.min(...ys) - 0.01, Math.min(...zs) - 0.01];
       return { px: Math.floor(Math.min(1500, 420 / (Math.max(...ys) + 0.01 - from[0]), 280 / (Math.max(...zs) + 0.01 - from[1]))), at: [x, row], a: 1, b: 2, from };
     };
     const plate = meshes.get('plate|rearBumper|')!.pos.filter((_, i) => i % 3 === 2);
@@ -314,10 +337,10 @@ export function makeBody(id: string): BodyMesh[] {
         const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]].map(Math.abs), x = c[0][0] + c[1][0] + c[2][0]; top = n.indexOf(Math.max(...n));
         view = m.kind in VIEWS ? m.kind as View : BED && top === 0 && Math.abs(x / 3 - BACK) < 0.16 ? 'rear' : top === 2 && x > 0.9 - 3 * HALF_LENGTH && c[0][2] > F.levels[1] + 0.1 ? 'top' : top === 0 && Math.abs(x) > 3 * HALF_LENGTH - 1.2 ? (x > 0 ? 'front' : 'rear') : top === 2 && c[0][2] > F.levels[1] + 0.1 ? 'top' : 'side';
       }
-      const p = c[t % 3], spare = m.kind === 'lamp' && m.part === 'hood', key = `${m.idx[t]} ${sheet ? view : top}`;
+      const p = c[t % 3], beacon = F.id === 'towtruck' && m.kind === 'lamp' && c[0][2] > ROOF.z, spare = m.kind === 'lamp' && m.part === 'hood' || beacon, key = `${m.idx[t]} ${sheet ? view : top}`;
       if (!seen.has(key)) {
         seen.set(key, pos.length / 3); pos.push(...p);
-        uv.push(...(spare ? spareLamp(p) : sheet ? uvOf(p, view) : [p[top === 0 ? 1 : 0] / TILE, p[top === 2 ? 1 : 2] / TILE]).map(v => Math.round(v * 1e4) / 1e4));
+        uv.push(...(beacon ? uvOf([-2.1 + (p[0] - ROOF.front) * 0.2, 0.9, 1.6 + (p[2] - ROOF.z) * 0.2], 'side') : spare ? spareLamp(p) : sheet ? uvOf(p, view) : [p[top === 0 ? 1 : 0] / TILE, p[top === 2 ? 1 : 2] / TILE]).map(v => Math.round(v * 1e4) / 1e4));
       }
       return seen.get(key)!;
     });

@@ -1,7 +1,7 @@
 // The car trailer: every car that is offered for it gets up the ramps, is strapped down, and rides along. And trailers that stand somewhere by themselves.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { before, carried, couplingOf, frameOf, inText, onto, openRig, outOf, restOn, riderOf, rigOf, staged, weightOf, type Stage } from '../../web/src/carrier.ts';
+import { before, carried, couplingOf, frameOf, inText, onto, openRig, outOf, finerOf, restOn, riderOf, rigOf, staged, weightOf, type Stage } from '../../web/src/carrier.ts';
 import { ON_TRAILER } from '../../web/src/contracts.ts';
 import { PRESETS, type Preset } from '../../web/src/presets.ts';
 import { NO_INPUT, Sim, type Place } from '../../web/src/sim.ts';
@@ -49,4 +49,12 @@ test('one key hitches and unhitches, another lets the ramps down, and a car gets
   await r.couple(); assert.ok(!t.on && t.load, 'it stays on the trailer that is set down'); assert.equal(staged(w.stage!, () => 0).stills.length, 2); await r.couple(); assert.ok(t.on && t.load); await r.ramps(); const off = r.prompt()!; assert.equal(off.go, 'Unload the sedan'); off.act!(); await new Promise(q => setTimeout(q, 5)); assert.equal(w.me, 'sedan'); assert.ok(!t.load && front() === 'suv' && w.at.x < t.at![0] - 5);
   const back = r.prompt()!; assert.equal(back.go, 'Back into the suv'); back.act!(); await new Promise(q => setTimeout(q, 5)); assert.equal(w.me, 'suv'); await r.couple(); assert.ok(t.on);
   for (const id of ON_TRAILER) { const a = restOn(id), z = carOf(id, 'fine').wheels.slice(0, 4).map(q => a.pos[carOf(id, 'fine').nodes.findIndex(n => n.id === q.left) * 3 + 2]); assert.ok(z.every(v => v > CARRIER.floor + 0.2)); const same = outOf(inText(a.pos), id)!; assert.ok(same.every((v, i) => Math.abs(v - a.pos[i]) < 0.0011)); }
+});
+
+test('a wreck from the scrapyard rides along with its dents, whatever it was built from', ONCE, async () => {
+  for (const id of ['hatch', 'sedan']) {
+    const c = carOf(id, 'basic'), s = await Sim.create(c, PRESETS.find(p => p.id === 'wall')!, 55); s.step(2400); const k = s.keep(), bent = restOn(id, undefined, k).pos, whole = restOn(id).pos, f = carOf(id, 'fine'), off = f.nodes.map((n, i) => ({ x: n.pos[0], d: Math.hypot(...[0, 1, 2].map(q => bent[i * 3 + q] - whole[i * 3 + q])) })), mean = (l: { d: number }[]) => l.reduce((a, b) => a + b.d, 0) / l.length;
+    const front = mean(off.filter(o => o.x > 1.6)), rear = mean(off.filter(o => o.x < -1)); assert.ok(front > 0.15 && rear < 0.05, `${id}: ${front.toFixed(2)} m in front, ${rear.toFixed(2)} m behind`); assert.ok(outOf(inText(bent), id)!.every((v, i) => Math.abs(v - bent[i]) < 1e-3));
+    const r = { vehicle: id, pos: Float32Array.from(c.nodes.flatMap(n => [n.pos[0] + 0.2, n.pos[1], n.pos[2] + 0.5])) }, fine = finerOf(c, r); assert.ok(f.nodes.every((n, i) => Math.hypot(fine[i * 3] - n.pos[0] - 0.2, fine[i * 3 + 1] - n.pos[1], fine[i * 3 + 2] - n.pos[2] - 0.5) < 1e-3));
+  }
 });

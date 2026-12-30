@@ -63,7 +63,7 @@ function carRoom(id: string): Room {
     visor: { at: [header[0] - 0.03, Math.min(y, roof.halfWidth - 0.26), header[2] - 0.03], // clear of the glass and the pillars
        slope: Math.atan2(roof.z - belt(base.front), base.front - roof.front), long: 0.105, wide: 0.34 },
     doors: F.doors.map(d => ({ id: d.id, back: d.back + 0.012, front: d.front - 0.012, low: lerp(F.sill, belt(0), 0.13), high: 0.022, y: own ? () => own.tub - 0.01 : x => F.halfWidthAt(x) - 0.09 })),
-    lining: own ? '#2b2c2f' : id === 'rally' ? '#d9dad8' : id === 'sports' ? '#4a4a4d' : '#b7b2a8', mirror: own ? undefined : [roof.front + 0.1, 0, roof.z - 0.135],
+    lining: own ? '#2b2c2f' : id === 'rally' ? '#d9dad8' : id === 'sports' || id === 'muscle' ? '#4a4a4d' : '#b7b2a8', mirror: own ? undefined : [roof.front + 0.1, 0, roof.z - 0.135],
   };
 }
 

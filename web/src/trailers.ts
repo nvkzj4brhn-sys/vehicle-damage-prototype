@@ -1,6 +1,6 @@
 // Hitching trailers up and setting them down with one key, and the car trailer's ramps with another: in the career with the player's own, in free drive with any.
 // Trailers that are not on the hook stand still like walls. A car that is driven up the ramps is strapped down, and is part of the load from then on; see carrier.ts.
-import { before, couplingOf, inText, onto, openRig, outOf, RAMP, restOn, riderOf, type Frame, type Rider, type Stage, type Stood } from './carrier.ts';
+import { before, couplingOf, finerOf, inText, onto, openRig, outOf, RAMP, restOn, riderOf, type Frame, type Rider, type Stage, type Stood } from './carrier.ts';
 import { ON_TRAILER } from './contracts.ts';
 import type { CarFile, Place } from './sim.ts';
 import type { Height } from './site.ts';
@@ -92,7 +92,7 @@ export class Trailers {
   /** The car is on it. Whoever has pulled the trailer, or else another car that can, goes in front. */
   private async strap(t: Trailer) {
     const k = this.k, me = k.me(), puller = t.front?.car ?? k.others().find(c => canPull(k.vehicle(c), CARRIER.id)); if (puller === undefined) return k.note('You need a second car that can pull it.'); const q = await this.now(), r = this.rig(t), b = k.body(), v = k.vehicle(me); if (!q || !r || !b || !v || !t.at || !onto(r, b.file, b.pos).on) return;
-    const whole = b.file.nodes.length === carOf(v, 'fine').nodes.length; t.load = { car: me, pos: whole ? inText(riderOf(r, b.file, v, undefined, b.pos).pos) : undefined }; const at = before(carOf(k.vehicle(puller)!, 'fine'), { kind: t.kind, at: place(t.at) }); t.at = t.open = t.front = undefined; t.on = true; k.note(`${big(k.name(me))} is strapped down. You drive ${k.name(puller)} now.`); k.go(puller, at);
+    const whole = b.file.nodes.length === carOf(v, 'fine').nodes.length; t.load = { car: me, pos: inText(whole ? riderOf(r, b.file, v, undefined, b.pos).pos : finerOf(b.file, riderOf(r, b.file, v, undefined, b.pos))) }; const at = before(carOf(k.vehicle(puller)!, 'fine'), { kind: t.kind, at: place(t.at) }); t.at = t.open = t.front = undefined; t.on = true; k.note(`${big(k.name(me))} is strapped down. You drive ${k.name(puller)} now.`); k.go(puller, at);
   }
   private async unload(t: Trailer) {
     const k = this.k, q = await this.now(), r = this.rig(t), c = t.load?.car; if (!q || !r || c === undefined) return; if (this.behind(r.start, q)) return k.note('Your car stands behind the ramps. Drive it out of the way first.'); t.load = undefined; t.front = { car: k.me(), at: four(q) }; k.note(`You sit in ${k.name(c)} now. Behind the trailer you can drive off.`); k.go(c, r.start);

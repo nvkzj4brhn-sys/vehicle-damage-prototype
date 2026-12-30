@@ -16,6 +16,7 @@ constexpr double kRein = 0.5, kTighten = 0.8, kTightenMost = 0.3, kFollow = 2.5;
 constexpr double kShortest = 1.1, kLongest = 60; // m
 constexpr double kReel = 0.9, kSlack = 4, kOut = 1.5;  // m/s: without load, while it hangs loose, and letting out
 constexpr double kPulls = 400, kAfter = 0.7;     // N from which a car counts as being pulled, and s it still does afterwards
+constexpr double kBar = 9e4, kBarGives = 0.7, kBarFrom = 0.35, kBarMost = 45000;  // of the bar under a boom: N/m, share of critical damping, m of cable above the shortest from which it takes hold of the wheels, and N
 constexpr double kGravity = 9.81;
 constexpr double kTears = 0.8;                    // times the car's weight from which the pull bends metal as a blow does; on a door or a lid any pull does
 constexpr double kChocks = 1.8;                  // times the car's weight that chocks under its wheels hold while its winch pulls something in
@@ -73,6 +74,14 @@ void World::ropeForces(double dt) {
     r.stalled = r.reel > 0 && r.length > kShortest && tight > 0.93 * r.most;
     r.turning += (turns - r.turning) * std::min(1.0, dt * 12); if (r.turning < 0 && r.length <= kShortest) r.turning = 0;
     r.length += r.turning * dt;
+    // Wound in under a boom, a car sits on a bar behind the tow truck: that keeps it from swinging, in bends and when braking.
+    const bool sits = r.bar.kind == 1 && r.end[1].kind == 1 && r.length < kShortest + kBarFrom && x > -0.1;
+    if (sits) {
+      const Vec3 at = endOf(r.bar), off{b.x - at.x, b.y - at.y, 0}; Vec3 v = speed(r.end[1], b) - speed(r.bar, at); v.z = 0;
+      const double kb = std::min(kBar, kFast * kFast / give), cb = std::min(2 * kBarGives * std::sqrt(kb / light), 2 * kSnug * kFast / give); Vec3 F = off * -kb - v * cb; const double size = length(F), part = size > kBarMost ? kBarMost / size : 1; F = F * part;
+      for (auto& [i, w] : r.end[1].at) push(i, F * w); for (auto& [i, w] : r.bar.at) push(i, F * -w);
+      e_.contact += part * 0.5 * kb * dot(off, off); e_.damping -= dot(F + off * (kb * part), v) * dt;
+    }
     const double f = x > 0 ? std::max(0.0, tight + c * std::min(1.0, x / 0.05) * (rate - r.turning)) : 0;
     r.pull += (f - r.pull) * std::min(1.0, dt * 120);
     if (x > 0) { e_.contact += stored; e_.damping += (f - tight) * (rate - r.turning) * dt; e_.work -= f * r.turning * dt; }
@@ -92,7 +101,7 @@ void World::ropeForces(double dt) {
         // Pulled along, it rolls freely. The one with the winch does so only if it pulls itself to a fixed place; else its driver stands on the brake.
         if (s && !foot.gas && !foot.brake && !foot.steer && !foot.handbrake && length(b - pos[car.frameBack]) > length(b - pos[car.frameFront])) {
           const Vec3 nose = pos[car.frameFront] - pos[car.frameBack]; const double slack = std::max(0.0, -x), closing = r.turning - rate;
-          const double rein = std::clamp(kRein * (closing + std::min(kTightenMost, kTighten * slack)), 0.0, 1.0);
+          const double rein = sits ? 0 : std::clamp(kRein * (closing + std::min(kTightenMost, kTighten * slack)), 0.0, 1.0);
           car.rein = car.ledAt < time - 0.05 ? 0 : car.rein + (rein - car.rein) * std::min(1.0, dt * 15); car.ledAt = time;
           car.follow = kFollow * std::atan2(u.x * nose.y - u.y * nose.x, -(u.x * nose.x + u.y * nose.y));
         }

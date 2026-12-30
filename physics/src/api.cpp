@@ -119,9 +119,9 @@ API double* sim_trace(double ax, double ay, double az, double bx, double by, dou
   if (m.what == 5) { const Triangle& t = w->triangles[m.index]; node = t.a; for (int i : {t.b, t.c}) if (length(w->pos[i] - p) < length(w->pos[node] - p)) node = i; for (size_t k = 0; k < w->cars.size(); k++) if (node >= w->cars[k].firstNode && node < w->cars[k].endNode) { car = int(k); node -= w->cars[k].firstNode; } part = w->partOf(t.a) - w->cars[car].body; }
   const double s[] = {double(m.what), double(m.index), double(car), double(part), p.x, p.y, p.z, double(node), 0}; std::copy(std::begin(s), std::end(s), r); return r;
 }
-// A cable of the first or second driver. First its two ends: `end` 0 at the winch, 1 at what it holds; nodes are counted from the first of their car.
+// A cable of the first or second driver. First its two ends: `end` 0 at the winch, 1 at what it holds, 2 the bar below a tow truck's boom; nodes are counted from the first of their car.
 API void sim_rope(int owner, double most, double strength) { Rope& r = w->newRope(owner); r.most = most; r.strength = strength; }
-API void sim_rope_node(int owner, int end, int car, int node, double weight) { auto& e = w->ropes[owner].end[end]; e.kind = 1; e.at.push_back({w->cars[car].firstNode + node, weight}); }
+API void sim_rope_node(int owner, int end, int car, int node, double weight) { auto& e = end > 1 ? w->ropes[owner].bar : w->ropes[owner].end[end]; e.kind = 1; e.at.push_back({w->cars[car].firstNode + node, weight}); }
 API void sim_rope_place(int owner, int end, int piece, double x, double y, double z) { w->placeRope(w->ropes[owner].end[end], piece, {x, y, z}); }
 API void sim_rope_tie(int owner, double slack) { w->tieRope(w->ropes[owner], slack); }
 API void sim_rope_drop(int owner) { if (owner < int(w->ropes.size())) w->ropes[owner].held = false; }

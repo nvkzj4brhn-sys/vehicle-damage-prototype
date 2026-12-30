@@ -18,7 +18,7 @@ for (const [vehicle, how, speed, build] of [['hatch', 'wall', 50, 'basic'], ['se
 });
 
 test('a new car has nothing to repair, and packs into almost nothing', async () => {
-  for (const v of ['hatch', 'sedan', 'suv', 'pickup', 'sports', 'rally', 'limo', 'buggy', 'proto', 'truck', 'bus', 'firetruck']) { const car = carOf(v, 'basic'), sim = await Sim.create(car, open, 0, DT, false, undefined, undefined, setup(v)); sim.suffers(true); sim.controls({ ...NO_INPUT, gas: 1, steer: 0.4 }); sim.step(6000); sim.controls({ ...NO_INPUT, brake: 1, steer: -0.6 }); sim.step(5000); const k = sim.keep(), list = faultsOf(car, k); assert.deepEqual(list.map(f => f.what), [], v); }
+  for (const v of ['hatch', 'sedan', 'suv', 'pickup', 'van', 'muscle', 'towtruck', 'sports', 'rally', 'limo', 'buggy', 'proto', 'truck', 'bus', 'firetruck']) { const car = carOf(v, 'basic'), sim = await Sim.create(car, open, 0, DT, false, undefined, undefined, setup(v)); sim.suffers(true); sim.controls({ ...NO_INPUT, gas: 1, steer: 0.4 }); sim.step(6000); sim.controls({ ...NO_INPUT, brake: 1, steer: -0.6 }); sim.step(5000); const k = sim.keep(), list = faultsOf(car, k); assert.deepEqual(list.map(f => f.what), [], v); }
 });
 
 test('it still drives, but not as well', async () => {

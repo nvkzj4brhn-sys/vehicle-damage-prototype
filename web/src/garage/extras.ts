@@ -100,7 +100,7 @@ const SPECIAL_PARTS: Record<string, Partial<Record<Extra, string[]>>> = {
   proto: { wing: ['gurney', 'second'], front: ['dives', 'pods'], glow: ['white', 'blue', 'red', 'green', 'purple', 'orange'] },
 };
 function optionsOfCar(id: string, k: Extra, of: Choice): Choice {
-  const F = FORMS[id]; if (k === 'cargo') return F.bed ? of.filter(o => o[0] !== 'rack') : []; if (k === 'nets') return []; if (k === 'whips') return of; if (k === 'snorkel') return id === 'sports' || id === 'limo' ? [] : of;
+  const F = FORMS[id]; if (k === 'cargo') return F.bed && id !== 'towtruck' ? of.filter(o => o[0] !== 'rack') : []; if (k === 'nets') return []; if (k === 'whips') return of; if (k === 'snorkel') return ['sports', 'limo', 'muscle'].includes(id) ? [] : of;
   if (id === 'rally') return k === 'front' || k === 'sides' ? of : k === 'roof' ? of.filter(o => o[0] !== 'scoop') : k === 'rear' || k === 'hooks' || k === 'glow' || k === 'hold' ? of : [];
   if (F.bed && k === 'wing') return []; // nothing to stand on
   if (k === 'back') return F.lid.kind !== 'trunk' ? [] : of;

@@ -72,6 +72,42 @@
     "air": { "drag": 0.7, "liftF": -0.1, "liftR": -0.1 }
   },
   {
+    "id": "muscle", "name": "Muscle car", "about": "Rear-wheel drive, 6.4 V8, 465 hp, a long hood and a light tail that likes to step out",
+    "body": { "mass": 1740, "front": 0.54, "cog": 0.42, "lift": 0, "track": 0, "camberF": -0.5, "camberR": -0.5, "toeF": 0.25, "toeR": 0.5, "carriers": [1, 1.5] },
+    "suspension": { "springF": 37000, "springR": 34000, "progressF": 650000, "progressR": 650000, "compressF": 3000, "compressR": 2800, "reboundF": 5400, "reboundR": 5000, "barF": 25000, "barR": 11000, "propF": 0.13, "propR": 0.10 },
+    "tires": { "gripF": 1.44, "gripR": 1.38, "slide": 0.88, "loadSense": 0.06, "loadRef": 4260, "treadF": 1.35, "treadR": 1.6, "loose": 0.1 },
+    "engine": { "torque": [260, 480, 610, 660, 665, 640, 590, 490], "idle": 750, "redline": 6300, "flywheel": 0.22, "clutch": 1050, "engineBrake": 90 },
+    "gearbox": { "gear": [3.0, 2.1, 1.55, 1.2, 1, 0.76], "reverse": 3.0, "final": 3.5, "shiftTime": 0.18 },
+    "drive": { "driveF": 0, "preF": 0, "preR": 60, "preC": 0, "rampF": 0, "rampR": 0.25, "rampC": 0 },
+    "brakes": { "brakes": 14500, "brakeF": 0.67, "handbrake": 4400 },
+    "steering": { "steerMax": 0.56, "steerTime": 0.19, "ackermann": 0.55 },
+    "air": { "drag": 0.5, "liftF": -0.1, "liftR": -0.1 }
+  },
+  {
+    "id": "van", "name": "Van", "about": "Front-wheel drive, 160 hp diesel, a tall box that leans in bends and takes a lot of goods",
+    "body": { "mass": 2050, "front": 0.56, "cog": 0.52, "lift": 0, "track": 0, "camberF": 0, "camberR": 0, "toeF": 0.4, "toeR": 0.6, "carriers": [1, 1.5] },
+    "suspension": { "springF": 37000, "springR": 35000, "progressF": 700000, "progressR": 800000, "compressF": 3300, "compressR": 3100, "reboundF": 6000, "reboundR": 5600, "barF": 26000, "barR": 26000, "propF": 0.15, "propR": 0.12 },
+    "tires": { "gripF": 1.1, "gripR": 1.18, "slide": 0.87, "loadSense": 0.07, "loadRef": 5020, "treadF": 1.25, "treadR": 1.3, "loose": 0.3 },
+    "engine": { "torque": [130, 270, 365, 375, 360, 325, 285, 225], "idle": 800, "redline": 4400, "flywheel": 0.24, "clutch": 650, "engineBrake": 65 },
+    "gearbox": { "gear": [4.0, 2.2, 1.45, 1.05, 0.8, 0.66], "reverse": 3.8, "final": 3.9, "shiftTime": 0.3 },
+    "drive": { "driveF": 1, "preF": 20, "preR": 0, "preC": 0, "rampF": 0.05, "rampR": 0, "rampC": 0 },
+    "brakes": { "brakes": 15500, "brakeF": 0.67, "handbrake": 4400 },
+    "steering": { "steerMax": 0.64, "steerTime": 0.18, "ackermann": 0.7 },
+    "air": { "drag": 0.85, "liftF": -0.08, "liftR": -0.08 }
+  },
+  {
+    "id": "towtruck", "name": "Tow truck", "about": "All four wheels driven, 6.7 diesel, 315 hp, with a boom whose winch lifts the nose of a broken-down car",
+    "body": { "mass": 2850, "front": 0.5, "cog": 0.5, "lift": 0, "track": 0, "camberF": 0, "camberR": 0, "toeF": 0.5, "toeR": 0.8, "carriers": [1, 1.5] },
+    "suspension": { "springF": 48000, "springR": 62000, "progressF": 900000, "progressR": 1100000, "compressF": 4500, "compressR": 5200, "reboundF": 8000, "reboundR": 9000, "barF": 40000, "barR": 24000, "propF": 0.16, "propR": 0.13 },
+    "tires": { "gripF": 1.12, "gripR": 1.2, "slide": 0.9, "loadSense": 0.07, "loadRef": 6990, "treadF": 1.35, "treadR": 1.6, "loose": 0.8 },
+    "engine": { "torque": [380, 700, 900, 930, 900, 800, 660, 480], "idle": 650, "redline": 3600, "flywheel": 0.5, "clutch": 1500, "engineBrake": 130 },
+    "gearbox": { "gear": [3.9, 2.4, 1.6, 1.2, 1.0, 0.78, 0.63], "reverse": 3.6, "final": 3.3, "shiftTime": 0.25 },
+    "drive": { "driveF": 0.35, "preF": 0, "preR": 60, "preC": 120, "rampF": 0, "rampR": 0.2, "rampC": 0.3 },
+    "brakes": { "brakes": 24000, "brakeF": 0.64, "handbrake": 6000 },
+    "steering": { "steerMax": 0.62, "steerTime": 0.23, "ackermann": 0.7 },
+    "air": { "drag": 0.85, "liftF": -0.1, "liftR": -0.1 }
+  },
+  {
     "id": "limo", "name": "Electric limousine", "about": "Two motors on all four wheels, 630 hp, 2.45 tonnes, the battery low in the floor", "electric": true,
     "body": { "mass": 2450, "front": 0.49, "cog": 0.42, "lift": 0, "track": 0, "camberF": -0.5, "camberR": -1, "toeF": 0.2, "toeR": 0.6, "carriers": [1, 1.5] },
     "suspension": { "springF": 46000, "springR": 48000, "progressF": 800000, "progressR": 800000, "compressF": 3900, "compressR": 4000, "reboundF": 7000, "reboundR": 7200, "barF": 30000, "barR": 22000, "propF": 0.14, "propR": 0.11 },

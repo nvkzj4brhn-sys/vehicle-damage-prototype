@@ -15,7 +15,7 @@ export type Glow = (at: THREE.Vector3, way: THREE.Vector3, red: boolean, far: nu
 const MOST = 400, SEEN = 600; // glows at once; m
 
 /** Where the amber glass is painted in tall tail lamps, as shares of their height, and in those of trailers, as shares from the inner end to the outer one. Elsewhere it is the upper third or the outer end. */
-const BANDS: Record<string, [number, number]> = { hatch: [0.2, 0.44], rally: [0.2, 0.44], suv: [0.2, 0.44], pickup: [0.2, 0.44], bus: [0.5, 0.75], firetruck: [0.5, 0.75], semi: [0.24, 0.49], cargo: [0.24, 0.49], caravan: [0.24, 0.49] };
+const BANDS: Record<string, [number, number]> = { hatch: [0.2, 0.44], rally: [0.2, 0.44], suv: [0.2, 0.44], pickup: [0.2, 0.44], van: [0.2, 0.44], towtruck: [0.2, 0.44], bus: [0.5, 0.75], firetruck: [0.5, 0.75], semi: [0.24, 0.49], cargo: [0.24, 0.49], caravan: [0.24, 0.49] };
 /** The part of a lamp that blinks: the outer end of a wide one, a band of a tall one. As a direction and from where to where along it. */
 export function amberOf(vehicle: string, rest: ArrayLike<number>, verts: Iterable<number>): { axis: 1 | 2; from: number; to: number } {
   const b = [Infinity, -Infinity, Infinity, -Infinity]; for (const v of verts) { const y = Math.abs(rest[v * 3 + 1]), z = rest[v * 3 + 2]; b[0] = Math.min(b[0], y); b[1] = Math.max(b[1], y); b[2] = Math.min(b[2], z); b[3] = Math.max(b[3], z); }

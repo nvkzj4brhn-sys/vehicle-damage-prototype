@@ -1,13 +1,15 @@
 // The police chase as a game of its own: running from the police with a wanted level that rises, or being the police and stopping one runaway after another.
 // The driving of all police cars is in police.ts, and so is that of whoever runs away. Here are the rules, the points, spike strips and road blocks on demand, and what the page is told.
+import type { PairState } from './pairchase.ts';
+import type { CrushState } from './crush.ts';
 import { kindOf, KINDS, SLOT_KINDS } from './fleet.ts';
 import type { Police } from './police.ts';
 import type { Sim } from './sim.ts';
 import type { Driver, Thing, Traffic } from './traffic.ts';
 
-export type Role = 'run' | 'police';
+export type Role = 'run' | 'police' | 'crash';
 /** `hard`: 0 to 2. `help`: how many police cars drive along when one is the police. `count`: how many runaways. */
-export interface PursuitSetup { role: Role; hard: number; help: number; count: number }
+export interface PursuitSetup { role: Role; hard: number; help: number; count: number; /** A crash challenge instead of a chase, see crush.ts. */ crush?: string }
 /** A spike strip across a part of the road: its middle, the way it lies, and half its length. */
 export interface Strip { x: number; y: number; z: number; ux: number; uy: number; half: number; age: number }
 export interface PursuitState {
@@ -16,14 +18,14 @@ export interface PursuitState {
   /** As the police: how many have been stopped, how many got away, of how many. */ caught: number; lost: number; of: number;
   /** The one who runs away: its vehicle, where it is, how far, how much is left of its strength, whether its tires are flat, and s until it is out of sight for good. */
   who?: { vehicle: string; x: number; y: number; far: number; hold: number; flat: boolean; left?: number };
-  /** s until a road block or a spike strip can be called again. */ block: number; spike: number; strips: number[]; news?: { n: number; text: string; good: boolean };
+  /** s until a road block or a spike strip can be called again. */ block: number; spike: number; strips: number[]; crush?: CrushState; pair?: PairState; news?: { n: number; text: string; good: boolean };
 }
 /** What another police car costs, after the first one was wrecked. */
 export const NEW_CAR = 300;
 export const WAIT = { block: 25, spike: 18 }, REACH = 460, GONE = 12, HOLD = 2.6;
 /** What each level of difficulty means: how much sooner the next level comes, how many cars at once, and how well a runaway drives. */
 export const HARD = [{ heat: 1.25, most: [1, 2, 2, 3, 3, 4], nerve: 0.86, dodge: 0.2 }, { heat: 0.9, most: [1, 2, 3, 4, 5, 5], nerve: 0.97, dodge: 0.45 }, { heat: 0.6, most: [2, 3, 4, 5, 6, 6], nerve: 1.08, dodge: 0.7 }];
-const RUNAWAYS = ['hatch', 'sedan', 'suv', 'sports', 'pickup', 'rally'];
+const RUNAWAYS = ['hatch', 'sedan', 'suv', 'sports', 'pickup', 'rally', 'muscle', 'van'];
 
 export class Pursuit {
   readonly setup: PursuitSetup; readonly state: PursuitState; private traffic: Traffic; private police: Police; private pause = 4; private news = 0; private still = 0; private unseen = 0; private wrecks = new Set<number>(); private shot = 0; private strips: Strip[] = []; private last?: { x: number; y: number }[]; private age = 0; private next = 14;

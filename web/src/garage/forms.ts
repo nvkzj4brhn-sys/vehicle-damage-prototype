@@ -148,6 +148,33 @@ export const FORMS: Record<string, FormSpec> = {
   },
 };
 
+// A long hood with a big engine under it, a short cabin far back, square shoulders and a short tail.
+FORMS.muscle = {
+  id: 'muscle', tail: 0.94, mass: 1740, stout: 1.1, halfLength: 2.42, halfWidth: 0.96, sill: 0.17,
+  belt: [[-2.47, 0.95], [-2.1, 1.0], [-1.45, 1.02], [-0.7, 0.94], [0.5, 0.91], [1.4, 0.89], [2.05, 0.84], [2.47, 0.74]],
+  roof: { front: -0.3, back: -1.02, halfWidth: 0.56, z: 1.35 }, base: { front: 0.5, back: -1.72, halfWidth: 0.81 },
+  axles: [1.52, -1.32], wheel: { radius: 0.345, width: 0.26, arch: 0.405 }, levels: [0.2, 0.55], firewall: 0.6,
+  doors: [{ id: 'doorF', label: '', front: 0.6, back: -0.74, glass: [-0.32, -0.62] }],
+  panes: [{ pane: 'quarter', from: 0.09, to: 0.4 }, { pane: 'front', from: 0.45, to: 0.97, part: 'doorF' }],
+  hood: [0.58, 2.26], lid: { id: 'trunk', label: 'trunk lid', kind: 'trunk', range: [-2.28, -1.77], low: 0 },
+  engine: { mass: 285, x: [1.16, 1.86], z: [0.32, 0.68] }, kg: { hood: 24, trunk: 17, door: 38, bumper: 13 }, spring: 52000, brakes: [2700, 1900],
+  look: { bumper: 0.28, split: 0.5, lamp: { from: 2.26, y: 0.52, low: 0.63, high: 0.88 }, grille: { y: 0.5, low: 0.6, high: 0.9 }, intake: { y: 0.55, low: 0.16 }, tail: { y: 0.22, x: 2.3, low: 0.66, high: 0.86 }, cladding: 0.06, crown: 0.04 },
+};
+// A panel van: a short nose, a tall box behind the front seats without side windows, and a tailgate up to the roof.
+FORMS.van = {
+  id: 'van', mass: 2050, stout: 1.2, grip: 0.76, tail: 1.05, halfLength: 2.55, halfWidth: 0.98, sill: 0.26,
+  belt: [[-2.6, 1.2], [-2.1, 1.22], [-1.4, 1.22], [-0.3, 1.2], [0.8, 1.17], [1.5, 1.12], [2.1, 1.02], [2.6, 0.86]],
+  roof: { front: 0.86, back: -2.34, halfWidth: 0.78, z: 2.08 }, base: { front: 1.5, back: -2.44, halfWidth: 0.88 },
+  axles: [1.68, -1.55], wheel: { radius: 0.35, width: 0.215, arch: 0.425 }, levels: [0.28, 0.66], firewall: 1.16,
+  doors: [{ id: 'doorF', label: 'front', front: 1.18, back: 0.16, glass: [0.3, 0.06] }],
+  panes: [{ pane: 'front', from: 0.735, to: 0.97, part: 'doorF' }],
+  hood: [1.54, 2.38], lid: { id: 'trunk', label: 'tailgate', kind: 'gate', range: [-2.52, -2.36], low: 0.7 },
+  engine: { mass: 215, x: [1.56, 2.08], z: [0.42, 0.8] }, kg: { hood: 30, trunk: 40, door: 36, bumper: 14 }, spring: 62000, brakes: [3200, 2200],
+  look: { bumper: 0.34, split: 0.5, lamp: { from: 2.28, y: 0.56, low: 0.66, high: 0.93 }, grille: { y: 0.5, low: 0.58, high: 0.84 }, intake: { y: 0.48, low: 0.18 }, tail: { y: 0.74, x: 2.38, low: 0.52, high: 0.95 }, cladding: 0.16, crown: 0.04 },
+};
+// The pickup on stronger axles, with a winch and a boom on its bed: see `TOWER` in body.ts.
+FORMS.towtruck = { ...FORMS.pickup, id: 'towtruck', mass: 2850, stout: 1.35, kg: { hood: 36, trunk: 36, door: 43, bumper: 21 }, tail: 1.02, spring: 82000, brakes: [4500, 2900] };
+
 /** A form with its outline worked out. */
 export type Form = ReturnType<typeof formOf>;
 export function formOf(id: string) {
@@ -163,8 +190,8 @@ export function formOf(id: string) {
     const h = x1 - x0, t = Math.min(1, Math.max(0, (x - x0) / h)), t2 = t * t, t3 = t2 * t;
     return (2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * h * slope(i) + (3 * t2 - 2 * t3) * b + (t3 - t2) * h * slope(i + 1);
   };
-  /** Half the width of the car at `x`: a rounded rectangle seen from above, with sharper corners at the end of a load bed. */
-  const corner = (x: number) => (f.bed && x < 0 ? 12 : 5), halfWidthAt = (x: number): number => f.halfWidth * Math.max(0, 1 - (Math.abs(x) / f.halfLength) ** corner(x)) ** (1 / corner(x));
+  /** Half the width of the car at `x`: a rounded rectangle seen from above, with sharper corners at the end of a load bed or a box. */
+  const corner = (x: number) => ((f.bed || f.id === 'van') && x < 0 ? 12 : 5), halfWidthAt = (x: number): number => f.halfWidth * Math.max(0, 1 - (Math.abs(x) / f.halfLength) ** corner(x)) ** (1 / corner(x));
   // The structure is laid out on the sedan's lattice, which is then stretched to fit: evenly around the axles, where the suspension
   // is bolted on, and as needed in between.
   const L = 0.3, knots: XY[] = [[-1.95, -f.halfLength + 0.25], [-1.35 - L, f.axles[1] - L], [-1.35 + L, f.axles[1] + L], [0.75, f.firewall], [1.35 - L, f.axles[0] - L], [1.35 + L, f.axles[0] + L], [1.95, f.halfLength - 0.25]];

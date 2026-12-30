@@ -2,8 +2,10 @@
 // To be loaded, the player's own car and the trailer stand still like walls, and the car that is to go onto it is driven up the ramps. After that the car is part of the load:
 // its weight lies on the trailer's floor, and its picture moves with it.
 import { behind, hanging, hitchOf } from './hitch.ts';
+import { shapeOn, type Kept } from './kept.ts';
 import { stand, type CarFile, type Place } from './sim.ts';
 import type { Block, Height, Slope } from './site.ts';
+import { buildsOf } from './garage/index.ts';
 import { carOf, CARRIER, sizeOf } from './structures.ts';
 import type { Load } from './payload.ts';
 
@@ -85,10 +87,12 @@ function stood({ kind, at }: Pick<Stood, 'kind' | 'at'>, height: Height): number
 export function openRig(t: Pick<Stood, 'kind' | 'at'>, height: Height): Pick<Rig, 'frame' | 'slopes' | 'blocks' | 'start'> & { level: boolean } {
   const frame = frameOf(stood(t, height).flat()), deck = deckOf(frame, (x, y) => height(x, y, (t.at.z ?? 1e6) + 1)), up = deck.slopes[0].height; return { frame, ...deck, level: up > 0.05 && up < 1.5 };
 }
-/** A car as it stands on the trailer when nobody has driven it there: whole, and in the middle. */
-export function restOn(vehicle: string, color?: string): Rider {
-  const file = carOf(vehicle, 'fine'), x = file.wheels.slice(0, 4).reduce((s, w) => s + file.nodes.find(n => n.id === w.left)!.pos[0] / 4, 0), pos = new Float32Array(file.nodes.length * 3); file.nodes.forEach((n, i) => pos.set([n.pos[0] - x, n.pos[1], n.pos[2] + CARRIER.floor], i * 3)); return { vehicle, color, pos };
+/** A car as it stands on the trailer when nobody has driven it there: in the middle, whole or with this harm. */
+export function restOn(vehicle: string, color?: string, harm?: Kept): Rider {
+  const file = carOf(vehicle, 'fine'), had = harm && buildsOf(vehicle).map(b => carOf(vehicle, b)).find(c => c.nodes.length * 3 === harm.off.length), bent = had && harm && shapeOn(had, harm, file), x = file.wheels.slice(0, 4).reduce((s, w) => s + file.nodes.find(n => n.id === w.left)!.pos[0] / 4, 0), pos = new Float32Array(file.nodes.length * 3); file.nodes.forEach((n, i) => { const p = bent ? bent.subarray(i * 3, i * 3 + 3) : n.pos; pos.set([p[0] - x, p[1], p[2] + CARRIER.floor], i * 3); }); return { vehicle, color, pos };
 }
+/** A rider of a coarser build, in the finest one: that is what is drawn on a trailer. */
+export function finerOf(file: CarFile, r: Rider): Float32Array { return shapeOn(file, { form: '', off: Float32Array.from(file.nodes.flatMap((n, i) => n.pos.map((v, k) => r.pos[i * 3 + k] - v))), harm: new Float32Array((file.beams.length + file.struts.length + 200) * 2) }, carOf(r.vehicle, 'fine')); }
 /** The places of its nodes as text, to the millimeter, and back. */
 export function inText(pos: Float32Array): string { const b = new Uint8Array(Int16Array.from(pos, v => Math.max(-32000, Math.min(32000, Math.round(v * 1000)))).buffer); let s = ''; for (const v of b) s += String.fromCharCode(v); return btoa(s); }
 export function outOf(text: string, vehicle: string): Float32Array | undefined { try { const s = atob(text), b = Uint8Array.from(s, c => c.charCodeAt(0)); if (b.length !== carOf(vehicle, 'fine').nodes.length * 6) return; return Float32Array.from(new Int16Array(b.buffer), v => v / 1000); } catch { return; } }

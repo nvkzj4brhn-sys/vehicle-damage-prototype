@@ -30,7 +30,7 @@ export function bodyOf(id: string): BodyMesh[] {
 export function carOf(id: string, build: Build): CarFile {
   if (!buildsOf(id).includes(build)) build = 'fine';
   const key = `${id} ${build}`; let c = cars.get(key);
-  if (!c) cars.set(key, c = id === 'tank' ? makeTank() : fitShell(OTHERS[id] ? OTHERS[id].car() : isTrailer(id) ? makeTrailer(id) : makeCar(id, build), bodyOf(id), SPECIAL.includes(id) || id === 'pickup', id === 'bus' || id === 'firetruck'));
+  if (!c) cars.set(key, c = id === 'tank' ? makeTank() : fitShell(OTHERS[id] ? OTHERS[id].car() : isTrailer(id) ? makeTrailer(id) : makeCar(id, build), bodyOf(id), SPECIAL.includes(id) || !!FORMS[id]?.bed, id === 'bus' || id === 'firetruck'));
   return c;
 }
 /** Its outline from above: length, width, how far its middle lies ahead of the point it is placed by, and how much farther away a camera has to be than for the sedan. */
@@ -40,5 +40,5 @@ export function sizeOf(id = 'sedan') {
   if (id === 'firetruck') return { long: FIRE.nose - FIRE.tail + 0.2, wide: 2.51, ahead: (FIRE.nose + FIRE.tail) / 2 - 0.05, view: 1.85 };
   const t = TRAILERS[id]; if (t) return { long: t.long, wide: t.half * 2, ahead: 0, view: t.for === 'truck' ? 2.6 : 1.4 };
   const f = FORMS[id];
-  return f ? { long: f.halfLength * 2, wide: f.halfWidth * 2, ahead: 0, view: id === 'pickup' ? 1.15 : id === 'suv' ? 1.1 : 1 } : { long: 6.1, wide: 2.5, ahead: 0.25, view: 1.75 };
+  return f ? { long: f.halfLength * 2, wide: f.halfWidth * 2, ahead: 0, view: f.bed ? 1.15 : id === 'van' ? 1.2 : id === 'suv' ? 1.1 : 1 } : { long: 6.1, wide: 2.5, ahead: 0.25, view: 1.75 };
 }

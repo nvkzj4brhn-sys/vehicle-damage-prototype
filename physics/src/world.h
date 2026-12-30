@@ -406,7 +406,7 @@ struct Hitch {
 // A cable, see rope.cpp. The first end is at the winch.
 struct Rope {
   struct End { int kind = 0, index = -1; std::vector<std::pair<int, double>> at; Vec3 place{}; };  // 0 a fixed place, 1 the weighted middle of these nodes of a car, 2 a place on a piece, in its own axes
-  End end[2]; bool held = false, stalled = false; double length = 0, turning = 0, reel = 0, pull = 0, most = 0, strength = 0, tightAt = -9, brokeAt = -1;  // reel: 1 in, -1 out; most: N the winch can pull; strength: N at which it snaps
+  End end[2], bar; bool held = false, stalled = false; double length = 0, turning = 0, reel = 0, pull = 0, most = 0, strength = 0, tightAt = -9, brokeAt = -1;  // reel: 1 in, -1 out; most: N the winch can pull; strength: N at which it snaps
 };
 struct Pane { int car = 0; bool wind = false, open = false; double crushed = 0; };
 

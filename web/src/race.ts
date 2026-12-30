@@ -15,7 +15,7 @@ export const MOST_RIVALS = 11;
 /** Most opponents that are real at the same time. */
 export const REAL_RIVALS = 7;
 const REAL_IN_TOWN = 5; // where the traffic needs some too
-export const RACERS = ['sedan', 'hatch', 'suv', 'sports', 'rally', 'proto', 'buggy', 'limo', 'pickup', 'truck'];
+export const RACERS = ['sedan', 'hatch', 'suv', 'sports', 'rally', 'proto', 'buggy', 'limo', 'pickup', 'truck', 'muscle', 'van'];
 /** What the opponents' cars are tuned to. */
 export const CLASSES: { id: string; name: string; about: string; more: Upgrades }[] = [
   { id: 'stock', name: 'Standard', about: 'As they were built', more: {} },
@@ -43,7 +43,7 @@ export const raceSlots = (rivals: Rival[]): SlotCar[] => rivals.map(r => ({ vehi
 export const buildOf = (r: Rival) => r.vehicle + JSON.stringify(setupOf(r).more ?? {});
 
 /** How much room a car needs on a course. Those with a shape of their own are taken for sedans, as the opponents have learned it. */
-const sizeFor = (vehicle: string) => shapeOf(['pickup', 'bus', 'firetruck', 'limo', 'rally', 'buggy', 'proto'].includes(vehicle) ? 'sedan' : vehicle);
+const sizeFor = (vehicle: string) => shapeOf(['pickup', 'bus', 'firetruck', 'limo', 'rally', 'buggy', 'proto', 'muscle', 'van', 'towtruck'].includes(vehicle) ? 'sedan' : vehicle);
 /** What a car can do, from its numbers for the physics. */
 export function ableOf(vehicle: string, more?: Upgrades): Able {
   const v = vehicleOf(vehicle), t = tuneOf(v, { aids: 'all', manual: false, more }), kg = v.body.mass * (1 + (more?.weight ?? 0) / 100), G = 9.81;

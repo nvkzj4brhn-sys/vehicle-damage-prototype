@@ -68,6 +68,16 @@ export function settle(car: CarFile, k: Kept, now: ArrayLike<number>, yard: numb
   if (up > 0) for (let i = 0; i < gone.length; i++) if (!gone[i]) out[i * 3 + 2] += up; return out;
 }
 
+/** The bent shape of a car carried over to a finer or coarser build of the same one: xyz of every node of `to`, in the car's own numbers. What has come off shrinks to a point inside. */
+export function shapeOn(from: CarFile, k: Kept, to: CarFile): Float32Array {
+  const gone = strewn(from, k.harm), sum = new Map<string, [number, number]>(), parts = new Map<string, number[]>(); from.nodes.forEach((n, i) => { const q = sum.get(n.part) ?? [0, 0]; q[0] += +gone[i]; q[1]++; sum.set(n.part, q); if (!gone[i]) parts.set(n.part, [...parts.get(n.part) ?? [], i]); });
+  const out = new Float32Array(to.nodes.length * 3), hide = [0, 0, to.wheels[0].radius + 0.1]; to.nodes.forEach((n, i) => {
+    const [g, all] = sum.get(n.part) ?? [0, 0], own = parts.get(n.part); if (all && (g > all / 2 || !own)) return out.set(hide, i * 3); const list = own ?? parts.get('body') ?? [];
+    const near = list.map(j => ({ j, d: Math.hypot(...from.nodes[j].pos.map((v, c) => v - n.pos[c])) })).sort((a, b) => a.d - b.d).slice(0, 5); let w = 0; const by = [0, 0, 0]; for (const { j, d } of near) { const q = 1 / (d * d + 1e-4); w += q; for (let c = 0; c < 3; c++) by[c] += q * k.off[j * 3 + c]; }
+    out.set(n.pos.map((v, c) => v + (w ? by[c] / w : 0)), i * 3);
+  }); return out;
+}
+
 // --- As text ------------------------------------------------------------------------------------------------------------
 const FINE = { off: 1e-4, rest: 2e-5, rate: 1e-4 }; // m, m, and for everything else
 async function through(s: unknown, b: Uint8Array) { return new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(s as ReadableWritablePair<Uint8Array, BufferSource>)).arrayBuffer()); }

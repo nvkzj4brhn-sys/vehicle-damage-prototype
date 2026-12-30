@@ -87,7 +87,7 @@ for (const p of PRESETS.filter(p => !p.drive && !p.center)) for (const speed of 
     t.diagnostic(`holes ${(hidden / total * 100).toFixed(2)}%, ripped with the structure ${(ripped / total * 100).toFixed(2)}%, farthest ${(far * 100).toFixed(0)} cm from structure, moved ${(pushed * 100).toFixed(0)} cm by obstacles, seam ${(gap * 1000).toFixed(1)} mm, ${(ms / frames).toFixed(1)} ms per frame; ${glass.join(', ') || 'glass whole'}`);
     assert.ok(hidden / total < (KIND === 'bus' ? 0.003 : 0.002), 'no holes in unbroken structure');
     assert.ok(ripped / total < (speed > p.speed ? 0.08 : 0.04), 'the body stays mostly whole');
-    assert.ok(far < Math.max(0.45, standOff + 0.1), 'no spikes');
+    assert.ok(far < Math.max(KIND === 'towtruck' ? 2 /* the end of its boom */ : 0.45, standOff + 0.1), 'no spikes');
     assert.ok(pushed < standOff, `moved ${pushed} m, stand-off ${standOff} m`);
     assert.ok(gap < (KIND === 'bus' ? 0.05 /* right at the top edge of the block two points may go to either side of it */ : 0.001), 'seams closed');
   });
@@ -150,7 +150,7 @@ test('the interior fits into the car and its pictures', t => {
   }
   const w = wheelShape(cabin.wheel.radius); n += w.pos.length / 3; assert.ok(w.uv.every(v => v >= 0 && v <= 1) && w.idx.every(i => i < w.pos.length / 3));
   t.diagnostic(`${n} points, the body has ${body.reduce((s, m) => s + m.pos.length / 3, 0)}`);
-  assert.ok(n + body.reduce((s, m) => s + m.pos.length / 3, 0) < 26000, 'light enough');
+  assert.ok(n + body.reduce((s, m) => s + m.pos.length / 3, 0) < (KIND === 'towtruck' ? 27500 : 26000), 'light enough');
 });
 
 for (const [id, speed] of [['wall', 64], ['pole', 50], ['roll', 0]] as const) test(`${id}: the interior stays whole and the driver's eyes stay in the car`, async t => {

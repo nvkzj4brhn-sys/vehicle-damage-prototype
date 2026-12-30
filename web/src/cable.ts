@@ -1,4 +1,5 @@
 // The cable with its winch: what it can be hooked to, and where. The physics is in physics/src/rope.cpp.
+import { TOWER } from './garage/body.ts';
 import type { CarFile, Sim } from './sim.ts';
 import { vehicleOf } from './vehicles.ts';
 
@@ -20,6 +21,16 @@ export function eyesOf(car: CarFile): { front: number[]; rear: number[] } {
     return (mid.length > 2 ? mid : on).map(n => n.i);
   };
   return { front: at(true), rear: at(false) };
+}
+const booms = new WeakMap<CarFile, [number, number][][]>(), BAR = 0.6;
+/** The end of a tow truck's boom, and the bar below it that carries the other car's wheels, both hung on the frame: shares of its nodes that add up to that place, some of them below zero. */
+export function boomOf(car: CarFile): [number, number][][] | undefined {
+  if (car.name !== 'towtruck') return; let out = booms.get(car); if (out) return out;
+  const on = car.nodes.map((n, i) => ({ i, p: n.pos, m: n.mass, part: n.part })).filter(n => n.part === 'body' && n.p[0] < -0.95 && n.p[0] > -2.5 && Math.abs(n.p[1]) < 0.95), row = (n: { p: number[] }) => [1, ...n.p];
+  // The smallest shares that do it, by weight: w = m A'(A m A')^-1 want.
+  const to = (z: number): [number, number][] => { const want = [1, TOWER.tip[0], 0, z], M = want.map((v, r) => [...want.map((_, c) => on.reduce((s, n) => s + n.m * row(n)[r] * row(n)[c], 0)), v]); for (let k = 0; k < 4; k++) { const p = M.slice(k).reduce((b, q) => (Math.abs(q[k]) > Math.abs(b[k]) ? q : b)); M.splice(M.indexOf(p), 1); M.splice(k, 0, p); for (let r = 0; r < 4; r++) if (r !== k) { const f = M[r][k] / p[k]; M[r] = M[r].map((v, c) => v - f * p[c]); } }
+    const x = M.map((q, k) => q[4] / q[k]); return on.map(n => [n.i, n.m * row(n).reduce((s, v, k) => s + v * x[k], 0)]); };
+  booms.set(car, out = [to(TOWER.tip[1]), to(BAR)]); return out;
 }
 /** The nodes that hold the hook where somebody has hit a car, and what to call that place. */
 export function anchorOf(car: CarFile, hit: Hit): { on: [number, number][]; name: string } {
@@ -63,7 +74,7 @@ export class Cables {
   hook(who: number, h: Hit) {
     const { sim } = this, c = sim.of(who), far = Math.hypot(h.at[0] - c.x, h.at[1] - c.y); if (far > REACH) return this.tell(who, `Too far: the cable reaches ${REACH} m.`);
     this.drop(who); const eyes = eyesOf(sim.fileOf(who)), ahead = (h.at[0] - c.x) * c.hx + (h.at[1] - c.y) * c.hy > 0 || sim.tows(who); // the rear is taken while a trailer hangs there
-    sim.rope(who, ahead ? eyes.front : eyes.rear, h.what === 5 ? { car: h.car, on: anchorOf(sim.fileOf(h.car), h).on } : { piece: h.what === 4 ? h.index : -1, at: h.at });
+    const boom = ahead ? undefined : boomOf(sim.fileOf(who)); sim.rope(who, boom?.[0] ?? (ahead ? eyes.front : eyes.rear), h.what === 5 ? { car: h.car, on: anchorOf(sim.fileOf(h.car), h).on } : { piece: h.what === 4 ? h.index : -1, at: h.at }, boom?.[1]);
     this.names[who] = this.nameOf(h); this.seen[who] = undefined; this.to[who] = h.what === 5 ? h.car : -1; if (this.free(this.to[who])) sim.leave(this.to[who], true);
   }
   /** A car nobody drives from now on: its handbrake is off while it hangs on the cable. */

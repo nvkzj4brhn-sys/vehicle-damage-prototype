@@ -249,8 +249,8 @@ export class Sim {
   /** Whether a trailer hangs on this car. */
   tows(car: number) { return car === 0 && this.hitches.length > 0 && this.hitched()[0]; }
   /** Hangs the cable of driver `who` between these nodes of their own car and another car, a loose piece or a fixed place (piece -1). */
-  rope(who: number, own: number[], to: { car: number; on: [number, number][] } | { piece: number; at: number[] }) {
-    const most = Math.max(45000, 0.65 * 9.81 * this.cars[who].nodes.reduce((s, n) => s + n.mass, 0)); this.p._sim_rope(who, most, most * 2.7); for (const i of own) this.p._sim_rope_node(who, 0, who, i, 1 / own.length);
+  rope(who: number, own: number[] | [number, number][], to: { car: number; on: [number, number][] } | { piece: number; at: number[] }, bar?: [number, number][]) {
+    const most = Math.max(45000, 0.65 * 9.81 * this.cars[who].nodes.reduce((s, n) => s + n.mass, 0)); this.p._sim_rope(who, most, most * 2.7); for (const [i, w] of bar ?? []) this.p._sim_rope_node(who, 2, who, i, w); for (const i of own) { const [node, share] = typeof i === 'number' ? [i, 1 / own.length] : i; this.p._sim_rope_node(who, 0, who, node, share); }
     if ('car' in to) for (const [i, w] of to.on) this.p._sim_rope_node(who, 1, to.car, i, w); else this.p._sim_rope_place(who, 1, to.piece, ...to.at); this.p._sim_rope_tie(who, 0.1);
   }
   unrope(who: number) { this.p._sim_rope_drop(who); }
@@ -400,7 +400,7 @@ export class Sim {
   }
   away(slot: number) { this.p._sim_away(this.carCount + slot); }
   /** The lasting harm on one of the player's cars, see kept.ts. */
-  keep(k = 0): Kept { const n = this.p._sim_kept_size(k), at = this.p._sim_keep(k); return kept(this.cars[k], this.places(this.nodeAt[k], this.nodeAt[k + 1]), this.copy(at, n)); }
+  keep(k = 0): Kept { const n = this.p._sim_kept_size(k), at = this.p._sim_keep(k); const i = k - this.carCount, own = this.nodeAt[this.carCount], [from, to] = i < 0 ? [this.nodeAt[k], this.nodeAt[k + 1]] : [own + this.slotAt[i], own + this.slotAt[i + 1]]; return kept(this.fileOf(k), this.places(from, to), this.copy(at, n)); }
   /** Puts it onto a car that stands where it was made, and leaves what has come off `aside`. False if it was made for another car. */
   harm(k: number, it: Kept, aside: number[]): boolean {
     const car = this.cars[k]; if (!fitsOn(car, it)) return false; const to = settle(car, it, this.places(this.nodeAt[k], this.nodeAt[k + 1]), aside, this.surface);

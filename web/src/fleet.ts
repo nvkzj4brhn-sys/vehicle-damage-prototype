@@ -5,21 +5,21 @@ import type { CarFile } from './sim.ts';
 import { vehicleOf } from './vehicles.ts';
 
 /** In the order of the numbers used in `pack`. Police cars are always sedans, and the first four are also parked in the city. At most 16, see townstream.ts. */
-export const KINDS = ['sedan', 'hatch', 'suv', 'sports', 'truck', 'bus', 'pickup', 'limo', 'rally', 'buggy', 'firetruck', 'proto'];
+export const KINDS = ['sedan', 'hatch', 'suv', 'sports', 'truck', 'bus', 'pickup', 'limo', 'rally', 'buggy', 'firetruck', 'proto', 'van', 'muscle', 'towtruck'];
 export const SEDAN = 0, TRUCK = 4, BUS = 5, FIRETRUCK = 10;
 /** Which of them drive unless the player chooses others. */
 export const USUAL = [0, 1, 2, 3, 4, 5];
 /** How often each is met, if all of them drive. */
-const SHARE = [36, 24, 22, 7, 11, 7, 14, 8, 5, 5, 4, 3];
+const SHARE = [36, 24, 22, 7, 11, 7, 14, 8, 5, 5, 4, 3, 12, 4, 3];
 /** Real cars waiting to be used, by kind: changing the kind of one means building the whole world again. */
-const STOCK = [7, 4, 4, 2, 3, 3, 3, 3, 3, 3, 2, 2];
+const STOCK = [7, 4, 4, 2, 3, 3, 3, 3, 3, 3, 2, 2, 3, 3, 2];
 /** Those that are needed even if they do not drive: police cars, parked cars that are hit, and the fire brigade. */
 const LEAST = [6, 2, 2, 1, 0, 0, 0, 0, 0, 0, 1], ENOUGH = 14; // so many of those that drive, or some of them could not become real when they come close
 /** The most slots there can be. */
 export const MOST_SLOTS = 32;
 /** The kind of every slot, if these drive. */
 export function stockOf(mix: number[]): number[] {
-  const n = KINDS.map((_, k) => (mix.includes(k) ? Math.max(LEAST[k] ?? 0, mix.length > 6 ? Math.min(STOCK[k], k ? 3 - +(k > 2) : 6) : STOCK[k]) : LEAST[k] ?? 0));
+  const n = KINDS.map((_, k) => (mix.includes(k) ? Math.max(LEAST[k] ?? 0, mix.length > 6 ? Math.min(STOCK[k], k ? 3 - +(k > 2) - +(k > 7 && mix.length > 10) : 6) : STOCK[k]) : LEAST[k] ?? 0));
   for (let q = 0; mix.length && mix.reduce((s, k) => s + n[k], 0) < ENOUGH; q++) n[mix[q % mix.length]]++;
   return n.flatMap((many, kind) => Array<number>(many).fill(kind));
 }
@@ -61,6 +61,9 @@ const MANNERS: Pick<Kind, 'pull' | 'bend' | 'top' | 'pace' | 'hesitant'>[] = [
   { pull: 2.4, bend: 2.9, top: 34, pace: 1.03, hesitant: false },
   { pull: 1.1, bend: 1.6, top: 24.5, pace: 0.95, hesitant: true },
   { pull: 2.8, bend: 3.3, top: 99, pace: 1.07, hesitant: false },
+  { pull: 1.8, bend: 2.2, top: 34, pace: 0.97, hesitant: false },
+  { pull: 2.8, bend: 3, top: 99, pace: 1.06, hesitant: false },
+  { pull: 1.7, bend: 2.1, top: 30, pace: 0.95, hesitant: false },
 ];
 const known: (Kind | undefined)[] = [];
 /** What is known about a kind. Built when it is needed for the first time. */

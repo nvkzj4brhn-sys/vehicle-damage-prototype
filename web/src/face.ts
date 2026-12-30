@@ -16,7 +16,7 @@ const press = (what: string, text: string, act: () => void) => { const b = make(
 const PAGES: { id: string; name: string; title: string; about: string; holds: string[] }[] = [
   { id: 'drive', name: 'Drive', title: 'Where to?', about: 'Every place is open. Your vehicle comes along.', holds: ['.careerOpen', '.careerSaves', '.careerJobs', '#go', 'Work in the city', '#jobsMenu'] },
   { id: 'build', name: 'Build', title: 'Build your own', about: 'Put cars, walls, ramps, barriers and dummies wherever you like, then drive there. What you placed stays until you clear it.', holds: ['#buildMenu'] },
-  { id: 'compete', name: 'Compete', title: 'Race and wreck', about: 'Against the computer, or against your friend while you play together.', holds: ['.raceOpen', '.huntOpen', '.derbyOpen', '.dragOpen'] },
+  { id: 'compete', name: 'Compete', title: 'Race and wreck', about: 'Against the computer, or against your friend while you play together.', holds: ['.raceOpen', '.crushOpen', '.huntOpen', '.derbyOpen', '.dragOpen'] },
   { id: 'multi', name: 'Multiplayer', title: 'Play with a friend', about: 'Two players, each on their own computer. One hosts, the other joins with a code.', holds: ['#multi'] },
   { id: 'tests', name: 'Crash tests', title: 'Crash tests', about: 'One click and it hits. The speed can be set in the panel on the right afterwards.', holds: ['One car', '#walls', 'Two cars', '#others'] },
   { id: 'car', name: 'Your car', title: 'Your car', about: 'Twelve on wheels and one on tracks.', holds: ['.tools', '#vehicleMenu', '#towMenu'] },
@@ -126,7 +126,7 @@ export class Face {
   private pictures() {
     const hang = (b: Element | null, name: string) => { const src = picture(name); if (!b || !src) return; const i = make('img.art') as HTMLImageElement; i.src = src; i.alt = ''; i.draggable = false; b.prepend(i); this.hung.push(i); };
     for (const b of $('go').children) hang(b, (b as HTMLElement).dataset.v!); for (const b of $('buildMenu').children) hang(b, (b as HTMLElement).dataset.v!); for (const b of $('vehicleMenu').children) hang(b, `car-${(b as HTMLElement).dataset.v}`);
-    for (const [q, name] of [['.raceOpen', 'race'], ['.huntOpen', 'hunt'], ['.derbyOpen', 'derby'], ['.dragOpen', 'drag'], ['.duoStart', 'friend'], ['.duoOpen', 'join']]) hang(one(`#pages ${q}`), name);
+    for (const [q, name] of [['.raceOpen', 'race'], ['.crushOpen', 'crush'], ['.huntOpen', 'hunt'], ['.derbyOpen', 'derby'], ['.dragOpen', 'drag'], ['.duoStart', 'friend'], ['.duoOpen', 'join']]) hang(one(`#pages ${q}`), name);
     for (const b of $('jobsMenu').children) hang(b, `car-${jobOf((b as HTMLElement).dataset.v as JobKind)!.usual}`);
     for (const id of ['walls', 'others']) for (const b of $(id).children) { const p = PRESETS.find(q => q.id === (b as HTMLElement).dataset.v); if (!p) continue; b.insertAdjacentHTML('afterbegin', plan(p)); this.hung.push(b.firstElementChild!); }
   }

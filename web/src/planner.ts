@@ -155,7 +155,7 @@ export class Planner {
   /** Who of the traffic that is. */
   private who(c: Crossing) {
     if (c.other !== undefined) return `the ${this.nameOf(this.items.filter(i => !i.me)[c.other]).toLowerCase()}`; if (c.paint === WHITE) return 'a police car'; if (c.paint === RED) return 'a fire engine';
-    const id = KINDS[c.kind], name = ({ hatch: 'hatchback', suv: 'SUV', sports: 'sports car', limo: 'limousine', rally: 'rally car', buggy: 'dune buggy', proto: 'race car' } as Record<string, string>)[id] ?? id; return `a ${COATED[c.paint]} ${name}`;
+    const id = KINDS[c.kind], name = ({ hatch: 'hatchback', suv: 'SUV', sports: 'sports car', limo: 'limousine', rally: 'rally car', buggy: 'dune buggy', proto: 'race car', muscle: 'muscle car', towtruck: 'tow truck' } as Record<string, string>)[id] ?? id; return `a ${COATED[c.paint]} ${name}`;
   }
   /** The parked cars, without those that make room for something that was put there. */
   private parked(stalls: Float32Array) { const out = new Set(spaces(stalls, this.items.filter(i => !i.me))); return out.size ? stalls.filter((_, k) => !out.has(k >> 2)) : stalls; }

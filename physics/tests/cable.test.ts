@@ -54,5 +54,14 @@ test('hooked to a door, it comes off; a car nobody touches is not changed by an 
   cables.move(0, { does: 'reel', way: 1 }); sim.controls({ ...NO_INPUT, brake: 1 }); run(8); t.diagnostic(`${sim.of(1).broken} beams broken, door ${sim.parts(1)[door - 1]}, moved ${(sim.of(1).x - 13).toFixed(1)} m, ${JSON.stringify(cables.state(0))}`); assert.ok(sim.parts(1)[door - 1] > 0 || Math.abs(sim.of(1).x - 13) > 1);
 });
 test('every vehicle has tow eyes low at both ends', () => {
-  for (const v of ['sedan', 'hatch', 'suv', 'pickup', 'sports', 'rally', 'truck', 'bus', 'firetruck', 'tank', 'limo', 'buggy']) { let c; try { c = carOf(v, 'basic'); } catch { continue; } const e = eyesOf(c), x = (l: number[]) => l.reduce((s, i) => s + c.nodes[i].pos[0], 0) / l.length; assert.ok(e.front.length > 1 && e.rear.length > 1, v); assert.ok(x(e.front) > 1 && x(e.rear) < -1, v); }
+  for (const v of ['sedan', 'hatch', 'suv', 'pickup', 'van', 'muscle', 'towtruck', 'sports', 'rally', 'truck', 'bus', 'firetruck', 'tank', 'limo', 'buggy']) { let c; try { c = carOf(v, 'basic'); } catch { continue; } const e = eyesOf(c), x = (l: number[]) => l.reduce((s, i) => s + c.nodes[i].pos[0], 0) / l.length; assert.ok(e.front.length > 1 && e.rear.length > 1, v); assert.ok(x(e.front) > 1 && x(e.rear) < -1, v); }
+});
+
+test('the tow truck lifts the nose of a car with its boom and tows it round corners without a scratch', { skip: KIND !== 'sedan' }, async t => {
+  for (const other of ['hatch', 'suv']) {
+    const car = carOf(other, 'basic'), sim = await Sim.create(carOf('towtruck', 'basic'), { ...yard, other: { x: -8.5, y: 0.4, heading: 0 } }, 0, DT, false, undefined, undefined, trafficSetup('towtruck'), [car]), cables = new Cables(sim, 1); sim.step(600); const first = sim.fileOf(0).nodes.length, hub = (w: number) => sim.positions()[(first + car.nodes.findIndex(n => n.id === car.wheels[w].left)) * 3 + 2], rest = hub(0);
+    cables.move(0, { does: 'nearest' }); sim.controls({ ...NO_INPUT, handbrake: 1 }); cables.move(0, { does: 'reel', way: 1 }); sim.step(16000); cables.move(0, { does: 'reel', way: 0 }); assert.ok(hub(0) > rest + 0.04 && hub(2) < rest + 0.03, `${other}: the front wheels are ${(hub(0) - rest).toFixed(2)} m up`);
+    let least = 9, far = 0; for (const u of [{ gas: 0.5 }, { gas: 0.5 }, { gas: 0.3, steer: 0.2 }, { gas: 0.3, steer: -0.2 }, { brake: 0.6 }, { gas: 0.35, steer: 1 }, { gas: 0.35, steer: 1 }]) { sim.controls({ ...NO_INPUT, ...u }); for (let k = 0; k < 30; k++) { sim.step(200); least = Math.min(least, hub(0)); } const a = sim.of(0), b = sim.of(1); far = Math.max(far, Math.hypot(a.x - b.x, a.y - b.y)); assert.ok(cables.state(0)!.held); assert.equal(a.broken + b.broken, 0); }
+    t.diagnostic(`${other}: ${(hub(0) - rest).toFixed(2)} m up, at most ${far.toFixed(1)} m behind, dent ${sim.stats().dent.toFixed(3)}`); assert.ok(least > rest && far < 6.2 && sim.stats().dent < 0.03);
+  }
 });

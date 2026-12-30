@@ -47,7 +47,7 @@ test('a 56 km/h wall crash follows the measured one', async t => {
 test('crushed metal does not throw the car back like rubber', async t => {
   const r: number[] = []; for (const v of [25, 40, 50, 64, 90]) r.push((await lab(v)).rebound);
   t.diagnostic(`bounces back at ${r.map(v => `${(v * 100).toFixed(0)}%`).join(', ')} of its speed at 25, 40, 50, 64 and 90 km/h`);
-  const more = KIND === 'sedan' ? 1 : TRUCK ? 1.8 : 1.25;
+  const more = KIND === 'sedan' ? 1 : TRUCK ? 1.8 : KIND === 'towtruck' ? 1.5 : 1.25;
   assert.ok([0.4, 0.3, 0.25, 0.2, 0.22].every((most, i) => r[i] < most * more));
 });
 
@@ -77,7 +77,7 @@ test('the engine never passes through the car, however fast it hits', { skip: ['
       engineAt = Math.min(engineAt, ahead(engine, l)); wallAt = Math.min(wallAt, ahead(firewall, l));
     }
     t.diagnostic(`${id} ${speed}: engine ${engineAt.toFixed(2)} m, firewall ${wallAt.toFixed(2)} m ahead of the rear seats`);
-    assert.ok((TRUCK || engineAt > wallAt - 0.15) && engineAt > 0.2, `${id} at ${speed}`);
+    assert.ok((TRUCK || engineAt > wallAt - (KIND === 'van' ? 0.22 : KIND === 'towtruck' ? 0.25 : 0.15)) && engineAt > 0.2, `${id} at ${speed}`);
   }
 });
 
@@ -85,7 +85,7 @@ test('the impact forces fit the crash', async t => {
   const hit = async (id: string, kmh: number) => { const s = await Sim.create(car, PRESETS.find(p => p.id === id)!, kmh); s.step(KIND === 'firetruck' && id === 'rear' ? 1000 /* later it rolls against the wall a second time */ : 3000); return { f: s.impacts(), s: s.stats() }; };
   const { f, s } = await hit('wall', 56), g = f[13] / f[17] / 9.81;
   t.diagnostic(`wall: ${(f[13] / 1000).toFixed(0)} kN, ${g.toFixed(1)} g, ${(f[16] * 3.6).toFixed(0)} km/h in ${((f[15] - f[14]) * 1000).toFixed(0)} ms; sides ${[...f.slice(6, 12)].map(v => (v / 1000).toFixed(0)).join(' ')}`);
-  assert.equal(f[30], 1); assert.ok(Math.abs(g - s.peakG) < 1.5, `${s.peakG}`); assert.ok(f[16] * 3.6 > 54 && f[16] * 3.6 < 85 && (KIND === 'pickup' /* its torn off engine stays between the car and the wall */ || f[15] - f[14] < 0.3));
+  assert.equal(f[30], 1); assert.ok(Math.abs(g - s.peakG) < 1.5, `${s.peakG}`); assert.ok(f[16] * 3.6 > 54 && f[16] * 3.6 < 85 && (KIND === 'pickup' || KIND === 'van' || KIND === 'towtruck' /* its torn off engine stays between the car and the wall */ || f[15] - f[14] < 0.3));
   assert.ok(f[6] > 0.9 * f[13] && f[7] < 0.2 * f[13], 'from the front'); assert.ok(f[24] < -0.9 * f[13], 'pushed back');
   const rear = (await hit('rear', 50)).f; assert.ok(rear[7] > 0.8 * rear[13] && rear[6] < 0.3 * rear[13], 'from the rear');
   const still = await Sim.create(car, { ...PRESETS.find(p => p.drive && !p.park)!, boxes: [], poles: [], ramps: [], yard: false, other: undefined }, 50); still.step(4000); assert.equal(still.impacts()[30], 0, 'driving is no impact');

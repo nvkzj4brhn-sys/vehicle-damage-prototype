@@ -24,7 +24,7 @@ export function spread(car: CarFile, load: Load): [number, number][] {
 export const emptied = (car: CarFile): [number, number][] => car.trailer?.load?.map(([i, kg]) => [i, -kg]) ?? [];
 /** Where goods stand in a vehicle or trailer: how far ahead of its middle, how high its floor is, over what length, m, and how many kg it takes at most. In the big trailer they stand over
  *  the axles: with more weight on the coupling the truck would not run straight by itself after a bend. */
-const ROOM: Record<string, [number, number, number, number]> = { semi: [-1.8, 1.24, 3, 9000], cargo: [0.02, 0.5, 0.6, 600], caravan: [0.1, 0.45, 1, 250], truck: [-1.2, 1, 0.8, 3000], pickup: [-1.5, 0.7, 0.5, 450], suv: [-1.35, 0.7, 0.4, 400] };
+const ROOM: Record<string, [number, number, number, number]> = { semi: [-1.8, 1.24, 3, 9000], cargo: [0.02, 0.5, 0.6, 600], caravan: [0.1, 0.45, 1, 250], truck: [-1.2, 1, 0.8, 3000], pickup: [-1.5, 0.7, 0.5, 450], suv: [-1.35, 0.7, 0.4, 400], van: [-1, 0.62, 0.55, 900], towtruck: [-1.5, 0.75, 0.4, 300] };
 /** `each` kg on `count` pallets. Heavy goods lie low, light ones are stacked high. */
 export function goods(car: CarFile, count: number, each: number): Load {
   const rear = car.nodes.find(n => n.id === car.wheels[2]?.left)?.pos[0] ?? 0, [x, floor, wide, most] = ROOM[car.name] ?? [rear + 0.3, 0.45, 0.4, 320], high = car.name === 'semi' ? 0.8 - 0.35 * Math.min(1, each / 1100) : car.name === 'truck' ? 0 : 0.15;

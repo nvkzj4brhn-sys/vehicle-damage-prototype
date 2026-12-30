@@ -13,9 +13,9 @@ export type JobKind = 'taxi' | 'cargo' | 'tow' | 'bus' | 'fire';
 export interface Plan { from?: number[]; to?: number[]; count?: number }
 /** `fits`: the vehicles it can be done with; `usual`: the one that is taken otherwise. */
 export const JOBS: { id: JobKind; name: string; about: string; fits: string[]; usual: string }[] = [
-  { id: 'taxi', name: 'Taxi', about: 'Pick people up and bring them where they want to go, smoothly', fits: ['sedan', 'hatch', 'limo', 'suv', 'pickup', 'sports', 'rally', 'buggy'], usual: 'sedan' },
-  { id: 'cargo', name: 'Deliveries', about: 'Load goods, and bring them to the customer in one piece', fits: ['truck', 'pickup', 'suv', 'sedan', 'hatch', 'limo', 'rally', 'sports'], usual: 'truck' },
-  { id: 'tow', name: 'Tow service', about: 'Fetch cars that broke down with the tow cable', fits: ['pickup', 'suv', 'truck', 'sedan', 'hatch', 'limo', 'rally', 'sports', 'buggy', 'firetruck', 'bus'], usual: 'pickup' },
+  { id: 'taxi', name: 'Taxi', about: 'Pick people up and bring them where they want to go, smoothly', fits: ['sedan', 'hatch', 'limo', 'suv', 'pickup', 'sports', 'rally', 'buggy', 'muscle', 'van'], usual: 'sedan' },
+  { id: 'cargo', name: 'Deliveries', about: 'Load goods, and bring them to the customer in one piece', fits: ['truck', 'van', 'pickup', 'suv', 'towtruck', 'muscle', 'sedan', 'hatch', 'limo', 'rally', 'sports'], usual: 'truck' },
+  { id: 'tow', name: 'Tow service', about: 'Fetch cars that broke down with the tow cable', fits: ['towtruck', 'pickup', 'suv', 'truck', 'van', 'muscle', 'sedan', 'hatch', 'limo', 'rally', 'sports', 'buggy', 'firetruck', 'bus'], usual: 'towtruck' },
   { id: 'bus', name: 'City bus', about: 'Drive a line from stop to stop', fits: ['bus'], usual: 'bus' },
   { id: 'fire', name: 'Fire brigade', about: 'Get to burning cars in time, and put them out', fits: ['firetruck'], usual: 'firetruck' },
 ];

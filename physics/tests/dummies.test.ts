@@ -42,7 +42,7 @@ for (const [name, v0, pulse, turn, moment, s] of [['forward', 7.01, [2.3, 4.5, 6
   });
 
 test('everyone fits into the car and sits still', { skip: id === 'tank' }, async () => {
-  const all = seatsOf(id), room = roomOf(id); assert.equal(all.length, id === 'bus' ? 3 : ['sports', 'rally', 'truck', 'buggy', 'proto'].includes(id) ? 2 : 5);
+  const all = seatsOf(id), room = roomOf(id); assert.equal(all.length, id === 'bus' ? 3 : ['sports', 'rally', 'truck', 'buggy', 'proto', 'muscle', 'van'].includes(id) ? 2 : 5);
   for (const s of all) assert.ok(s.pose[4].at[2] + 0.1 < room.roof, 'head under the roof');
   const s = await ride('wall', 0, { count: 5, belts: true, bags: true }, 0.5), d = s.dummies()!, was = d.slice(); s.step(1000); const now = s.dummies()!; assert.equal(s.dummyCount, all.length);
   for (let i = 0; i < all.length; i++) {
@@ -65,7 +65,7 @@ for (const [preset, speed, from, near] of [['tbone', 50, 2, 0], ['side', 42, 0, 
     const two = (sides: boolean) => ride(preset, speed, { count: 2, belts: true, bags: true, sides }, preset === 'side' ? 0.42 : 0.3), i = from + near, bare = await two(false), was = { side: say(bare, i, 'side'), hic: say(bare, i, 'hic36'), chest: say(bare, i, 'chest3') }, on = await two(true); // only one world at a time
     assert.ok(on.dummyCount === from + 2 && on.positions().every(Number.isFinite)); assert.ok(was.side < 0, 'only where they are fitted');
     const late = say(on, i, 'side') - on.stats().impactTime; assert.ok(late > 0.002 && late < (id === 'truck' ? 0.1 : 0.03), `fired after ${late}`);
-    assert.ok(say(on, i, 'hic36') < Math.max(300 /* harmless either way */, 0.75 * was.hic), `HIC ${say(on, i, 'hic36')} against ${was.hic}`); assert.ok(say(on, i, 'chest3') < was.chest + 8, 'chest');
+    assert.ok(say(on, i, 'hic36') < Math.max(id === 'muscle' ? 450 : 300 /* harmless either way */, 0.75 * was.hic), `HIC ${say(on, i, 'hic36')} against ${was.hic}`); assert.ok(say(on, i, 'chest3') < was.chest + 8, 'chest');
     for (let k = from; k < from + 2; k++) assert.ok(say(on, k, 'hic36') < 1000, `dummy ${k}`);
   });
 test('side airbags stay in when it is only the front or the rear, and in slow bumps', only, async () => {

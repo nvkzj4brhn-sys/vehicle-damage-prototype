@@ -6,7 +6,7 @@ import { isHeavy } from './garage/heavy.ts';
 /** `size` in litres, or kWh for a battery; `joule`: work that one of them does inside the engine, before friction; `tough`: how much more it bears than an ordinary tank. */
 export interface Tank { size: number; joule: number; tough: number; electric: boolean; fuel: string }
 
-const SIZES: Record<string, number> = { sedan: 60, sports: 72, hatch: 45, suv: 80, pickup: 80, rally: 60, buggy: 40, proto: 75, truck: 380, bus: 260, firetruck: 180 };
+const SIZES: Record<string, number> = { sedan: 60, sports: 72, hatch: 45, suv: 80, pickup: 80, towtruck: 95, van: 80, muscle: 68, rally: 60, buggy: 40, proto: 75, truck: 380, bus: 260, firetruck: 180 };
 /** Racing cars carry their fuel in a rubber bag inside a box; a truck's tank hangs outside, but its metal is thick. */
 const TOUGH: Record<string, number> = { rally: 2, proto: 2.5, truck: 1.3, bus: 1.3, firetruck: 1.3 };
 export const BATTERY = 90; // kWh

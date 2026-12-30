@@ -1,4 +1,5 @@
 // The career: what things cost and pay, what is kept between visits, and that every kind of contract that is offered can be done from beginning to end.
+import { asRival, FOES, WINS } from '../../web/src/foes.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as K from '../../web/src/career.ts';
@@ -69,7 +70,7 @@ function ghost(q: Contract, task: Job | Errand, most: number, how: { v?: number;
 test('contracts on the roads can be done, and all of them say how it went', () => {
   net ??= newNet(); const seen = new Set<string>(); let n = 0, slow = 0;
   for (let seed = 1; seed < 9; seed++) for (const points of [0, 400, 1500]) for (const q of board(at(points, seed), places)) {
-    if (!q.task || q.kind === 'test' || q.kind === 'trail' || seen.has(q.kind + (n % 3) + points)) continue; const e = new Errand(q.task, net, 'sedan', land), t = ghost(q, e, 900, { v: 15 }), s = e.state; if (!s.over) assert.fail(`${q.title} did not end: ${s.title}, ${s.says}, ${s.far} m`); n++; slow = Math.max(slow, t); seen.add(q.kind + (n % 3) + points); assert.ok(s.news && s.stars >= 1 && s.stars <= 5, q.title); if (q.kind !== 'escape' && q.task.kind !== 'trial') assert.ok(s.stars >= 3, `${q.title}: ${s.stars} stars at 54 km/h, ${s.news.text}`); assert.ok(e.kind === q.task.kind);
+    if (!q.task || q.kind === 'test' || q.kind === 'trail' || q.kind === 'shift' || seen.has(q.kind + (n % 3) + points)) continue; const e = new Errand(q.task, net, 'sedan', land), t = ghost(q, e, 900, { v: 15 }), s = e.state; if (!s.over) assert.fail(`${q.title} did not end: ${s.title}, ${s.says}, ${s.far} m`); n++; slow = Math.max(slow, t); seen.add(q.kind + (n % 3) + points); assert.ok(s.news && s.stars >= 1 && s.stars <= 5, q.title); if (q.kind !== 'escape' && q.task.kind !== 'trial') assert.ok(s.stars >= 3, `${q.title}: ${s.stars} stars at 54 km/h, ${s.news.text}`); assert.ok(e.kind === q.task.kind);
   }
   console.log(`${n} contracts driven, the longest took ${slow.toFixed(0)} s`); assert.ok(n > 14);
 });
@@ -109,6 +110,20 @@ test('drag races: against one tuned car, on the strip, and only a win pays', () 
   const hp: number[] = []; for (const points of [0, 500, 2000]) { let sum = 0, n = 0; for (let seed = 1; seed < 9; seed++) for (const q of board(at(points, seed), places)) if (q.kind === 'drag') { const r = q.race!.drag!, s = raceOf(q, { vehicle: 'hatch' }); assert.equal(s.course, 'strip'); assert.equal(s.rivals.length, 1); assert.equal(s.rivals[0].vehicle, r.vehicle); assert.ok(r.hp > 40 && r.hp < 1500, `${r.hp} hp`); sum += r.hp; n++; assert.ok(settle(q, 0, 1, 0, 1).pay > 0); assert.equal(settle(q, 0, 1, 0, 2).pay, 0); } hp.push(sum / n); }
   assert.ok(hp[0] < hp[1] && hp[1] < hp[2], hp.join()); const easy = board(at(0), places).find(q => q.kind === 'drag' && !barred(at(0), q, at(0).cars[0]))!; assert.equal(easy.race!.drag!.how, 'old');
   const c = buildCourse(COURSES.find(o => o.id === 'strip')!, land); assert.ok(Math.abs(c.finish - c.start - 402) < 6, `${c.finish - c.start} m`);
+});
+
+test('rivals: they come by reputation, race on another course each time, and are gone after three defeats', () => {
+  const duels = (c: K.Career) => board(c, places).filter(q => q.kind === 'duel'); assert.deepEqual(duels(at(0)).map(q => q.foe), ['rico']); const c = at(5000); assert.equal(duels(c).length, 2); const hp: number[] = [], on: string[] = [];
+  for (let won = 0; won < WINS; won++) { c.foes = { rico: { won, lost: 1 } }; const q = duels(c)[0], s = raceOf(q, { vehicle: 'sedan' }); assert.equal(q.foe, 'rico'); assert.equal(s.rivals.length, 1); assert.equal(s.rivals[0].name, 'Rico'); hp.push(q.race!.drag!.hp); on.push(s.course); assert.ok(settle(q, 0, 1, 0, 1).pay > 100 && settle(q, 0, 1, 0, 2).pay === 0); }
+  assert.ok(hp[2] > hp[0] && new Set(on).size === 3); c.foes = Object.fromEntries(FOES.map(f => [f.id, { won: WINS, lost: 0 }])); assert.equal(duels(c).length, 0); assert.deepEqual(K.careerFrom(careerless(c))!.foes, c.foes);
+  for (const f of FOES) { assert.ok(f.vehicle in K.PRICES && f.on.every(o => COURSES.some(q => q.id === o)), f.id); const p = [0, 1, 2].map(n => asRival(f, n)); assert.ok(p.every(r => r.hp > 40) && p[2].hp >= p[0].hp, `${f.id}: ${p.map(r => r.hp)}`); }
+});
+
+test('police work: a shift ends with the last runaway, and pays by how many were stopped', () => {
+  net ??= newNet(); const q = [1, 2, 3].flatMap(s => board(at(900, s), places)).find(q => q.kind === 'shift')!; assert.ok(q.loan && q.task!.hunt!.count >= 2); for (const caught of [q.task!.hunt!.count, 0]) {
+    const e = new Errand(q.task!, net, q.loan!, land), of = q.task!.hunt!.count, p = { phase: 'run', caught: 0, lost: 0, of }, w = { sim: { of: () => ({ x: 900, y: 0, hx: 1, hy: 0, vx: 0, vy: 0, touched: false, g: 0 }), heightOf: () => 0 }, pursuit: p } as unknown as World; for (let t = 0; t < 5; t += 0.05) e.step(0.05, w); assert.ok(!e.state.over && /1 of/.test(e.state.title)); Object.assign(p, { phase: 'over', caught, lost: of - caught }); e.step(0.1, w); assert.ok(e.state.over); assert.equal(e.state.stars, caught ? 5 : 1);
+  }
+  const hot = [1, 2, 3].flatMap(s => board(at(900, s), places)).find(q => q.kind === 'heist')!; assert.ok(hot.loan && hot.fine && hot.pay > 1500); assert.ok(settle(hot, 1, 1, 0).pay < 0, 'caught, it costs a fine');
 });
 
 test('a racing contract: one race after another, and it is kept', () => {

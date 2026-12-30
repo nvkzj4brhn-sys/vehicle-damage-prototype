@@ -15,7 +15,7 @@ const whole = (s: Sim) => { const st = s.strain(); check('nothing broken', st.ev
 
 test('weight lies where the people and the goods are, and nowhere less than nothing', () => {
   const lies = (id: string, l: Load) => { for (const build of ['basic', 'fine'] as const) { const c = carOf(id, build), on = spread(c, l), kg = on.reduce((a, q) => a + q[1], 0); check(`${id}: all of it`, Math.abs(kg - l.kg) < 0.01, kg); check(`${id}: none below nothing`, on.every(q => q[1] >= 0), on.length); for (const k of [0, 1, 2]) { const at = on.reduce((a, [i, m]) => a + m * c.nodes[i].pos[k], 0) / kg; check(`${id}: in the middle`, Math.abs(at - l.at[k]) < 0.06, [k, at, l.at[k]]); } } };
-  for (const id of ['semi', 'cargo', 'caravan', 'truck', 'pickup', 'suv', 'sedan', 'hatch', 'limo', 'rally', 'sports']) for (const n of [1, 3, 8]) lies(id, goods(carOf(id, 'basic'), n, id === 'semi' ? 1100 : 180));
+  for (const id of ['semi', 'cargo', 'caravan', 'truck', 'pickup', 'suv', 'sedan', 'van', 'muscle', 'towtruck', 'hatch', 'limo', 'rally', 'sports']) for (const n of [1, 3, 8]) lies(id, goods(carOf(id, 'basic'), n, id === 'semi' ? 1100 : 180));
   for (const id of ['sedan', 'hatch', 'limo', 'suv', 'pickup', 'sports', 'rally', 'buggy', 'bus']) lies(id, rider(id, 75, 0.2)); const some = together([rider('bus', 60, 0), rider('bus', 90, 1), rider('bus', 70, 0.9)]); assert.equal(some[0].kg, 220); lies('bus', some[0]); assert.deepEqual(together([]), []);
 });
 

@@ -25,7 +25,7 @@ export function makeCar(id: string, KIND: Build): CarFile {
   function shape(x: number, y: number, z: number, form = CAR): number[] {
     const ROOF = form.roof;
     if (z > 1) { // roof
-      const t = form.bed ? (x + 0.75) / 1.2 : (x + 1.35) / 1.8;
+      const t = form.bed ? (x + 0.75) / 1.2 : form.id === 'van' ? (x + 1.5) / 1.95 /* so long a roof would stand out behind */ : (x + 1.35) / 1.8;
       return [ROOF.back + 0.02 + t * (ROOF.front - ROOF.back - 0.04), y * 0.67 * (ROOF.halfWidth / 0.56), ROOF.z - 0.05];
     }
     // Keep the sides far enough inside the body to leave room for the doors and bumpers.
@@ -62,7 +62,7 @@ export function makeCar(id: string, KIND: Build): CarFile {
     lidHinge: { k: 2e5, damping: 30, yield: 4000, break: FINE ? 0.1 : 0.25, wear: FINE ? 0.1 : 0.3 }, // hood and trunk: they fold up before the hinges tear, finer sheet more easily so that less pull gets there
     hinge: { k: 2e5, damping: 30, yield: 6000, break: 0.35, wear: 0.4 }, // doors: the latch pops first and the door swings open
     doorLatch: { k: 2e5, damping: 30, yield: 2600, break: 0.11 },
-    ...(CAR.id === 'pickup' && { gateLatch: { k: 2e5, damping: 30, yield: 7000, break: 0.3 } }), // it holds a tailgate up while the brakes shake a loaded bed
+    ...(CAR.bed && { gateLatch: { k: 2e5, damping: 30, yield: 7000, break: 0.3 } }), // it holds a tailgate up while the brakes shake a loaded bed
     seal: { k: 2e5, damping: 60, yield: 300, break: 2 }, // a shut door lies against its frame all around; that holds it in a bend, but not in a crash, and is gone once the latch springs
     latch: { k: 2e5, damping: 30, yield: 2600, break: 0.18 },
     mount: { k: 2e5, damping: 30, yield: 1800, break: 0.08 },
@@ -73,7 +73,7 @@ export function makeCar(id: string, KIND: Build): CarFile {
   for (const [name, m] of Object.entries(materials)) {
     const more = name === 'engine' ? CAR.engine.mass / 190 : SCALE * (['front', 'rail', 'crashBox', 'bumperBeam', 'firewall'].includes(name) ? CAR.stout ?? 1 : 1);
     if (name === 'hinge' && SCALE < 1) { m.yield *= 1.3; m.break = 0.45; m.wear = 0.5; continue; } // a light car's doors are not hung on weaker hinges
-    if (name === 'doorLatch' && CAR.id === 'sports') { m.yield = 2000; m.break = 0.1; } // long, stiff doors in a stiff frame: their latch would never give
+    if (name === 'doorLatch' && ['sports', 'muscle'].includes(CAR.id)) { m.yield = 2000; m.break = 0.1; } // long, stiff doors in a stiff frame: their latch would never give
     if (name === 'lidHinge' && SCALE < 1) { m.yield *= 1.2; m.break = DENSE ? 0.3 : FINE ? 0.15 : 0.25; m.wear = DENSE ? 0.3 : FINE ? 0.15 : 0.3; continue; }
     if (CAR.special && (name === 'arm' || name === 'steering')) { m.k = r3(m.k * SCALE * (CAR.special.open ? 1.5 : 1)); m.damping = r3(m.damping * SCALE); m.yield *= 1.6 / SCALE; m.break = r3(m.break * (CAR.special.open ? 0.72 : 1.05) / SCALE); if (m.wear) m.wear = r3(m.wear * (CAR.special.open ? 0.72 : 1.05) / SCALE); } // bolted to lighter points, so they give more before they hold
     if (['arm', 'upright', 'steering'].includes(name)) { m.yield = Math.round(m.yield * Math.max(1, SCALE)); if (name === 'arm') for (const k of ['break', 'wear'] as const) if (SCALE > 1.2) m[k] = r3(m[k]! * (1 + (SCALE - 1) / 2)); }
@@ -84,7 +84,7 @@ export function makeCar(id: string, KIND: Build): CarFile {
   if (CAR.bed) { materials.subframe.yield = Math.round(materials.subframe.yield * 1.6); materials.steering.yield *= 3; } // a ladder frame: without it the front wheels fold up into their arches once the nose is crushed
   // Many light points in a lid: with full stiffness they would be at the limit of what the time step can follow.
   if (DENSE && CAR.id !== 'sedan') for (const name of ['panel', 'latch', 'lidHinge'] as const) { const m = materials[name]; m.k = r3(m.k * 0.9); m.damping = r3(m.damping * 0.7); if (name === 'lidHinge') m.break = m.wear = 0.3; }
-  const LARGE = ['suv', 'pickup'].includes(CAR.id); if (LARGE && !FINE) materials.bumper.yield *= 1.5;
+  const LARGE = ['suv', 'pickup', 'van', 'towtruck', 'muscle'].includes(CAR.id); if (LARGE && !FINE) materials.bumper.yield *= 1.5;
   const FOLD = 2.15; // makes up for the steeper braces between close layers: chosen so that both cars crush about equally far
   const nodes: { id: string; pos: number[]; mass: number; part: string; zone: Zone; radius: number }[] = [];
   const at = new Map<string, number>();

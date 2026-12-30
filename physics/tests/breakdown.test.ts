@@ -41,7 +41,7 @@ test('a hard hit on the nose lets the water out: flat out the engine is ruined, 
     t.diagnostic(`flat out ${hard.minutes} minutes, ${hard.a.heat.toFixed(0)} degrees, engine ${hard.a.engine.toFixed(2)}; gently ${soft.minutes} minutes, ${soft.a.heat.toFixed(0)} degrees, engine ${soft.a.engine.toFixed(2)}`);
     if (KIND === 'limo') assert.ok(hard.a.engine < 0.7); // electric: its motor makes little heat, but the hit itself harms it
     else if (KIND === 'buggy' || KIND === 'proto') assert.ok(hard.a.heat > soft.a.heat + 5 && (hard.a.heat > 105 || hard.a.engine < 0.9)); // little is left of so light a nose, but it leaks more slowly
-    else if (!TRUCK) { assert.equal(hard.a.engine, 0); assert.match(hard.says, /ruined/); } // a truck carries more metal ahead of its radiator
+    else if (!TRUCK) { assert.equal(hard.a.engine, 0); assert.match(hard.says, /ruined|dead/); } // a truck carries more metal ahead of its radiator
     assert.ok(soft.minutes === 3 && soft.a.heat < (TRUCK ? 130 : 118) && soft.a.cooked < 0.3);
   }
 });

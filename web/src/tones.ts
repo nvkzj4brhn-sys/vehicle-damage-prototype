@@ -20,6 +20,9 @@ export const VOICES: Record<string, Voice> = {
   hatch: { cylinders: 3, at: [1500, 4200], notes: [[125, 1, 0.013], [290, 0.65, 0.008], [640, 0.35, 0.0045], [1500, 0.12, 0.002]], uneven: 0.22, knock: 0.06, loud: 0.9 },
   suv: { cylinders: 6, at: [1400, 3800], notes: [[88, 1, 0.011], [165, 0.6, 0.007], [460, 0.55, 0.0045], [1150, 0.3, 0.002]], uneven: 0.14, knock: 0.04, loud: 1, shake: [1, 0.72, 0.9, 1, 0.62, 0.85] },
   pickup: { cylinders: 8, at: [1200, 3400], notes: [[72, 1, 0.02], [150, 0.75, 0.011], [360, 0.45, 0.006], [900, 0.2, 0.003]], uneven: 0.13, knock: 0.03, loud: 1.05, shake: [1, 0.6, 0.95, 0.85, 0.55, 1, 0.65, 0.9] }, // a big, slow V8
+  muscle: { cylinders: 8, at: [1200, 3900], notes: [[64, 1, 0.022], [138, 0.9, 0.013], [330, 0.55, 0.007], [860, 0.24, 0.003]], uneven: 0.18, knock: 0.04, loud: 1.2, shake: [1, 0.45, 1, 0.75, 0.4, 1, 0.5, 0.9] }, // a lumpy big block
+  van: { cylinders: 4, at: [1100, 3000], notes: [[92, 1, 0.018], [200, 0.65, 0.01], [450, 0.4, 0.006], [1150, 0.2, 0.003]], uneven: 0.14, knock: 0.24, loud: 1 }, // a small diesel
+  towtruck: { cylinders: 8, at: [900, 2600], notes: [[66, 1, 0.022], [142, 0.75, 0.012], [340, 0.42, 0.006], [900, 0.2, 0.003]], uneven: 0.12, knock: 0.28, loud: 1.1 },
   // Electric motors: `whine` are tones that rise with the motor, times per turn and how loud: the hum of the coils, their overtones, and the gears.
   limo: { cylinders: 4, at: [2600, 9000], notes: [], uneven: 0, knock: 0, loud: 0.5, whine: [[4, 1], [8, 0.8], [11, 0.3], [16, 0.22], [23, 0.3], [24, 0.16], [48, 0.05]] },
   // Eight cylinders that breathe out left, left, right, left ...: the uneven bubbling.

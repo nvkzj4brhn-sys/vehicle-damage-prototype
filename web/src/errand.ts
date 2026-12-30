@@ -1,5 +1,6 @@
 // Contracts of the career that lead over all roads of the region, and not only through the streets of the city as the jobs do: parcels and cars to bring somewhere, time trials, tests of what a car can do, getting away from the police, and the trails.
 // It looks the same from outside as a job (jobs.ts): the page shows both in the same box.
+import type { PursuitState } from './pursuit.ts';
 import type { Traffic } from './traffic.ts';
 import { Ride, type JobState, type World } from './jobs.ts';
 import type { Land } from './land.ts';
@@ -9,11 +10,11 @@ import { Net, Pilot, type Goal, type Trip } from './waypoint.ts';
 import { TRIALS } from './offroad.ts';
 import { along, Trails } from './trails.ts';
 
-export type ErrandKind = 'courier' | 'transfer' | 'trial' | 'test' | 'escape' | 'trail';
-export const isErrand = (k: string): k is ErrandKind => ['courier', 'transfer', 'trial', 'test', 'escape', 'trail'].includes(k);
+export type ErrandKind = 'courier' | 'transfer' | 'trial' | 'test' | 'escape' | 'trail' | 'shift' | 'heist';
+export const isErrand = (k: string): k is ErrandKind => ['courier', 'transfer', 'trial', 'test', 'escape', 'trail', 'shift', 'heist'].includes(k);
 export interface Stop { x: number; y: number; name: string }
 /** `test`: what the car has to do, and how well for five stars. `quick`: m/s that is well driven on a street. `here`: it begins at once, without a way to `from`. */
-export interface Task { kind: ErrandKind; from: Stop; to?: Stop; what?: string; here?: boolean; test?: { what: 'sprint' | 'brake' | 'top'; goal: number }; quick?: number; trail?: string }
+export interface Task { kind: ErrandKind; from: Stop; to?: Stop; what?: string; here?: boolean; test?: { what: 'sprint' | 'brake' | 'top'; goal: number }; quick?: number; trail?: string; /** As the police: how hard, with how many colleagues, and how many run away. */ hunt?: { hard: number; help: number; count: number }; /** How badly the police want a stolen car, 1 to 10. */ heat?: number }
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, tenths = (s: number) => `${clock(s)}.${Math.floor(s * 10 % 10)}`;
 const STAND = 0.7, HUNDRED = 100 / 3.6, GATE = 420;
@@ -44,14 +45,15 @@ export class Errand {
   private finish(stars: number, title: string, text: string) { const s = this.state, n = Math.max(1, Math.min(5, Math.round(stars))); s.done = 1; s.stars = n; s.news = { id: 1, stars: n, title, text }; s.bay = s.mark = undefined; s.left = undefined; s.hold = 0; s.far = 0; s.next = undefined; s.route = []; s.says = ''; s.title = title; s.over = true; this.goal = undefined; this.phase = 'over'; }
   private tale(r: Ride) { return [clock(r.time), r.late > 0.2 ? 'late' : 'on time', r.hits ? r.hits > 1 ? `${r.hits} crashes` : 'one crash' : 'no crash', ...(r.fixed ? ['recovered on the way'] : [])].join(', '); }
 
-  step(dt: number, w: World & { traffic?: Traffic }) {
+  step(dt: number, w: World & { traffic?: Traffic; pursuit?: PursuitState }) {
     if (this.phase === 'over' && !this.state.route) return; this.owed += dt; if (this.owed < 0.05) return; const h = this.owed; this.owed = 0; this.time += h; const s = this.state, o = w.sim.of(0), l = Math.hypot(o.hx, o.hy) || 1, me = { x: o.x, y: o.y, z: w.sim.heightOf(0), hx: o.hx / l, hy: o.hy / l }, v = Math.hypot(o.vx, o.vy), t = this.task; s.route = undefined; if (this.phase === 'over') return;
-    if (!this.phase) { if (t.here) this.start(me); else this.begin('fetch', t.from, { courier: `Fetch ${t.what} at ${t.from.name}`, transfer: `The car is at ${t.from.name}`, trial: `Go to the start at ${t.from.name}`, test: '', escape: `Fetch ${t.what} at ${t.from.name}`, trail: `Go to the trail: ${t.from.name}` }[t.kind], 'Stop on the yellow marks', me); }
+    if (!this.phase) { if (t.here) this.start(me); else this.begin('fetch', t.from, { courier: `Fetch ${t.what} at ${t.from.name}`, transfer: `The car is at ${t.from.name}`, trial: `Go to the start at ${t.from.name}`, test: '', escape: `Fetch ${t.what} at ${t.from.name}`, trail: `Go to the trail: ${t.from.name}`, shift: '', heist: '' }[t.kind], 'Stop on the yellow marks', me); }
     if (this.phase === 'fetch') { this.ride.time += h; s.left = undefined; if (this.there(me, v, h)) this.start(me); }
     else if (this.phase === 'go') {
-      const r = this.ride; r.step(h, o.vx, o.vy, o.touched && o.g > 0.05, 9); s.left = r.par - r.time; s.says = r.hits ? `The car has been hit ${r.hits > 1 ? `${r.hits} times` : 'once'}` : t.kind === 'transfer' ? 'It has to arrive without a scratch' : 'Be there before the time is up'; if (r.fixed) s.says += ', recovered';
+      const r = this.ride; r.step(h, o.vx, o.vy, o.touched && o.g > 0.05, 9); s.left = r.par - r.time; s.says = r.hits ? `The car has been hit ${r.hits > 1 ? `${r.hits} times` : 'once'}` : t.kind === 'transfer' ? 'It has to arrive without a scratch' : t.kind === 'heist' ? 'Drive calmly now: a second chase is the last thing you need' : 'Be there before the time is up'; if (r.fixed) s.says += ', recovered';
+      if (t.kind === 'heist' && w.traffic?.police.state === 'busted') return this.finish(1, 'Busted', 'They have the car back, and your name');
       if (this.there(me, v, h)) this.finish(5.3 - r.late * 1.5 - r.hits * (t.kind === 'transfer' ? 1 : 0.4) - r.worst / (t.kind === 'transfer' ? 4 : 9) - r.fixed, t.kind === 'transfer' ? 'Car delivered' : 'Delivered', this.tale(r));
-    } else if (this.phase === 'race') this.trial(h, me, v, o); else if (this.phase === 'test') this.test(h, me, v); else if (this.phase === 'run') this.escape(h, w); else if (this.phase === 'trail') this.trail(h, w, me);
+    } else if (this.phase === 'race') this.trial(h, me, v, o); else if (this.phase === 'test') this.test(h, me, v); else if (this.phase === 'run') this.escape(h, w); else if (this.phase === 'shift') this.shifts(h, w.pursuit); else if (this.phase === 'trail') this.trail(h, w, me);
     if (this.goal && this.time - this.looked > 0.3) {
       this.pilot.look({ ...me, v }, this.goal, this.time - this.looked); this.looked = this.time; const p = this.pilot, q = p.trip; s.far = p.far; s.next = p.next; if (q && q !== this.trip) { this.trip = q; const n = q.line.length, k = Math.max(0, n - 9); if (this.phase !== 'race') s.bay = { x: q.line[n - 3], y: q.line[n - 2], z: q.line[n - 1], heading: Math.atan2(q.line[n - 2] - q.line[k + 1], q.line[n - 3] - q.line[k]), long: 15, wide: 3.4 }; s.route = q.line.filter((_, i) => i % 3 < 2); }
     }
@@ -64,6 +66,8 @@ export class Errand {
       const n = Math.max(1, Math.round(trip.far / GATE)); this.gates = Array.from({ length: n }, (_, k) => { const at = trip.far * (k + 1) / n, i = Math.min(trip.gone.length - 1, trip.gone.findIndex(g => g >= at - 0.01)) * 3; return trip.line.slice(i < 0 ? -3 : i, i < 0 ? undefined : i + 3); });
       this.phase = 'race'; this.gate = 0; this.ran = -1; this.state.hold = 0; this.state.title = 'Ready: the clock starts when you do'; this.state.says = `Five stars in ${clock(this.round)}`; this.mark();
     } else if (t.kind === 'test') { this.begin('test', undefined, this.wish, '', me); this.ride.par = 300; }
+    else if (t.kind === 'shift') this.begin('shift', undefined, 'Police shift', 'You are on duty in a moment', me);
+    else if (t.kind === 'heist') { this.begin('run', undefined, 'Shake them off', 'The owner has seen you', me); this.calm = 0; }
     else if (t.kind === 'escape') { this.begin('run', undefined, 'Shake them off', 'Somebody has called the police', me); this.calm = 0; }
     else { this.begin('trail', undefined, `Trail: ${t.from.name}`, 'Drive over the start line', me); this.ride.par = trailPar(t.trail!); }
   }
@@ -83,9 +87,16 @@ export class Errand {
     if (share >= 1) this.finish(5 - r.fixed, 'Test passed', `${unit}, ${this.wish.toLowerCase()} was the goal`); else if (s.left < 0) this.finish(this.best ? 5 - (1 - share) * 14 : 1, 'The time is up', this.best ? `${unit} was the best you did` : 'No result');
   }
   private at = [0, 0];
+  /** The rules are those of the police chase, in pursuit.ts. */
+  private shifts(h: number, p?: PursuitState) {
+    const s = this.state; this.ride.time += h; if (!p) return; const n = Math.min(p.of, p.caught + p.lost + 1); s.title = `Police shift: ${n} of ${p.of}`; s.says = p.phase === 'pause' || p.phase === 'count' ? 'The next one is on the radio in a moment' : `${p.caught} stopped${p.lost ? `, ${p.lost} got away` : ''}`;
+    if (p.phase === 'over') this.finish(1 + 4.3 * p.caught / p.of - 0.5 * this.ride.fixed, 'End of the shift', `${p.caught} of ${p.of} stopped, ${clock(this.ride.time)}`);
+  }
   private escape(h: number, w: World & { traffic?: Traffic }) {
-    const p = w.traffic?.police, s = this.state, r = this.ride, c = p?.report; r.time += h; if (!p || !c) return; if (r.time < 2) return; if (!this.calm) { if (!p.hunt('Somebody has called the police')) { s.says = 'Nobody there yet'; if (r.time > 40) this.finish(4, 'Nobody came', 'You had an easy day'); return; } this.calm = 1; }
-    s.says = c.state === 'lost' ? `They have lost you. Stay hidden for ${Math.ceil(c.left)} s` : `${c.units} police car${c.units === 1 ? '' : 's'} behind you`; if (c.state === 'busted') this.finish(1, 'Busted', 'The parcel is gone, and your name is known'); else if (c.state === 'away' || (c.state === 'calm' && r.time > 8)) this.finish(5.4 - Math.max(0, r.time - 150) / 90 - r.fixed, 'You got away', `After ${clock(r.time)}`);
+    const hot = this.task.kind === 'heist', safe = (stars: number, title: string, text: string) => { if (!hot) return this.finish(stars, title, text); if (w.traffic) w.traffic.police.fierce = undefined; const o = w.sim.of(0), fixed = this.ride.fixed; this.begin('go', this.task.to, `Bring ${this.task.what} to ${this.task.to!.name}`, '', { x: o.x, y: o.y, z: w.sim.heightOf(0), hx: o.hx, hy: o.hy }); this.ride.fixed = fixed; };
+    if (hot && w.traffic && !w.traffic.police.fierce) { const n = this.task.heat ?? 5; w.traffic.police.fierce = { heat: 1.35 - 0.07 * n, most: [2, 2, 3, 3 + +(n > 5), 4 + +(n > 7), 5], blocks: 3, known: false }; }
+    const p = w.traffic?.police, s = this.state, r = this.ride, c = p?.report; r.time += h; if (!p || !c) return; if (r.time < 2) return; if (!this.calm) { if (!p.hunt('Somebody has called the police')) { s.says = 'Nobody there yet'; if (r.time > 40) safe(4, 'Nobody came', 'You had an easy day'); return; } this.calm = 1; }
+    s.says = c.state === 'lost' ? `They have lost you. Stay hidden for ${Math.ceil(c.left)} s` : `${c.units} police car${c.units === 1 ? '' : 's'} behind you`; if (c.state === 'busted') this.finish(1, 'Busted', hot ? 'They have the car back, and your name' : 'The parcel is gone, and your name is known'); else if (c.state === 'away' || (c.state === 'calm' && r.time > 8)) safe(5.4 - Math.max(0, r.time - 150) / 90 - r.fixed, 'You got away', `After ${clock(r.time)}`);
   }
   private trail(h: number, w: World, me: From) {
     const t = TRIALS.find(q => q.id === this.task.trail)!, T = this.trails!, s = this.state, r = this.ride, x = me.x - this.shift[0], y = me.y - this.shift[1]; r.time += h; T.update(x, y, me.z ?? 0, this.time, this.vehicle); const run = T.run?.trail === t ? T.run : undefined, start = t.way[0], end = t.way[t.way.length - 1];

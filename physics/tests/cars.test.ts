@@ -53,7 +53,7 @@ for (const p of crashes) test(`${p.name}: both cars are damaged, end on their wh
   const [a, b] = [posture(sim, 0), posture(sim, 1)];
   t.diagnostic(`dents ${dents.map(d => (d * 100).toFixed(0)).join(' and ')} cm, farthest lean ${(Math.acos(Math.min(1, lean)) * 180 / Math.PI).toFixed(0)} degrees, wheels turned up to ${Math.max(a.turned, b.turned).toFixed(0)} degrees`);
   assert.ok(dents[0] > 0.1 && dents[1] > 0.04, 'dent of the frame; doors and bumpers dent on top of this');
-  assert.ok((TRUCK || KIND === 'suv' || KIND === 'pickup') && p.id === 'tbone' ? a.upright > 0.95 && b.upright > -0.2 : a.upright > 0.95 && b.upright > 0.95, 'nobody ends on the roof'); // a truck or SUV hit in the side by another one falls on its side
+  assert.ok((TRUCK || ['suv', 'pickup', 'van', 'towtruck'].includes(KIND)) && p.id === 'tbone' ? a.upright > 0.95 && b.upright > -0.2 : a.upright > 0.95 && b.upright > 0.95, 'nobody ends on the roof'); // a truck or SUV hit in the side by another one falls on its side
   assert.ok((TRUCK && p.id === 'tbone') || (KIND === 'limo' && p.id === 'headon') || Math.max(a.turned, b.turned) < 45); // the limousine's long nose folds back as far as its front wheels; the truck that is hit there lies on its side, with a broken steering
 });
 
@@ -156,7 +156,7 @@ test('one car stops at the visible side of the other, not inside it', async t =>
 
 test('every vehicle the page makes, in every build, has only valid numbers', () => {
   const bad = (o: unknown): boolean => (typeof o === 'number' ? !Number.isFinite(o) : !!o && typeof o === 'object' && Object.values(o).some(bad));
-  for (const v of ['sedan', 'sports', 'hatch', 'rally', 'limo', 'suv', 'pickup', 'buggy', 'proto', 'truck', 'bus', 'firetruck', 'tank']) for (const b of ['fine', 'basic', 'nodes', 'zones', 'both'] as const) assert.ok(!bad(carOf(v, b)), `${v} ${b}`);
+  for (const v of ['sedan', 'sports', 'hatch', 'rally', 'limo', 'suv', 'pickup', 'buggy', 'van', 'muscle', 'towtruck', 'proto', 'truck', 'bus', 'firetruck', 'tank']) for (const b of ['fine', 'basic', 'nodes', 'zones', 'both'] as const) assert.ok(!bad(carOf(v, b)), `${v} ${b}`);
 });
 
 test('wrecks that lean on each other come to rest, and wake when something moves them', { skip: KIND !== 'sedan' && 'one car is enough' }, async () => {

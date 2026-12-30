@@ -32,8 +32,8 @@ test('a real corner switches it off, on the side the car turns to', async () => 
 });
 
 test('every vehicle blinks at its corners, trailers at the back', () => {
-  for (const id of ['sedan', 'sports', 'hatch', 'rally', 'limo', 'suv', 'pickup', 'buggy', 'proto', 'truck', 'bus', 'firetruck', 'semi', 'cargo', 'caravan']) {
-    const body = bodyOf(id), trailer = ['semi', 'cargo', 'caravan'].includes(id), l = lampsWith(body, trailer), xs = body.flatMap(m => m.pos.filter((_, i) => i % 3 === 0)), ends = [Math.min(...xs), Math.max(...xs)]; assert.equal(l.length, trailer ? 2 : 4, id);
+  for (const id of ['sedan', 'sports', 'hatch', 'rally', 'limo', 'suv', 'pickup', 'buggy', 'van', 'muscle', 'towtruck', 'proto', 'truck', 'bus', 'firetruck', 'semi', 'cargo', 'caravan']) {
+    const body = bodyOf(id), trailer = ['semi', 'cargo', 'caravan'].includes(id), l = lampsWith(body, trailer), xs = body.filter(m => id !== 'towtruck' || m.kind !== 'metal' /* its boom */).flatMap(m => m.pos.filter((_, i) => i % 3 === 0)), ends = [Math.min(...xs), Math.max(...xs)]; assert.equal(l.length, trailer ? 2 : 4, id);
     for (const { mesh, side, idx, from } of l) {
       const m = body[mesh]; assert.deepEqual(from.map(o => m.idx[o]), idx); const x = idx.reduce((s, v) => s + m.pos[v * 3], 0) / idx.length, y = idx.reduce((s, v) => s + m.pos[v * 3 + 1], 0) / idx.length, end = m.kind === 'tail' ? 0 : 1; assert.ok(Math.abs(x - ends[end]) < 0.75, `${id} ${m.kind}: ${x} of ${ends}`); assert.equal(y > 0, side === 0); assert.ok(Math.abs(y) > 0.3, `${id}: ${y}`);
       const a = amberOf(id, m.pos, idx); assert.ok(a.to - a.from > 0.025 && a.to - a.from < 0.25, `${id}: ${a.to - a.from} m`); assert.ok(idx.some(v => Math.abs(m.pos[v * 3 + a.axis]) > a.from + 0.01));
