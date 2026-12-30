@@ -21,17 +21,8 @@ const PAGES: { id: string; name: string; title: string; about: string; holds: st
   { id: 'tests', name: 'Crash tests', title: 'Crash tests', about: 'One click and it hits. The speed can be set in the panel on the right afterwards.', holds: ['One car', '#walls', 'Two cars', '#others'] },
   { id: 'car', name: 'Your car', title: 'Your car', about: 'Twelve on wheels and one on tracks.', holds: ['.tools', '#vehicleMenu', '#towMenu'] },
   { id: 'world', name: 'World', title: 'Traffic and trouble', about: 'Who else is on the road, and what can go wrong.', holds: ['.traffic', 'Breakdowns and fuel', '.breakdowns', '.fuelOn', '.fuelHaste', '.fireEase', '.brigadeOn'] },
-  { id: 'controls', name: 'Controls', title: 'Controls', about: 'How the vehicle listens to you, and what every key does.', holds: ['Handling', '#handlingMenu', 'Steering', '#steeringMenu', 'Gas pedal (W)', '#gasWayMenu', '.brakes', 'Keys', '.keyboard'] },
+  { id: 'controls', name: 'Controls', title: 'Controls', about: 'Everything the game can do, and the keys for it. F1 opens this page while you drive.', holds: ['.setup', '#guide'] },
   { id: 'settings', name: 'Settings', title: 'Settings', about: 'How the game looks, and how finely it calculates.', holds: ['Look', '.looks', '.graphics', '.finely', '.wrecks', 'Car structure', '.structure', '.structureAbout', '.checked'] },
-];
-/** What the keys do, in groups. */
-const KEYS: [string, [string, string][]][] = [
-  ['Driving', [['W A S D', 'Drive, also with the arrow keys'], ['Space', 'Handbrake'], ['R', 'Repair, in the park on the nearest road'], ['Q E', 'Indicators; the key right of the full stop: hazard lights'], ['O', 'Bus: doors. Fire truck and police: siren'], ['L', 'Trailer: hitch it up or unhitch it'], ['U', 'Car trailer: ramps down or up'], ['Enter', 'Tow cable; full stop pulls in, comma lets out'], ['F', 'Fill up at a gas pump'], ['Right of P', 'How the rear wheels steer, if they can; by hand: left and right arrow'], ['Right of L', 'Low range, if there is one']]],
-  ['Seeing', [['C', 'Next camera'], ['Z', 'Free camera, in the park and the city'], ['B', 'Body, X-ray or beams'], ['K', 'Replay; Space plays, left and right step'], ['T', 'Slow motion'], ['P', 'Pause'], ['F I Y', 'Driving, impact and dummy forces']]],
-  ['Going places', [['Esc', 'Menu'], ['Tab', 'Panel on the right'], ['0', 'Free drive'], ['N', 'Nature park, then the city'], ['1 2', 'As the police: road block, spike strip'], ['X', 'Crash test center'], ['+', 'Build on this map; again: drive on'], ['1 – 9', 'Crash tests'], ['G', 'Garage']]],
-  ['Building', [['W A S D', 'Move the map; C tilts it'], ['Arrows', 'Move what is chosen, with Shift 1 m'], ['Q E', 'Turn it'], ['Del', 'Remove it; Ctrl + Z undoes'], ['Enter', 'Drive']]],
-  ['Tank and fire truck', [['Click', 'Tank: fire. Right click: sight'], ['E', 'Other shell'], ['Q', 'Sight and zoom'], ['L', 'Stabilizer; fire truck: water cannon'], ['O', 'Mouse aim on or off']]],
-  ['Everything else', [['V', 'Next way of steering'], ['H', 'Easy or realistic handling'], ['M', 'Sound'], ['Shift M', 'Whole map, or click the small one'], ['J U', 'See and mark hits'], ['E Q', 'Gears up and down, with manual gears']]],
 ];
 /** In which part of the panel each piece of it belongs; what is in none of them is in the menu. */
 const TABS: [string, string, string][] = [
@@ -112,7 +103,7 @@ export class Face {
     for (const h of p.holds) {
       if (!/^[.#]/.test(h)) { s.append(make('h3', h)); continue; }
       if (h === '.tools') { const t = make('div.tools3'); s.append(t); for (const q of ['.tuneOpen', '.savedOpen', '.worksOpen']) this.put(box(q), t); }
-      else if (h === '.looks') s.append(this.looks()); else if (h === '.keyboard') s.append(keys());
+      else if (h === '.looks') s.append(this.looks()); else if (h === '.setup') { const d = make('details.setup', make('summary', 'Handling, steering, gas pedal and brakes', make('small', 'Set here how the vehicle listens to you'))); s.append(d); for (const [name, q] of [['Handling', '#handlingMenu'], ['Steering', '#steeringMenu'], ['Gas pedal (W)', '#gasWayMenu'], ['', '.brakes']]) { if (name) d.append(make('h3', name)); this.put(box(q), d); } }
       else if (h === '.graphics') this.put(from('#quality'), s); else if (h === '.finely') this.put(from('#detail'), s); else if (h === '.wrecks') this.put(document.getElementById('wrecks'), s); else if (h === '.checked') this.put(from('#test'), s);
       else if (h === '.traffic') this.put(menu.querySelector('.traffic'), s); else if (/^\.(breakdowns|fuel|fire|brigade)/.test(h)) this.put(box(h)?.closest('label') ?? null, s);
       else this.put(box(h), into);
@@ -166,9 +157,4 @@ export class Face {
     if (Math.abs(share - this.turned) > 0.003) { this.turned = share; this.rev!.style.strokeDashoffset = (100 - share * 100).toFixed(1); this.rev!.classList.toggle('high', rpm > red * 0.97); }
     const v = Math.round(Math.abs(kmh)); if (v !== this.speed && now - this.told > 70) { this.speed = v; this.told = now; this.digits.textContent = String(v); } const g = this.digits.parentElement!.querySelector('i')!; if (g.textContent !== gear) g.textContent = gear;
   }
-}
-
-function keys() {
-  const box = make('div.keyboard'); for (const [name, list] of KEYS) { const dl = make('dl'); for (const [k, what] of list) { const dt = make('dt'); for (const part of /^[A-Z0-9] |^F I/.test(k) && !k.includes('–') ? k.split(' ') : [k]) dt.append(make('kbd', part)); dl.append(make('div', dt, make('dd', what))); } box.append(make('section', make('h4', name), dl)); }
-  return box;
 }

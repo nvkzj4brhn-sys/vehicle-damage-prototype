@@ -1167,6 +1167,15 @@ async function lookTest() {
     }
     await page.close(); console.log(`look: ${which.map(w => w[0]).join(', ')} on ${name}`);
   };
+  const help = async () => { // the features and keys: F1 opens them at what is going on, and they can be searched
+    const page = await open({ width: 1200, height: 760 }, {}, ''); await settle(page, 0.3); const on = () => page.evaluate(() => [document.getElementById('menu').open && document.getElementById('guide').checkVisibility(), document.querySelector('.guideTabs [aria-pressed=true]')?.dataset.v, document.querySelectorAll('.guideList dl>div').length]);
+    await page.keyboard.press('F1'); let [seen, topic] = await on(); assert.ok(seen); assert.equal(topic, 'start');
+    for (const id of await page.evaluate(() => [...document.querySelectorAll('.guideTabs button')].map(b => b.dataset.v))) { await press(page, `.guideTabs [data-v=${id}]`); assert.ok((await on())[2] >= 3, id); bad(`guide ${id}`, await faults(page, '#guide')); }
+    await page.fill('#guide input', 'ramps'); assert.match(await page.locator('.guideList').textContent(), /Take a car along/); await page.fill('#guide input', 'l'); const by = await page.locator('.guideList').textContent(); for (const w of [/Hitch and unhitch/, /Stabilizer/, /Water cannon/]) assert.match(by, w); assert.doesNotMatch(by, /Handbrake/);
+    await page.fill('#guide input', 'zzz'); assert.match(await page.locator('.guideList').textContent(), /Nothing found/); await page.keyboard.press('Escape'); if (await page.locator('#menu').isVisible()) await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.getElementById('menu').open);
+    await page.keyboard.press('x'); await page.waitForFunction(() => document.body.classList.contains('editing')); await page.keyboard.press('?'); [seen, topic] = await on(); assert.ok(seen); assert.equal(topic, 'crash');
+    await press(page, '#lookClassic'); assert.ok(await page.locator('#guide').isVisible()); await page.close(); console.log('look: features and keys');
+  };
   const keys = async () => {
     const page = await open({ width: 1200, height: 760 }, {}, ''); await settle(page, 0.3); await page.keyboard.down('w'); await page.waitForFunction(() => Number(document.querySelector('#dial b').textContent) > 20); assert.ok(!await has(page, 'panel'));
     assert.ok(Math.abs(await num(page, 'v') - Number(await page.locator('#dial b').textContent())) < 8, 'dial and panel agree'); assert.ok(await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('#dial .rev')).strokeDashoffset)) < 95, 'the engine speed moves');
@@ -1176,7 +1185,7 @@ async function lookTest() {
     await page.close(); console.log('look: Tab and Escape');
   };
   const touch = { hasTouch: true, isMobile: true }, phone = { width: 390, height: 844 }, flat = { width: 844, height: 390 }, desk = { width: 1280, height: 720 }, race = [['race', 'sports', 'track', ['aside .raceOpen', '#raceGo']]];
-  const part = process.env.PART, sets = { both: [both, keys], pages: [() => pages('desk', desk), () => pages('phone', phone, touch), () => pages('small', { width: 1000, height: 660 }), () => pages('flat', flat, touch)],
+  const part = process.env.PART, sets = { both: [both, keys, help], pages: [() => pages('desk', desk), () => pages('phone', phone, touch), () => pages('small', { width: 1000, height: 660 }), () => pages('flat', flat, touch)],
     desk: [() => drives('desk', desk, {}, [['taxi', 'sedan', 'city', '#jobs [data-v=taxi]'], ['tank', 'tank', 'drive']]), () => drives('small', { width: 1000, height: 660 }, {}, [['fire', 'firetruck', 'city', '#jobs [data-v=fire]'], ...race, ['center', 'sedan', 'center']])],
     phone: [() => drives('phone', phone, touch, [['taxi', 'sedan', 'city', '#jobs [data-v=taxi]'], ['tank', 'tank', 'drive'], ['wall', 'sedan', 'wall']]), () => drives('phone', phone, touch, race)], touch: [() => drives('tablet', { width: 768, height: 1024 }, touch, [...race, ['fire', 'firetruck', 'city', '#jobs [data-v=fire]']]), () => drives('flat', flat, touch, [...race, ['bus', 'bus', 'city', '#jobs [data-v=bus]'], ['park', 'pickup', 'park']])] };
   for (const [k, list] of Object.entries(sets)) if (!part || part === k) for (let i = 0; i < list.length; i += 2) await Promise.all(list.slice(i, i + 2).map(f => f()));

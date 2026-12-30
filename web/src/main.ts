@@ -1,3 +1,4 @@
+import { KeyGuide } from './keyguide.ts';
 import { isHeavy } from './garage/heavy.ts';
 import { HoleLog } from './holes.ts';
 import { carOf, STRUCTURES, trailersFor, type Build, type Structure } from './structures.ts';
@@ -379,6 +380,13 @@ function start() {
   });
   // The menu holds the car still while it is open, except at the very start, when nothing moves yet.
   const openMenu = (hold = true) => { if (menu.open) return; if (hold) { sound.hush(); send({ type: 'rate', rate: 0 }); } menu.showModal(); if (face.look === 'new') face.opened(); else $('go').querySelector('button')!.focus(); };
+  /** The features and keys, at what the player is doing right now. */
+  const keyGuide = new KeyGuide($('guide')), openGuide = () => {
+    if (document.querySelector('dialog[open]:not(#menu)')) return;
+    if (!menu.open) { keyGuide.show(replay ? 'replay' : planner.editing ? (planner.site ? 'build' : 'crash') : armed() ? 'tank' : hosing() ? 'fire' : hunt || onShift() ? (hunt?.role === 'crash' ? 'compete' : 'police') : cable.held ? 'cable' : working() ? 'career' : preset.center ? 'crash' : 'start'); face.page = 'controls'; openMenu(); }
+    if (face.look === 'new') { face.page = 'controls'; face.opened(); } else keyGuide.reveal();
+  };
+  document.querySelector<HTMLButtonElement>('.guideOpen')!.onclick = openGuide;
   menu.onclose = () => { tell(); recast(); };
   menu.onclick = e => { if (e.target === menu) menu.close(); }; // outside the box
   $('menuOpen').onclick = () => openMenu();
@@ -645,6 +653,7 @@ function start() {
   speed.onchange = () => crash();
   addEventListener('keydown', e => {
     if (e.key === 'F2' && !e.repeat) { e.preventDefault(); return meter(!metered); }
+    if (e.key === 'F1') { e.preventDefault(); if (!e.repeat && !atlas.open) openGuide(); return; }
     if (atlas.open) return atlas.key(e);
     const typing = (e.target as HTMLElement).matches?.('input:not([type=range],[type=checkbox]),select'), sliding = (e.target as HTMLElement).matches?.('input[type=range]') && /^(Arrow|Page|Home|End)/.test(e.key);
     if (typing || sliding && !replay) return;
@@ -657,6 +666,7 @@ function start() {
     }
     if (planner.editing && !menu.open && planner.key(e)) return e.preventDefault();
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; // held down, a key counts once
+    if (e.key === '?') { e.preventDefault(); return openGuide(); }
     const plus = e.key === '+' || e.key === '=' || e.code === 'NumpadAdd'; if (planner.editing && planner.site && !document.querySelector('dialog[open]')) { // the keys for driving mean nothing here
       if (plus || (e.key === 'Enter' && !(e.target as HTMLElement).matches?.('button')) || e.key.toLowerCase() === 'r') { e.preventDefault(); return crash(); } if (e.key.toLowerCase() === 'c') return planner.tilt(); if (!/^[nmx\d]$|^Escape$/i.test(e.key)) return;
     }
@@ -665,7 +675,7 @@ function start() {
     if (e.key === 'Enter' && canCable() && !document.querySelector('dialog[open]') && !(e.target as HTMLElement).matches?.('button,select,input')) { e.preventDefault(); return cableKey(); }
     if (e.key === 'Escape' && cable.aiming) { e.preventDefault(); return aimCable(false); }
     const k = e.key.toLowerCase(), i = Number(k); // 0 is free drive
-    if (working() && (/^\d$/.test(k) || k === 'n' || k === 'x' || k === 'h' || k === 'j')) { if (k === 'n') career!.open(); else if (k === 'j') career!.open('work'); else if (k === 'x' && !replay) career!.visit(); }
+    if (working() && (/^\d$/.test(k) && !(onShift() && (k === '1' || k === '2')) || k === 'n' || k === 'x' || k === 'h' || k === 'j')) { if (k === 'n') career!.open(); else if (k === 'j') career!.open('work'); else if (k === 'x' && !replay) career!.visit(); }
     else if ((hunt || onShift()) && (k === '1' || k === '2')) { if (patrolling() && !replay) send({ type: 'backup', what: k === '1' ? 'block' : 'spike' }); }
     else if (/^\d$/.test(k) && PRESETS[i]) choose(i);
     else if (k === 'r') { if (derby && snaps.at(-1)?.derby?.phase === 'run' && snaps.at(-1)!.derby!.cars[+(duo?.role === 'guest')].out === undefined) note('No repairs in the derby. The button in the panel starts a new one.'); else fix(); }

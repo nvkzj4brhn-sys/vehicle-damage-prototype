@@ -24,9 +24,15 @@ The game has two complete faces, and one click switches between them at any time
 | Picture | Fills the window | Beside a fixed panel |
 | Speed, gear, engine speed, damage, fuel | Instruments in the corner of the picture | Numbers in the panel |
 | Panel with numbers and settings | Slides in and out with **Tab** or the button "Panel", sorted into Car, World and View. In crash tests it starts open, while driving it starts shut | Always there |
-| Menu | Seven pages (Drive, Compete, Crash tests, Your car, World, Controls, Settings) with a picture of every place, vehicle and test, and your car beside them | One long page |
+| Menu | Nine pages (Drive, Build, Compete, Multiplayer, Crash tests, Your car, World, Controls, Settings) with a picture of every place, vehicle and test, and your car beside them | One long page |
 
 Both are the same page with the same buttons: the new look moves them to other places and puts them back when it is switched off, so whatever is added to the game works in both. All rules of the new look are in `web/src/face.css` and count only while it is on. The pictures were taken in the game itself. On a computer the new look draws a picture that is about a quarter wider, so a slow graphics chip has more to do; the automatic graphics setting counts that in.
+
+### Features and keys
+
+**F1** (or **?**) opens the Controls page of the menu from anywhere, at what you are doing: in the tank at the tank, in the replay at the replay, in the career at the career. Eighteen topics explain every feature and name its keys, and a search looks through all of them; a single letter finds everything that key does. Keys that are called differently on other keyboards are shown as they are on yours, where the browser tells. How the vehicle steers, brakes and takes the gas is set in the box above.
+
+`web/src/keyguide.ts` holds the whole text as one list for both looks: whoever adds a key adds a line there.
 
 ## The vehicles
 
