@@ -16,7 +16,7 @@ import { Railway, type RailState } from './rail.ts';
 import { nearestRoad, WATER, type Land } from './land.ts';
 import { cast, mix, slotCars, SLOT_KINDS } from './fleet.ts';
 import { Brigade, type BrigadeState } from './brigade.ts';
-import { MOST, REAL, settle, Traffic, type Thing } from './traffic.ts';
+import { MOST, REAL, REALS, settle, Traffic, type Thing } from './traffic.ts';
 import { Cables, type Cable, type CableMove } from './cable.ts';
 import { Pursuit, type PursuitSetup, type PursuitState } from './pursuit.ts';
 import { Derby, type DerbySetup, type DerbyState } from './derby.ts';
@@ -73,6 +73,7 @@ export type ToWorker =
   | { type: 'police'; on: boolean }
   | { type: 'backup'; what: 'block' | 'spike' } // in the police chase: something to stop the runaway
   | { type: 'level' } // all ruts are gone
+  | { type: 'wrecks'; count: number; ease: boolean } // how many of the others are real cars at once, and whether there may be fewer when the computer cannot keep up
   | { type: 'traffic'; count: number }; // cars driving in the park
 /** What the driver of the second car can do; the same as the player. */
 export type MateMove = Extract<ToWorker, { type: 'controls' | 'smooth' | 'brakes' | 'breakdowns' | 'fuel' | 'fill' | 'aids' | 'shift' | 'gun' | 'cable' }>;
@@ -235,12 +236,14 @@ function post(at: number, currentRate: number, load: number, behind: boolean) {
 const POWER = 5e4, FINELY = 8;  // W of bending metal from which snapshots come closer together, and steps between two of them then: for the replay in slow motion
 let hotUntil = -1, lost = [0, 0]; // time and energy at the last snapshot
 
+let wrecks = REAL, eases = true;
 let brakes = 1, breakdowns = true, building = Promise.resolve();
 self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   if (data.type !== 'forge') cores.helpers = helpersFor(navigator.hardwareConcurrency || 1);
   if (data.type === 'rate') rate = data.rate;
   else if (data.type === 'autoSlow') autoSlow = data.on;
   else if (data.type === 'smooth') { smooth = data.how; sim?.smooth(smooth); } // remembered for a car that is still being built
+  else if (data.type === 'wrecks') { wrecks = Math.round(Math.min(REALS.most, Math.max(REALS.least, data.count))); eases = data.ease; if (traffic) traffic.wish = 0; } // looked at again in the next round
   else if (data.type === 'traffic') { crowd = Math.min(MOST, data.count); if (busy()) traffic?.setCount(crowd, sim); race?.busy(crowd > 0); }
   else if (data.type === 'backup') { const no = pursuit?.call(data.what); if (no) self.postMessage({ type: 'refused', text: no }); }
   else if (data.type === 'police') { police = data.on; if (busy()) traffic?.setPolice(police || pursuit ? PATROLS : 0, sim); }
@@ -381,6 +384,7 @@ setInterval(() => {
   const now = wall(), elapsed = Math.min(now - last, 100);
   last = now;
   if (rate === 0) return;
+  if (traffic) { const n = traffic.steady ? REAL : wrecks; if (traffic.wish !== n) { traffic.wish = traffic.most = n; calm = 0; } } // a drive that was tried out in advance keeps to what it was tried with
   const slowed = autoSlow && sinceImpact >= 0 && sinceImpact < SLOW_FOR;
   const current = slowed ? Math.min(rate, SLOW) : rate;
   // Never skip steps: if this machine is too slow, the crash plays slower instead.
@@ -396,13 +400,13 @@ setInterval(() => {
       }
       placed?.step(some * DT, sim, duo ? [sim.of(0), sim.of(1)] : [sim.of(0)]); if (lanes && placed) { lanes.built = { things: placed.things, spots: [], taken: [] }; lanes.step(some * DT, sim); }
       if (burns()) fire.step(some * DT, sim, fuelled); if (job && traffic) work(some * DT); if (cannons.length) hose(some * DT); excuse(some * DT); if (busy()) help(some * DT);
-      if (race && !race.open) { race.step(some * DT, sim); steer(); } else if (drag) { const was = drag.state.phase; drag.step(some * DT, sim); if (was !== drag.state.phase) steer(); } else if (derby) { const was = derby.state.phase, n = derby.state.cars.filter(c => c.out).length; derby.step(some * DT, sim); if (was !== derby.state.phase || n !== derby.state.cars.filter(c => c.out).length) steer(); } else if (traffic && busy()) { if (controls.limit || (duo && mateWish.controls.limit)) { since = some * DT; steer(); since = 0; } const t = traffic; if (pursuit) { t.police.urgent[0] = controls.lights === 2; pursuit.step(some * DT, sim); } if (race) { t.guests = race.things; t.racing = race.time > 0; t.most = Math.max(3, REAL + 1 - race.reals); } if (t.ways) t.ways.time += some * DT; t.step(some * DT, sim); if (preset?.city && rail) { rail.step(some * DT, (y, a, b) => t.onTrack(y, a, b, sim)); sim.railway(rail); } if (race) { race.around = t.things.filter(o => o.car); race.step(some * DT, sim); hunt(race, t.police); steer(); } }
+      if (race && !race.open) { race.step(some * DT, sim); steer(); } else if (drag) { const was = drag.state.phase; drag.step(some * DT, sim); if (was !== drag.state.phase) steer(); } else if (derby) { const was = derby.state.phase, n = derby.state.cars.filter(c => c.out).length; derby.step(some * DT, sim); if (was !== derby.state.phase || n !== derby.state.cars.filter(c => c.out).length) steer(); } else if (traffic && busy()) { if (controls.limit || (duo && mateWish.controls.limit)) { since = some * DT; steer(); since = 0; } const t = traffic; if (pursuit) { t.police.urgent[0] = controls.lights === 2; pursuit.step(some * DT, sim); } if (race) { t.guests = race.things; t.racing = race.time > 0; t.most = Math.max(3, t.wish + 1 - race.reals); } if (t.ways) t.ways.time += some * DT; t.step(some * DT, sim); if (preset?.city && rail) { rail.step(some * DT, (y, a, b) => t.onTrack(y, a, b, sim)); sim.railway(rail); } if (race) { race.around = t.things.filter(o => o.car); race.step(some * DT, sim); hunt(race, t.police); steer(); } }
     }
     if (trigger || mateTrigger) { trigger = mateTrigger = false; aim(); }
     const took = performance.now() - t - posting; pace.took(n, took);
     if (cores.working > 1) { crew ??= new Crew(cores.working - 1); const by = crew.next(n, took); if (by !== helping) sim.helped(helping = by); }
   }
-  if (traffic && now - eased > 1000) { eased = now; const load = pace.stepMs / (DT * 1000); if (pace.behind) { calm = 0; traffic.most = Math.max(2, traffic.most - 2); } else if (load > 0.55) calm = 0; else if (++calm > 8 && traffic.most < REAL) { calm = 4; traffic.most++; } } // too much for one core of the processor: fewer of the others are real cars, the rest glide along
+  if (traffic && now - eased > 1000) { eased = now; const load = pace.stepMs / (DT * 1000); if (!eases) traffic.most = traffic.wish; else if (pace.behind) { calm = 0; traffic.most = Math.max(2, traffic.most - 2); } else if (load > 0.55) calm = 0; else if (++calm > 8 && traffic.most < traffic.wish) { calm = 4; traffic.most++; } } // too much for one core of the processor: fewer of the others are real cars, the rest glide along
   if (race) race.tired = pace.behind || pace.stepMs / (DT * 1000) > 0.8;
   if (traffic) traffic.police.tired = pace.behind || pace.stepMs / (DT * 1000) > 0.75;
   if (owned && now - keptAt > 7000) tellKept();

@@ -16,8 +16,10 @@ import type { CarFile, Sim } from './sim.ts';
 
 /** How many traffic cars can be real at once. */
 export const REAL = 8;
+/** What the player can choose instead: the least and the most. There are 24 cars or more to choose from, see fleet.ts. */
+export const REALS = { least: 4, most: 20 };
 const RESTING = 6;  // so many more may stand there if they rest
-const REAL_TWO = 12; // with two players, who may be far apart
+const FOR_TWO = 1.5; // times as many with two players, who may be far apart
 export const MOST = 150;
 /** Numbers per car in `pack`: place, way ahead, way up, wheel turn, steering, slot or -1, how often the car was replaced, how often it became real, paint, 0 for ordinary cars, 1 for police on patrol, 2 with its lights on, the kind of car, see KINDS, its indicators and brake lights, see `Lamps`, and since when it blinks, s. */
 export const PACK = 19;
@@ -109,7 +111,7 @@ export class Traffic {
   /** How many of the first cars are driven by people: 2 in a game for two. */
   players = 1;
   /** Those who race through the streets, how many cars of the traffic may be real beside them, and everybody on the road at the moment. */
-  guests: Thing[] = []; /** What the player has put on the map, see placed.ts: things that stand there, places to keep away from, and parking spaces that are taken. */ built?: { things: Thing[]; spots: { x: number; y: number }[]; taken: number[] }; most = REAL; things: Thing[] = []; racing = false; strict = false; steady = false; // steady: the same seed gives the same traffic again, see foresee.ts, as everybody has their own dice for the way they take; strict: those who were put there keep to the limits too; racing: they are under way, and nobody has to stop for the grid any more
+  guests: Thing[] = []; /** What the player has put on the map, see placed.ts: things that stand there, places to keep away from, and parking spaces that are taken. */ built?: { things: Thing[]; spots: { x: number; y: number }[]; taken: number[] }; most = REAL; /** How many the player wants at once. `most` is what the computer keeps up with. */ wish = REAL; things: Thing[] = []; racing = false; strict = false; steady = false; // steady: the same seed gives the same traffic again, see foresee.ts, as everybody has their own dice for the way they take; strict: those who were put there keep to the limits too; racing: they are under way, and nobody has to stop for the grid any more
   private mine: Mine[] = [{ x: 1e9, y: 1e9 }]; private me = this.mine[0]; // where the players are, and the one a new car is sent to
   /** Which kinds drive here, see fleet.ts. */
   mix = USUAL; private dealt = ''; // dealt: the choice the cars on the road were taken from
@@ -681,9 +683,9 @@ export class Traffic {
   makeReal(c: Driver, sim: Sim, first = false) {
     let slot = this.taken.findIndex((o, k) => !o && SLOT_KINDS[k] === c.kind);
     const same = slot < 0;
-    const limit = this.players > 1 ? REAL_TWO : this.most, used = this.taken.filter(o => o).length, awake = this.taken.reduce((n, o, k) => n + +(!!o && !(o.stall >= 0 && o.calm > 1 && sim.asleep(sim.carCount + k))), 0);
+    const limit = this.players > 1 ? Math.round(this.wish * FOR_TWO) : this.most, used = this.taken.filter(o => o).length, awake = this.taken.reduce((n, o, k) => n + +(!!o && !(o.stall >= 0 && o.calm > 1 && sim.asleep(sim.carCount + k))), 0);
     // Parked cars that have been hit and rest again cost nothing, but they do as soon as something moves them, so there is an end to them too. One that is being hit comes before the rest: else it would be driven through.
-    if (same || awake >= limit + (c.stall >= 0 ? 4 : 0) || used >= limit + RESTING * (c.stall >= 0 ? 2 : 1)) { // one that matters less has to glide: any, or one of this kind if all of those are in use
+    if (same || awake >= limit + (c.stall >= 0 ? 4 : 0) || used >= limit + Math.max(RESTING, Math.round(limit / 2)) * (c.stall >= 0 ? 2 : 1)) { // one that matters less has to glide: any, or one of this kind if all of those are in use
       const mine = this.reach(c); let far = 0, worst = -1;
       this.taken.forEach((o, k) => {
         if (!o || this.strays.includes(o) || (same && SLOT_KINDS[k] !== c.kind) || o.cop?.job === 'chase' || o.cop?.job === 'block' || o.prey) return;

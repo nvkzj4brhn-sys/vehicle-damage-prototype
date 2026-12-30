@@ -7,7 +7,7 @@ import { PRESETS } from '../../web/src/presets.ts';
 import { DT, NO_INPUT, parkLand, Sim, trafficSetup, type CarFile, type Controls, type Place } from '../../web/src/sim.ts';
 import { KIND, TRUCK, WIDER } from './which.ts';
 import { BUS, cast, kindOf, KINDS, SEDAN, slotCars, USUAL } from '../../web/src/fleet.ts';
-import { PACK, REAL, settle, Traffic } from '../../web/src/traffic.ts';
+import { PACK, REAL, REALS, settle, Traffic } from '../../web/src/traffic.ts';
 
 const read = (f: string): CarFile => JSON.parse(readFileSync(new URL(`../../cars/${f}.json`, import.meta.url), 'utf8'));
 const mine = read(process.env.CAR ?? 'sedan'), park = PRESETS.find(p => p.park)!;
@@ -177,4 +177,12 @@ test('the number of cars can change at any time', async () => {
     traffic.setCount(n, sim); run(sim, traffic, 1); assert.equal(traffic.cars.length, n); assert.equal(traffic.pack().length, n * PACK);
   }
   assert.ok(traffic.cars.every(c => Math.hypot(c.px - land.start.x, c.py - land.start.y) > 150), 'appear out of sight');
+});
+
+test('the player chooses how many cars can be wrecks at once', async t => {
+  for (const wish of [REALS.least, REAL, 14, REALS.most]) {
+    const traffic = new Traffic(land, settled, 4), sim = await start(land.start); traffic.wish = traffic.most = wish; traffic.restart(land.start.x, land.start.y); traffic.setCount(60, sim); const stock = slotCars().map(s => s.vehicle);
+    traffic.cars.forEach((c, k) => { const id = stock[k % stock.length]; c.kind = KINDS.indexOf(id); c.type = kindOf(c.kind); Object.assign(c, { px: land.start.x + 8 + (k % 6) * 9, py: land.start.y + Math.floor(k / 6) * 5, hx: 1, hy: 0, v: 0, wreck: true }); }); for (const c of traffic.cars) traffic.makeReal(c, sim);
+    const real = traffic.cars.filter(c => c.slot >= 0).length, from = performance.now(); for (let k = 0; k < 40; k++) sim.step(20); t.diagnostic(`${wish}: ${real} are real, ${((performance.now() - from) / 4).toFixed(0)}% of real time on one core`); assert.equal(real, wish);
+  }
 });

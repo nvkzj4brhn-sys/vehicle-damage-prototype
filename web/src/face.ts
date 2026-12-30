@@ -22,7 +22,7 @@ const PAGES: { id: string; name: string; title: string; about: string; holds: st
   { id: 'car', name: 'Your car', title: 'Your car', about: 'Twelve on wheels and one on tracks.', holds: ['.tools', '#vehicleMenu', '#towMenu'] },
   { id: 'world', name: 'World', title: 'Traffic and trouble', about: 'Who else is on the road, and what can go wrong.', holds: ['.traffic', 'Breakdowns and fuel', '.breakdowns', '.fuelOn', '.fuelHaste', '.fireEase', '.brigadeOn'] },
   { id: 'controls', name: 'Controls', title: 'Controls', about: 'How the vehicle listens to you, and what every key does.', holds: ['Handling', '#handlingMenu', 'Steering', '#steeringMenu', 'Gas pedal (W)', '#gasWayMenu', '.brakes', 'Keys', '.keyboard'] },
-  { id: 'settings', name: 'Settings', title: 'Settings', about: 'How the game looks, and how finely it calculates.', holds: ['Look', '.looks', '.graphics', '.finely', 'Car structure', '.structure', '.structureAbout', '.checked'] },
+  { id: 'settings', name: 'Settings', title: 'Settings', about: 'How the game looks, and how finely it calculates.', holds: ['Look', '.looks', '.graphics', '.finely', '.wrecks', 'Car structure', '.structure', '.structureAbout', '.checked'] },
 ];
 /** What the keys do, in groups. */
 const KEYS: [string, [string, string][]][] = [
@@ -113,7 +113,7 @@ export class Face {
       if (!/^[.#]/.test(h)) { s.append(make('h3', h)); continue; }
       if (h === '.tools') { const t = make('div.tools3'); s.append(t); for (const q of ['.tuneOpen', '.savedOpen', '.worksOpen']) this.put(box(q), t); }
       else if (h === '.looks') s.append(this.looks()); else if (h === '.keyboard') s.append(keys());
-      else if (h === '.graphics') this.put(from('#quality'), s); else if (h === '.finely') this.put(from('#detail'), s); else if (h === '.checked') this.put(from('#test'), s);
+      else if (h === '.graphics') this.put(from('#quality'), s); else if (h === '.finely') this.put(from('#detail'), s); else if (h === '.wrecks') this.put(document.getElementById('wrecks'), s); else if (h === '.checked') this.put(from('#test'), s);
       else if (h === '.traffic') this.put(menu.querySelector('.traffic'), s); else if (/^\.(breakdowns|fuel|fire|brigade)/.test(h)) this.put(box(h)?.closest('label') ?? null, s);
       else this.put(box(h), into);
     }

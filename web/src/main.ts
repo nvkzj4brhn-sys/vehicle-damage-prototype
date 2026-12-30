@@ -54,7 +54,7 @@ import { RaceView } from './raceview.ts';
 import { stripLights } from './stripview.ts';
 import { onto, riderOf, rigOf, staged, weightOf, type Rider, type Stage } from './carrier.ts';
 import { canRide, riderOn, stageOf, tidy, Trailers, type Id, type Trailer } from './trailers.ts';
-import { MOST, PACK } from './traffic.ts';
+import { MOST, PACK, REAL, REALS } from './traffic.ts';
 import { SIDES, writeForces, writeImpact } from './forces.ts';
 import { keepIn, placeIn, setFine } from './land.ts';
 import { backOn, HUES, LEVELS, PLACES, TRIALS } from './offroad.ts';
@@ -594,6 +594,12 @@ function start() {
   for (const s of lasting) s.onchange = () => setBreakdowns(s.checked);
   setBreakdowns(breakdowns); $('faultsFix').onclick = () => fix();
   const gauge = new FuelPanel(send), spotted = new Map<Land, { x: number; y: number; name: string; sort: Sort }[]>(), stationsOf = new Map<Land, Stations>(), stations = () => { const l = lands[here()]; if (!preset.park || preset.race || !l) return; let s = stationsOf.get(l); if (!s) stationsOf.set(l, s = new Stations(l)); return s; };
+  // How many of the others are real cars at once, those that can crash and bend. The rest glide along.
+  const heaps = $<HTMLInputElement>('wreckCount'), easing = $<HTMLInputElement>('wreckEase'); heaps.min = String(REALS.least); heaps.max = String(REALS.most); heaps.value = String(REAL); easing.checked = true;
+  try { const w = JSON.parse(localStorage.getItem('wrecks') ?? '{}'); if (typeof w?.count === 'number' && w.count >= REALS.least && w.count <= REALS.most) heaps.value = String(w.count); easing.checked = w?.ease !== false; } catch { /* private window, or not ours */ }
+  const showWrecks = () => { const n = Number(heaps.value); $('wreckOut').textContent = `${n}${n === REAL ? ' (normal)' : ''}`; heaps.setAttribute('aria-valuetext', `${n} cars`); $('wreckSays').textContent = `${n < REAL ? 'Easier for the processor. In a big pile-up you may drive right through a car when all the real ones are in use.' : n > REAL ? 'For big pile-ups. Needs a fast processor with several cores.' : 'Suits most computers.'} ${easing.checked ? '' : 'If it gets too much, time runs slower instead.'}`; };
+  const setWrecks = () => { showWrecks(); send({ type: 'wrecks', count: Number(heaps.value), ease: easing.checked }); try { localStorage.setItem('wrecks', JSON.stringify({ count: Number(heaps.value), ease: easing.checked })); } catch { /* private window */ } };
+  heaps.oninput = showWrecks; heaps.onchange = setWrecks; easing.onchange = setWrecks; setWrecks();
   const setDetail = (d: Detail) => { detail = d; try { localStorage.setItem('detail', d); } catch { /* private window */ } if (planner.editing) sync(); else crash(); };
   $('detail').append(...(['auto', 'fine', 'basic'] as Detail[]).map(d => button({ auto: 'Auto', fine: 'Fine', basic: 'Basic' }[d], () => setDetail(d), d)));
   const builds = document.querySelectorAll<HTMLElement>('.structure');

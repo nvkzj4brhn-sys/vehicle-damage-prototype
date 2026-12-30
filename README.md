@@ -861,6 +861,8 @@ F2 (or the button under Settings, Speed check) shows on the screen how many core
 
 Measured with two cores, as a share of real time: four fine cars around the player 62% on one and 40% on two, eight 148% and 113%. The player alone gains nothing. A tank that drives through eight fine cars takes a quarter less time on two cores than when contacts were worked out on one; about 16% of that work still is.
 
+Under Settings, *Crashed cars at the same time* sets how many of the other cars are real ones at once, which crash and bend: 4 to 20, normally 8, and half as many again with two players. About half as many more, at least six, may lie there once they rest. All others glide along their way and become real as they come close; if none is free, one can be driven through. The number falls by itself when the computer cannot keep up, down to 2; without the tick *Fewer when the computer can't keep up* it stays, and time runs slower instead. It counts from the next crash on, in the traffic of the nature park, the city and the whole region. Crash tests, the derby and the opponents in a race have their own numbers.
+
 Cars that stand still rest and cost nothing, also in a heap of wrecks: one that rests is like a wall for the others, and whatever moves close to it wakes it. After a tank has driven through eight cars the physics takes 270% of real time on one core, and 58% once they have come to rest, burnt out or not. A tire that bursts in a fire wakes its car for a moment. The same goes for loose pieces and guardrails; what only trembles, wedged in or dangling, is put to rest after three seconds. Parked cars that have been hit count towards the limit of real cars for as long as they are awake.
 
 ## Test it
