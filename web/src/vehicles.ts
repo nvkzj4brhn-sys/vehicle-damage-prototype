@@ -5,7 +5,7 @@ import type { CarFile } from './sim.ts';
 import { relieved } from './crashbar.ts';
 import { OWN } from './engine/design.ts';
 import { engineFor } from './engine/fit.ts';
-import { axles, KITS, rebuilt, upgrade, type Air, type Upgrades } from './upgrades.ts';
+import { ARMS, axles, KITS, rebuilt, upgrade, type Air, type Upgrades } from './upgrades.ts';
 
 type Listed = (typeof list)[number];
 /** `lightest`: the share of its weight that a point of the body keeps at least, when weight is moved to where the centre of mass should be. */
@@ -55,6 +55,10 @@ export function tuneOf(v: Vehicle, { aids, manual, front, lock, more, air, worn 
 /** The same structure with the block of another engine, and with a cage: what is heavier hangs in stronger mounts, so that it does not bounce. */
 function rebuiltFrame(car: CarFile, id: string, more: Upgrades): CarFile {
   if (more.guard) { const by = new Map(relieved(car, more.guard).map(q => [q[0], q])); if (by.size) car = { ...car, beams: car.beams.map((q, i) => (by.has(i) ? { ...q, yield: by.get(i)![1] * (q.yield ?? 1), hold: by.get(i)![2] } : q)) }; }
+  const arms = ARMS[more.arms ?? '']; if (arms) { // where the arms are bolted on, the frame bears more too, or it would only give way there instead
+    const bolts = new Set(car.wheels.flatMap(w => w.links.map(l => car.beams[l].b))), firm = (q: CarFile['beams'][number]) => (['arm', 'steering', 'upright'].includes(q.material) ? { ...q, yield: arms.bear * (q.yield ?? 1), hold: arms.hold * (q.hold ?? 1) } : arms.bear > 1 && (bolts.has(q.a) || bolts.has(q.b)) && !['panel', 'seal', 'engineMount'].includes(q.material) ? { ...q, yield: arms.bear * (q.yield ?? 1) } : q);
+    car = { ...car, beams: car.beams.map(firm), struts: car.struts.map(t => ({ ...t, break: t.break * Math.max(1, arms.hold) })) };
+  }
   if (!more.own && !more.cage) return car;
   const box = isHeavy(id) ? 200 : 55, by = more.own ? Math.min(2.4, Math.max(0.6, (engineFor(id, more.own).mass + box) / (engineFor(id, OWN[id]).mass + box))) : 1, cage = more.cage === 'full' ? 2 : more.cage === 'half' ? 1.5 : 1;
   return {
@@ -64,7 +68,7 @@ function rebuiltFrame(car: CarFile, id: string, more: Upgrades): CarFile {
 }
 
 /** The car's structure with this vehicle's weight, ride height, track, camber, toe and springs. */
-export function adapt(car: CarFile, v: Vehicle, more?: Upgrades): CarFile {
+export function adapt(car: CarFile, v: Vehicle, more?: Upgrades, lock?: number): CarFile {
   const plain = v;
   if (car.tank) return car; // it drives the same in both ways of handling
   const kit = KITS[more?.kit ?? '']; if (more) { v = rebuilt(v, more); car = rebuiltFrame(car, v.id, more); }
@@ -113,7 +117,9 @@ export function adapt(car: CarFile, v: Vehicle, more?: Upgrades): CarFile {
   // Where the springs lean far out, a hard landing would swing the arms up past them and over to the other side. Rubber blocks between the lower arm and the top of the spring end that.
   const bumps = car.wheels.flatMap(w => { const t = car.struts.find(s => s.a === w.top); if (!kit?.frame || !t) return []; const p = pos[at.get(w.bottom)!], q = pos[at.get(t.b)!], inner = pos[at.get(car.beams[w.links[0]].b)!], arm = Math.abs(p[1] - inner[1]), up = Math.min(kit.travel + 0.02, arm * 0.8), side = Math.sign(p[1]), y = inner[1] + side * Math.sqrt(arm * arm - up * up), long = (a: number, c: number) => Math.hypot(p[0] - q[0], a - q[1], c - q[2]); return [{ a: w.bottom, b: t.b, travel: long(p[1], p[2]) - long(y, p[2] + up), times: 6 * size, damping: 9000 * size }]; });
   // And one that keeps a hard knock from flipping a wheel through past its full steering lock.
-  if (bumps.length) for (const w of car.wheels) { const rod = car.beams[w.links.at(-1)!], p = pos[at.get(rod.a)!], q = pos[at.get(w.bottom)!], r = pos[at.get(car.beams[w.links[2]].b)!], back = Math.hypot(p[0] - q[0], p[1] - q[1]), way = Math.sign(p[0] - q[0]), long = (a: number) => Math.hypot(q[0] + way * back * Math.cos(a) - r[0], q[1] + back * Math.sin(a) - r[1], p[2] - r[2]); bumps.push({ a: rod.a, b: car.beams[w.links[2]].b, travel: Math.max(...[-1.1, 1.1].map(a => Math.abs(long(a) - long(0)))), times: 6 * size, damping: 3000 * size }); }
+  // With a stronger suspension it sits just past the lock: nothing bends any more, so a wheel would rather flip round.
+  const sturdy = (ARMS[more?.arms ?? '']?.bear ?? 0) > 1, bend = lock || v.steering.steerMax * 180 / Math.PI, most = (i: number) => (!sturdy ? 1.1 : i > 1 ? (more?.tail ? (more.tail + 8) / 57.3 : 0.17) : Math.min(1.1, (bend * 1.2 + 6) / 57.3)); // rad
+  if (bumps.length || sturdy) for (const [i, w] of car.wheels.slice(0, 4).entries()) { const rod = car.beams[w.links.at(-1)!], p = pos[at.get(rod.a)!], q = pos[at.get(w.bottom)!], r = pos[at.get(car.beams[w.links[2]].b)!], back = Math.hypot(p[0] - q[0], p[1] - q[1]), way = Math.sign(p[0] - q[0]), long = (a: number) => Math.hypot(q[0] + way * back * Math.cos(a) - r[0], q[1] + back * Math.sin(a) - r[1], p[2] - r[2]); bumps.push({ a: rod.a, b: car.beams[w.links[2]].b, travel: Math.max(...[-1, 1].map(s => Math.abs(long(s * most(i)) - long(0)))), times: 6 * size, damping: 3000 * size }); }
   let sum = 0, sx = 0;
   mass.forEach((n, i) => { if (!hung[i]) { sum += n; sx += n * pos[i][0]; } });
   const share = (sx / sum - rearX) / (frontX - rearX), tops = car.wheels.map(w => w.top);
@@ -122,7 +128,7 @@ export function adapt(car: CarFile, v: Vehicle, more?: Upgrades): CarFile {
     ...(tall !== 1 || wide !== 1 || more?.tail ? { wheels: car.wheels.map((w, i) => ({ ...w, radius: w.radius * tall, width: w.width * wide, inertia: w.inertia * tall ** 3 * (0.4 + 0.6 * wide), ...(more?.tail && i > 1 && i < 4 ? { tailRod: w.links.at(-1)! } : {}) })) } : {}), // the rim stays, the tire grows
     // The full force of the tires needs stiffer links, and a heavier car stronger ones.
     beams: car.beams.map(q => (q.material === 'arm' || q.material === 'upright' || q.material === 'steering' ? { ...q, k: LINKS * (1 + 4 * portal) * (q.material === 'upright' ? carriers : 1) * (q.k ?? 1), yield: 1.2 * (1 + 10 * portal) * Math.max(1, b.mass / 1400) * (q.yield ?? 1) } : portal && (bolted.has(q.a) || bolted.has(q.b)) && !weak.includes(q.material) ? { ...q, yield: stout * (q.yield ?? 1) } : q)),
-    ...(tubes.length ? { added: { tubes: tubes.map(([a, c]) => ({ a, b: c })), tube: chassis, stops: bumps }, materials: { ...car.materials, arm: { ...car.materials.arm, break: 2 * car.materials.arm.break, wear: 2 * (car.materials.arm.wear ?? 1) } } } : {}),
+    ...(!tubes.length && bumps.length ? { added: { tubes: [], tube: chassis, stops: bumps } } : {}), ...(tubes.length ? { added: { tubes: tubes.map(([a, c]) => ({ a, b: c })), tube: chassis, stops: bumps }, materials: { ...car.materials, arm: { ...car.materials.arm, break: 2 * car.materials.arm.break, wear: 2 * (car.materials.arm.wear ?? 1) } } } : {}),
     struts: car.struts.map(t => {
       const w = tops.indexOf(t.a);
       if (w < 0) return t;

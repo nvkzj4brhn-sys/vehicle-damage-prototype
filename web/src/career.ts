@@ -85,7 +85,7 @@ export const premium = (vehicle: string) => round(18 + PRICES[vehicle] * 0.0022,
 /** For a car of 21,000: dearer cars have dearer parts. */
 const PART_COST: Partial<Record<Part, Record<string, number>>> = {
   engine: { chip: 900, cams: 3400, blower: 6200, turbo: 8200 }, intake: { cold: 320, race: 1450 }, pipes: { sport: 680, race: 1900 }, camshaft: { low: 750, sport: 950, race: 2100 }, revs: { more: 850, race: 3600 }, flywheel: { light: 480, race: 1100 }, nitro: { small: 1200, large: 2300 }, hybrid: { attack: 4000, save: 1500, endless: 60000, off: 0 }, kit: { lift: 1300, travel: 4200, portal: 9800, giant: 16500 }, range: { two: 1100, three: 1600, four: 2400 },
-  gearbox: { quick: 1500, race: 5200 }, diff: { open: 150, sport: 1300, locked: 900 }, discs: { sport: 1100, carbon: 6800 }, cage: { half: 900, full: 2100 }, guard: { push: 650, ram: 1250 }, tires: { sport: 640, slick: 1200, rough: 700, drift: 560 },
+  gearbox: { quick: 1500, race: 5200 }, diff: { open: 150, sport: 1300, locked: 900 }, discs: { sport: 1100, carbon: 6800 }, cage: { half: 900, full: 2100 }, guard: { push: 650, ram: 1250 }, arms: { weak: 0, strong: 950, heavy: 2400 }, tires: { sport: 640, slick: 1200, rough: 700, drift: 560 },
 };
 const SLIDE_COST: Partial<Record<Slider, number>> = { tail: 5200, height: 480, spring: 620, damping: 780, barF: 220, barR: 220, springR: 260, spacers: 160, weight: 1900, final: 420, spread: 1100, tireSize: 700, tireWide: 500, wing: 60, steerFast: 240 }; // all others only have to be set
 const LOOK_COST: Record<string, number> = { wing: 520, front: 480, rear: 420, hood: 460, roof: 380, sides: 340, arches: 680, flaps: 60, cargo: 260, glow: 240, exhaust: 280, snorkel: 220, rims: 780, rims2: 390, whips: 120, color: 650, second: 0, finish: 540, stripes: 260, decals: 220 };
@@ -160,6 +160,7 @@ export function maintain(c: Career, car: Owned, k: keyof Upkeep): string | undef
 /** Nobody insures a car that is damaged already. */
 export function insure(car: Owned, on: boolean): string | undefined { if (on && total(repairs(car.vehicle, car.faults)) > 250) return 'The insurance only takes cars without damage. Repair it first'; car.insured = on; }
 export function fit(c: Career, car: Owned, now: Fit): string | undefined {
+  const was = car.tuning.more ?? {}, built = (m: Upgrades) => `${m.kit ?? 'stock'} ${['strong', 'heavy'].includes(m.arms ?? '')}`; if (car.faults.length && built(was) !== built(now.more)) return 'Repair the car first: a new suspension only goes under a straight one'; // it would be put together anew, without its damage
   const lines = fitting(car.vehicle, { more: car.tuning.more ?? {}, style: car.style, front: car.tuning.front }, now, car.fitted), cost = total(lines); if (!affords(c, cost)) return `You need ${money(cost - c.money)} more`; if (cost) book(c, `Parts, ${car.name}`, -cost);
   for (const l of lines) if (!car.fitted.includes(l.id)) car.fitted.push(l.id); if (car.fitted.length > 80) car.fitted.splice(0, car.fitted.length - 80); if (lines.length) car.log.unshift({ day: c.day, what: lines.slice(0, 3).map(l => l.what).join(', ') + (lines.length > 3 ? ` and ${lines.length - 3} more` : ''), money: -cost }); car.tuning = { ...car.tuning, front: now.front, more: Object.keys(now.more).length ? now.more : undefined }; car.style = now.style;
 }

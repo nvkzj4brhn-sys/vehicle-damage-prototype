@@ -121,7 +121,7 @@ export class Sim {
   private constructor(p: any, car: CarFile, preset: Preset, speedKmh: number, dt: number, ice: boolean, land?: Land, place?: Place, slots: SlotCar[] = [], setup?: Setup, others: CarFile[] = [], riders?: Riders, tows: Tow[] = [], rival?: Setup | 'easy') {
     if (car.tank) setup = undefined; // it drives the same in both ways of handling
     this.p = p; this.setups = [setup]; this.gives = !!land?.soft; this.surface = heightOf(preset, land); if (land?.city) this.level = (x, y, z) => levelAt(land, x, y, z);
-    const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle), setup.more);
+    const plain = car; if (setup) car = adapt(car, vehicleOf(setup.vehicle), setup.more, setup.lock);
     const made = new Map<string, CarFile>(); this.slots = slots.map(({ vehicle, car, setup: s }) => { const key = vehicle + (s?.more ? JSON.stringify(s.more) : ''); return { vehicle, setup: s, car: made.get(key) ?? made.set(key, adapt(car, vehicleOf(vehicle), s?.more)).get(key)! }; });
     this.slots.forEach(({ car: c }, i) => { this.slotAt.push(this.slotAt[i] + c.nodes.length); this.slotBeamAt.push(this.slotBeamAt[i] + shown(c) + hidden(c)); });
     this.nodeCount = car.nodes.length;
@@ -129,7 +129,7 @@ export class Sim {
     this.partCount = car.parts.length;
     const base = preset.cars?.length ?? (preset.other ? 2 : 1), height = preset.placed?.length ? heightOf(preset, land) : undefined, laid = height && lay(preset.placed!, height), put = laid?.cars ?? [], free = base + put.length; this.carCount = free + tows.length; // what was put there comes after the others, and trailers last
     for (let k = 0; k < this.carCount; k++) {
-      const c = k >= free ? tows[k - free].car : k ? (k === 1 && rival && rival !== 'easy' ? adapt(others[0] ?? plain, vehicleOf(rival.vehicle), rival.more) : (preset.derby && k > (rival ? 1 : 0)) || (k >= base && !others[k - 1].tank) ? adapt(others[k - 1], vehicleOf(others[k - 1].name)) : others[k - 1] ?? plain) : car; this.cars.push(c);
+      const c = k >= free ? tows[k - free].car : k ? (k === 1 && rival && rival !== 'easy' ? adapt(others[0] ?? plain, vehicleOf(rival.vehicle), rival.more, rival.lock) : (preset.derby && k > (rival ? 1 : 0)) || (k >= base && !others[k - 1].tank) ? adapt(others[k - 1], vehicleOf(others[k - 1].name)) : others[k - 1] ?? plain) : car; this.cars.push(c);
       this.nodeAt.push(this.nodeAt[k] + c.nodes.length); this.beamAt.push(this.beamAt[k] + shown(c) + hidden(c)); this.shownAt.push(this.shownAt[k] + shown(c)); this.partAt.push(this.partAt[k] + c.parts.length + 1); // each car's list of parts starts with its body
     }
     const [, second] = this.cars; if (this.carCount < 2) rival = undefined; else if (rival && second.tank) rival = 'easy'; const mate = rival === 'easy' ? undefined : rival; // the second car's own setup

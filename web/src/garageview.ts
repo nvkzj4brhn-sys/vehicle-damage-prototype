@@ -15,7 +15,7 @@ type Look = 'body' | 'wheels' | 'paint' | 'marks' | 'inside';
 const LOOKS: readonly Tab[] = ['body', 'wheels', 'paint', 'marks', 'inside'];
 const MARKS: Paintwork[] = ['decals', 'disc', 'lamps', 'tails', 'plates', 'tint', 'glassy'];
 type Color = keyof typeof TINTS;
-const WHERE: Record<Exclude<Tab, 'drive' | Look>, (Part | Slider)[]> = { power: ['engine', 'intake', 'pipes', 'camshaft', 'revs', 'flywheel', 'idle', 'nitro', 'hybrid'], gears: ['final', 'range', 'gearbox', 'diff', 'spread'], grip: ['tires', 'discs', 'brakeF'], ride: ['kit', 'height', 'spring', 'springR', 'damping', 'barF', 'barR'], set: ['camberF', 'camberR', 'toeR', 'spacers', 'steerFast'], frame: ['weight', 'cage', 'guard', 'wing'] };
+const WHERE: Record<Exclude<Tab, 'drive' | Look>, (Part | Slider)[]> = { power: ['engine', 'intake', 'pipes', 'camshaft', 'revs', 'flywheel', 'idle', 'nitro', 'hybrid'], gears: ['final', 'range', 'gearbox', 'diff', 'spread'], grip: ['tires', 'discs', 'brakeF'], ride: ['kit', 'arms', 'height', 'spring', 'springR', 'damping', 'barF', 'barR'], set: ['camberF', 'camberR', 'toeR', 'spacers', 'steerFast'], frame: ['weight', 'cage', 'guard', 'wing'] };
 const SIZES: Slider[] = ['tireSize', 'tireWide'];
 /** Ready-made sets, as a place to start from. */
 const SETS: [string, Upgrades][] = [

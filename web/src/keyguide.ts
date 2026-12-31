@@ -39,6 +39,7 @@ const TOPICS: { id: Topic; name: string; about: string; items: Item[] }[] = [
     ['Nitrous oxide', 'Shift / L', 'Hold it with the gas down. Bottles come from the garage and are full again after a repair.'],
     ['Electric boost', 'Shift / L', 'In the Le Mans car: calls up the electric motor.'],
     ['Garage', 'G', 'Engine, gears, tires, suspension, body parts and paint. In the career you have to drive to the garage for it.'],
+    ['Stronger suspension', '', 'In the garage under Suspension: reinforced or heavy duty arms bend less and keep the wheels on. Worn out ones do the opposite.'],
     ['Engine workshop', '', 'Build an engine of your own, test it and put it into a car. In the menu under Your car.'],
   ] },
   { id: 'cable', name: 'Tow cable', about: 'Every vehicle has a cable with a winch, in free drive and on all large maps. It pulls you out of a ditch, or others.', items: [

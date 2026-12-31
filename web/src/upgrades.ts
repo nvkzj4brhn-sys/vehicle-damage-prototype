@@ -47,6 +47,7 @@ export const PARTS = {
   kit: { name: 'Suspension type', of: [
     ['stock', 'Standard', 'As built'], ['lift', 'Lift kit', '8 cm higher, a little more travel'], ['travel', 'Long travel', '13 cm higher and wider, twice the travel: for jumps and fast tracks'], ['portal', 'Portal axles', '24 cm higher: the hubs sit below the arms, so the belly clears rocks, and the wheels follow the ground'], ['giant', 'Monster', '42 cm higher and 60 cm wider, for the largest tires'],
   ] },
+  arms: { name: 'Suspension strength', of: [['stock', 'Standard', 'As built'], ['weak', 'Worn out', 'Bends and tears off early: hit a curb hard and the wheel is gone'], ['strong', 'Reinforced', 'Bears twice as much before it bends or tears off, 15 kg'], ['heavy', 'Heavy duty', 'Bears four times as much: for curbs, jumps and ramming, 35 kg']] },
   range: { name: 'Low range', of: [['stock', 'None', 'As built'], ['two', '2 : 1', 'Every gear half as long while it is switched on'], ['three', '2.7 : 1', 'As in most off-road cars'], ['four', '4 : 1', 'For crawling over rocks at walking pace']] },
   gearbox: { name: 'Gear changes', of: [['stock', 'Standard', 'As built'], ['quick', 'Sport', 'Twice as quick'], ['race', 'Racing', 'Four times as quick']] },
   diff: { name: 'Differential', of: [['stock', 'Standard', 'As built'], ['open', 'Open', 'Turns easily, spins one wheel'], ['sport', 'Limited slip', 'Both wheels pull out of a bend'], ['locked', 'Locked', 'Both wheels turn as one: for drifting and mud']] },
@@ -115,6 +116,8 @@ export const KITS: Record<string, Kit> = {
 export const carries = (v: Vehicle, kit: string) => kit !== 'giant' || v.body.mass > 1000;
 /** What the axles of a suspension type weigh more on this vehicle, kg. */
 export const axles = (v: Vehicle, kit?: Kit) => (kit?.mass ?? 0) * Math.max(0.6, v.body.mass / 2000);
+/** How many times as much arms, joints and mounts bear before they bend, how many times as far they give before they tear, and what that weighs, kg. */
+export const ARMS: Record<string, { bear: number; hold: number; mass: number }> = { weak: { bear: 0.35, hold: 0.4, mass: 0 }, strong: { bear: 2, hold: 2, mass: 15 }, heavy: { bear: 4, hold: 4, mass: 35 } };
 const RANGES: Record<string, number> = { two: 2, three: 2.7, four: 4 };
 /** The tallest tires that fit under the car as it stands. */
 export const tallest = (u: { kit?: string }) => KITS[u.kit ?? '']?.tires ?? 116;
@@ -151,11 +154,11 @@ export function cleaned(v: Vehicle, u: unknown): Upgrades {
 /** Where a slider stands on a car nobody has touched. */
 export const ownOf = (v: Vehicle, k: Slider) => (k === 'brakeF' ? Math.round(v.brakes.brakeF * 100) : k === 'camberF' || k === 'camberR' || k === 'toeR' ? v.body[k] : SLIDERS[k].own);
 /** Whether there is anything to change on this vehicle: an electric car has one gear, a truck other axles, and the rally car, the buggy and the prototype their own cage. */
-export const offered = (v: Vehicle, k: Part | Slider) => !(((k === 'nitro' && (electric(v) || v.id === 'tank')) || (k === 'hybrid' && !v.hybrid) || (k === 'cage' && FORMS[v.id]?.special)) || ((electric(v) || v.id === 'tank') && ['idle', ...BOLTED].includes(k)) || (electric(v) && ['gearbox', 'spread', 'range'].includes(k)) || (v.id === 'tank' && ['kit', 'range', 'tail'].includes(k)) || (isHeavy(v.id) && ['camberF', 'camberR', 'toeR', 'spacers', 'springR', 'cage'].includes(k)) || (v.id === 'rally' && k === 'cage') || (k === 'guard' && (isHeavy(v.id) || v.id === 'tank' || v.id === 'proto')));
+export const offered = (v: Vehicle, k: Part | Slider) => !(((k === 'nitro' && (electric(v) || v.id === 'tank')) || (k === 'hybrid' && !v.hybrid) || (k === 'cage' && FORMS[v.id]?.special)) || ((electric(v) || v.id === 'tank') && ['idle', ...BOLTED].includes(k)) || (electric(v) && ['gearbox', 'spread', 'range'].includes(k)) || (v.id === 'tank' && ['kit', 'range', 'tail', 'arms'].includes(k)) || (isHeavy(v.id) && ['camberF', 'camberR', 'toeR', 'spacers', 'springR', 'cage'].includes(k)) || (v.id === 'rally' && k === 'cage') || (k === 'guard' && (isHeavy(v.id) || v.id === 'tank' || v.id === 'proto')));
 /** Set up like this it can tip over in a fast bend: high up, and soft or on tires that hold too well. */
 export const tippy = (v: Vehicle, u: Upgrades) => v.body.cog > 0.4 && ((u.height ?? 0) + (KITS[u.kit ?? '']?.lift ?? 0) * 1000 - (KITS[u.kit ?? '']?.wide ?? 0) * 500) / 10 + ((u.tireSize ?? 100) - 100) / 3 + (100 - (u.spring ?? 100)) / 20 + (200 - (u.barF ?? 100) - (u.barR ?? 100)) / 100 + (u.tires === 'slick' ? 2 : u.tires === 'sport' ? 1 : 0) >= 5;
 /** Whether going from one to the other needs a car put together anew. */
-export const anew = (a: Upgrades, b: Upgrades) => (Object.keys(SLIDERS) as Slider[]).some(k => 'anew' in SLIDERS[k] && a[k] !== b[k]) || a.kit !== b.kit || a.guard !== b.guard || JSON.stringify(a.own) !== JSON.stringify(b.own);
+export const anew = (a: Upgrades, b: Upgrades) => (Object.keys(SLIDERS) as Slider[]).some(k => 'anew' in SLIDERS[k] && a[k] !== b[k]) || a.kit !== b.kit || a.guard !== b.guard || a.arms !== b.arms || JSON.stringify(a.own) !== JSON.stringify(b.own);
 
 /** Changes the numbers made from the vehicle's file; see `tuneOf`. */
 export function upgrade(v: Vehicle, t: Record<string, number>, u: Upgrades, air?: Air) {
@@ -204,9 +207,9 @@ export function upgrade(v: Vehicle, t: Record<string, number>, u: Upgrades, air?
 }
 /** The vehicle with another weight, height and springs: what its structure is made from. The car itself is left as it is. */
 export function rebuilt(v: Vehicle, u: Upgrades): Vehicle {
-  if (u.weight === undefined && u.height === undefined && u.spring === undefined && !u.own && !KITS[u.kit ?? ''] && ![u.springR, u.camberF, u.camberR, u.toeR, u.spacers, u.cage, u.guard, u.discs].some(x => x !== undefined)) return v;
+  if (u.weight === undefined && u.height === undefined && u.spring === undefined && !u.own && !KITS[u.kit ?? ''] && ![u.springR, u.camberF, u.camberR, u.toeR, u.spacers, u.cage, u.guard, u.arms, u.discs].some(x => x !== undefined)) return v;
   const kit = KITS[u.kit ?? ''], lift = (u.height ?? 0) / 1000 + (kit?.lift ?? 0), k = (u.spring ?? 100) / 100 * (kit?.spring ?? 1), s = v.suspension;
-  const more = u.own ? engineFor(v.id, u.own).mass - engineFor(v.id, OWN[v.id]).mass : 0, plain = v.body.mass * (1 + (u.weight ?? 0) / 100) + (u.cage === 'half' ? 25 : u.cage === 'full' ? 55 : 0) - (u.discs === 'carbon' ? 14 : 0) + axles(v, kit), bar = BARS[u.guard ?? '']?.mass ?? 0, mass = plain + more + bar; // a heavier engine weighs on the wheels next to it
+  const more = u.own ? engineFor(v.id, u.own).mass - engineFor(v.id, OWN[v.id]).mass : 0, plain = v.body.mass * (1 + (u.weight ?? 0) / 100) + (u.cage === 'half' ? 25 : u.cage === 'full' ? 55 : 0) - (u.discs === 'carbon' ? 14 : 0) + axles(v, kit), bar = BARS[u.guard ?? '']?.mass ?? 0, sturdy = ARMS[u.arms ?? '']?.mass ?? 0, mass = plain + more + bar + sturdy * (isHeavy(v.id) ? 5 : 1); // a heavier engine weighs on the wheels next to it
   return { ...v, body: { ...v.body, mass, front: (plain * v.body.front + more * (FORMS[v.id]?.special?.mid ? 0.12 : 0.88) + bar * 1.25) / mass, lift: v.body.lift + lift, cog: v.body.cog + lift - (kit?.lift ?? 0) / 2, track: v.body.track + (u.spacers ?? 0) / 500 + (kit?.wide ?? 0) * 2, camberF: u.camberF ?? v.body.camberF, camberR: u.camberR ?? v.body.camberR, toeR: u.toeR ?? v.body.toeR }, suspension: { ...s, springF: s.springF * k, springR: s.springR * k * (u.springR ?? 100) / 100 } };
 }
 /** Most power, metric hp. */
